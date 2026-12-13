@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScaledStageBox } from "./ScaledStageBox";
+import {
+  advanceClockFrame,
+  createSyncClockState,
+  ingestClockTick,
+  type SyncClockState,
+} from "../utils/lyricSyncClock";
 import type {
   LyricEffectStyle,
   LyricLine,
@@ -148,102 +154,26 @@ export function useInterpolatedPosition(
   demoSpan: { start: number; end: number } | null,
   anchorAtMs?: number,
 ): number {
-  const anchorRef = useRef({
-    trackId,
-    pos: anchorPos,
-    perfMs: typeof performance !== "undefined" ? performance.now() : 0,
-    rate: playbackRate,
-    wasPlaying: isPlaying,
-  });
-  const lastEmittedRef = useRef(anchorPos);
+  const clockRef = useRef<SyncClockState>(
+    createSyncClockState(trackId, anchorPos, duration, isPlaying, playbackRate),
+  );
   const [livePos, setLivePos] = useState(anchorPos);
 
   useEffect(() => {
-    const nowPerf = performance.now();
-    const cur = anchorRef.current;
-    // Compensate for transport/poll age when backend reports `position_at_ms` (clamped 0..500ms)
-    const ageSecs =
-      isPlaying && anchorAtMs && Number.isFinite(anchorAtMs)
-        ? clamp((Date.now() - anchorAtMs) / 1000, 0, 0.5)
-        : 0;
-    const rawCompensated = anchorPos + ageSecs * playbackRate;
-    const compensatedAnchor =
-      duration > 0 ? Math.min(duration, rawCompensated) : rawCompensated;
-
-    // Integrate elapsed time using the PREVIOUS playing flag & rate (with the exact same 15s
-    // watchdog cap as `advance()` so `est` and displayed `livePos` never diverge!).
-    const elapsedSinceAnchor = cur.wasPlaying
-      ? Math.min(Math.max(0, nowPerf - cur.perfMs) / 1000, 15)
-      : 0;
-    const est = cur.pos + elapsedSinceAnchor * cur.rate;
-
-    const trackChanged = cur.trackId !== trackId;
-    const playStateChanged = cur.wasPlaying !== isPlaying;
-    const rateChanged = Math.abs(cur.rate - playbackRate) > 0.001;
-    const drift = compensatedAnchor - est;
-    // Asymmetric jump thresholds: snap forward past 350ms, snap backward on real user seeks (>0.9s),
-    // eliminating 4Hz sawtooth stutter from external WeSing/GSMTC 250ms polling jitter while staying snappy on rewinds!
-    const bigJump = drift > 0.35 || drift < -0.9;
-
-    if (trackChanged || !isPlaying || bigJump) {
-      const targetPos = isPlaying ? compensatedAnchor : anchorPos;
-      anchorRef.current = {
-        trackId,
-        pos: targetPos,
-        perfMs: nowPerf,
+    const nextPos = ingestClockTick(
+      clockRef.current,
+      {
+        trackKey: trackId,
+        positionSecs: anchorPos,
+        positionAtMs: anchorAtMs,
+        durationSecs: duration,
+        playing: isPlaying,
         rate: playbackRate,
-        wasPlaying: isPlaying,
-      };
-      lastEmittedRef.current = targetPos;
-      setLivePos(targetPos);
-    } else if (playStateChanged || rateChanged) {
-      // Re-anchor smoothly at `nowPerf` using the current extrapolated position (or anchorPos if ahead)
-      const rebased = Math.max(est, compensatedAnchor);
-      anchorRef.current = {
-        trackId,
-        pos: rebased,
-        perfMs: nowPerf,
-        rate: playbackRate,
-        wasPlaying: isPlaying,
-      };
-      lastEmittedRef.current = rebased;
-      setLivePos(rebased);
-    } else if (drift > 0.012) {
-      // Backend audio is slightly ahead of local extrapolation -> advance monotonically
-      const nextPos = Math.max(lastEmittedRef.current, compensatedAnchor);
-      anchorRef.current = {
-        trackId,
-        pos: nextPos,
-        perfMs: nowPerf,
-        rate: playbackRate,
-        wasPlaying: isPlaying,
-      };
-      lastEmittedRef.current = nextPos;
-      setLivePos(nextPos);
-    } else if (drift < -0.045) {
-      // Local clock ran slightly fast due to WASAPI / external player jitter:
-      // absorb drift smoothly by sliding anchor slightly behind without snapping displayed time backwards!
-      const dampedAnchor = est + drift * 0.35;
-      anchorRef.current = {
-        trackId,
-        pos: dampedAnchor,
-        perfMs: nowPerf,
-        rate: playbackRate,
-        wasPlaying: isPlaying,
-      };
-    } else {
-      // In-sync sweet spot (-45ms..+12ms): ALWAYS refresh `perfMs` on every arriving tick!
-      // Otherwise steady wall-clock sources (NetEase/QQ/Apple Music/Spotify GSMTC) never trip
-      // the drift branches, causing `now - perfMs` to exceed 15s and freeze lyrics in `advance()`!
-      const continuousPos = Math.max(lastEmittedRef.current, est);
-      anchorRef.current = {
-        trackId,
-        pos: continuousPos,
-        perfMs: nowPerf,
-        rate: playbackRate,
-        wasPlaying: isPlaying,
-      };
-    }
+      },
+      performance.now(),
+      Date.now(),
+    );
+    setLivePos(nextPos);
   }, [trackId, anchorPos, anchorAtMs, duration, isPlaying, playbackRate]);
 
   useEffect(() => {
@@ -266,16 +196,11 @@ export function useInterpolatedPosition(
 
     let rafId = 0;
     let lastRafPerf = performance.now();
+    clockRef.current.lastFramePerf = lastRafPerf;
 
     const advance = (now: number) => {
-      const { pos, perfMs } = anchorRef.current;
-      const elapsed = Math.max(0, (now - perfMs) / 1000);
-      const next = pos + Math.min(elapsed, 15) * playbackRate;
-      const upper = duration > 0 ? Math.min(duration, next) : next;
-      // Guarantee monotonic forward progress during normal playback (never micro-snap backwards)
-      const monotonic = Math.max(lastEmittedRef.current, upper);
-      lastEmittedRef.current = monotonic;
-      setLivePos(monotonic);
+      const next = advanceClockFrame(clockRef.current, now);
+      setLivePos(next);
     };
 
     const tick = (now: number) => {

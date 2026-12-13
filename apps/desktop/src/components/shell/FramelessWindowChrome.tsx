@@ -1,0 +1,244 @@
+import React, { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  ArrowUpCircle,
+  CheckCircle2,
+  Command,
+  Loader2,
+  Minimize2,
+  Minus,
+  Radio,
+  Square,
+  X,
+} from "lucide-react";
+import { isTauriRuntime } from "../../api/bridge";
+import { armOriginMorph } from "../../motion/FlightPortal";
+import type { ConnectionState, RoomStatusInfo, UpdateCheckResult } from "../../types";
+
+interface FramelessWindowChromeProps {
+  roomState: ConnectionState;
+  roomId?: number | null;
+  rooms: RoomStatusInfo[];
+  lastUpdate?: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  onNavigateRoom: () => void;
+  onCheckUpdate: () => void;
+  onOpenCommandPalette: () => void;
+}
+
+/**
+ * Zero-chrome floating window controls (Folia-grade naked floating corner cluster):
+ * - Invisible full-width top drag zone (`data-tauri-drag-region`) so users can drag anywhere at top
+ * - Floating ON AIR / STANDBY pill + Cmd/Ctrl+K trigger + update dot + native _ □ × controls
+ */
+export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
+  roomState,
+  roomId,
+  rooms,
+  lastUpdate,
+  checkingUpdate,
+  onNavigateRoom,
+  onCheckUpdate,
+  onOpenCommandPalette,
+}) => {
+  const [inTauri] = useState(() => isTauriRuntime());
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    let alive = true;
+    const win = getCurrentWindow();
+    win
+      .isMaximized()
+      .then((m) => {
+        if (alive) setIsMaximized(m);
+      })
+      .catch(() => {});
+    win
+      .onResized(async () => {
+        try {
+          if (alive) setIsMaximized(await win.isMaximized());
+        } catch {
+          // ignore
+        }
+      })
+      .then((fn) => {
+        if (alive) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
+  }, [inTauri]);
+
+  const handleWindowAction = async (action: "minimize" | "toggleMaximize" | "close") => {
+    if (!inTauri) return;
+    try {
+      const win = getCurrentWindow();
+      if (action === "minimize") await win.minimize();
+      else if (action === "toggleMaximize") {
+        await win.toggleMaximize();
+        setIsMaximized(await win.isMaximized());
+      } else {
+        await win.close();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const connectedRooms = rooms.filter((r) => r.state === "connected");
+  const isLive = connectedRooms.length > 0 || roomState === "connected";
+  const updateReady = lastUpdate?.stage === "ready";
+  const updateDownloading =
+    lastUpdate?.stage === "downloading" || lastUpdate?.stage === "verifying";
+  const hasUpdate = Boolean(lastUpdate?.has_update);
+
+  return (
+    <>
+      {/* Invisible Top Window Drag Strip (z-40: strictly below Carousel z-55 controls & Broadcast Rack scrim z-56) */}
+      <div
+        data-tauri-drag-region
+        onDoubleClick={() => handleWindowAction("toggleMaximize")}
+        className="fixed left-14 right-0 top-0 z-40 h-10 cursor-default select-none"
+      />
+
+      {/* Top-Right Naked Floating Action & Window Cluster (z-60: always reachable even when Broadcast Rack is open) */}
+      <div className="fixed right-3 top-1.5 z-[60] flex items-center gap-1.5 select-none">
+        {/* Live Room ON AIR / STANDBY Floating Chip */}
+        <button
+          type="button"
+          onClick={onNavigateRoom}
+          title={
+            isLive
+              ? `直播间已连接${
+                  connectedRooms.length > 1
+                    ? `（${connectedRooms.length} 房）`
+                    : roomId
+                    ? `（房间 #${roomId}）`
+                    : ""
+                }，点击管理连接`
+              : "未连接直播间，点击前往连接"
+          }
+          className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] transition-all hover:scale-[1.03]"
+        >
+          {isLive ? (
+            <>
+              <span className="canto-on-air-dot h-1.5 w-1.5 rounded-full bg-[var(--canto-on-air)]" />
+              <span className="canto-mono font-semibold tracking-[0.14em] text-[var(--canto-on-air)]">
+                ON AIR
+              </span>
+              {connectedRooms.length > 1 ? (
+                <span className="canto-mono text-[9px] text-[var(--canto-ink-secondary)]">
+                  ×{connectedRooms.length}
+                </span>
+              ) : roomId ? (
+                <span className="canto-mono hidden text-[9px] text-[var(--canto-ink-secondary)] md:inline">
+                  #{roomId}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Radio className="h-3 w-3 text-[var(--canto-ink-muted)]" />
+              <span className="canto-mono tracking-[0.14em] text-[var(--canto-ink-muted)]">
+                STANDBY
+              </span>
+            </>
+          )}
+        </button>
+
+        {/* Command Palette Trigger */}
+        <button
+          type="button"
+          onClick={(e) => {
+            armOriginMorph(e.currentTarget);
+            onOpenCommandPalette();
+          }}
+          title="全局散景指挥舱 (Ctrl+K)"
+          className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
+        >
+          <Command className="h-3 w-3 text-[var(--canto-accent)]" />
+          <span className="canto-mono tracking-[0.06em]">Ctrl K</span>
+        </button>
+
+        {/* Update Beacon (subtle icon when idle, vivid pill when available/ready) */}
+        <button
+          type="button"
+          onClick={onCheckUpdate}
+          disabled={checkingUpdate}
+          title={
+            updateReady
+              ? "新版本已校验就绪，点击安装"
+              : updateDownloading
+              ? `正在下载更新 (${lastUpdate?.percent ?? 0}%)`
+              : hasUpdate
+              ? `发现新版本 v${lastUpdate?.latest_version}`
+              : "检查更新"
+          }
+          className={`canto-capsule inline-flex h-7 items-center justify-center rounded-full transition-all hover:scale-[1.05] ${
+            updateReady || updateDownloading || hasUpdate ? "gap-1 px-2.5 text-[10px]" : "w-7"
+          } ${
+            updateReady
+              ? "text-emerald-400"
+              : hasUpdate || updateDownloading
+              ? "text-[var(--canto-accent)]"
+              : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+          }`}
+        >
+          {checkingUpdate || updateDownloading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : updateReady ? (
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          ) : (
+            <ArrowUpCircle className="h-3.5 w-3.5" />
+          )}
+          {updateReady && <span className="canto-mono font-semibold">可安装</span>}
+          {!updateReady && updateDownloading && (
+            <span className="canto-mono">{lastUpdate?.percent ?? 0}%</span>
+          )}
+          {!updateReady && !updateDownloading && hasUpdate && (
+            <span className="canto-mono">v{lastUpdate?.latest_version}</span>
+          )}
+        </button>
+
+        {/* Native Tauri Frameless Window Controls */}
+        {inTauri && (
+          <div className="canto-capsule ml-1 flex h-7 items-center overflow-hidden rounded-full px-1">
+            <button
+              type="button"
+              onClick={() => handleWindowAction("minimize")}
+              title="最小化"
+              className="flex h-6 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleWindowAction("toggleMaximize")}
+              title={isMaximized ? "还原窗口" : "最大化"}
+              className="flex h-6 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+            >
+              {isMaximized ? (
+                <Minimize2 className="h-2.5 w-2.5" />
+              ) : (
+                <Square className="h-2.5 w-2.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleWindowAction("close")}
+              title="关闭（最小化到托盘）"
+              className="flex h-6 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+};

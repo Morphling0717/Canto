@@ -390,6 +390,7 @@ enum AudioCommand {
         volume: f32,
         loudness: LoudnessConfig,
         start_paused: bool,
+        initial_seek: Option<Duration>,
     },
     Pause {
         fade_ms: u32,
@@ -601,12 +602,25 @@ impl NativeAudioPlayer {
         loudness: LoudnessConfig,
         start_paused: bool,
     ) {
+        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
+    }
+
+    pub fn play_file_at(
+        &self,
+        track_id: String,
+        path: PathBuf,
+        volume: f32,
+        loudness: LoudnessConfig,
+        start_paused: bool,
+        initial_seek: Option<Duration>,
+    ) {
         let _ = self.cmd_tx.send(AudioCommand::PlayFile {
             track_id,
             path,
             volume,
             loudness,
             start_paused,
+            initial_seek,
         });
     }
 
@@ -783,17 +797,29 @@ impl AudioController {
         loudness: LoudnessConfig,
         start_paused: bool,
     ) {
+        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
+    }
+
+    pub fn play_file_at(
+        &self,
+        track_id: String,
+        path: PathBuf,
+        volume: f32,
+        loudness: LoudnessConfig,
+        start_paused: bool,
+        initial_seek: Option<Duration>,
+    ) {
         let guard = self.backend.lock();
         if guard.kind == AudioBackendKind::MpvIpc {
             if let Some(mpv) = guard.mpv.as_ref() {
                 self.native.stop();
-                mpv.play_file(track_id, path, volume, loudness, start_paused);
+                mpv.play_file_at(track_id, path, volume, loudness, start_paused, initial_seek);
                 return;
             }
         }
         drop(guard);
         self.native
-            .play_file(track_id, path, volume, loudness, start_paused);
+            .play_file_at(track_id, path, volume, loudness, start_paused, initial_seek);
     }
 
     pub fn pause(&self) {
@@ -989,12 +1015,13 @@ fn audio_thread_loop(
                 mut volume,
                 mut loudness,
                 mut start_paused,
+                initial_seek,
             }) => {
                 // Coalesce any newer queued PlayFile/Stop/control commands BEFORE spending CPU
                 // scanning EBU R128 loudness on a track that was already skipped!
                 let mut aborted_by_stop = false;
                 let mut pending_device: Option<Option<String>> = None;
-                let mut pending_seek: Option<Duration> = None;
+                let mut pending_seek: Option<Duration> = initial_seek;
                 while let Ok(next_cmd) = cmd_rx.try_recv() {
                     match next_cmd {
                         AudioCommand::PlayFile {
@@ -1003,6 +1030,7 @@ fn audio_thread_loop(
                             volume: v,
                             loudness: l,
                             start_paused: sp,
+                            initial_seek: isek,
                         } => {
                             track_id = tid;
                             path = p;
@@ -1010,7 +1038,7 @@ fn audio_thread_loop(
                             loudness = l;
                             start_paused = sp;
                             aborted_by_stop = false;
-                            pending_seek = None;
+                            pending_seek = isek;
                         }
                         AudioCommand::Stop => {
                             aborted_by_stop = true;

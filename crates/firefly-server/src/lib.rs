@@ -292,6 +292,9 @@ pub fn build_router_with_playercap(
         .route("/api/queue/promote", post(api_promote_queue))
         .route("/api/queue/reorder", post(api_reorder_queue))
         .route("/api/queue/clear", post(api_clear_queue))
+        .route("/api/album/clear", post(api_clear_album_queue))
+        .route("/api/developer/reset_priority", post(api_reset_developer_priority))
+        .route("/api/player/video_resync", post(api_resync_video_now))
         .route("/api/queue/toggle_mode", post(api_toggle_item_mode))
         .route("/api/queue/play_item", post(api_play_queue_item))
         .route("/api/idle/import", post(api_import_idle))
@@ -925,6 +928,21 @@ async fn api_reorder_queue(
 
 async fn api_clear_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
     engine.clear_queue();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_clear_album_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let _ = engine.clear_album_queue().await;
+    StatusCode::NO_CONTENT
+}
+
+async fn api_reset_developer_priority(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.reset_developer_priority();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_resync_video_now(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.resync_video_now();
     StatusCode::NO_CONTENT
 }
 

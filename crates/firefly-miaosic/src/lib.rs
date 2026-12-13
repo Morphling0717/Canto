@@ -115,6 +115,27 @@ pub struct Playlist {
     pub meta: MediaMeta,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlbumSummary {
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub cover: Picture,
+    #[serde(default)]
+    pub track_count: usize,
+    pub meta: MediaMeta,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlbumDetail {
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub cover: Picture,
+    pub medias: Vec<MediaInfo>,
+    pub meta: MediaMeta,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct QrLoginSession {
     pub provider: String,
@@ -206,6 +227,29 @@ pub trait MediaProvider: Send + Sync {
     }
 
     async fn get_playlist(&self, _meta: &MediaMeta) -> Result<Playlist> {
+        Err(MiaosicError::NotSupported(self.name().to_string()))
+    }
+
+    // ---- Optional album search & full-album track listing ----
+
+    async fn search_albums(
+        &self,
+        _keyword: &str,
+        _page: usize,
+        _size: usize,
+    ) -> Result<Vec<AlbumSummary>> {
+        Ok(Vec::new())
+    }
+
+    fn match_album(&self, _input: &str) -> Option<MediaMeta> {
+        None
+    }
+
+    async fn resolve_album(&self, input: &str) -> Result<Option<MediaMeta>> {
+        Ok(self.match_album(input))
+    }
+
+    async fn get_album(&self, _meta: &MediaMeta) -> Result<AlbumDetail> {
         Err(MiaosicError::NotSupported(self.name().to_string()))
     }
 
@@ -425,6 +469,138 @@ impl MediaRegistry {
         )))
     }
 
+    /// Resolve a direct album link/URI across the specified providers (in priority order).
+    pub async fn resolve_album_across(
+        &self,
+        provider_names: &[String],
+        input: &str,
+    ) -> Option<MediaMeta> {
+        let trimmed = input.trim();
+        for name in provider_names {
+            if let Some(p) = self.get(name) {
+                if let Some(meta) = p.match_album(trimmed) {
+                    return Some(meta);
+                }
+            }
+        }
+        for name in provider_names {
+            if let Some(p) = self.get(name) {
+                if let Ok(Some(meta)) = p.resolve_album(trimmed).await {
+                    return Some(meta);
+                }
+            }
+        }
+        None
+    }
+
+    pub async fn get_album(&self, meta: &MediaMeta) -> Result<AlbumDetail> {
+        let provider = self
+            .get(&meta.provider)
+            .ok_or_else(|| MiaosicError::ProviderNotFound(meta.provider.clone()))?;
+        provider.get_album(meta).await
+    }
+
+    /// Resolve direct album links or search across ordered providers for the best matching album
+    /// with at least one track (preferring an album whose first track is actually playable when
+    /// multiple providers are queried).
+    pub async fn resolve_or_search_album(
+        &self,
+        provider_names: &[String],
+        input: &str,
+    ) -> Option<AlbumDetail> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        // 1. Direct album link match across all registered providers first (even if provider wasn't #1)
+        let all_names = if provider_names.is_empty() {
+            self.list_names()
+        } else {
+            let mut merged = provider_names.to_vec();
+            for n in self.list_names() {
+                if !merged.iter().any(|x| x == &n) {
+                    merged.push(n);
+                }
+            }
+            merged
+        };
+        if let Some(meta) = self.resolve_album_across(&all_names, trimmed).await {
+            if let Ok(detail) = self.get_album(&meta).await {
+                if !detail.medias.is_empty() {
+                    return Some(detail);
+                }
+            }
+        }
+
+        // 2. Keyword album search following configured source priorities with title/artist/track-count ranking
+        let mut fallback: Option<(i32, AlbumDetail)> = None;
+        let multi = provider_names.len() > 1;
+        for name in provider_names {
+            let Some(p) = self.get(name) else {
+                continue;
+            };
+            let Ok(mut albums) = p.search_albums(trimmed, 1, 8).await else {
+                continue;
+            };
+            if albums.is_empty() {
+                continue;
+            }
+            albums.sort_by(|a, b| {
+                score_album_summary(b, trimmed).cmp(&score_album_summary(a, trimmed))
+            });
+
+            for summary in albums.into_iter().take(2) {
+                let score = score_album_summary(&summary, trimmed);
+                // Skip obvious unrelated 0-score hits when searching across multiple providers
+                if multi && score < 20 {
+                    continue;
+                }
+                let Ok(detail) = p.get_album(&summary.meta).await else {
+                    continue;
+                };
+                if detail.medias.is_empty() {
+                    continue;
+                }
+                if !multi {
+                    return Some(detail);
+                }
+                // Verify at least one of the first 2 tracks has a playable audio stream
+                let mut playable = false;
+                for probe in detail.medias.iter().take(2) {
+                    if p.get_media_urls(&probe.meta, Quality::K320, false)
+                        .await
+                        .map(|u| !u.is_empty())
+                        .unwrap_or(false)
+                    {
+                        playable = true;
+                        break;
+                    }
+                }
+                // Only short-circuit early when this provider found a genuine multi-track (>=3)
+                // artist-attributed album matching the query AND verified playable; 1-2 track singles
+                // are kept as ranked fallbacks so another source's full album wins!
+                let full_album_bonus = if detail.medias.len() >= 3 { 25 } else { -20 };
+                let high_confidence = playable
+                    && !summary.artist.trim().is_empty()
+                    && detail.medias.len() >= 3
+                    && score >= 115;
+                if high_confidence {
+                    return Some(detail);
+                }
+                let rank_score = score + full_album_bonus + if playable { 25 } else { 0 };
+                if fallback
+                    .as_ref()
+                    .map(|(best_s, _)| rank_score > *best_s)
+                    .unwrap_or(true)
+                {
+                    fallback = Some((rank_score, detail));
+                }
+                break;
+            }
+        }
+        fallback.map(|(_, d)| d)
+    }
+
     pub fn save_all_sessions(&self) -> HashMap<String, String> {
         let map = self.providers.read();
         let mut sessions = HashMap::new();
@@ -492,4 +668,55 @@ pub fn url_host_matches(raw_url: &str, allowed_domains: &[&str]) -> bool {
         let d = dom.trim_start_matches('.').to_ascii_lowercase();
         lower_host == d || lower_host.ends_with(&format!(".{d}"))
     })
+}
+
+fn normalize_album_match_str(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '《' | '》' | '(' | ')' | '（' | '）' | '[' | ']' | '【' | '】' | '-' | '_'))
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// Rank album search results so genuine full-length albums matching the requested title (and
+/// optional artist token, e.g. `周杰伦 叶惠美`) beat unrelated 1-track Singles or blank-artist bootlegs.
+fn score_album_summary(summary: &AlbumSummary, keyword: &str) -> i32 {
+    let kw_norm = normalize_album_match_str(keyword);
+    let title_norm = normalize_album_match_str(&summary.title);
+    let artist_norm = normalize_album_match_str(&summary.artist);
+    if kw_norm.is_empty() || title_norm.is_empty() {
+        return 0;
+    }
+    let mut score: i32 = 0;
+    if title_norm == kw_norm {
+        score += 100;
+    } else if !title_norm.is_empty() && (kw_norm.contains(&title_norm) || title_norm.contains(&kw_norm)) {
+        score += 60;
+    } else {
+        // Multi-token check (e.g. `周杰伦 叶惠美`)
+        let tokens: Vec<String> = keyword
+            .split_whitespace()
+            .map(normalize_album_match_str)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tokens.iter().any(|t| title_norm == *t || title_norm.contains(t.as_str())) {
+            score += 55;
+        }
+    }
+
+    if !artist_norm.is_empty() {
+        score += 15;
+        if kw_norm.contains(&artist_norm) || artist_norm.contains(&kw_norm) {
+            score += 45;
+        }
+    } else {
+        // Blank primary artist is a strong signal of UGC/bootleg compilation uploads
+        score -= 35;
+    }
+
+    if summary.track_count >= 4 {
+        score += 20;
+    } else if summary.track_count == 1 {
+        score -= 15;
+    }
+    score
 }

@@ -177,6 +177,27 @@ pub struct DiangeConfig {
     /// Viewer cancel / withdraw queued request commands separated by '|' (e.g. "取消点歌|撤回点歌")
     #[serde(default = "default_cancel_commands")]
     pub cancel_commands: String,
+    /// Enable Captain+ / Admin / SC album requests (plays when no song requests are active; pauses on request)
+    #[serde(default = "default_true")]
+    pub album_enabled: bool,
+    /// Album request commands separated by '|' (e.g. "点专辑|点播专辑")
+    #[serde(default = "default_album_commands")]
+    pub album_commands: String,
+    /// Minimum Bilibili guard tier for album requests (3=舰长及以上, 2=提督及以上, 1=仅总督)
+    #[serde(default = "default_album_min_guard_level")]
+    pub album_min_guard_level: u8,
+    /// Allow room admins (房管) to request albums (default true)
+    #[serde(default = "default_true")]
+    pub album_allow_admin: bool,
+    /// Allow SuperChat (SC) album requests even without guard/admin role
+    #[serde(default = "default_true")]
+    pub album_sc_enabled: bool,
+    /// Minimum SC amount in CNY for album requests (default ¥100 = 1000 电池)
+    #[serde(default = "default_album_sc_min_price")]
+    pub album_sc_min_price_cny: u64,
+    /// Max tracks per album request (0 = unlimited; stored in dedicated album pool so it never fills queue_max)
+    #[serde(default)]
+    pub album_max_tracks: usize,
     pub allow_everyone: bool,
     pub allow_guard: bool,
     pub allow_admin: bool,
@@ -260,6 +281,18 @@ fn default_sc_min_price() -> u64 {
 
 fn default_cancel_commands() -> String {
     "取消点歌|撤回点歌".to_string()
+}
+
+fn default_album_commands() -> String {
+    "点专辑|点播专辑".to_string()
+}
+
+fn default_album_min_guard_level() -> u8 {
+    3
+}
+
+fn default_album_sc_min_price() -> u64 {
+    100
 }
 
 fn default_playlist_id() -> String {
@@ -347,6 +380,13 @@ impl Default for DiangeConfig {
             song_commands: "点歌|点播".into(),
             video_commands: "点视频|点播视频".into(),
             cancel_commands: default_cancel_commands(),
+            album_enabled: true,
+            album_commands: default_album_commands(),
+            album_min_guard_level: default_album_min_guard_level(),
+            album_allow_admin: true,
+            album_sc_enabled: true,
+            album_sc_min_price_cny: default_album_sc_min_price(),
+            album_max_tracks: 0,
             allow_everyone: true,
             allow_guard: true,
             allow_admin: true,

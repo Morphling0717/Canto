@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="cantoSmallFavicon">
+      <rect x="64" y="84" width="166" height="344" rx="20"/>
+    </clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="#000000" stroke="rgba(255,255,255,0.24)" stroke-width="5"/>
+  <path d="M 420.59 165.48 A 154.00 154.00 0 1 0 420.59 346.52 L 362.34 304.20 A 82.00 82.00 0 1 1 362.34 207.80 Z" fill="#FFFFFF"/>
+  <circle cx="296" cy="256" r="50" fill="#E62E26"/>
+  <circle cx="296" cy="256" r="15" fill="#000000"/>
+  <rect x="64" y="76" width="186" height="360" rx="22" fill="#000000"/>
+  <g clip-path="url(#cantoSmallFavicon)">
+    <rect x="64" y="84" width="166" height="344" fill="#FFFFFF"/>
+    <rect x="64" y="84" width="56" height="344" fill="#E62E26"/>
+  </g>
+</svg>

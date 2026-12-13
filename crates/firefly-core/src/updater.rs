@@ -18,14 +18,16 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use url::Url;
 
-pub const DEFAULT_GITHUB_REPO: &str = "Morphling0717/FireflyStage";
-pub const DEFAULT_MIRROR_FEED_URL: &str = "https://firefly.uliuli.cn/updates/latest.json";
+pub const DEFAULT_GITHUB_REPO: &str = "Morphling0717/Canto";
+pub const LEGACY_GITHUB_REPO: &str = "Morphling0717/FireflyStage";
+pub const DEFAULT_MIRROR_FEED_URL: &str = "https://firefly.uliuli.cn/updates/canto-latest.json";
 /// 32-byte raw Ed25519 verifying public key for `firefly.uliuli.cn` signed manifests (Base64).
 pub const DEFAULT_UPDATE_PUBLIC_KEY_B64: &str = "2dEoPjxWcigXGfO8NcEyH+qL34KtYFTHVL/o/nynFdM=";
 pub const MAX_INSTALLER_SIZE_BYTES: u64 = 512 * 1024 * 1024;
 
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "firefly.uliuli.cn",
+    "canto.uliuli.cn",
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -220,15 +222,18 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 fn installer_filename_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"^FireflyStage_[0-9A-Za-z._-]+-setup\.exe$").expect("valid installer regex")
+        Regex::new(r"^(?:Canto|FireflyStage)_[0-9A-Za-z._-]+-setup\.exe$")
+            .expect("valid installer regex")
     })
 }
 
 fn installer_version_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"^FireflyStage_([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)_x64-setup\.exe$")
-            .expect("valid version regex")
+        Regex::new(
+            r"^(?:Canto|FireflyStage)_([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)_x64-setup\.exe$",
+        )
+        .expect("valid version regex")
     })
 }
 
@@ -255,10 +260,13 @@ pub fn is_safe_release_url(raw: &str, repo: &str) -> bool {
     if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
         return false;
     }
+    let path = parsed.path();
     parsed
         .host_str()
         .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
-        && parsed.path().starts_with(&format!("/{repo}/releases/"))
+        && (path.starts_with(&format!("/{repo}/releases/"))
+            || path.starts_with(&format!("/{DEFAULT_GITHUB_REPO}/releases/"))
+            || path.starts_with(&format!("/{LEGACY_GITHUB_REPO}/releases/")))
 }
 
 pub fn is_safe_download_url(raw: &str, allow_loopback: bool) -> bool {
@@ -465,7 +473,7 @@ fn build_http_client(current_version: &str, timeout: Duration) -> Result<reqwest
     reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(8))
-        .user_agent(format!("FireflyStage/{current_version}"))
+        .user_agent(format!("Canto/{current_version}"))
         .build()
         .map_err(|e| format!("初始化网络客户端失败: {e}"))
 }
@@ -1532,6 +1540,8 @@ mod tests {
         assert!(!is_safe_installer_filename("../FireflyStage_0.5.0_x64-setup.exe"));
         assert!(!is_safe_installer_filename("malware.exe"));
         assert!(is_safe_installer_filename("FireflyStage_0.5.0_x64-setup.exe"));
+        assert!(is_safe_installer_filename("Canto_0.6.0_x64-setup.exe"));
+        assert!(!is_safe_installer_filename("../Canto_0.6.0_x64-setup.exe"));
     }
 
     async fn spawn_mock_server(
@@ -1714,14 +1724,15 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&tmp).unwrap();
-        let fake_setup = tmp.join("FireflyStage_0.9.1_x64-setup.exe");
+        let fake_setup = tmp.join("Canto_0.9.1_x64-setup.exe");
         let notes_file = tmp.join("notes.md");
         let priv_key_file = tmp.join("priv.pem");
-        let out_manifest = tmp.join("latest.json");
+        let out_manifest = tmp.join("canto-latest.json");
+        let legacy_manifest = tmp.join("latest.json");
         std::fs::write(&fake_setup, b"cross-language-test-installer-binary-payload").unwrap();
         std::fs::write(
             &notes_file,
-            "## 萤幕 FireflyStage v0.9.1\n- 中文测试 \"引号\" & 符号\n- 第二行",
+            "## 歌匣 · Canto v0.9.1\n- 中文测试 \"引号\" & 符号\n- 第二行",
         )
         .unwrap();
 
@@ -1748,6 +1759,7 @@ mod tests {
                 notes_file.to_str().unwrap(),
                 "--out",
                 out_manifest.to_str().unwrap(),
+                "--emit-legacy-bridge",
                 "--key-file",
                 priv_key_file.to_str().unwrap(),
             ])
@@ -1761,11 +1773,23 @@ mod tests {
 
         let raw_json = std::fs::read_to_string(&out_manifest).unwrap();
         let verified = verify_signed_manifest_json(&raw_json, &pub_b64, false)
-            .expect("Rust must verify Node-signed manifest with Chinese text & quotes");
+            .expect("Rust must verify Node-signed Canto manifest with Chinese text & quotes");
         assert_eq!(verified.version, "0.9.1");
-        assert_eq!(verified.file_name, "FireflyStage_0.9.1_x64-setup.exe");
+        assert_eq!(verified.file_name, "Canto_0.9.1_x64-setup.exe");
+        assert!(verified.release_page_url.starts_with("https://github.com/Morphling0717/Canto/releases/"));
         assert!(verified.notes.contains("中文测试 \"引号\""));
-        assert!(verified.urls[0].starts_with("https://firefly.uliuli.cn/updates/"));
+        assert!(verified.urls[0].starts_with("https://firefly.uliuli.cn/updates/Canto_0.9.1_x64-setup.exe"));
+
+        // Verify legacy v0.5.x bridge manifest strictly satisfies shipped v0.5.0/v0.5.1 rules!
+        let legacy_raw = std::fs::read_to_string(&legacy_manifest).unwrap();
+        let verified_legacy = verify_signed_manifest_json(&legacy_raw, &pub_b64, false)
+            .expect("Legacy v0.5.x bridge manifest must verify cleanly");
+        assert_eq!(verified_legacy.file_name, "FireflyStage_0.9.1_x64-setup.exe");
+        assert_eq!(verified_legacy.sha256, verified.sha256);
+        assert!(verified_legacy
+            .release_page_url
+            .starts_with("https://github.com/Morphling0717/FireflyStage/releases/"));
+        assert!(tmp.join("FireflyStage_0.9.1_x64-setup.exe").is_file());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

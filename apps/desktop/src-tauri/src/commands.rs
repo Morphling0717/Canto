@@ -81,13 +81,13 @@ pub fn toggle_desktop_lyrics_window(
             let mon_h = mon.size().height as f64 / scale;
             let mon_x = mon.position().x as f64 / scale;
             let mon_y = mon.position().y as f64 / scale;
-            let w = (mon_w - 40.0).clamp(440.0, 880.0);
-            let h = (mon_h - 80.0).clamp(140.0, 260.0);
+            let w = (mon_w - 40.0).clamp(440.0, 920.0);
+            let h = (mon_h - 80.0).clamp(140.0, 290.0);
             let x = mon_x + ((mon_w - w) / 2.0).max(20.0);
             let y = mon_y + (mon_h - h - 40.0).max(40.0);
             (w, h, Some((x, y)))
         } else {
-            (880.0, 260.0, None)
+            (920.0, 290.0, None)
         };
 
         let mut builder = tauri::WebviewWindowBuilder::new(
@@ -95,7 +95,7 @@ pub fn toggle_desktop_lyrics_window(
             DESKTOP_LYRICS_LABEL,
             tauri::WebviewUrl::App("desktop-lyrics.html".into()),
         )
-        .title("萤幕 · 桌面悬浮提词窗")
+        .title("歌匣 · Canto 桌面悬浮提词台")
         .inner_size(init_w, init_h)
         .min_inner_size(440.0, 140.0)
         .transparent(true)
@@ -944,4 +944,23 @@ pub fn delete_effect_mod(state: State<'_, AppState>, id: String) -> Result<(), S
         .engine
         .delete_effect_mod(&id)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn clear_album_queue(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .engine
+        .clear_album_queue()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn reset_developer_priority(state: State<'_, AppState>) {
+    state.engine.reset_developer_priority();
+}
+
+#[tauri::command]
+pub fn resync_video_now(state: State<'_, AppState>) {
+    state.engine.resync_video_now();
 }

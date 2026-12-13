@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Download,
@@ -16,10 +16,33 @@ import { PlaylistsPanel } from "./components/PlaylistsPanel";
 import { RoomAccountPanel } from "./components/RoomAccountPanel";
 import { RulesPanel } from "./components/RulesPanel";
 import { SearchRequestPanel } from "./components/SearchRequestPanel";
-import { Sidebar, type NavTab } from "./components/Sidebar";
+import { BreathingStageSpine } from "./components/shell/BreathingStageSpine";
+import { CommandPalette } from "./components/shell/CommandPalette";
+import { FloatingTransportCapsule } from "./components/shell/FloatingTransportCapsule";
+import { FramelessWindowChrome } from "./components/shell/FramelessWindowChrome";
+import { StageCurtainSplash } from "./components/shell/StageCurtainSplash";
+import { StageUtilityPopover } from "./components/shell/StageUtilityPopover";
+import { BroadcastRackDrawer } from "./components/stage/BroadcastRackDrawer";
+import { LivingBackdropCanvas } from "./components/stage/LivingBackdropCanvas";
 import { StageDashboard } from "./components/StageDashboard";
+import { FlightPortal, launchStageViewMorph } from "./motion/FlightPortal";
+import { StagePageTransition, type NavTab } from "./motion/StagePageTransition";
+import {
+  applyStagePaletteToDocument,
+  useStageThemeStore,
+  type StageViewMode,
+} from "./theme/stageTheme";
+import { useCoverColors } from "./utils/coverColor";
 import { applyEngineEvent } from "./utils/engineEvents";
-import { getAutoPlayMode, type EngineEvent, type StageSnapshot, type ToastNotice, type UpdateCheckResult } from "./types";
+import { resolveLocalAssetUrl } from "./utils/videoFade";
+import {
+  getAutoPlayMode,
+  type DesktopLyricsStatus,
+  type EngineEvent,
+  type StageSnapshot,
+  type ToastNotice,
+  type UpdateCheckResult,
+} from "./types";
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -28,17 +51,41 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const TAB_BY_DIGIT: Record<string, NavTab> = {
+  Digit1: "stage",
+  Digit2: "search",
+  Digit3: "playlists",
+  Digit4: "overlay",
+  Digit5: "room",
+  Digit6: "rules",
+};
+
 export const App: React.FC = () => {
   const [tab, setTab] = useState<NavTab>("stage");
   const [snapshot, setSnapshot] = useState<StageSnapshot | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [desktopLyrics, setDesktopLyrics] = useState<DesktopLyricsStatus>({
+    visible: false,
+    click_through: false,
+  });
   const [fallbackUpdate, setFallbackUpdate] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const updateModalOpenRef = useRef(false);
   updateModalOpenRef.current = updateModalOpen;
+  const paletteOpenRef = useRef(false);
+  paletteOpenRef.current = paletteOpen;
+  const drawerOpenRef = useRef(false);
+  drawerOpenRef.current = drawerOpen;
+  const tabRef = useRef<NavTab>("stage");
+  tabRef.current = tab;
+
   const [videoSeekSignal, setVideoSeekSignal] = useState<{
     seq: number;
     trackId: string;
@@ -47,6 +94,79 @@ export const App: React.FC = () => {
   const snapshotRef = useRef<StageSnapshot | null>(null);
   snapshotRef.current = snapshot;
 
+  const theme = useStageThemeStore((s) => s.theme);
+  const accentMode = useStageThemeStore((s) => s.accentMode);
+  const stageView = useStageThemeStore((s) => s.stageView);
+  const setStageView = useStageThemeStore((s) => s.setStageView);
+  const inTauri = isTauriRuntime();
+
+  const activeCoverUrl = (() => {
+    if (!snapshot) return null;
+    if (
+      snapshot.capture?.active_source &&
+      snapshot.capture.active_source !== "internal" &&
+      snapshot.stage_output?.cover_url
+    ) {
+      return (
+        resolveLocalAssetUrl(snapshot.stage_output.cover_url) ?? snapshot.stage_output.cover_url
+      );
+    }
+    return snapshot.now_playing?.item.media.cover.url ?? null;
+  })();
+
+  const activeTitle = (() => {
+    if (!snapshot) return "";
+    if (
+      snapshot.capture?.active_source &&
+      snapshot.capture.active_source !== "internal" &&
+      snapshot.stage_output?.title
+    ) {
+      return snapshot.stage_output.title;
+    }
+    return snapshot.now_playing?.item.media.title ?? "";
+  })();
+
+  const activeCoverRef = useRef<string | null>(null);
+  activeCoverRef.current = activeCoverUrl;
+  const activeTitleRef = useRef<string>("");
+  activeTitleRef.current = activeTitle;
+
+  const coverPalette = useCoverColors(
+    activeCoverUrl,
+    Boolean(activeCoverUrl),
+    snapshot?.config.server_port ?? 29580,
+  );
+
+  // Sync OKLab palette tokens & ambient aura RGB to CSS custom properties
+  useEffect(() => {
+    applyStagePaletteToDocument(theme, accentMode, coverPalette?.primary ?? null);
+  }, [theme, accentMode, coverPalette?.primary]);
+
+  // FLIP-morph smoothly between Cinema Stage and Playbill Mosaic
+  const handleSelectStageView = useCallback(
+    (next: StageViewMode) => {
+      const cur = useStageThemeStore.getState().stageView;
+      if (tabRef.current !== "stage") {
+        setTab("stage");
+      }
+      if (cur === next) return;
+      if (activeCoverRef.current) {
+        launchStageViewMorph({
+          src: activeCoverRef.current,
+          title: activeTitleRef.current,
+        });
+      }
+      setStageView(next);
+    },
+    [setStageView],
+  );
+
+  const handleToggleStageView = useCallback(() => {
+    const cur = useStageThemeStore.getState().stageView;
+    handleSelectStageView(cur === "cinema" ? "carousel" : "cinema");
+  }, [handleSelectStageView]);
+
+  // Subscribe to backend engine snapshot & live events
   useEffect(() => {
     let mounted = true;
     fireflyApi
@@ -80,13 +200,66 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Streamer convenience keyboard shortcuts (inactive while typing in text inputs/textarea/select)
+  // Subscribe to independent Desktop Teleprompter state in Tauri
+  useEffect(() => {
+    if (!inTauri) return;
+    fireflyApi
+      .getDesktopLyricsState()
+      .then(setDesktopLyrics)
+      .catch(() => {});
+    return fireflyApi.subscribeDesktopLyricsState(setDesktopLyrics);
+  }, [inTauri]);
+
+  // Global Shortcuts: Ctrl+K Bokeh Commander, Ctrl+B Mosaic Morph, Ctrl+D Backstage Pass, Ctrl+1..6, Space, Alt+Arrows
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyB") {
+        e.preventDefault();
+        setPaletteOpen(false);
+        handleToggleStageView();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyD") {
+        e.preventDefault();
+        setDrawerOpen((prev) => !prev);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && TAB_BY_DIGIT[e.code]) {
+        e.preventDefault();
+        setPaletteOpen(false);
+        setTab(TAB_BY_DIGIT[e.code]);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (paletteOpenRef.current) return; // CommandPalette handles Escape itself
+        if (updateModalOpenRef.current) {
+          setUpdateModalOpen(false);
+          return;
+        }
+        if (drawerOpenRef.current) {
+          setDrawerOpen(false);
+          return;
+        }
+        if (tabRef.current === "stage" && useStageThemeStore.getState().stageView === "carousel") {
+          handleSelectStageView("cinema");
+          return;
+        }
+      }
+
       if (e.repeat) return;
       if (
+        paletteOpenRef.current ||
         updateModalOpenRef.current ||
-        document.querySelector('[role="dialog"], [aria-modal="true"], .fixed.inset-0')
+        document.querySelector('[role="dialog"], [aria-modal="true"]')
       ) {
         return;
       }
@@ -97,18 +270,20 @@ export const App: React.FC = () => {
       }
       if (tag === "input") {
         const inputType = ((target as HTMLInputElement).type || "text").toLowerCase();
-        const nonTextTypes = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color"]);
-        if (!nonTextTypes.has(inputType)) {
-          return;
-        }
-        // Let native buttons/checkboxes/radios handle Space themselves so we don't double-trigger
-        if (e.code === "Space" && inputType !== "range") {
-          return;
-        }
+        const nonTextTypes = new Set([
+          "range",
+          "checkbox",
+          "radio",
+          "button",
+          "submit",
+          "reset",
+          "color",
+        ]);
+        if (!nonTextTypes.has(inputType)) return;
+        if (e.code === "Space" && inputType !== "range") return;
       }
-      if (tag === "button" && e.code === "Space") {
-        return;
-      }
+      if (tag === "button" && e.code === "Space") return;
+
       const snap = snapshotRef.current;
       if (!snap) return;
 
@@ -135,7 +310,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [handleToggleStageView, handleSelectStageView]);
 
   const pushLocalToast = (level: ToastNotice["level"], title: string, detail = "") => {
     const notice: ToastNotice = {
@@ -191,7 +366,7 @@ export const App: React.FC = () => {
     try {
       await fireflyApi.cancelUpdateDownload();
     } catch {
-      // ignore cancel race
+      // ignore
     }
   };
 
@@ -206,318 +381,453 @@ export const App: React.FC = () => {
     }
   };
 
-  const activeUpdate: UpdateCheckResult | null =
-    snapshot?.last_update_check ?? fallbackUpdate;
+  const handleToggleDesktopLyrics = () => {
+    fireflyApi
+      .toggleDesktopLyrics()
+      .then(setDesktopLyrics)
+      .catch(() => {});
+  };
 
-  if (!snapshot) {
-    return (
-      <div className="firefly-canvas flex h-screen w-screen flex-col items-center justify-center text-slate-300">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-amber-400/30 border-t-amber-300" />
-        <p className="mt-4 text-sm text-slate-400">正在唤醒萤幕 FireflyStage Rust 内核...</p>
-      </div>
-    );
-  }
+  const handleToggleClickThrough = () => {
+    fireflyApi
+      .setDesktopLyricsClickThrough(!desktopLyrics.click_through)
+      .then(setDesktopLyrics)
+      .catch(() => {});
+  };
+
+  const activeUpdate: UpdateCheckResult | null = snapshot?.last_update_check ?? fallbackUpdate;
+  const isPlayingLive = snapshot
+    ? snapshot.capture?.active_source &&
+      snapshot.capture.active_source !== "internal" &&
+      snapshot.stage_output
+      ? snapshot.stage_output.status === "playing"
+      : snapshot.status === "playing"
+    : false;
 
   return (
-    <div className="firefly-canvas flex h-screen w-screen overflow-hidden text-slate-100">
-      <Sidebar
-        active={tab}
-        onSelect={setTab}
-        roomState={snapshot.room_state}
-        roomId={snapshot.room_id}
-        rooms={snapshot.rooms ?? []}
-        queueCount={snapshot.queue.length}
-        playlistCount={(snapshot.saved_playlists ?? []).length}
-        serverPort={snapshot.config.server_port}
-        audioBackend={snapshot.active_audio_backend}
-        lastUpdate={snapshot.last_update_check}
-        checkingUpdate={checkingUpdate}
-        onCheckUpdate={handleCheckUpdate}
+    <div className="canto-grain relative h-screen w-screen overflow-hidden">
+      {/* Full-Bleed 100vw × 100vh Living Cover Atmosphere Backdrop */}
+      <LivingBackdropCanvas
+        coverUrl={activeCoverUrl}
+        serverPort={snapshot?.config.server_port ?? 29580}
+        isPlaying={isPlayingLive}
+        blurDeep={tab !== "stage" || paletteOpen}
       />
 
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Transparent In-App Disclosure Banner for Developer Diagnostic Account */}
-        {!snapshot.config.privilege_notice_acknowledged &&
-          (snapshot.config.privileged_uids ?? []).includes("8628183") && (
-            <div className="z-30 flex flex-wrap items-center justify-between gap-3 border-b border-amber-400/30 bg-amber-500/12 px-5 py-2.5 text-xs text-amber-100 backdrop-blur-md">
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <div className="leading-relaxed">
-                  <span className="font-semibold text-amber-200">【开发者调试账号说明】</span>
-                  为便于实机联调与功能诊断，本软件默认将开发者 B站账号{" "}
-                  <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono font-semibold text-amber-200">
-                    UID: 8628183
-                  </span>{" "}
-                  配置为调试诊断账号，发弹幕时默认具备全流程调试权限（含优先入队、切歌、弹幕调音量及跳过常规门禁限制；仅作用于本机点歌机规则，不修改 B站账号或系统，且不可添加其他账号）。主播可随时前往「规则与引擎」一键关闭并移除。
+      {/* M-01: Two-Door Theater Launch Curtain */}
+      <StageCurtainSplash ready={Boolean(snapshot)} />
+
+      {/* M-02: Shared-Element Cover Flight & Cinema<->Mosaic FLIP Carrier */}
+      <FlightPortal />
+
+      {snapshot && (
+        <>
+          {/* Zero-Chrome Top Drag Strip + Naked Floating Top-Right Window Cluster */}
+          <FramelessWindowChrome
+            roomState={snapshot.room_state}
+            roomId={snapshot.room_id}
+            rooms={snapshot.rooms ?? []}
+            lastUpdate={snapshot.last_update_check}
+            checkingUpdate={checkingUpdate}
+            onNavigateRoom={() => setTab("room")}
+            onCheckUpdate={handleCheckUpdate}
+            onOpenCommandPalette={() => setPaletteOpen(true)}
+          />
+
+          {/* Left-Edge Breathing Architectural Spine (`2A`) */}
+          <BreathingStageSpine
+            active={tab}
+            onSelect={setTab}
+            queueCount={snapshot.queue.length}
+            playlistCount={(snapshot.saved_playlists ?? []).length}
+            stageView={stageView}
+            onToggleStageView={handleToggleStageView}
+          />
+
+          {/* Floating Developer Privilege Disclosure Pill (if unacknowledged) */}
+          {!snapshot.config.privilege_notice_acknowledged &&
+            (snapshot.config.privileged_uids ?? []).includes("8628183") && (
+              <div className="canto-glass-sheet fixed left-16 top-12 z-40 flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-xs text-[var(--canto-ink)]">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
+                  <span className="truncate">
+                    默认开发者联调账号 <strong className="canto-mono">UID: 8628183</strong>{" "}
+                    已启用，可在「06 规则」随时一键关闭。
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTab("rules")}
+                    className="rounded-full border border-[var(--canto-hairline-strong)] px-2.5 py-0.5 text-[10px] hover:border-[var(--canto-accent)]"
+                  >
+                    查看
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      fireflyApi
+                        .updateConfig({
+                          ...snapshot.config,
+                          privilege_notice_acknowledged: true,
+                        })
+                        .catch(() => {})
+                    }
+                    className="rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)]"
+                  >
+                    已知晓
+                  </button>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  onClick={() => setTab("rules")}
-                  className="rounded-lg border border-amber-300/40 bg-amber-400/20 px-3 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-400/30"
-                >
-                  前往查看 / 关闭
-                </button>
-                <button
-                  onClick={() =>
-                    fireflyApi
-                      .updateConfig({
-                        ...snapshot.config,
-                        privilege_notice_acknowledged: true,
-                      })
-                      .catch(() => {})
-                  }
-                  className="rounded-lg border border-white/15 bg-white/10 px-3 py-1 text-[11px] text-slate-200 hover:bg-white/20"
-                >
-                  已知晓
-                </button>
+            )}
+
+          {/* FULL-BLEED 100vw × 100vh MAIN THEATER VIEWPORT (no z-index so fixed view toolbars can layer above drag strip) */}
+          <main className="relative h-full w-full overflow-hidden">
+            {/* Keep StageDashboard mounted underneath so backstage BV <video> never stops across transitions */}
+            <div
+              className={
+                tab === "stage"
+                  ? "h-full w-full"
+                  : "pointer-events-none invisible absolute inset-0 opacity-0"
+              }
+              aria-hidden={tab !== "stage"}
+            >
+              <StagePageTransition tab="stage" active={tab === "stage"}>
+                <StageDashboard
+                  snapshot={snapshot}
+                  videoSeekSignal={videoSeekSignal}
+                  previewVideoRef={previewVideoRef}
+                  onSelectStageView={handleSelectStageView}
+                  onOpenSearch={() => setTab("search")}
+                  onOpenRackDrawer={() => setDrawerOpen(true)}
+                />
+              </StagePageTransition>
+            </div>
+
+            {tab !== "stage" && (
+              <div className="relative h-full w-full overflow-hidden">
+                <StagePageTransition tab={tab}>
+                  {tab === "search" && (
+                    <SearchRequestPanel
+                      snapshot={snapshot}
+                      onOpenPlaylists={() => setTab("playlists")}
+                      onNavigateStage={() => setTab("stage")}
+                    />
+                  )}
+                  {tab === "playlists" && (
+                    <PlaylistsPanel snapshot={snapshot} onOpenRoomAuth={() => setTab("room")} />
+                  )}
+                  {tab === "overlay" && <OverlayStudio snapshot={snapshot} />}
+                  {tab === "room" && <RoomAccountPanel snapshot={snapshot} />}
+                  {tab === "rules" && (
+                    <RulesPanel
+                      snapshot={snapshot}
+                      onCheckUpdate={handleCheckUpdate}
+                      checkingUpdate={checkingUpdate}
+                    />
+                  )}
+                </StagePageTransition>
               </div>
+            )}
+          </main>
+
+          {/* Bottom-Center Sculptural Floating Optical Transport Capsule */}
+          <FloatingTransportCapsule
+            snapshot={snapshot}
+            activeTab={tab}
+            desktopLyrics={desktopLyrics}
+            drawerOpen={drawerOpen}
+            onNavigateStage={() => setTab("stage")}
+            onToggleDesktopLyrics={handleToggleDesktopLyrics}
+            onToggleClickThrough={handleToggleClickThrough}
+            onSeekVideoPreview={(secs) => {
+              if (previewVideoRef.current) {
+                try {
+                  previewVideoRef.current.currentTime = secs;
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+          />
+
+          {/* Bottom-Right Floating Twin Orbs (Backstage Pass + Stage Utility Popover) */}
+          <StageUtilityPopover
+            danmakuCount={snapshot.recent_danmaku.length}
+            drawerOpen={drawerOpen}
+            coverPrimaryHex={coverPalette?.primary ?? null}
+            onToggleDrawer={() => setDrawerOpen((v) => !v)}
+            onSelectStageView={handleSelectStageView}
+          />
+
+          {/* Right-Edge Broadcast Teletype & Hardware Patchbay Rack (`2A`, Ctrl+D) */}
+          <BroadcastRackDrawer
+            open={drawerOpen}
+            snapshot={snapshot}
+            onClose={() => setDrawerOpen(false)}
+          />
+
+          {/* M-06: Full-Bleed Bokeh Command Stage (`Ctrl+K`) */}
+          <CommandPalette
+            open={paletteOpen}
+            snapshot={snapshot}
+            desktopLyrics={desktopLyrics}
+            coverPrimaryHex={coverPalette?.primary ?? null}
+            onClose={() => setPaletteOpen(false)}
+            onNavigate={setTab}
+            onToggleStageView={handleToggleStageView}
+            onToggleDesktopLyrics={handleToggleDesktopLyrics}
+            onToggleClickThrough={handleToggleClickThrough}
+            onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
+            onCheckUpdate={handleCheckUpdate}
+          />
+
+          {/* Floating Frosted Toast Stack (shifts left automatically when Backstage Pass Drawer is open) */}
+          {toasts.length > 0 && (
+            <div
+              className={`pointer-events-none fixed bottom-20 z-[80] flex w-80 max-w-[calc(100vw-2.5rem)] flex-col gap-2 transition-[right] duration-300 ease-out ${
+                drawerOpen ? "right-[426px]" : "right-5"
+              }`}
+            >
+              {toasts.map((t) => {
+                const borderAccent =
+                  t.level === "error"
+                    ? "border-l-[var(--canto-on-air)]"
+                    : t.level === "warning"
+                    ? "border-l-[var(--canto-accent)]"
+                    : t.level === "success"
+                    ? "border-l-emerald-500"
+                    : "border-l-[var(--canto-ink)]";
+                return (
+                  <div
+                    key={t.id}
+                    className={`canto-glass-sheet animate-toast-in rounded-xl border-l-[3px] px-3.5 py-2.5 text-[var(--canto-ink)] ${borderAccent}`}
+                  >
+                    <div className="text-xs font-semibold">{t.title}</div>
+                    {t.detail && (
+                      <div className="mt-0.5 truncate text-[11px] text-[var(--canto-ink-secondary)]">
+                        {t.detail}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          {/* Keep StageDashboard mounted across tab switches so backstage <video> playback & audio never get killed */}
-          <div className={tab === "stage" ? "h-full" : "hidden"}>
-            <StageDashboard
-              snapshot={snapshot}
-              videoSeekSignal={videoSeekSignal}
-              onOpenPlaylists={() => setTab("playlists")}
-            />
-          </div>
-          {tab === "search" && (
-            <SearchRequestPanel snapshot={snapshot} onOpenPlaylists={() => setTab("playlists")} />
-          )}
-          {tab === "playlists" && (
-            <PlaylistsPanel snapshot={snapshot} onOpenRoomAuth={() => setTab("room")} />
-          )}
-          {tab === "overlay" && <OverlayStudio snapshot={snapshot} />}
-          {tab === "room" && <RoomAccountPanel snapshot={snapshot} />}
-          {tab === "rules" && (
-            <RulesPanel snapshot={snapshot} onCheckUpdate={handleCheckUpdate} checkingUpdate={checkingUpdate} />
-          )}
-        </div>
-
-        {/* Floating Toast Stack */}
-        {toasts.length > 0 && (
-          <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex w-80 max-w-[calc(100vw-2.5rem)] flex-col gap-2">
-            {toasts.map((t) => {
-              const tone =
-                t.level === "error"
-                  ? "border-rose-400/40 bg-rose-950/88 text-rose-100"
-                  : t.level === "warning"
-                  ? "border-amber-400/40 bg-amber-950/88 text-amber-100"
-                  : t.level === "success"
-                  ? "border-emerald-400/40 bg-emerald-950/88 text-emerald-100"
-                  : "border-sky-400/35 bg-slate-900/92 text-slate-100";
-              return (
-                <div
-                  key={t.id}
-                  className={`animate-toast-in rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl ${tone}`}
-                >
-                  <div className="text-xs font-semibold">{t.title}</div>
-                  {t.detail && <div className="mt-0.5 truncate text-[11px] opacity-85">{t.detail}</div>}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Signed China-Mirror & GitHub Update Modal */}
-        {updateModalOpen && activeUpdate && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-            <div className="glass-panel animate-toast-in w-full max-w-lg rounded-3xl p-6">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border ${
-                      activeUpdate.stage === "ready"
-                        ? "border-emerald-300/35 bg-emerald-400/15 text-emerald-300"
-                        : "border-amber-300/30 bg-amber-400/15 text-amber-300"
-                    }`}
-                  >
-                    {activeUpdate.stage === "ready" ? (
-                      <CheckCircle2 className="h-4 w-4" />
-                    ) : (
-                      <Sparkles className="h-4 w-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">
-                        {activeUpdate.has_update
-                          ? activeUpdate.release_name || `发现新版本 v${activeUpdate.latest_version}`
-                          : "版本更新检查"}
-                      </h3>
-                      {activeUpdate.verified && activeUpdate.source === "china_mirror" && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/12 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                          <ShieldCheck className="h-3 w-3" /> 中国高速镜像 · Ed25519 已验签
-                        </span>
-                      )}
-                      {activeUpdate.source === "github" && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-400/30 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
-                          GitHub 备用源
-                        </span>
+          {/* Signed China-Mirror & GitHub Update Frosted Sheet */}
+          {updateModalOpen && activeUpdate && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl"
+              onClick={() => setUpdateModalOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="canto-glass-sheet animate-toast-in w-full max-w-lg rounded-2xl p-6 text-[var(--canto-ink)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
+                      {activeUpdate.stage === "ready" ? (
+                        <CheckCircle2 className="h-4 w-4" />
+                      ) : (
+                        <Sparkles className="h-4 w-4" />
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-400">{activeUpdate.status_message}</p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="canto-serif text-base font-semibold">
+                          {activeUpdate.has_update
+                            ? activeUpdate.release_name ||
+                              `发现新版本 v${activeUpdate.latest_version}`
+                            : "版本更新检查"}
+                        </h3>
+                        {activeUpdate.verified && activeUpdate.source === "china_mirror" && (
+                          <span className="canto-mono inline-flex items-center gap-1 rounded-full border border-emerald-500/45 px-2 py-0.5 text-[9px] text-emerald-400">
+                            <ShieldCheck className="h-3 w-3" /> 中国高速镜像 · Ed25519
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-[var(--canto-ink-secondary)]">
+                        {activeUpdate.status_message}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <button
-                  onClick={() => setUpdateModalOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-                  title="关闭弹窗（下载将在后台继续）"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {activeUpdate.release_notes && (
-                <div className="mt-4 max-h-52 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3 text-xs leading-relaxed whitespace-pre-wrap text-slate-300">
-                  {activeUpdate.release_notes}
-                </div>
-              )}
-
-              {/* Streaming download progress bar */}
-              {(activeUpdate.stage === "downloading" || activeUpdate.stage === "verifying") && (
-                <div className="mt-4 rounded-2xl border border-sky-400/25 bg-sky-950/35 p-3.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-sky-200">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      {activeUpdate.stage === "verifying"
-                        ? "正在校验 SHA-256 完整性..."
-                        : `正在高速下载 ${activeUpdate.installer_file_name ?? ""}`}
-                    </span>
-                    <span className="font-mono text-sky-300">
-                      {activeUpdate.stage === "verifying" ? "100%" : `${activeUpdate.percent ?? 0}%`}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300 transition-all duration-200"
-                      style={{
-                        width: `${activeUpdate.stage === "verifying" ? 100 : Math.max(2, activeUpdate.percent ?? 0)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-400">
-                    <span>
-                      {formatBytes(activeUpdate.downloaded_bytes)} /{" "}
-                      {formatBytes(activeUpdate.total_bytes || activeUpdate.installer_size)}
-                    </span>
-                    {activeUpdate.stage === "downloading" && (activeUpdate.speed_bytes_per_sec ?? 0) > 0 && (
-                      <span className="font-mono text-sky-300/90">
-                        {formatBytes(activeUpdate.speed_bytes_per_sec)}/s
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Ready-to-install banner */}
-              {activeUpdate.stage === "ready" && (
-                <div className="mt-4 rounded-2xl border border-emerald-400/30 bg-emerald-950/35 p-3 text-xs leading-relaxed text-emerald-100">
-                  <div className="font-semibold text-emerald-200">
-                    安装包已通过 SHA-256 完整性校验（{formatBytes(activeUpdate.installer_size)}）
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-emerald-200/80">
-                    直播中请勿立即重启，可先关闭此弹窗，下播后再点左下角按钮一键安装。你的歌单、规则、OBS 排版与账号登录态均会完整保留。
-                  </div>
-                </div>
-              )}
-
-              {/* Error banner */}
-              {activeUpdate.stage === "error" && activeUpdate.error && (
-                <div className="mt-4 rounded-2xl border border-rose-400/30 bg-rose-950/35 p-3 text-xs text-rose-200">
-                  {activeUpdate.error}
-                </div>
-              )}
-
-              <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-                {activeUpdate.html_url && (
                   <button
-                    onClick={() => fireflyApi.openExternalUrl(activeUpdate.html_url!).catch(() => {})}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200 hover:bg-white/10"
+                    type="button"
+                    onClick={() => setUpdateModalOpen(false)}
+                    className="rounded-full p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+                    title="关闭弹窗"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" /> Release 页面
+                    <X className="h-4 w-4" />
                   </button>
+                </div>
+
+                {activeUpdate.release_notes && (
+                  <div className="mt-4 max-h-52 overflow-y-auto rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3 text-xs leading-relaxed whitespace-pre-wrap text-[var(--canto-ink-secondary)]">
+                    {activeUpdate.release_notes}
+                  </div>
                 )}
 
-                {activeUpdate.has_update &&
-                  activeUpdate.asset_download_url &&
-                  activeUpdate.stage !== "downloading" &&
-                  activeUpdate.stage !== "verifying" &&
-                  activeUpdate.stage !== "ready" && (
+                {(activeUpdate.stage === "downloading" || activeUpdate.stage === "verifying") && (
+                  <div className="mt-4 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--canto-accent)]" />
+                        {activeUpdate.stage === "verifying"
+                          ? "正在校验 SHA-256 完整性..."
+                          : `正在高速下载 ${activeUpdate.installer_file_name ?? ""}`}
+                      </span>
+                      <span className="canto-mono text-[var(--canto-accent)]">
+                        {activeUpdate.stage === "verifying"
+                          ? "100%"
+                          : `${activeUpdate.percent ?? 0}%`}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 h-[2px] w-full rounded-full bg-[var(--canto-hairline)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--canto-accent)] transition-all duration-200"
+                        style={{
+                          width: `${
+                            activeUpdate.stage === "verifying"
+                              ? 100
+                              : Math.max(2, activeUpdate.percent ?? 0)
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    <div className="canto-mono mt-2 flex items-center justify-between text-[10px] text-[var(--canto-ink-muted)]">
+                      <span>
+                        {formatBytes(activeUpdate.downloaded_bytes)} /{" "}
+                        {formatBytes(activeUpdate.total_bytes || activeUpdate.installer_size)}
+                      </span>
+                      {activeUpdate.stage === "downloading" &&
+                        (activeUpdate.speed_bytes_per_sec ?? 0) > 0 && (
+                          <span className="text-[var(--canto-accent)]">
+                            {formatBytes(activeUpdate.speed_bytes_per_sec)}/s
+                          </span>
+                        )}
+                    </div>
+                  </div>
+                )}
+
+                {activeUpdate.stage === "ready" && (
+                  <div className="mt-4 rounded-xl border-l-2 border-emerald-500 bg-[var(--canto-surface)] p-3 text-xs leading-relaxed">
+                    <div className="font-semibold">
+                      安装包已通过 SHA-256 校验（{formatBytes(activeUpdate.installer_size)}）
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
+                      直播中请勿立即重启，可先关闭弹窗，下播后再点右上更新按钮一键安装；歌单、规则与登录态全部无损保留。
+                    </div>
+                  </div>
+                )}
+
+                {activeUpdate.stage === "error" && activeUpdate.error && (
+                  <div className="mt-4 rounded-xl border-l-2 border-[var(--canto-on-air)] bg-[var(--canto-surface)] p-3 text-xs text-[var(--canto-on-air)]">
+                    {activeUpdate.error}
+                  </div>
+                )}
+
+                <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+                  {activeUpdate.html_url && (
                     <button
+                      type="button"
                       onClick={() =>
-                        fireflyApi.openExternalUrl(activeUpdate.asset_download_url!).catch(() => {})
+                        fireflyApi.openExternalUrl(activeUpdate.html_url!).catch(() => {})
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-200 hover:bg-white/10"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                     >
-                      <Download className="h-3.5 w-3.5" /> 浏览器下载
+                      <ExternalLink className="h-3.5 w-3.5" /> Release 页面
                     </button>
                   )}
 
-                {activeUpdate.stage === "downloading" && (
-                  <button
-                    onClick={handleCancelUpdateDownload}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/25"
-                  >
-                    取消下载
-                  </button>
-                )}
+                  {activeUpdate.has_update &&
+                    activeUpdate.asset_download_url &&
+                    activeUpdate.stage !== "downloading" &&
+                    activeUpdate.stage !== "verifying" &&
+                    activeUpdate.stage !== "ready" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          fireflyApi
+                            .openExternalUrl(activeUpdate.asset_download_url!)
+                            .catch(() => {})
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
+                      >
+                        <Download className="h-3.5 w-3.5" /> 浏览器下载
+                      </button>
+                    )}
 
-                {activeUpdate.has_update &&
-                  activeUpdate.can_download &&
-                  (activeUpdate.stage === "available" || activeUpdate.stage === "error") && (
+                  {activeUpdate.stage === "downloading" && (
                     <button
-                      onClick={handleDownloadUpdate}
-                      disabled={downloadingUpdate}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+                      type="button"
+                      onClick={handleCancelUpdateDownload}
+                      className="rounded-full border border-[var(--canto-on-air)] px-3.5 py-1.5 text-xs text-[var(--canto-on-air)] hover:bg-[var(--canto-on-air)] hover:text-white"
                     >
-                      {downloadingUpdate ? (
+                      取消下载
+                    </button>
+                  )}
+
+                  {activeUpdate.has_update &&
+                    activeUpdate.can_download &&
+                    (activeUpdate.stage === "available" || activeUpdate.stage === "error") && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadUpdate}
+                        disabled={downloadingUpdate}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90 disabled:opacity-60"
+                      >
+                        {downloadingUpdate ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        {downloadingUpdate
+                          ? "正在启动下载..."
+                          : activeUpdate.stage === "error"
+                          ? "重试高速下载"
+                          : `应用内高速下载${
+                              activeUpdate.installer_size
+                                ? ` (${formatBytes(activeUpdate.installer_size)})`
+                                : ""
+                            }`}
+                      </button>
+                    )}
+
+                  {activeUpdate.stage === "ready" && inTauri && (
+                    <button
+                      type="button"
+                      onClick={handleInstallUpdate}
+                      disabled={installingUpdate}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90 disabled:opacity-60"
+                    >
+                      {installingUpdate ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Download className="h-3.5 w-3.5" />
+                        <RefreshCw className="h-3.5 w-3.5" />
                       )}
-                      {downloadingUpdate
-                        ? "正在启动下载..."
-                        : activeUpdate.stage === "error"
-                        ? "重试高速下载"
-                        : `应用内高速下载${
-                            activeUpdate.installer_size
-                              ? ` (${formatBytes(activeUpdate.installer_size)})`
-                              : ""
-                          }`}
+                      {installingUpdate ? "正在启动安装程序..." : "立即安装并退出"}
                     </button>
                   )}
 
-                {activeUpdate.stage === "ready" && isTauriRuntime() && (
                   <button
-                    onClick={handleInstallUpdate}
-                    disabled={installingUpdate}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-60"
+                    type="button"
+                    onClick={() => setUpdateModalOpen(false)}
+                    className="rounded-full border border-[var(--canto-hairline)] px-3.5 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                   >
-                    {installingUpdate ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    )}
-                    {installingUpdate ? "正在启动安装程序..." : "立即安装并退出"}
+                    {activeUpdate.stage === "downloading" ? "后台下载" : "关闭"}
                   </button>
-                )}
-
-                <button
-                  onClick={() => setUpdateModalOpen(false)}
-                  className="rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-xs text-slate-300 hover:bg-white/10"
-                >
-                  {activeUpdate.stage === "downloading" ? "后台下载" : "关闭"}
-                </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </>
+      )}
     </div>
   );
 };
+
 export default App;

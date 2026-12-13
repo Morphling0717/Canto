@@ -139,21 +139,24 @@ fn notify_existing_instance() {
     // 2. Direct Win32 fallback (also handles hidden tray windows if HTTP server isn't reachable).
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    let title: Vec<u16> = OsStr::new("萤幕 FireflyStage")
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    unsafe {
-        let hwnd = win32::FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            const SW_SHOW: i32 = 5;
-            const SW_RESTORE: i32 = 9;
-            win32::ShowWindow(hwnd, SW_SHOW);
-            // Only restore minimized windows — calling SW_RESTORE on a maximized window un-maximizes it!
-            if win32::IsIconic(hwnd) != 0 {
-                win32::ShowWindow(hwnd, SW_RESTORE);
+    for candidate_title in ["歌匣 · Canto", "萤幕 FireflyStage"] {
+        let title: Vec<u16> = OsStr::new(candidate_title)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let hwnd = win32::FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                const SW_SHOW: i32 = 5;
+                const SW_RESTORE: i32 = 9;
+                win32::ShowWindow(hwnd, SW_SHOW);
+                // Only restore minimized windows — calling SW_RESTORE on a maximized window un-maximizes it!
+                if win32::IsIconic(hwnd) != 0 {
+                    win32::ShowWindow(hwnd, SW_RESTORE);
+                }
+                win32::SetForegroundWindow(hwnd);
+                break;
             }
-            win32::SetForegroundWindow(hwnd);
         }
     }
 }

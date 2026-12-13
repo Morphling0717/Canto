@@ -4,8 +4,8 @@ use crate::lyric::{
     validate_roma_words, LyricLine, LyricWord, Lyrics,
 };
 use crate::{
-    MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture, Playlist,
-    ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
+    AlbumDetail, AlbumSummary, MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture,
+    Playlist, ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
 };
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -79,6 +79,14 @@ fn kugou_html_special_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r#""(?:specialid|special_id)"\s*:\s*"?(\d+)"?"#)
             .expect("valid kugou html specialid regex")
+    })
+}
+
+fn kugou_album_url_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"kugou\.com/(?:yy/album/single/|[^\s]*?[?&]albumid=)(\d+)")
+            .expect("valid kugou album url regex")
     })
 }
 
@@ -1179,6 +1187,171 @@ impl MediaProvider for KugouProvider {
 
         Ok(Playlist {
             title,
+            medias,
+            meta: meta.clone(),
+        })
+    }
+
+    async fn search_albums(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+    ) -> Result<Vec<AlbumSummary>> {
+        let json: serde_json::Value = self
+            .client
+            .get("http://mobilecdn.kugou.com/api/v3/search/album")
+            .query(&[
+                ("keyword", keyword),
+                ("page", &page.max(1).to_string()),
+                ("pagesize", &size.clamp(1, 20).to_string()),
+            ])
+            .send()
+            .await?
+            .json()
+            .await?;
+
+        let mut out = Vec::new();
+        if let Some(items) = json["data"]["info"].as_array() {
+            for al in items {
+                let id_str = al["albumid"]
+                    .as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| al["albumid"].as_str().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                if id_str.is_empty() || id_str == "0" {
+                    continue;
+                }
+                let cover = al["imgurl"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .replace("{size}", "240");
+                out.push(AlbumSummary {
+                    title: al["albumname"].as_str().unwrap_or_default().to_string(),
+                    artist: al["singername"].as_str().unwrap_or_default().to_string(),
+                    cover: Picture::from_url(cover),
+                    track_count: al["songcount"].as_u64().unwrap_or(0) as usize,
+                    meta: MediaMeta::new(self.name(), id_str),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn match_album(&self, input: &str) -> Option<MediaMeta> {
+        if let Some(cap) = kugou_album_url_regex().captures(input.trim()) {
+            return Some(MediaMeta::new(self.name(), cap.get(1)?.as_str()));
+        }
+        None
+    }
+
+    async fn get_album(&self, meta: &MediaMeta) -> Result<AlbumDetail> {
+        let album_id = meta.identifier.trim();
+        if album_id.is_empty() {
+            return Err(MiaosicError::InvalidIdentifier(meta.identifier.clone()));
+        }
+        let mut title = format!("酷狗专辑 {album_id}");
+        let mut artist = String::new();
+        let mut cover = Picture::default();
+
+        if let Ok(resp) = self
+            .client
+            .get("http://mobilecdn.kugou.com/api/v3/album/info")
+            .query(&[("albumid", album_id)])
+            .send()
+            .await
+        {
+            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                if let Some(t) = json["data"]["albumname"].as_str().filter(|s| !s.is_empty()) {
+                    title = t.to_string();
+                }
+                if let Some(a) = json["data"]["singername"].as_str().filter(|s| !s.is_empty()) {
+                    artist = a.to_string();
+                }
+                if let Some(img) = json["data"]["imgurl"].as_str().filter(|s| !s.is_empty()) {
+                    cover = Picture::from_url(img.replace("{size}", "240"));
+                }
+            }
+        }
+
+        let mut medias = Vec::new();
+        for page in 1..=10usize {
+            let page_str = page.to_string();
+            let json: serde_json::Value = self
+                .client
+                .get("http://mobilecdn.kugou.com/api/v3/album/song")
+                .query(&[
+                    ("albumid", album_id),
+                    ("page", page_str.as_str()),
+                    ("pagesize", "100"),
+                    ("plat", "0"),
+                    ("version", "9108"),
+                ])
+                .send()
+                .await?
+                .json()
+                .await?;
+
+            let total = json["data"]["total"].as_u64().unwrap_or(0) as usize;
+            let Some(list) = json["data"]["info"].as_array() else {
+                break;
+            };
+            if list.is_empty() {
+                break;
+            }
+            for s in list {
+                let hash = s["hash"].as_str().unwrap_or_default();
+                if hash.is_empty() {
+                    continue;
+                }
+                let filename = s["filename"].as_str().unwrap_or_default();
+                let (item_artist, song_title) = if let Some((a, t)) = filename.split_once(" - ") {
+                    (a.trim().to_string(), t.trim().to_string())
+                } else {
+                    (artist.clone(), filename.trim().to_string())
+                };
+                let artists: Vec<String> = item_artist
+                    .split('、')
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(|p| p.to_string())
+                    .collect();
+                let item_cover = s["trans_param"]["union_cover"]
+                    .as_str()
+                    .filter(|u| !u.is_empty())
+                    .map(|u| Picture::from_url(u.replace("{size}", "240")))
+                    .unwrap_or_else(|| cover.clone());
+                medias.push(MediaInfo {
+                    title: if song_title.is_empty() {
+                        s["remark"].as_str().unwrap_or_default().to_string()
+                    } else {
+                        song_title
+                    },
+                    artist: item_artist,
+                    artists,
+                    album: title.clone(),
+                    cover: item_cover,
+                    duration_secs: s["duration"].as_u64(),
+                    media_kind: MediaKind::Audio,
+                    meta: MediaMeta::new(self.name(), hash.to_lowercase()),
+                });
+            }
+            if (total > 0 && medias.len() >= total) || list.len() < 100 {
+                break;
+            }
+        }
+
+        if medias.is_empty() {
+            return Err(MiaosicError::ExternalApi {
+                provider: self.name().into(),
+                message: format!("未获取到酷狗专辑({album_id})曲目"),
+            });
+        }
+
+        Ok(AlbumDetail {
+            title,
+            artist,
+            cover,
             medias,
             meta: meta.clone(),
         })

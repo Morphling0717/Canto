@@ -31,9 +31,9 @@ use firefly_miaosic::{
     Picture, ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
 };
 use model::{
-    BlacklistEntry, BlacklistKind, CaptureOverview, FireflyBackupBundle, NowPlaying, PlaybackMode,
-    PlayerStatus, QueueItem, RequestPriority, SavedPlaylist, StageSnapshot, StageSourceKind,
-    ToastNotice,
+    BlacklistEntry, BlacklistKind, CaptureOverview, FireflyBackupBundle, NowPlaying,
+    PausedAlbumTrack, PlaybackMode, PlayerStatus, QueueItem, RequestPriority, SavedPlaylist,
+    StageSnapshot, StageSourceKind, ToastNotice,
 };
 use mpv::MpvProbeResult;
 use parking_lot::{Mutex, RwLock};
@@ -132,7 +132,17 @@ struct EngineState {
     last_seek_at: Option<std::time::Instant>,
     /// Monotonic instant when OBS Overlay last reported BV video progress (leader election over Desktop preview).
     last_obs_video_progress_at: Option<std::time::Instant>,
+    /// Monotonic instant when Desktop Backstage Monitor last reported BV video progress.
+    last_desktop_video_progress_at: Option<std::time::Instant>,
     queue: Vec<QueueItem>,
+    /// Dedicated background album pool (plays when no viewer requests are active; never blocks queue_max).
+    album_queue: Vec<QueueItem>,
+    /// Suspended album track snapshot waiting to resume once live viewer song requests finish.
+    paused_album_track: Option<PausedAlbumTrack>,
+    /// Runtime developer song-request priority override set via danmaku command (`None` = Developer default).
+    developer_priority_override: Option<RequestPriority>,
+    /// Optional simulated SC price when developer sets priority override to `RequestPriority::Gift`.
+    developer_sc_price_override: Option<u64>,
     saved_playlists: Vec<SavedPlaylist>,
     idle_cursor: usize,
     last_idle_index: Option<usize>,
@@ -452,7 +462,12 @@ impl FireflyEngine {
                 position_sample_instant: None,
                 last_seek_at: None,
                 last_obs_video_progress_at: None,
+                last_desktop_video_progress_at: None,
                 queue,
+                album_queue: Vec::new(),
+                paused_album_track: None,
+                developer_priority_override: None,
+                developer_sc_price_override: None,
                 saved_playlists,
                 idle_cursor: 0,
                 last_idle_index: None,
@@ -525,7 +540,7 @@ impl FireflyEngine {
                 if res.has_update {
                     eng.emit_toast(
                         "info",
-                        "发现 FireflyStage 新版本",
+                        "发现 歌匣 · Canto 新版本",
                         res.status_message.clone(),
                     );
                 }
@@ -1557,6 +1572,9 @@ impl FireflyEngine {
                 status: st.status,
                 now_playing,
                 queue: st.queue.clone(),
+                album_queue: st.album_queue.clone(),
+                paused_album_track: st.paused_album_track.clone(),
+                developer_priority_override: st.developer_priority_override,
                 idle_playlist: active_items,
                 saved_playlists: st.saved_playlists.clone(),
                 active_playlist_id: st.config.active_playlist_id.clone(),
@@ -1789,12 +1807,77 @@ impl FireflyEngine {
         }
     }
 
-    /// Process a live danmaku message through Yinliang, Qiege & Diange plugins.
+    /// Process a live danmaku message through Developer Priority, Yinliang, Qiege, Cancel, Album & Diange plugins.
     pub async fn handle_danmaku(self: &Arc<Self>, dm: DanmakuMessage) {
         let is_privileged = self.state.read().config.is_privileged_uid(&dm.user.uid);
         let mut effective_user = dm.user.clone();
         if is_privileged {
             effective_user.is_admin = true;
+        }
+
+        // -1. Developer dynamic request priority adjustment (`优先度 舰长` / `优先度 无粉丝` / `优先度 开发者`)
+        // Strictly gated on `is_privileged_uid`; completely ignored for all other users!
+        if is_privileged {
+            if let Some(dev_cmd) = diange::parse_developer_priority_command(&dm.text) {
+                match dev_cmd {
+                    diange::DeveloperPriorityCommand::Query => {
+                        let (cur, sc_opt) = {
+                            let st = self.state.read();
+                            (
+                                st.developer_priority_override
+                                    .unwrap_or(RequestPriority::Developer),
+                                st.developer_sc_price_override,
+                            )
+                        };
+                        let extra = sc_opt
+                            .filter(|_| cur == RequestPriority::Gift)
+                            .map(|p| format!("（SC ¥{p}）"))
+                            .unwrap_or_default();
+                        self.emit_toast(
+                            "info",
+                            "当前开发者优先度",
+                            format!("当前点歌优先度：{}{extra}", cur.label()),
+                        );
+                    }
+                    diange::DeveloperPriorityCommand::Set {
+                        priority,
+                        sc_price_cny,
+                    } => {
+                        let sc_effective = if priority == RequestPriority::Gift {
+                            let default_sc = self.state.read().config.diange.sc_min_price_cny.max(30);
+                            Some(sc_price_cny.unwrap_or(default_sc))
+                        } else {
+                            None
+                        };
+                        {
+                            let mut st = self.state.write();
+                            st.developer_priority_override =
+                                if priority == RequestPriority::Developer {
+                                    None
+                                } else {
+                                    Some(priority)
+                                };
+                            st.developer_sc_price_override = sc_effective;
+                        }
+                        tracing::info!(
+                            uid = %dm.user.uid,
+                            priority = ?priority,
+                            sc_price = ?sc_effective,
+                            "Privileged UID adjusted own request priority"
+                        );
+                        self.publish_full_snapshot();
+                        let extra = sc_effective
+                            .map(|p| format!("（模拟 SC ¥{p}）"))
+                            .unwrap_or_default();
+                        self.emit_toast(
+                            "success",
+                            "开发者优先度已调节",
+                            format!("你的点歌优先度已切换为：{}{extra}", priority.label()),
+                        );
+                    }
+                }
+                return;
+            }
         }
 
         // 0. Check danmaku volume control (`音量调大` / `音量调小` / `音量 60`)
@@ -1907,6 +1990,19 @@ impl FireflyEngine {
                     format!("{} 在待播队列中没有匹配的待播曲目", dm.user.name),
                 );
             }
+            return;
+        }
+
+        // 1.75 Check Captain+ / Admin / SC>=¥100 album request (`点专辑 <专辑名/链接>`)
+        // Stored in dedicated background `album_queue` (plays when no viewer requests are active,
+        // automatically pauses & saves breakpoint when a song request arrives, and resumes when requests finish!).
+        let album_parsed = {
+            let st = self.state.read();
+            diange::parse_album_command(&st.config.diange, &dm.text)
+        };
+        if let Some(album_cmd) = album_parsed {
+            self.handle_album_danmaku(dm, effective_user, is_privileged, album_cmd)
+                .await;
             return;
         }
 
@@ -2099,14 +2195,21 @@ impl FireflyEngine {
         };
 
         // Determine playback mode:
+        // - Explicit audio-source shortcut (`点b歌`, `点w歌`, `点q歌`, etc.) -> ALWAYS AudioOnly
+        //   (so `点b歌` pulls high-bitrate Bilibili DASH audio and auto-plays under AudioOnlyAuto!)
         // - Explicit `点视频 ...` -> VideoStage
-        // - In `AudioOnlyAuto` (video-defer mode), default deferred BV videos to VideoStage so clicking Play shows video
-        // - Plain `点歌 BV...` -> follow `default_bv_video_mode` config (supports dual mode!)
+        // - Plain `点歌 BV...` -> follow `default_bv_video_mode` config (never forced by `defer_videos`!)
         // - Audio providers -> AudioOnly
-        let desired_mode = if media.media_kind == MediaKind::Video {
-            if cmd.explicit_video_command || defer_videos {
+        let desired_mode = if cmd.explicit_audio_command {
+            PlaybackMode::AudioOnly
+        } else if cmd.explicit_video_command {
+            if media.media_kind == MediaKind::Video {
                 PlaybackMode::VideoStage
-            } else if self.state.read().config.diange.default_bv_video_mode {
+            } else {
+                PlaybackMode::AudioOnly
+            }
+        } else if media.media_kind == MediaKind::Video {
+            if self.state.read().config.diange.default_bv_video_mode {
                 PlaybackMode::VideoStage
             } else {
                 PlaybackMode::AudioOnly
@@ -2118,7 +2221,7 @@ impl FireflyEngine {
         // Atomically re-verify post-search rules (closing concurrent duplicate-song races!) and enqueue.
         // When starting immediately, atomically reserve the `Loading` slot inside the write lock so
         // two concurrent requests on `Idle` never overwrite each other and drop the first song!
-        let enqueue_result: std::result::Result<(QueueItem, Option<ReservedPlaySlot>, usize, bool), String> = {
+        let enqueue_result: std::result::Result<(QueueItem, Option<ReservedPlaySlot>, usize, bool, Option<String>), String> = {
             let mut st = self.state.write();
             let post_ok = if !is_privileged {
                 let now_id = st
@@ -2141,11 +2244,12 @@ impl FireflyEngine {
             if let Err(reason) = post_ok {
                 Err(reason)
             } else {
-                let prio = diange::compute_priority_full(
+                let prio = diange::compute_priority_with_dev_override(
                     &st.config.diange,
                     &effective_user,
                     is_privileged,
                     sc_price_cny,
+                    st.developer_priority_override,
                 );
                 let sc_sort_by_price = st.config.diange.sc_sort_by_price;
                 let sc_skip_current = qualifying_sc_price.is_some()
@@ -2153,7 +2257,7 @@ impl FireflyEngine {
                 let effective_mode = st.config.diange.effective_auto_play_mode();
                 let defer_this_item = effective_mode == AutoPlayMode::ManualAll
                     || (effective_mode == AutoPlayMode::AudioOnlyAuto
-                        && media.media_kind == MediaKind::Video);
+                        && desired_mode == PlaybackMode::VideoStage);
 
                 let target_id = media.meta.id();
                 let promoted_existing =
@@ -2193,6 +2297,8 @@ impl FireflyEngine {
                 });
                 if qualifying_sc_price.is_some() {
                     item.sc_price_cny = qualifying_sc_price;
+                } else if is_privileged && prio == RequestPriority::Gift {
+                    item.sc_price_cny = st.developer_sc_price_override;
                 }
 
                 // Never blast internal BGM over an active WeSing singer or ducking external player!
@@ -2200,9 +2306,16 @@ impl FireflyEngine {
                     .stage_router
                     .lock()
                     .is_external_ducking_active(&st.config.capture);
+                let playing_album = matches!(st.status, PlayerStatus::Playing | PlayerStatus::Loading)
+                    && st
+                        .now_playing
+                        .as_ref()
+                        .map(|np| np.item.is_album)
+                        .unwrap_or(false);
                 let is_idle_now = !defer_this_item
                     && !external_ducking
                     && (sc_skip_current
+                        || playing_album
                         || st.status == PlayerStatus::Idle
                         || st.status == PlayerStatus::Error
                         || (st.status == PlayerStatus::Playing
@@ -2214,21 +2327,28 @@ impl FireflyEngine {
                                 .unwrap_or(false)));
 
                 if is_idle_now {
+                    // If preempting an active album track, save its exact playback breakpoint so it
+                    // automatically resumes once all viewer song requests finish!
+                    let paused_album_title = if playing_album {
+                        save_paused_album_if_playing(&mut st)
+                    } else {
+                        None
+                    };
                     st.consecutive_play_errors = 0;
                     let slot = reserve_play_slot(&mut st, &item);
-                    Ok((item, Some(slot), 0usize, was_promoted))
+                    Ok((item, Some(slot), 0usize, was_promoted, paused_album_title))
                 } else {
                     let pos = diange::insert_with_priority_and_sc(
                         &mut st.queue,
                         item.clone(),
                         sc_sort_by_price,
                     );
-                    Ok((item, None, pos, was_promoted))
+                    Ok((item, None, pos, was_promoted, None))
                 }
             }
         };
 
-        let (item, reserved_slot, inserted_pos, was_sc_promoted) = match enqueue_result {
+        let (item, reserved_slot, inserted_pos, was_sc_promoted, paused_album_title) = match enqueue_result {
             Ok(tuple) => {
                 reservation_guard.commit();
                 tuple
@@ -2241,7 +2361,7 @@ impl FireflyEngine {
         };
         let should_play_immediately = reserved_slot.is_some();
 
-        let deferred_video = defer_videos && media.media_kind == MediaKind::Video;
+        let deferred_video = defer_videos && desired_mode == PlaybackMode::VideoStage;
         let (mode_label, toast_detail) = if let Some(price) = qualifying_sc_price {
             let label = if should_play_immediately && !manual_only && !deferred_video {
                 format!("SC ¥{price} 插队开播")
@@ -2338,12 +2458,249 @@ impl FireflyEngine {
             };
             (label, detail)
         };
+        let toast_detail = if let Some(alb) = paused_album_title {
+            format!("暂停专辑《{alb}》断点 · {toast_detail}")
+        } else {
+            toast_detail
+        };
         self.emit_toast("success", mode_label, toast_detail);
 
         if let Some(slot) = reserved_slot {
             let _ = self.play_item_reserved(item, slot).await;
         } else {
             self.persist_queue();
+            self.publish_full_snapshot();
+        }
+    }
+
+    async fn handle_album_danmaku(
+        self: &Arc<Self>,
+        dm: DanmakuMessage,
+        effective_user: LiveUser,
+        is_privileged: bool,
+        album_cmd: diange::ParsedAlbumCommand,
+    ) {
+        let user_key = diange::user_tracking_key(&effective_user);
+        let now_secs = chrono::Utc::now().timestamp();
+
+        let pre_res = {
+            let mut st = self.state.write();
+            if let Err(reason) = diange::check_album_permission(
+                &st.config.diange,
+                &effective_user,
+                is_privileged,
+                dm.sc_price_cny,
+            ) {
+                Err(reason)
+            } else {
+                let qualifying_album_sc = if diange::is_qualifying_album_sc(&st.config.diange, dm.sc_price_cny) {
+                    dm.sc_price_cny
+                } else {
+                    None
+                };
+                let sc_bypass = qualifying_album_sc.is_some() && st.config.diange.sc_bypass_limits;
+                if !is_privileged && diange::is_user_blacklisted(&st.blacklist, &effective_user.uid) {
+                    Err(format!("用户 {} 在点歌黑名单中", effective_user.name))
+                } else if !is_privileged {
+                    if let Some(reason) =
+                        diange::match_keyword_blacklist(&st.blacklist, &album_cmd.keyword)
+                    {
+                        Err(format!("点专辑关键词命中黑名单: {reason}"))
+                    } else if !sc_bypass
+                        && st.config.diange.cooldown_secs > 0
+                        && !effective_user.is_admin
+                        && !effective_user.is_host_or_anchor()
+                    {
+                        if let Some(&last_ts) = st.cooldowns.get(&user_key) {
+                            let elapsed = now_secs - last_ts;
+                            if elapsed < st.config.diange.cooldown_secs as i64 {
+                                let remain = st.config.diange.cooldown_secs as i64 - elapsed;
+                                Err(format!("{} 点播冷却中（剩余 {}s）", effective_user.name, remain))
+                            } else {
+                                st.cooldowns.insert(user_key.clone(), now_secs);
+                                Ok(qualifying_album_sc)
+                            }
+                        } else {
+                            st.cooldowns.insert(user_key.clone(), now_secs);
+                            Ok(qualifying_album_sc)
+                        }
+                    } else {
+                        Ok(qualifying_album_sc)
+                    }
+                } else {
+                    Ok(qualifying_album_sc)
+                }
+            }
+        };
+
+        let qualifying_album_sc = match pre_res {
+            Ok(sc) => sc,
+            Err(reason) => {
+                self.emit_toast("warning", "点专辑拦截", reason);
+                return;
+            }
+        };
+
+        let Some(album) = self
+            .registry
+            .resolve_or_search_album(&album_cmd.sources, &album_cmd.keyword)
+            .await
+        else {
+            self.emit_toast(
+                "warning",
+                "未找到专辑",
+                format!("{} 点播专辑「{}」无搜索结果", dm.user.name, album_cmd.keyword),
+            );
+            return;
+        };
+
+        let album_title = album.title.clone();
+        let total_raw = album.medias.len();
+
+        let (start_now, added_count, skipped_count) = {
+            let mut st = self.state.write();
+            // Anti-exploit priority: only a qualifying album SC (>= album_sc_min_price_cny) earns Gift priority
+            // for the album batch; a Captain sending a smaller ¥30 SC keeps their Captain tier!
+            let prio = if is_privileged {
+                diange::compute_priority_with_dev_override(
+                    &st.config.diange,
+                    &effective_user,
+                    true,
+                    None,
+                    st.developer_priority_override,
+                )
+            } else if qualifying_album_sc.is_some() {
+                RequestPriority::Gift
+            } else {
+                diange::compute_priority_with_dev_override(
+                    &st.config.diange,
+                    &effective_user,
+                    false,
+                    None,
+                    None,
+                )
+            };
+            let batch_sc_price = if prio == RequestPriority::Gift {
+                if is_privileged {
+                    st.developer_sc_price_override.or(qualifying_album_sc)
+                } else {
+                    qualifying_album_sc
+                }
+            } else {
+                None
+            };
+            let max_dur = st.config.diange.max_audio_duration_secs;
+            let max_tracks = st.config.diange.album_max_tracks;
+            let sc_sort = st.config.diange.sc_sort_by_price;
+
+            let mut batch: Vec<QueueItem> = Vec::new();
+            let mut skipped = 0usize;
+            for media in album.medias {
+                if !is_privileged {
+                    if diange::match_media_blacklist(&st.blacklist, &media).is_some() {
+                        skipped += 1;
+                        continue;
+                    }
+                    if max_dur > 0 && media.duration_secs.is_some_and(|d| d > max_dur) {
+                        skipped += 1;
+                        continue;
+                    }
+                }
+                let mut item = QueueItem::new(
+                    media,
+                    effective_user.clone(),
+                    PlaybackMode::AudioOnly,
+                    prio,
+                    false,
+                );
+                item.is_album = true;
+                item.album_request_title = Some(album_title.clone());
+                item.sc_price_cny = batch_sc_price;
+                batch.push(item);
+                if max_tracks > 0 && batch.len() >= max_tracks {
+                    break;
+                }
+            }
+
+            if batch.is_empty() {
+                (None, 0usize, skipped)
+            } else {
+                let added = batch.len();
+                let manual_only =
+                    st.config.diange.effective_auto_play_mode() == AutoPlayMode::ManualAll;
+                let external_ducking = self
+                    .stage_router
+                    .lock()
+                    .is_external_ducking_active(&st.config.capture);
+                let playing_idle_bgm = st.status == PlayerStatus::Playing
+                    && st
+                        .now_playing
+                        .as_ref()
+                        .map(|np| np.item.is_idle)
+                        .unwrap_or(false);
+                let can_start_immediately = !manual_only
+                    && !external_ducking
+                    && (st.status == PlayerStatus::Idle
+                        || st.status == PlayerStatus::Error
+                        || playing_idle_bgm);
+
+                if can_start_immediately {
+                    let first = batch.remove(0);
+                    if !batch.is_empty() {
+                        diange::insert_album_batch_with_priority(
+                            &mut st.album_queue,
+                            batch,
+                            sc_sort,
+                        );
+                    }
+                    st.consecutive_play_errors = 0;
+                    let slot = reserve_play_slot(&mut st, &first);
+                    (Some((first, slot)), added, skipped)
+                } else {
+                    diange::insert_album_batch_with_priority(&mut st.album_queue, batch, sc_sort);
+                    (None, added, skipped)
+                }
+            }
+        };
+
+        if added_count == 0 {
+            self.emit_toast(
+                "warning",
+                "专辑无可用曲目",
+                format!(
+                    "专辑《{album_title}》共 {total_raw} 首，但均命中黑名单或时长限制（跳过 {skipped_count} 首）"
+                ),
+            );
+            return;
+        }
+
+        let title_tag = if let Some(price) = qualifying_album_sc {
+            format!("SC ¥{price} 点专辑成功")
+        } else {
+            "点专辑成功".to_string()
+        };
+        let skip_note = if skipped_count > 0 {
+            format!("，过滤 {skipped_count} 首")
+        } else {
+            String::new()
+        };
+        let state_note = if start_now.is_some() {
+            "立即开始播放（有人点歌时将自动暂停让位）"
+        } else {
+            "已加入背景专辑池（当前点歌播完后自动播放）"
+        };
+        self.emit_toast(
+            "success",
+            title_tag,
+            format!(
+                "{} 点播专辑《{album_title}》（共 {added_count} 首{skip_note}），{state_note}",
+                dm.user.name
+            ),
+        );
+
+        if let Some((first, slot)) = start_now {
+            let _ = self.play_item_reserved(first, slot).await;
+        } else {
             self.publish_full_snapshot();
         }
     }
@@ -2422,12 +2779,23 @@ impl FireflyEngine {
             let auto_mode = st.config.diange.effective_auto_play_mode();
             let defer_auto = auto_mode == AutoPlayMode::ManualAll
                 || (auto_mode == AutoPlayMode::AudioOnlyAuto
-                    && item.media.media_kind == MediaKind::Video);
+                    && effective_requested == PlaybackMode::VideoStage);
+            let playing_album = matches!(st.status, PlayerStatus::Playing | PlayerStatus::Loading)
+                && st
+                    .now_playing
+                    .as_ref()
+                    .map(|np| np.item.is_album)
+                    .unwrap_or(false);
             if play_now
                 || (!external_ducking
-                    && (st.status == PlayerStatus::Idle || st.status == PlayerStatus::Error)
+                    && (st.status == PlayerStatus::Idle
+                        || st.status == PlayerStatus::Error
+                        || playing_album)
                     && !defer_auto)
             {
+                if playing_album {
+                    let _ = save_paused_album_if_playing(&mut st);
+                }
                 st.consecutive_play_errors = 0;
                 Some(reserve_play_slot(&mut st, &item))
             } else {
@@ -2842,10 +3210,136 @@ impl FireflyEngine {
         self.stage_router.lock().notify_manual_internal_action();
         let slot = {
             let mut st = self.state.write();
+            if !item.is_album && !item.is_idle {
+                let _ = save_paused_album_if_playing(&mut st);
+            }
             st.consecutive_play_errors = 0;
             reserve_play_slot(&mut st, &item)
         };
         self.play_item_reserved(item, slot).await
+    }
+
+    /// Automatic cross-source playable audio fallback when a track's primary provider
+    /// (commonly QQ/NetEase VIP tracks inside an album or imported playlist) returns no
+    /// direct stream URL. Respects the host's enabled `diange.sources` priority order
+    /// while preserving the original track's authentic album/cover/lyric metadata.
+    async fn resolve_cross_source_audio_fallback(
+        self: &Arc<Self>,
+        item: &QueueItem,
+        quality: Quality,
+        my_gen: u64,
+    ) -> Option<(Vec<MediaUrl>, MediaMeta)> {
+        let primary = item.media.meta.provider.as_str();
+        if !matches!(
+            primary,
+            "qq" | "netease" | "kugou" | "kuwo" | "migu" | "gdstudio" | "bilibili"
+        ) {
+            return None;
+        }
+        let title = item.media.title.trim();
+        if title.is_empty() {
+            return None;
+        }
+        let primary_artist = item
+            .media
+            .artists
+            .first()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty());
+        let query = match primary_artist {
+            Some(a) => format!("{title} {a}"),
+            None => title.to_string(),
+        };
+
+        let mut providers: Vec<(u32, String)> = {
+            let st = self.state.read();
+            st.config
+                .diange
+                .sources
+                .iter()
+                .filter(|(name, rule)| {
+                    rule.enable
+                        && name.as_str() != primary
+                        && name.as_str() != "local"
+                        && name.as_str() != "accompany"
+                })
+                .map(|(name, rule)| (rule.priority, name.clone()))
+                .collect()
+        };
+        providers.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+        let norm_target_title = normalize_title_for_cover_match(title);
+        let norm_target_artist = primary_artist.map(normalize_title_for_cover_match);
+
+        for (_, provider) in providers {
+            if !self.is_current_generation(my_gen) {
+                return None;
+            }
+            let Ok(Ok(mut list)) = tokio::time::timeout(
+                Duration::from_secs(5),
+                self.registry.search(&provider, &query, 1, 6),
+            )
+            .await
+            else {
+                continue;
+            };
+            if list.is_empty() {
+                continue;
+            }
+
+            // Filter & rank candidates so we never pick mismatched songs or 1-hour mixes
+            list.retain(|cand| {
+                let title_ok = titles_roughly_match(title, &cand.title)
+                    || (!norm_target_title.is_empty()
+                        && normalize_title_for_cover_match(&cand.title)
+                            .contains(&norm_target_title));
+                if !title_ok {
+                    return false;
+                }
+                if provider == "bilibili-video" {
+                    if let Some(d) = cand.duration_secs {
+                        if !(30..=900).contains(&d) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            });
+
+            if let Some(ref na) = norm_target_artist {
+                if !na.is_empty() {
+                    list.sort_by_key(|cand| {
+                        let artist_hit = cand
+                            .artists
+                            .iter()
+                            .any(|a| normalize_title_for_cover_match(a).contains(na))
+                            || normalize_title_for_cover_match(&cand.title).contains(na);
+                        let dur_penalty = match (item.media.duration_secs, cand.duration_secs) {
+                            (Some(t), Some(c)) => t.abs_diff(c),
+                            _ => 60,
+                        };
+                        (if artist_hit { 0u8 } else { 1u8 }, dur_penalty)
+                    });
+                }
+            }
+
+            for cand in list.into_iter().take(2) {
+                if !self.is_current_generation(my_gen) {
+                    return None;
+                }
+                if let Ok(Ok(urls)) = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    self.registry.get_media_urls(&cand.meta, quality, false),
+                )
+                .await
+                {
+                    if !urls.is_empty() {
+                        return Some((urls, cand.meta));
+                    }
+                }
+            }
+        }
+        None
     }
 
     async fn play_item_reserved(
@@ -2896,21 +3390,39 @@ impl FireflyEngine {
             Quality::K320
         };
 
-        let urls = match self
+        let (urls, fallback_meta) = match self
             .registry
             .get_media_urls(&item.media.meta, quality, prefer_video)
             .await
         {
-            Ok(u) if !u.is_empty() => u,
-            Ok(_) => {
-                return self
-                    .handle_play_failure(&item, my_gen, "未获取到可播放的媒体链接".into())
-                    .await;
-            }
-            Err(e) => {
-                return self
-                    .handle_play_failure(&item, my_gen, e.to_string())
-                    .await;
+            Ok(u) if !u.is_empty() => (u, None),
+            primary_res => {
+                let err_msg = match primary_res {
+                    Ok(_) => "未获取到可播放的媒体链接".to_string(),
+                    Err(e) => e.to_string(),
+                };
+                if !prefer_video {
+                    if let Some((fb_urls, fb_meta)) = self
+                        .resolve_cross_source_audio_fallback(&item, quality, my_gen)
+                        .await
+                    {
+                        tracing::info!(
+                            "audio playback fallback succeeded for '{}' ({} -> {}): primary err={}",
+                            item.media.title,
+                            item.media.meta.provider,
+                            fb_meta.provider,
+                            err_msg
+                        );
+                        (fb_urls, Some(fb_meta))
+                    } else {
+                        if !self.is_current_generation(my_gen) {
+                            return Ok(());
+                        }
+                        return self.handle_play_failure(&item, my_gen, err_msg).await;
+                    }
+                } else {
+                    return self.handle_play_failure(&item, my_gen, err_msg).await;
+                }
             }
         };
 
@@ -2926,11 +3438,22 @@ impl FireflyEngine {
         let (lyrics, was_pure_music) = if skip_lyrics_for_bv_video {
             (Vec::new(), false)
         } else {
-            let raw_lyrics = self
+            let mut raw_lyrics = self
                 .registry
                 .get_media_lyrics(&item.media.meta)
                 .await
                 .unwrap_or_default();
+            if raw_lyrics.is_empty() {
+                if let Some(ref fb_meta) = fallback_meta {
+                    if fb_meta.provider != "bilibili-video" {
+                        raw_lyrics = self
+                            .registry
+                            .get_media_lyrics(fb_meta)
+                            .await
+                            .unwrap_or_default();
+                    }
+                }
+            }
             let pure = firefly_miaosic::is_pure_music_lyrics(&raw_lyrics);
             (if pure { Vec::new() } else { raw_lyrics }, pure)
         };
@@ -2982,13 +3505,15 @@ impl FireflyEngine {
                 st.position_sample_instant = None;
                 st.last_seek_at = None;
                 st.last_obs_video_progress_at = None;
+                st.last_desktop_video_progress_at = None;
                 st.consecutive_play_errors = 0;
                 let lyric_offset_ms = st.config.lyric_offset_ms;
                 if let Some(np) = st.now_playing.as_mut() {
                     np.stream_token = Some(token);
                     np.proxy_url = Some(proxy_url);
                     np.video_quality_label = Some(resolved_label);
-                    np.initial_seek_secs = 0.0;
+                    np.initial_seek_secs = slot.initial_seek_secs;
+                    np.position_secs = slot.initial_seek_secs;
                     np.position_at_ms = chrono::Utc::now().timestamp_millis();
                     np.lyrics = lyrics.clone();
                     let (ln, lt, lr) =
@@ -3068,12 +3593,15 @@ impl FireflyEngine {
                 // while downloading are immediately honored!
                 let fresh_vol = if st.config.muted { 0.0 } else { st.config.volume };
                 let fresh_loudness = st.config.loudness.sanitized();
-                self.audio.play_file(
+                let resume_seek = (slot.initial_seek_secs > 0.1)
+                    .then(|| Duration::from_secs_f64(slot.initial_seek_secs));
+                self.audio.play_file_at(
                     item.id.clone(),
                     path,
                     fresh_vol,
                     fresh_loudness,
                     start_paused,
+                    resume_seek,
                 );
                 (fresh_vol, fresh_loudness, start_paused)
             };
@@ -3237,7 +3765,7 @@ impl FireflyEngine {
         auto_recovery: bool,
         natural_eof: bool,
     ) -> Result<()> {
-        let next_reserved = {
+        let (next_reserved, resumed_album_toast) = {
             let mut st = self.state.write();
             if !auto_recovery {
                 st.consecutive_play_errors = 0;
@@ -3247,7 +3775,7 @@ impl FireflyEngine {
                 AutoPlayMode::AudioOnlyAuto => st
                     .queue
                     .iter()
-                    .position(|q| q.media.media_kind != MediaKind::Video),
+                    .position(|q| q.playback_mode != PlaybackMode::VideoStage),
                 AutoPlayMode::AutoAll | AutoPlayMode::ManualAll => {
                     if st.queue.is_empty() {
                         None
@@ -3257,7 +3785,8 @@ impl FireflyEngine {
                 }
             };
 
-            let picked = if natural_eof
+            let mut resumed_notice: Option<(String, String, f64)> = None;
+            let picked: Option<(QueueItem, f64)> = if natural_eof
                 && st.config.play_order_mode == PlayOrderMode::RepeatOne
                 && st.now_playing.is_some()
                 && !st.duration_skip_triggered
@@ -3265,9 +3794,19 @@ impl FireflyEngine {
             {
                 let mut replay = st.now_playing.as_ref().unwrap().item.clone();
                 replay.id = Uuid::new_v4().to_string();
-                Some(replay)
+                Some((replay, 0.0))
             } else if let Some(q_idx) = next_queue_idx {
-                Some(st.queue.remove(q_idx))
+                Some((st.queue.remove(q_idx), 0.0))
+            } else if let Some(paused) = st.paused_album_track.take() {
+                let alb = paused
+                    .item
+                    .album_request_title
+                    .clone()
+                    .unwrap_or_else(|| paused.item.media.album.clone());
+                resumed_notice = Some((alb, paused.item.media.title.clone(), paused.position_secs));
+                Some((paused.item, paused.position_secs))
+            } else if !st.album_queue.is_empty() {
+                Some((st.album_queue.remove(0), 0.0))
             } else if st.config.use_idle_playlist {
                 let active_id = st.config.active_playlist_id.clone();
                 let mode = st.config.play_order_mode;
@@ -3306,7 +3845,7 @@ impl FireflyEngine {
                     let mut item = st.saved_playlists[pl_idx].items[chosen_idx].clone();
                     item.id = Uuid::new_v4().to_string();
                     item.is_idle = true;
-                    Some(item)
+                    Some((item, 0.0))
                 } else {
                     None
                 }
@@ -3314,9 +3853,9 @@ impl FireflyEngine {
                 None
             };
 
-            if let Some(item) = picked {
-                let slot = reserve_play_slot(&mut st, &item);
-                Some((item, slot))
+            if let Some((item, resume_secs)) = picked {
+                let slot = reserve_play_slot_at(&mut st, &item, resume_secs);
+                (Some((item, slot)), resumed_notice)
             } else {
                 st.play_generation = st.play_generation.wrapping_add(1);
                 st.status = PlayerStatus::Idle;
@@ -3325,9 +3864,19 @@ impl FireflyEngine {
                 st.now_playing = None;
                 st.position_sample_instant = None;
                 st.vote_skip_voters.clear();
-                None
+                (None, None)
             }
         };
+
+        if let Some((alb, song, secs)) = resumed_album_toast {
+            let mm = (secs as u64) / 60;
+            let ss = (secs as u64) % 60;
+            self.emit_toast(
+                "info",
+                "继续播放专辑",
+                format!("点歌队列已播完 · 从 {mm:02}:{ss:02} 续播《{alb}》- 《{song}》"),
+            );
+        }
 
         self.persist_queue();
 
@@ -3338,6 +3887,57 @@ impl FireflyEngine {
             self.spectrum.reset_silence();
             self.publish_full_snapshot();
             Ok(())
+        }
+    }
+
+    /// Clear all pending tracks & paused breakpoint in the background album pool.
+    /// If an album track is currently playing, advances to the next queued song or idle playlist.
+    pub async fn clear_album_queue(self: &Arc<Self>) -> Result<()> {
+        let playing_album = {
+            let mut st = self.state.write();
+            st.album_queue.clear();
+            st.paused_album_track = None;
+            st.now_playing
+                .as_ref()
+                .map(|np| np.item.is_album)
+                .unwrap_or(false)
+        };
+        self.emit_toast("info", "已清空背景专辑池", "待播专辑队列与断点已清除");
+        if playing_album {
+            self.stage_router.lock().notify_manual_internal_action();
+            self.play_next_with_reason(false, false).await?;
+        } else {
+            self.publish_full_snapshot();
+        }
+        Ok(())
+    }
+
+    /// Reset runtime developer song-request priority override back to default (`Developer`).
+    pub fn reset_developer_priority(&self) {
+        {
+            let mut st = self.state.write();
+            st.developer_priority_override = None;
+            st.developer_sc_price_override = None;
+        }
+        self.publish_full_snapshot();
+        self.emit_toast("info", "开发者优先度已重置", "已恢复默认「开发者」最高优先度");
+    }
+
+    /// Force an immediate A/V resync on both OBS & Desktop `<video>` elements at the current live position.
+    pub fn resync_video_now(self: &Arc<Self>) {
+        let target_opt = {
+            let st = self.state.read();
+            st.now_playing.as_ref().and_then(|np| {
+                if np.effective_mode == PlaybackMode::VideoStage {
+                    Some(live_position_secs(&st, np))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(pos) = target_opt {
+            self.seek(pos);
+            self.emit_toast("info", "已触发音画校准", "已同步刷新 OBS 与桌面审片窗的视频解码时钟");
         }
     }
 
@@ -4617,8 +5217,9 @@ impl FireflyEngine {
     }
 
     /// Report BV video playback progress from either the OBS Overlay (`from_obs = true`) or the
-    /// Desktop Backstage Preview (`from_obs = false`). Elects OBS as primary reporter whenever
-    /// OBS has reported within the last 1.8s so dual `<video>` elements never ping-pong lyrics!
+    /// Desktop Backstage Preview (`from_obs = false`).
+    /// Strictly elects the active audio-outputting endpoint (`video_audio_output`) as Master Clock
+    /// so dual `<video>` processes NEVER ping-pong lyrics or progress bars under PC load!
     pub fn report_video_progress_with_origin(
         self: &Arc<Self>,
         track_id: &str,
@@ -4628,14 +5229,27 @@ impl FireflyEngine {
     ) {
         {
             let mut st = self.state.write();
+            let now = std::time::Instant::now();
+            let master_is_obs =
+                st.config.video_audio_output == config::VideoAudioOutput::ObsOverlay;
             if from_obs {
-                st.last_obs_video_progress_at = Some(std::time::Instant::now());
-            } else if st.config.video_audio_output == config::VideoAudioOutput::ObsOverlay
-                && st
-                    .last_obs_video_progress_at
-                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(1800))
-            {
-                return;
+                st.last_obs_video_progress_at = Some(now);
+                if !master_is_obs
+                    && st
+                        .last_desktop_video_progress_at
+                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(2200))
+                {
+                    return;
+                }
+            } else {
+                st.last_desktop_video_progress_at = Some(now);
+                if master_is_obs
+                    && st
+                        .last_obs_video_progress_at
+                        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(2200))
+                {
+                    return;
+                }
             }
         }
         self.update_playback_position(track_id, position_secs, Some(duration_secs), false);
@@ -4804,9 +5418,45 @@ struct ReservedPlaySlot {
     video_quality_pref: String,
     auto_enrich_lyrics: bool,
     upgrade_lrc_to_karaoke: bool,
+    initial_seek_secs: f64,
+}
+
+fn save_paused_album_if_playing(st: &mut EngineState) -> Option<String> {
+    let np = st.now_playing.as_ref()?;
+    if !np.item.is_album {
+        return None;
+    }
+    let live_pos = live_position_secs(st, np);
+    let dur = np.duration_secs;
+    let resume_pos = (live_pos - 0.5).max(0.0);
+    let near_end = dur > 3.0 && live_pos >= dur - 2.0;
+    let title = np
+        .item
+        .album_request_title
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| np.item.media.album.clone());
+    if !near_end {
+        let mut saved_item = np.item.clone();
+        saved_item.id = Uuid::new_v4().to_string();
+        st.paused_album_track = Some(PausedAlbumTrack {
+            item: saved_item,
+            position_secs: resume_pos,
+        });
+    }
+    Some(title)
 }
 
 fn reserve_play_slot(st: &mut EngineState, item: &QueueItem) -> ReservedPlaySlot {
+    reserve_play_slot_at(st, item, 0.0)
+}
+
+fn reserve_play_slot_at(
+    st: &mut EngineState,
+    item: &QueueItem,
+    initial_seek_secs: f64,
+) -> ReservedPlaySlot {
+    let safe_seek = finite_non_neg(initial_seek_secs, 86_400.0);
     st.play_generation = st.play_generation.wrapping_add(1);
     let generation = st.play_generation;
     st.vote_skip_voters.clear();
@@ -4829,10 +5479,10 @@ fn reserve_play_slot(st: &mut EngineState, item: &QueueItem) -> ReservedPlaySlot
         stream_token: None,
         proxy_url: None,
         duration_secs: item.media.duration_secs.unwrap_or(0) as f64,
-        position_secs: 0.0,
+        position_secs: safe_seek,
         position_at_ms: chrono::Utc::now().timestamp_millis(),
         video_quality_label: None,
-        initial_seek_secs: 0.0,
+        initial_seek_secs: safe_seek,
         measured_lufs: None,
         loudness_gain_db: None,
         lyrics: Vec::new(),
@@ -4846,6 +5496,7 @@ fn reserve_play_slot(st: &mut EngineState, item: &QueueItem) -> ReservedPlaySlot
         video_quality_pref: st.config.video_quality.clone(),
         auto_enrich_lyrics: st.config.auto_enrich_lyrics,
         upgrade_lrc_to_karaoke: st.config.upgrade_lrc_to_karaoke,
+        initial_seek_secs: safe_seek,
     }
 }
 
@@ -4855,10 +5506,10 @@ fn has_next_playable_track(st: &EngineState) -> bool {
         AutoPlayMode::AudioOnlyAuto => st
             .queue
             .iter()
-            .any(|q| q.media.media_kind != MediaKind::Video),
+            .any(|q| q.playback_mode != PlaybackMode::VideoStage),
         AutoPlayMode::ManualAll => false,
     };
-    if has_queued {
+    if has_queued || st.paused_album_track.is_some() || !st.album_queue.is_empty() {
         return true;
     }
     if st.config.use_idle_playlist {
@@ -4947,7 +5598,7 @@ fn live_position_secs(st: &EngineState, np: &NowPlaying) -> f64 {
     } else {
         1.0
     };
-    let elapsed = sample_at.elapsed().as_secs_f64().clamp(0.0, 15.0);
+    let elapsed = sample_at.elapsed().as_secs_f64().clamp(0.0, 2.5);
     let extrapolated = base + elapsed * rate;
     if np.duration_secs > 0.0 && np.duration_secs.is_finite() {
         extrapolated.min(np.duration_secs)
@@ -6417,6 +7068,310 @@ mod tests {
             }
             _ => panic!("expected BilibiliOpenLive"),
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn album_pauses_on_request_saves_breakpoint_and_resumes_after_queue() {
+        let dir = std::env::temp_dir().join(format!("ff_album_resume_{}", Uuid::new_v4().simple()));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).unwrap();
+
+        let make_media = |id: &str, title: &str| MediaInfo {
+            title: title.into(),
+            artist: "Jay".into(),
+            artists: vec!["Jay".into()],
+            album: "叶惠美".into(),
+            cover: Picture::default(),
+            duration_secs: Some(240),
+            media_kind: MediaKind::Audio,
+            meta: MediaMeta::new("local", id),
+        };
+
+        // Simulate album track #1 actively playing at 68.5s + track #2 waiting in album_queue
+        let mut alb1 = QueueItem::new(
+            make_media("alb1", "以父之名"),
+            LiveUser::host(),
+            PlaybackMode::AudioOnly,
+            RequestPriority::Captain,
+            false,
+        );
+        alb1.is_album = true;
+        alb1.album_request_title = Some("叶惠美".into());
+        let mut alb2 = QueueItem::new(
+            make_media("alb2", "晴天"),
+            LiveUser::host(),
+            PlaybackMode::AudioOnly,
+            RequestPriority::Captain,
+            false,
+        );
+        alb2.is_album = true;
+        alb2.album_request_title = Some("叶惠美".into());
+
+        {
+            let mut st = engine.state.write();
+            st.config.play_next_on_error = false;
+            st.status = PlayerStatus::Playing;
+            st.now_playing = Some(NowPlaying {
+                item: alb1.clone(),
+                effective_mode: PlaybackMode::AudioOnly,
+                stream_token: None,
+                proxy_url: None,
+                duration_secs: 240.0,
+                position_secs: 68.5,
+                position_at_ms: chrono::Utc::now().timestamp_millis(),
+                video_quality_label: None,
+                initial_seek_secs: 0.0,
+                measured_lufs: None,
+                loudness_gain_db: None,
+                lyrics: Vec::new(),
+                lyric_now: None,
+                lyric_trans: None,
+                lyric_roma: None,
+            });
+            st.album_queue.push(alb2);
+        }
+
+        // Enqueue a viewer/host song request -> must save paused album breakpoint at ~68.0s & preempt!
+        let _ = engine
+            .enqueue_manual(make_media("req1", "夜曲"), PlaybackMode::AudioOnly, false)
+            .await;
+
+        let snap = engine.snapshot();
+        assert_eq!(
+            snap.now_playing.as_ref().map(|n| n.item.media.title.as_str()),
+            Some("夜曲"),
+            "song request must preempt active album playback"
+        );
+        let paused = snap
+            .paused_album_track
+            .as_ref()
+            .expect("paused album breakpoint must be saved");
+        assert_eq!(paused.item.media.title, "以父之名");
+        assert!(
+            (paused.position_secs - 68.0).abs() < 0.2,
+            "breakpoint should rewind 0.5s cleanly, got {}",
+            paused.position_secs
+        );
+        assert_eq!(snap.album_queue.len(), 1);
+        assert!(has_next_playable_track(&engine.state.read()));
+
+        // Verify next track after queue empties resumes the paused album track at its exact breakpoint!
+        let _ = engine.play_next_with_reason(false, true).await;
+        let resumed_snap = engine.snapshot();
+        assert_eq!(
+            resumed_snap
+                .now_playing
+                .as_ref()
+                .map(|n| n.item.media.title.as_str()),
+            Some("以父之名")
+        );
+        assert!(
+            (resumed_snap.now_playing.as_ref().unwrap().initial_seek_secs - 68.0).abs() < 0.2
+        );
+        assert!(resumed_snap.paused_album_track.is_none());
+
+        // After paused track #1 finishes, album_queue track #2 ("晴天") plays next in original album order!
+        let _ = engine.play_next_with_reason(false, true).await;
+        let track2_snap = engine.snapshot();
+        assert_eq!(
+            track2_snap
+                .now_playing
+                .as_ref()
+                .map(|n| n.item.media.title.as_str()),
+            Some("晴天")
+        );
+        assert!(track2_snap.album_queue.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn audio_only_auto_plays_bilibili_audio_mode_tracks_while_deferring_video_stage() {
+        let dir = std::env::temp_dir().join(format!("ff_bsong_auto_{}", Uuid::new_v4().simple()));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).unwrap();
+        engine.set_auto_play_mode(AutoPlayMode::AudioOnlyAuto);
+
+        let bv_media = MediaInfo {
+            title: "B站音乐".into(),
+            artist: "UP主".into(),
+            artists: vec!["UP主".into()],
+            album: "Bilibili".into(),
+            cover: Picture::default(),
+            duration_secs: Some(180),
+            media_kind: MediaKind::Video,
+            meta: MediaMeta::new("bilibili-video", "BV1xx411c7mD"),
+        };
+
+        // VideoStage BV item stays deferred in queue under AudioOnlyAuto
+        let _ = engine
+            .enqueue_manual(bv_media.clone(), PlaybackMode::VideoStage, false)
+            .await;
+        {
+            let st = engine.state.read();
+            assert_eq!(st.queue.len(), 1);
+            assert!(st.now_playing.is_none());
+            assert!(!has_next_playable_track(&st));
+        }
+
+        // AudioOnly BV item (like `点b歌`) MUST auto-play / be considered playable under AudioOnlyAuto!
+        let mut b_audio_item = QueueItem::new(
+            bv_media,
+            LiveUser::host(),
+            PlaybackMode::AudioOnly,
+            RequestPriority::Normal,
+            false,
+        );
+        b_audio_item.media.title = "点B歌纯音频".into();
+        {
+            let mut st = engine.state.write();
+            st.queue.push(b_audio_item);
+            assert!(
+                has_next_playable_track(&st),
+                "AudioOnly bilibili-video track must be auto-playable in AudioOnlyAuto!"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn video_progress_master_slave_arbitration_blocks_ping_pong_in_both_modes() {
+        let dir = std::env::temp_dir().join(format!("ff_vsync_arb_{}", Uuid::new_v4().simple()));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).unwrap();
+
+        let track_id = "vid-sync-1".to_string();
+        {
+            let mut st = engine.state.write();
+            let mut item = QueueItem::new(
+                MediaInfo {
+                    title: "BV测试".into(),
+                    artist: "UP".into(),
+                    artists: vec![],
+                    album: "Bilibili".into(),
+                    cover: Picture::default(),
+                    duration_secs: Some(300),
+                    media_kind: MediaKind::Video,
+                    meta: MediaMeta::new("bilibili-video", "BV1xx411c7mD"),
+                },
+                LiveUser::host(),
+                PlaybackMode::VideoStage,
+                RequestPriority::Host,
+                false,
+            );
+            item.id = track_id.clone();
+            st.status = PlayerStatus::Playing;
+            st.now_playing = Some(NowPlaying {
+                item,
+                effective_mode: PlaybackMode::VideoStage,
+                stream_token: None,
+                proxy_url: None,
+                duration_secs: 300.0,
+                position_secs: 0.0,
+                position_at_ms: chrono::Utc::now().timestamp_millis(),
+                video_quality_label: None,
+                initial_seek_secs: 0.0,
+                measured_lufs: None,
+                loudness_gain_db: None,
+                lyrics: Vec::new(),
+                lyric_now: None,
+                lyric_trans: None,
+                lyric_roma: None,
+            });
+            st.config.video_audio_output = config::VideoAudioOutput::DesktopPreview;
+        }
+
+        // In DesktopPreview mode, Desktop is Master; lagging OBS reports must be ignored!
+        engine.report_video_progress_with_origin(&track_id, 42.0, 300.0, false);
+        engine.report_video_progress_with_origin(&track_id, 39.0, 300.0, true);
+        assert!(
+            (engine.state.read().now_playing.as_ref().unwrap().position_secs - 42.0).abs() < 0.01,
+            "OBS slave report must not overwrite Desktop master clock in DesktopPreview mode"
+        );
+
+        // Switch to ObsOverlay mode: OBS is Master; lagging Desktop reports must be ignored!
+        engine.state.write().config.video_audio_output = config::VideoAudioOutput::ObsOverlay;
+        engine.report_video_progress_with_origin(&track_id, 55.0, 300.0, true);
+        engine.report_video_progress_with_origin(&track_id, 51.0, 300.0, false);
+        assert!(
+            (engine.state.read().now_playing.as_ref().unwrap().position_secs - 55.0).abs() < 0.01,
+            "Desktop slave report must not overwrite OBS master clock in ObsOverlay mode"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn developer_priority_danmaku_only_honored_for_privileged_uid() {
+        let dir = std::env::temp_dir().join(format!("ff_dev_prio_{}", Uuid::new_v4().simple()));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).unwrap();
+
+        // Non-privileged viewer cannot change developer priority
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                user: LiveUser {
+                    uid: "9999999".into(),
+                    name: "普通人".into(),
+                    is_anchor: false,
+                    is_admin: true,
+                    guard_level: 1,
+                    medal: None,
+                },
+                text: "优先度 无粉丝".into(),
+                timestamp_ms: 0,
+                sc_price_cny: None,
+            })
+            .await;
+        assert_eq!(engine.snapshot().developer_priority_override, None);
+
+        // Disclosed privileged UID switches to Normal, then Captain, then back to Developer
+        let dev_user = LiveUser {
+            uid: config::DEFAULT_PRIVILEGED_UID.into(),
+            name: "开发者".into(),
+            is_anchor: false,
+            is_admin: false,
+            guard_level: 0,
+            medal: None,
+        };
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                user: dev_user.clone(),
+                text: "优先度 无粉丝".into(),
+                timestamp_ms: 0,
+                sc_price_cny: None,
+            })
+            .await;
+        assert_eq!(
+            engine.snapshot().developer_priority_override,
+            Some(RequestPriority::Normal)
+        );
+
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                user: dev_user.clone(),
+                text: "优先度 舰长".into(),
+                timestamp_ms: 0,
+                sc_price_cny: None,
+            })
+            .await;
+        assert_eq!(
+            engine.snapshot().developer_priority_override,
+            Some(RequestPriority::Captain)
+        );
+
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                user: dev_user,
+                text: "优先度 开发者".into(),
+                timestamp_ms: 0,
+                sc_price_cny: None,
+            })
+            .await;
+        assert_eq!(engine.snapshot().developer_priority_override, None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

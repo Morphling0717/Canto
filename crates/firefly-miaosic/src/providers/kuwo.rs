@@ -4,8 +4,8 @@ use crate::lyric::{
     LyricLine, Lyrics,
 };
 use crate::{
-    MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture, Playlist,
-    ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
+    AlbumDetail, AlbumSummary, MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture,
+    Playlist, ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
 };
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -396,6 +396,14 @@ fn kuwo_playlist_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"kuwo\.cn/(?:(?:[^?#\s]*/)?playlist(?:_detail)?/(\d+)|[^#\s]*?[?&]pid=(\d+))")
             .expect("valid kuwo playlist regex")
+    })
+}
+
+fn kuwo_album_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"kuwo\.cn/(?:(?:[^?#\s]*/)?album(?:_detail)?/(\d+)|[^#\s]*?[?&]albumId=(\d+))")
+            .expect("valid kuwo album regex")
     })
 }
 
@@ -1477,6 +1485,193 @@ impl MediaProvider for KuwoProvider {
 
         Ok(Playlist {
             title,
+            medias,
+            meta: meta.clone(),
+        })
+    }
+
+    async fn search_albums(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+    ) -> Result<Vec<AlbumSummary>> {
+        let mut json = serde_json::Value::Null;
+        for attempt in 0..2 {
+            let (cookie, secret) = self.ensure_web_auth(attempt > 0).await;
+            let req_id = Uuid::new_v4().to_string();
+            let resp = self
+                .client
+                .get("https://www.kuwo.cn/api/www/search/searchAlbumBykeyWord")
+                .header("Referer", "https://www.kuwo.cn/search/album")
+                .header("Cookie", &cookie)
+                .header("Secret", &secret)
+                .query(&[
+                    ("key", keyword),
+                    ("pn", &page.max(1).to_string()),
+                    ("rn", &size.clamp(1, 20).to_string()),
+                    ("httpsStatus", "1"),
+                    ("reqId", req_id.as_str()),
+                ])
+                .send()
+                .await?;
+            json = resp.json().await?;
+            if attempt == 0 && json["success"].as_bool() == Some(false) && json["code"].is_null() {
+                continue;
+            }
+            break;
+        }
+
+        let mut out = Vec::new();
+        if let Some(list) = json["data"]["albumList"].as_array() {
+            for al in list {
+                let id_str = al["albumid"]
+                    .as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| al["albumid"].as_str().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                if id_str.is_empty() {
+                    continue;
+                }
+                let raw_pic = al["pic"].as_str().unwrap_or_default();
+                let cover = if raw_pic.starts_with("http") {
+                    Picture::from_url(raw_pic)
+                } else if !raw_pic.is_empty() {
+                    Picture::from_url(format!(
+                        "https://img2.kuwo.cn/star/albumcover/{}",
+                        raw_pic.trim_start_matches('/')
+                    ))
+                } else {
+                    Picture::default()
+                };
+                out.push(AlbumSummary {
+                    title: decode_basic_html_entities(al["album"].as_str().unwrap_or_default()),
+                    artist: decode_basic_html_entities(al["artist"].as_str().unwrap_or_default()),
+                    cover,
+                    track_count: al["songnum"]
+                        .as_u64()
+                        .or_else(|| al["songnum"].as_str().and_then(|s| s.parse().ok()))
+                        .unwrap_or(0) as usize,
+                    meta: MediaMeta::new(self.name(), id_str),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn match_album(&self, input: &str) -> Option<MediaMeta> {
+        if let Some(cap) = kuwo_album_regex().captures(input.trim()) {
+            let id = cap.get(1).or_else(|| cap.get(2))?.as_str();
+            return Some(MediaMeta::new(self.name(), id));
+        }
+        None
+    }
+
+    async fn get_album(&self, meta: &MediaMeta) -> Result<AlbumDetail> {
+        let mut title = format!("酷我专辑 {}", meta.identifier);
+        let mut artist = String::new();
+        let mut cover = Picture::default();
+        let mut medias = Vec::new();
+
+        for page in 1..=10usize {
+            let mut json = serde_json::Value::Null;
+            for attempt in 0..2 {
+                let (cookie, secret) = self.ensure_web_auth(attempt > 0).await;
+                let req_id = Uuid::new_v4().to_string();
+                let resp = self
+                    .client
+                    .get("https://www.kuwo.cn/api/www/album/albumInfo")
+                    .header(
+                        "Referer",
+                        format!("https://www.kuwo.cn/album_detail/{}", meta.identifier),
+                    )
+                    .header("Cookie", &cookie)
+                    .header("Secret", &secret)
+                    .query(&[
+                        ("albumId", meta.identifier.as_str()),
+                        ("pn", &page.to_string()),
+                        ("rn", "100"),
+                        ("httpsStatus", "1"),
+                        ("reqId", req_id.as_str()),
+                    ])
+                    .send()
+                    .await?;
+                json = resp.json().await?;
+                if attempt == 0 && json["success"].as_bool() == Some(false) && json["code"].is_null()
+                {
+                    continue;
+                }
+                break;
+            }
+
+            let data = &json["data"];
+            if page == 1 {
+                if let Some(t) = data["album"].as_str().filter(|s| !s.is_empty()) {
+                    title = decode_basic_html_entities(t);
+                }
+                if let Some(a) = data["artist"].as_str().filter(|s| !s.is_empty()) {
+                    artist = decode_basic_html_entities(a);
+                }
+                if let Some(p) = data["pic"].as_str().filter(|s| !s.is_empty()) {
+                    cover = Picture::from_url(p);
+                }
+            }
+            let total = data["total"].as_u64().unwrap_or(0) as usize;
+            let Some(list) = data["musicList"].as_array() else {
+                break;
+            };
+            if list.is_empty() {
+                break;
+            }
+            for item in list {
+                let rid_owned = item["rid"]
+                    .as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| item["rid"].as_str().map(|s| s.to_string()))
+                    .or_else(|| item["musicrid"].as_str().map(|s| s.to_string()))
+                    .unwrap_or_default();
+                let rid = rid_owned.strip_prefix("MUSIC_").unwrap_or(&rid_owned);
+                if rid.is_empty() {
+                    continue;
+                }
+                let item_artist =
+                    decode_basic_html_entities(item["artist"].as_str().unwrap_or(&artist));
+                let item_pic = item["pic"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| item["albumpic"].as_str().filter(|s| !s.is_empty()))
+                    .unwrap_or(&cover.url);
+                medias.push(MediaInfo {
+                    title: decode_basic_html_entities(item["name"].as_str().unwrap_or_default()),
+                    artist: item_artist.clone(),
+                    artists: if item_artist.is_empty() {
+                        vec![]
+                    } else {
+                        vec![item_artist]
+                    },
+                    album: title.clone(),
+                    cover: Picture::from_url(item_pic),
+                    duration_secs: item["duration"].as_u64(),
+                    media_kind: MediaKind::Audio,
+                    meta: MediaMeta::new(self.name(), rid),
+                });
+            }
+            if (total > 0 && medias.len() >= total) || list.len() < 100 {
+                break;
+            }
+        }
+
+        if medias.is_empty() {
+            return Err(MiaosicError::ExternalApi {
+                provider: self.name().into(),
+                message: format!("未获取到酷我专辑({})曲目", meta.identifier),
+            });
+        }
+
+        Ok(AlbumDetail {
+            title,
+            artist,
+            cover,
             medias,
             meta: meta.clone(),
         })

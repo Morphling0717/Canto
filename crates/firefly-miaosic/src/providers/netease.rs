@@ -4,8 +4,8 @@ use crate::lyric::{
     parse_trans_lrc, validate_roma_words, LyricLine, LyricWord, Lyrics,
 };
 use crate::{
-    MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture, Playlist,
-    ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
+    AlbumDetail, AlbumSummary, MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture,
+    Playlist, ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
 };
 use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use async_trait::async_trait;
@@ -205,6 +205,14 @@ fn playlist_url_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"music\.163\.com/.*(?:playlist|toplist)(?:/(\d+)|[^#\s]*?[?&]id=(\d+))")
             .expect("valid playlist url regex")
+    })
+}
+
+fn album_url_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"music\.163\.com/.*album(?:/(\d+)|[^#\s]*?[?&]id=(\d+))")
+            .expect("valid album url regex")
     })
 }
 
@@ -875,6 +883,203 @@ impl MediaProvider for NeteaseProvider {
 
         Ok(Playlist {
             title,
+            medias,
+            meta: meta.clone(),
+        })
+    }
+
+    async fn search_albums(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+    ) -> Result<Vec<AlbumSummary>> {
+        let limit = size.clamp(1, 20);
+        let offset = page.saturating_sub(1).saturating_mul(limit);
+
+        let pc_val = match self
+            .client
+            .get("https://music.163.com/api/cloudsearch/pc")
+            .header("Referer", "https://music.163.com/")
+            .header("Cookie", self.cookie_header())
+            .query(&[
+                ("s", keyword),
+                ("type", "10"),
+                ("limit", &limit.to_string()),
+                ("offset", &offset.to_string()),
+                ("total", "true"),
+            ])
+            .send()
+            .await
+        {
+            Ok(r) => r.json::<serde_json::Value>().await.ok(),
+            Err(_) => None,
+        };
+
+        let has_albums = |v: &serde_json::Value| -> bool {
+            v["code"].as_i64().unwrap_or(-1) == 200
+                && v["result"]["albums"]
+                    .as_array()
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false)
+        };
+
+        let json = match pc_val {
+            Some(v) if has_albums(&v) => v,
+            fallback_pc => {
+                match self
+                    .weapi_post(
+                        "/weapi/cloudsearch/get/web",
+                        serde_json::json!({
+                            "s": keyword,
+                            "type": 10,
+                            "limit": limit,
+                            "offset": offset,
+                            "total": true,
+                        }),
+                    )
+                    .await
+                {
+                    Ok((j, _)) if has_albums(&j) => j,
+                    _ => fallback_pc
+                        .unwrap_or_else(|| serde_json::json!({"code": 200, "result": {"albums": []}})),
+                }
+            }
+        };
+
+        let mut out = Vec::new();
+        if let Some(albums) = json["result"]["albums"].as_array() {
+            for al in albums {
+                let id = al["id"].as_i64().unwrap_or(0);
+                if id == 0 {
+                    continue;
+                }
+                // Prefer primary `al["artist"]["name"]` verbatim: NetEase UGC/bootleg uploads often
+                // leave primary `artist.name` blank while populating secondary `artists`, which our
+                // album ranker uses to distinguish official albums from bootleg compilations!
+                let artist = al["artist"]["name"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                let cover_url = al["picUrl"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| al["blurPicUrl"].as_str())
+                    .unwrap_or_default();
+                out.push(AlbumSummary {
+                    title: al["name"].as_str().unwrap_or_default().to_string(),
+                    artist,
+                    cover: Picture::from_url(cover_url),
+                    track_count: al["size"].as_u64().unwrap_or(0) as usize,
+                    meta: MediaMeta::new(self.name(), id.to_string()),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn match_album(&self, input: &str) -> Option<MediaMeta> {
+        let trimmed = input.trim();
+        if let Some(cap) = album_url_regex().captures(trimmed) {
+            let id = cap.get(1).or_else(|| cap.get(2))?.as_str();
+            return Some(MediaMeta::new(self.name(), id));
+        }
+        None
+    }
+
+    async fn get_album(&self, meta: &MediaMeta) -> Result<AlbumDetail> {
+        let id: i64 = meta
+            .identifier
+            .parse()
+            .map_err(|_| MiaosicError::InvalidIdentifier(meta.identifier.clone()))?;
+
+        let path = format!("/weapi/v1/album/{id}");
+        let json = match self.weapi_post(&path, serde_json::json!({})).await {
+            Ok((j, _)) if j["songs"].as_array().is_some_and(|a| !a.is_empty()) => j,
+            _ => self
+                .client
+                .get(format!("https://music.163.com/api/album/{id}"))
+                .header("Referer", "https://music.163.com/")
+                .header("Cookie", self.cookie_header())
+                .send()
+                .await?
+                .json::<serde_json::Value>()
+                .await?,
+        };
+
+        let al = &json["album"];
+        let album_title = al["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("网易云专辑")
+            .to_string();
+        let (mut album_artist, _) = Self::parse_artists(&al["artists"]);
+        if album_artist.is_empty() {
+            album_artist = al["artist"]["name"].as_str().unwrap_or_default().to_string();
+        }
+        let album_cover = al["picUrl"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| al["blurPicUrl"].as_str())
+            .unwrap_or_default()
+            .to_string();
+
+        let songs_arr = json["songs"]
+            .as_array()
+            .or_else(|| al["songs"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut medias = Vec::with_capacity(songs_arr.len());
+        for song in &songs_arr {
+            let sid = song["id"].as_i64().unwrap_or(0);
+            if sid == 0 {
+                continue;
+            }
+            let ar_val = if song["ar"].is_array() {
+                &song["ar"]
+            } else {
+                &song["artists"]
+            };
+            let al_val = if song["al"].is_object() {
+                &song["al"]
+            } else {
+                &song["album"]
+            };
+            let (artist, artists) = Self::parse_artists(ar_val);
+            let dur_ms = song["dt"].as_u64().or_else(|| song["duration"].as_u64());
+            let pic = al_val["picUrl"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&album_cover);
+            let alb_name = al_val["name"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&album_title);
+            medias.push(MediaInfo {
+                title: song["name"].as_str().unwrap_or_default().to_string(),
+                artist,
+                artists,
+                album: alb_name.to_string(),
+                cover: Picture::from_url(pic),
+                duration_secs: dur_ms.map(|ms| ms / 1000),
+                media_kind: MediaKind::Audio,
+                meta: MediaMeta::new(self.name(), sid.to_string()),
+            });
+        }
+
+        if medias.is_empty() {
+            return Err(MiaosicError::ExternalApi {
+                provider: self.name().into(),
+                message: format!("未获取到网易云专辑({id})曲目"),
+            });
+        }
+
+        Ok(AlbumDetail {
+            title: album_title,
+            artist: album_artist,
+            cover: Picture::from_url(album_cover),
             medias,
             meta: meta.clone(),
         })

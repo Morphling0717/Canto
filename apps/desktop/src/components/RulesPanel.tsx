@@ -193,6 +193,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   const [backupNotice, setBackupNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [ruleBank, setRuleBank] = useState<"all" | "requests" | "sources" | "audio" | "capture">(
+    "all",
+  );
 
   useEffect(() => {
     setMpvPathDraft(snapshot.config.mpv_path);
@@ -354,9 +357,77 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
     }
   };
 
+  const showRequests = ruleBank === "all" || ruleBank === "requests";
+  const showSources = ruleBank === "all" || ruleBank === "sources";
+  const showAudio = ruleBank === "all" || ruleBank === "audio";
+  const showCapture = ruleBank === "all" || ruleBank === "capture";
+
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="flex flex-col gap-5">
+    <div className="canto-deck h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-[92px] sm:pl-[74px] sm:pr-8">
+      <div className="mx-auto flex max-w-[1380px] flex-col gap-5">
+        {/* Editorial Masthead + 5-Bank Hardware Engine Switcher */}
+        <header className="flex flex-col gap-4 border-b border-[var(--canto-hairline)] pb-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--canto-accent)]" />
+                <span>06 // ENGINE CONTROL DECK</span>
+                <span className="opacity-40">·</span>
+                <span>点歌策略 · 多音源优先级 · 声卡响度与外源采集</span>
+              </div>
+              <h1 className="canto-serif mt-2 text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
+                规则与系统引擎
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
+                BACKEND · {snapshot.active_audio_backend === "mpv_ipc" ? "MPV IPC" : "RUST RODIO"}
+              </span>
+              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
+                QUEUE MAX {cfg.diange.queue_max} · BLACKLIST {snapshot.blacklist.length}
+              </span>
+            </div>
+          </div>
+
+          {/* Mechanical Sub-Bank Selector Rail */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all" as const, code: "ALL", label: "全部控制台" },
+                { id: "requests" as const, code: "01", label: "点歌规则与黑名单" },
+                { id: "sources" as const, code: "02", label: "9 音源指令与插件" },
+                { id: "audio" as const, code: "03", label: "音频内核 · 响度 · 备份" },
+                { id: "capture" as const, code: "04", label: "唱见融合与 PlayerCap" },
+              ] as const
+            ).map((bank) => {
+              const active = ruleBank === bank.id;
+              return (
+                <button
+                  key={bank.id}
+                  type="button"
+                  onClick={() => setRuleBank(bank.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs transition-all ${
+                    active
+                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
+                      : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      active ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
+                    }`}
+                  />
+                  <span className="canto-mono text-[10px] opacity-65">{bank.code}</span>
+                  <span>{bank.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </header>
+
+      {showRequests && (
+      <>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Diange & Video Stage Rules */}
         <div className="glass-panel min-w-0 space-y-5 rounded-3xl p-5 sm:p-6 xl:col-span-7">
@@ -805,6 +876,173 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             )}
           </div>
 
+          {/* Captain+ / Admin / SC Album Request Pool Section */}
+          <div className="space-y-3 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-500/[0.08] via-indigo-500/[0.04] to-transparent p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-sky-200">
+                  <span>💿 大航海 / 房管 / SC 点专辑（无点播背景专辑池）</span>
+                  <span className="rounded-full border border-sky-300/35 bg-sky-400/15 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                    有人点歌自动断点暂停 · 播完无爆音续播
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  专辑收录于独立背景池（不占用普通点歌队列上限），无人点歌时优先连播；一旦收到新点歌立即保存当前秒数让位，点歌队列播完后自动从断点续播。
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-300/30 bg-black/30 px-3 py-1.5 text-xs font-medium text-sky-100">
+                <input
+                  type="checkbox"
+                  checked={cfg.diange.album_enabled !== false}
+                  onChange={(e) =>
+                    updateCfg((latest) => ({
+                      ...latest,
+                      diange: { ...latest.diange, album_enabled: e.target.checked },
+                    }))
+                  }
+                  className="accent-sky-400"
+                />
+                开启点专辑功能
+              </label>
+            </div>
+
+            {cfg.diange.album_enabled !== false && (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-300">点专辑指令（| 分隔）</label>
+                    <DraftTextInput
+                      value={cfg.diange.album_commands ?? "点专辑|点播专辑"}
+                      onCommit={(next) => {
+                        const latest = cfgRef.current;
+                        patchConfig({
+                          ...latest,
+                          diange: { ...latest.diange, album_commands: next },
+                        });
+                      }}
+                      placeholder="点专辑|点播专辑"
+                      className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-sky-300/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-300">大航海最低门槛</label>
+                    <select
+                      value={cfg.diange.album_min_guard_level ?? 3}
+                      onChange={(e) =>
+                        updateCfg((latest) => ({
+                          ...latest,
+                          diange: {
+                            ...latest.diange,
+                            album_min_guard_level: Number(e.target.value) || 3,
+                          },
+                        }))
+                      }
+                      className="w-full rounded-xl border border-white/10 bg-[#0d111e] px-3 py-2 text-xs text-white outline-none focus:border-sky-300/50"
+                    >
+                      <option value={3}>舰长及以上</option>
+                      <option value={2}>提督及以上</option>
+                      <option value={1}>仅限总督</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-300">
+                      单张专辑曲数上限（0 = 无上限）
+                    </label>
+                    <DraftIntInput
+                      min={0}
+                      max={200}
+                      value={cfg.diange.album_max_tracks ?? 0}
+                      onCommit={(n) => {
+                        const latest = cfgRef.current;
+                        patchConfig({
+                          ...latest,
+                          diange: { ...latest.diange, album_max_tracks: n },
+                        });
+                      }}
+                      className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-300/50"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                    <span>允许房管使用点专辑</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.diange.album_allow_admin !== false}
+                      onChange={(e) =>
+                        updateCfg((latest) => ({
+                          ...latest,
+                          diange: { ...latest.diange, album_allow_admin: e.target.checked },
+                        }))
+                      }
+                      className="accent-sky-400"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                    <span>允许醒目留言 SC 点专辑</span>
+                    <input
+                      type="checkbox"
+                      checked={cfg.diange.album_sc_enabled !== false}
+                      onChange={(e) =>
+                        updateCfg((latest) => ({
+                          ...latest,
+                          diange: { ...latest.diange, album_sc_enabled: e.target.checked },
+                        }))
+                      }
+                      className="accent-sky-400"
+                    />
+                  </label>
+                </div>
+
+                {cfg.diange.album_sc_enabled !== false && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs text-slate-300">SC 点专辑最低金额 (¥)</label>
+                      <DraftIntInput
+                        min={1}
+                        max={10000}
+                        value={cfg.diange.album_sc_min_price_cny ?? 100}
+                        onCommit={(n) => {
+                          const latest = cfgRef.current;
+                          patchConfig({
+                            ...latest,
+                            diange: { ...latest.diange, album_sc_min_price_cny: n },
+                          });
+                        }}
+                        className="w-24 rounded-xl border border-sky-300/30 bg-black/40 px-3 py-1.5 font-mono text-xs text-sky-200 outline-none focus:border-sky-300"
+                      />
+                      <span className="font-mono text-[11px] text-sky-200">
+                        = {(cfg.diange.album_sc_min_price_cny ?? 100) * 10} 电池
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[50, 100, 138, 200].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() =>
+                            updateCfg((latest) => ({
+                              ...latest,
+                              diange: { ...latest.diange, album_sc_min_price_cny: amt },
+                            }))
+                          }
+                          className={`rounded-lg border px-2 py-1 font-mono text-[11px] transition-colors ${
+                            (cfg.diange.album_sc_min_price_cny ?? 100) === amt
+                              ? "border-sky-300/60 bg-sky-400/25 text-sky-100"
+                              : "border-white/10 bg-white/5 text-slate-300 hover:border-sky-300/35"
+                          }`}
+                        >
+                          ¥{amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
           {/* Fan Medal Gate */}
           <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5 sm:grid-cols-2">
             <div>
@@ -966,6 +1204,40 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 <p className="mt-1 text-[11px] text-slate-400">
                   安全边界与自主权：该配置仅在本机 FireflyStage 点歌规则引擎内生效，绝不修改 B站账号或系统设置，且不支持添加其他任意账号；主播可随时一键移除 UID 8628183，移除后即刻完全失效。
                 </p>
+                {devPrivEnabled && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] text-violet-100">
+                    <span>
+                      当前点歌优先度档位：
+                      <strong className="ml-1 text-amber-200">
+                        {({
+                          developer: "开发者（默认最高）",
+                          host: "主播",
+                          gift: "SC 插队",
+                          admin: "房管",
+                          governor: "总督",
+                          admiral: "提督",
+                          captain: "舰长",
+                          medal: "灯牌粉丝",
+                          normal: "无粉丝（普通观众）",
+                        } as Record<string, string>)[
+                          snapshot.developer_priority_override ?? "developer"
+                        ] ?? "开发者"}
+                      </strong>
+                    </span>
+                    <span className="text-slate-400">
+                      · 弹幕指令：<code className="rounded bg-black/35 px-1 text-violet-200">优先度 开发者|主播|SC|房管|总督|提督|舰长|灯牌|无粉丝</code>
+                    </span>
+                    {snapshot.developer_priority_override && (
+                      <button
+                        type="button"
+                        onClick={() => fireflyApi.resetDeveloperPriority().catch(() => {})}
+                        className="ml-auto rounded-lg border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium text-violet-100 hover:bg-violet-500/35"
+                      >
+                        恢复默认
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -1000,7 +1272,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           </div>
         );
       })()}
+      </>
+      )}
 
+      {showSources && (
+      <>
       {/* Multi-Source Priority & Shortcut Commands Table (All 9 miaosic providers) */}
       <div className="glass-panel rounded-3xl p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1368,8 +1644,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           </div>
         </div>
       </div>
+      </>
+      )}
 
-      {/* Audio Engine (Native Rodio vs mpv IPC), EBU R128 Loudness & Desktop Integration */}
+      {showAudio && (
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 2xl:grid-cols-12">
         {/* Audio Backend & mpv IPC */}
         <div className="glass-panel min-w-0 space-y-4 rounded-3xl p-6 2xl:col-span-5">
@@ -1850,7 +2128,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           </button>
         </div>
       </div>
+      )}
 
+      {showCapture && (
+      <>
       {/* v0.4.0 Singer Stage Fusion & External Player Capture Card */}
       <div className="glass-panel min-w-0 space-y-4 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2165,6 +2446,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
       {/* Standalone PlayerCap v4 Compatible Server */}
       <PlayerCapCompatCard config={cfg} onUpdateConfig={(next) => patchConfig(next)} />
+      </>
+      )}
       </div>
     </div>
   );

@@ -43,6 +43,11 @@ pub fn is_self_aumid(aumid: &str) -> bool {
         || lower.contains("firefly-stage")
         || lower.contains("firefly_stage")
         || lower.contains("morphling0717.fireflystage")
+        || lower.contains("morphling0717.canto")
+        || lower == "canto"
+        || lower == "canto.exe"
+        || lower.ends_with("\\canto.exe")
+        || lower.ends_with("/canto.exe")
     {
         return true;
     }

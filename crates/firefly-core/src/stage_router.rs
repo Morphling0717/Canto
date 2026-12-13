@@ -944,9 +944,10 @@ fn build_stage_view(
         1.0
     };
 
-    // Extrapolate live position smoothly for active playback
+    // Extrapolate live position smoothly for active playback (capped at 2.5s when samples stall
+    // during PC lag/CPU freeze so snapshots never overshoot far ahead of stalled audio!)
     let live_pos = if status == PlayerStatus::Playing {
-        let elapsed = (now_ms.saturating_sub(data.position_at_ms).clamp(0, 15_000) as f64) / 1000.0;
+        let elapsed = (now_ms.saturating_sub(data.position_at_ms).clamp(0, 2_500) as f64) / 1000.0;
         let max_d = if safe_dur > 0.0 { safe_dur } else { 86_400.0 };
         sanitize_non_neg(safe_base_pos + elapsed * (safe_rate as f64)).min(max_d)
     } else {

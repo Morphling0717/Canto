@@ -47,7 +47,7 @@ impl SmtcController {
 
         let config = PlatformConfig {
             dbus_name: "firefly_stage",
-            display_name: "萤幕 FireflyStage",
+            display_name: "歌匣 · Canto",
             hwnd,
         };
 
@@ -283,7 +283,7 @@ impl SmtcController {
                     format!("{} · 点播：{}", np.item.media.artist, np.item.requester.name)
                 };
                 let album = if np.item.media.album.is_empty() {
-                    "萤幕 FireflyStage"
+                    "歌匣 · Canto"
                 } else {
                     np.item.media.album.as_str()
                 };

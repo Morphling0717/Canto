@@ -11,6 +11,7 @@ import {
   Shield,
   Trash2,
   Unplug,
+  X,
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
 import type {
@@ -24,6 +25,13 @@ interface RoomAccountPanelProps {
   snapshot: StageSnapshot;
 }
 
+/**
+ * 『05 连接 · SIGNAL PATCHBAY & AUTH』
+ * Broadcast-grade live room receiver rack & multi-source credential deck:
+ * - Anodized studio rack chassis for Multi-Room WSS & OpenBLive v2 connections
+ * - Tactile provider credential modules (QR dual-channel scan + local SQLite Cookie vault)
+ * - 100% dual-lighting native (Dark Titanium Nocturne / Silver Aluminum Daylight)
+ */
 export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({ snapshot }) => {
   const [roomMode, setRoomMode] = useState<"direct" | "openblive">("direct");
   const [roomLabel, setRoomLabel] = useState("");
@@ -58,7 +66,6 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({ snapshot }) 
     refreshAuth();
   }, []);
 
-  // Poll active QR session every 2.5s (stops cleanly on success/expired/unmount and ignores stale responses)
   useEffect(() => {
     if (!qrSession) return;
     let active = true;
@@ -208,416 +215,522 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({ snapshot }) 
 
   const rooms = snapshot.rooms ?? [];
   const connectedCount = rooms.filter((r) => r.state === "connected").length;
+  const loggedInProviders = statuses.filter((s) => s.logged_in).length;
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <div className="flex flex-col gap-5">
-      {/* Multi-Room & OpenBLive Manager Card */}
-      <div className="glass-panel rounded-3xl p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-[92px] sm:pl-[74px] sm:pr-8">
+      <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
+        {/* Editorial Masthead */}
+        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--canto-hairline)] pb-5">
           <div>
-            <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-amber-300" />
-              <h2 className="text-base font-bold text-white">
-                多直播间并发挂载 & B站开放平台（OpenBLive）
-              </h2>
+            <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  connectedCount > 0 ? "bg-[var(--canto-on-air)] canto-on-air-dot" : "bg-[var(--canto-accent)]"
+                }`}
+              />
+              <span>05 // SIGNAL PATCHBAY & AUTH</span>
+              <span className="opacity-40">·</span>
+              <span>多直播间弹幕接收机与音源密钥库</span>
             </div>
-            <p className="mt-1 text-xs text-slate-400">
-              支持同时挂载多个房间号（联动/多机位）或使用官方主播身份码（OpenBLive v2 抗风控长连），全部房间弹幕统一汇入点歌台
-            </p>
-          </div>
-          <span
-            className={`rounded-full border px-3 py-1 text-xs font-medium ${
-              connectedCount > 0
-                ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                : snapshot.room_state === "disconnected"
-                ? "border-white/10 bg-white/5 text-slate-400"
-                : "border-amber-400/35 bg-amber-500/15 text-amber-200"
-            }`}
-          >
-            {connectedCount > 0
-              ? `已连接 ${connectedCount} / ${rooms.length} 个直播间`
-              : snapshot.room_message || "未连接直播间"}
-          </span>
-        </div>
-
-        {/* Mode Switcher Tabs */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-white/10 bg-black/30 p-1 text-xs">
-            <button
-              onClick={() => setRoomMode("direct")}
-              className={`rounded-lg px-3.5 py-1.5 font-medium transition-colors ${
-                roomMode === "direct"
-                  ? "bg-amber-400/20 text-amber-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              房间号直连（WSS）
-            </button>
-            <button
-              onClick={() => setRoomMode("openblive")}
-              className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 font-medium transition-colors ${
-                roomMode === "openblive"
-                  ? "bg-sky-400/20 text-sky-200"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" /> OpenBLive 官方身份码
-            </button>
+            <h1 className="canto-serif mt-2 text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
+              连接与信号总闸
+            </h1>
           </div>
 
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
-            <input
-              type="checkbox"
-              checked={roomAutoConn}
-              onChange={(e) => setRoomAutoConn(e.target.checked)}
-              className="accent-amber-400"
-            />
-            新挂载房间启动时自动重连
-          </label>
-        </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`canto-capsule inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-[11px] font-medium ${
+                connectedCount > 0 ? "text-[var(--canto-ink)]" : "text-[var(--canto-ink-secondary)]"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  connectedCount > 0
+                    ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]"
+                    : "bg-[var(--canto-hairline-strong)]"
+                }`}
+              />
+              <span>
+                {connectedCount > 0
+                  ? `ON AIR · 已接入 ${connectedCount} / ${rooms.length} 间`
+                  : snapshot.room_message || "STANDBY · 待接入直播间"}
+              </span>
+            </span>
+            <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
+              AUTH {String(loggedInProviders).padStart(2, "0")} 平台已授权
+            </span>
+          </div>
+        </header>
 
-        {/* Add Room Form */}
-        {roomMode === "direct" ? (
-          <div className="mt-4 space-y-2">
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                value={roomInput}
-                onChange={(e) => {
-                  setRoomInput(e.target.value);
-                  if (roomFormError) setRoomFormError(null);
-                }}
-                onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
-                placeholder="输入 B站直播间号或粘贴 live.bilibili.com 链接"
-                className="w-full rounded-2xl border border-white/10 bg-black/35 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-300/45 sm:w-72"
-              />
-              <input
-                value={roomLabel}
-                onChange={(e) => setRoomLabel(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
-                placeholder="备注名称（可选，如 主直播间 / 联动房）"
-                className="w-full rounded-2xl border border-white/10 bg-black/35 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-300/45 sm:w-56"
-              />
-              <button
-                onClick={addAndConnectRoom}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:from-amber-200"
-              >
-                <Plus className="h-4 w-4" /> 添加并连接
-              </button>
-            </div>
-            {roomFormError && (
-              <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs text-rose-200">
-                {roomFormError}
+        {/* SECTION 1: Anodized Broadcast Receiver Rack (Multi-Room WSS & OpenBLive) */}
+        <section className="canto-rack-chassis overflow-hidden rounded-2xl p-5 sm:p-6">
+          {/* Top Dual-Lighting Signal Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-4 py-3 text-[var(--canto-ink)]">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
+                <span className="canto-mono text-[10px] font-semibold tracking-[0.2em] text-[var(--canto-accent)]">
+                  LIVE RECEIVER BUS // 多直播间并发挂载 & OPENBLIVE V2
+                </span>
               </div>
-            )}
-            {statuses.length > 0 && !statuses.find((s) => s.provider === "bilibili-video")?.logged_in && (
-              <p className="text-[11px] text-amber-200/80">
-                提示：当前尚未登录 B站账号，直连模式可完整接收全部弹幕，但 30 秒后 B站会对观众昵称/UID 脱敏；在下方扫码登录「B站视频 / BV号」即可自动升级为完整实名弹幕。
+              <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
+                支持同时挂载多个房间号（联动/多机位）或使用官方主播身份码抗风控长连，所有弹幕统一汇入点歌引擎
               </p>
-            )}
-          </div>
-        ) : (
-          <div className="mt-4 space-y-3 rounded-2xl border border-sky-400/20 bg-sky-950/15 p-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs text-slate-300">主播身份码 (Identity Code) *</label>
-                <input
-                  value={openCode}
-                  onChange={(e) => setOpenCode(e.target.value)}
-                  placeholder="在 B站直播中心「身份码」获取"
-                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-white outline-none focus:border-sky-400/50"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-300">开放平台项目 App ID *</label>
-                <input
-                  value={openAppId}
-                  onChange={(e) => setOpenAppId(e.target.value)}
-                  placeholder="例如：1689123456789"
-                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 font-mono text-xs text-white outline-none focus:border-sky-400/50"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-300">AccessKey ID（直连开放平台必填）</label>
-                <input
-                  value={openAk}
-                  onChange={(e) => setOpenAk(e.target.value)}
-                  placeholder="留空可用于无签名中转网关"
-                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 font-mono text-xs text-white outline-none focus:border-sky-400/50"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-300">AccessKey Secret</label>
-                <input
-                  type="password"
-                  value={openSk}
-                  onChange={(e) => setOpenSk(e.target.value)}
-                  placeholder="HMAC-SHA256 签名密钥（仅存本机）"
-                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 font-mono text-xs text-white outline-none focus:border-sky-400/50"
-                />
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="inline-flex rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setRoomMode("direct")}
+                  className={`rounded-md px-3 py-1 font-medium transition-all ${
+                    roomMode === "direct"
+                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                  }`}
+                >
+                  房间号直连 (WSS)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoomMode("openblive")}
+                  className={`inline-flex items-center gap-1 rounded-md px-3 py-1 font-medium transition-all ${
+                    roomMode === "openblive"
+                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                  }`}
+                >
+                  <Shield className="h-3 w-3" /> OpenBLive 身份码
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                value={openEndpoint}
-                onChange={(e) => setOpenEndpoint(e.target.value)}
-                placeholder="自定义 API 网关（可选，默认 https://live-open.biliapi.com）"
-                className="min-w-[200px] flex-1 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-white outline-none focus:border-sky-400/50"
-              />
-              <input
-                value={roomLabel}
-                onChange={(e) => setRoomLabel(e.target.value)}
-                placeholder="备注名（可选）"
-                className="w-40 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-white outline-none"
-              />
+          </div>
+
+          {/* Connection Form */}
+          <div className="mt-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="canto-mono text-[10px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
+                {roomMode === "direct" ? "DIRECT WSS CHANNEL" : "OPENBLIVE V2 OFFICIAL GATEWAY"}
+              </span>
               <button
-                onClick={addAndConnectRoom}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-300 to-cyan-400 px-5 py-2 text-xs font-semibold text-slate-950 hover:from-sky-200"
+                type="button"
+                onClick={() => setRoomAutoConn((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-all ${
+                  roomAutoConn
+                    ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] font-medium text-[var(--canto-ink)]"
+                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]"
+                }`}
               >
-                <Shield className="h-3.5 w-3.5" /> 启动 OpenBLive 官方长连
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    roomAutoConn ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
+                  }`}
+                />
+                <span>启动自动重连</span>
               </button>
             </div>
-            {roomFormError && (
-              <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs text-rose-200">
-                {roomFormError}
+
+            {roomMode === "direct" ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    value={roomInput}
+                    onChange={(e) => {
+                      setRoomInput(e.target.value);
+                      if (roomFormError) setRoomFormError(null);
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
+                    placeholder="输入 B站直播间号或粘贴 live.bilibili.com 链接"
+                    className="h-10 min-w-[220px] flex-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3.5 text-sm text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                  />
+                  <input
+                    value={roomLabel}
+                    onChange={(e) => setRoomLabel(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
+                    placeholder="备注名（可选，如 主直播间）"
+                    className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3.5 text-sm text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)] sm:w-52"
+                  />
+                  <button
+                    type="button"
+                    onClick={addAndConnectRoom}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-5 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-md transition-transform hover:scale-[1.02]"
+                  >
+                    <Plus className="h-4 w-4" /> 添加并接入
+                  </button>
+                </div>
+
+                {statuses.length > 0 &&
+                  !statuses.find((s) => s.provider === "bilibili-video")?.logged_in && (
+                    <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
+                      提示：尚未登录 B站账号时，直连模式 30 秒后观众昵称/UID 会被 B站脱敏；在下方扫码登录「B站视频 / BV号」即可自动升级为完整实名弹幕。
+                    </p>
+                  )}
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Active / Saved Mounted Rooms List */}
-        {rooms.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-            {rooms.map((rm) => {
-              const isOpen = rm.kind === "bilibili_open_live";
-              const isConn = rm.state === "connected";
-              const isBusy = rm.state === "connecting" || rm.state === "reconnecting";
-              return (
-                <div
-                  key={rm.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          isConn
-                            ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                            : isBusy
-                            ? "bg-amber-400 animate-pulse"
-                            : "bg-slate-600"
-                        }`}
-                      />
-                      <span className="truncate text-sm font-semibold text-white">{rm.label}</span>
-                      <span
-                        className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
-                          isOpen
-                            ? "border-sky-400/35 bg-sky-500/15 text-sky-200"
-                            : "border-amber-300/30 bg-amber-400/10 text-amber-200"
-                        }`}
-                      >
-                        {isOpen ? "OpenBLive" : "直连 WSS"}
-                      </span>
-                      {rm.room_id ? (
-                        <span className="font-mono text-[11px] text-slate-400">#{rm.room_id}</span>
-                      ) : null}
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-400">
-                      {rm.message || rm.state}
-                    </div>
+            ) : (
+              <div className="space-y-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-4">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                      主播身份码 (Identity Code) *
+                    </label>
+                    <input
+                      value={openCode}
+                      onChange={(e) => setOpenCode(e.target.value)}
+                      placeholder="在 B站直播中心「身份码」获取"
+                      className="h-9 w-full rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                    />
                   </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {isConn || isBusy ? (
-                      <button
-                        onClick={() => fireflyApi.disconnectRoomSlot(rm.id)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-xs text-rose-200 hover:bg-rose-500/25"
-                      >
-                        <Unplug className="h-3.5 w-3.5" /> 断开
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => reconnectProfile(rm.id)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs text-emerald-200 hover:bg-emerald-500/25"
-                      >
-                        <Radio className="h-3.5 w-3.5" /> 重连
-                      </button>
-                    )}
-                    <button
-                      onClick={() => fireflyApi.removeRoomProfile(rm.id)}
-                      className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:text-rose-300"
-                      title="移除此直播间配置"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                      开放平台项目 App ID *
+                    </label>
+                    <input
+                      value={openAppId}
+                      onChange={(e) => setOpenAppId(e.target.value)}
+                      placeholder="例如：1689123456789"
+                      className="canto-mono h-9 w-full rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                      AccessKey ID（直连开放平台必填）
+                    </label>
+                    <input
+                      value={openAk}
+                      onChange={(e) => setOpenAk(e.target.value)}
+                      placeholder="留空可用于无签名中转网关"
+                      className="canto-mono h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                      AccessKey Secret
+                    </label>
+                    <input
+                      type="password"
+                      value={openSk}
+                      onChange={(e) => setOpenSk(e.target.value)}
+                      placeholder="HMAC-SHA256 签名密钥（仅存本机）"
+                      className="canto-mono h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                    />
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <input
+                    value={openEndpoint}
+                    onChange={(e) => setOpenEndpoint(e.target.value)}
+                    placeholder="自定义 API 网关（可选，默认 https://live-open.biliapi.com）"
+                    className="h-9 min-w-[200px] flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                  />
+                  <input
+                    value={roomLabel}
+                    onChange={(e) => setRoomLabel(e.target.value)}
+                    placeholder="备注名（可选）"
+                    className="h-9 w-40 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addAndConnectRoom}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--canto-cta-bg)] px-4 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90"
+                  >
+                    <Shield className="h-3.5 w-3.5" /> 启动官方长连
+                  </button>
+                </div>
+              </div>
+            )}
 
-      {/* Multi-Source Accounts */}
-      <div className="glass-panel rounded-3xl p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-bold text-white">音源账号授权（解锁无损音质 / 1080P / QRC 歌词）</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              QQ 音乐现已支持原生 QQ / 微信双渠道扫码登录、动态 QIMEI 刷新与 QRC 加密歌词解密；所有凭证仅存本机 SQLite
-            </p>
+            {roomFormError && (
+              <div className="mt-3 rounded-xl border-l-2 border-[var(--canto-on-air)] bg-[var(--canto-surface)] px-3.5 py-2 text-xs text-[var(--canto-on-air)]">
+                {roomFormError}
+              </div>
+            )}
           </div>
-          <button
-            onClick={refreshAuth}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> 刷新状态
-          </button>
-        </div>
 
-        {authActionError && (
-          <div className="mb-3 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-            {authActionError}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          {statuses
-            .filter((s) => s.supports_qr_login || s.supports_cookie)
-            .map((st) => {
-              const channels = st.qr_channels && st.qr_channels.length > 0 ? st.qr_channels : ["default"];
-              return (
-                <div
-                  key={st.provider}
-                  className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-semibold text-white">{st.display_name}</div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-xs">
-                        {st.logged_in ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-300">
-                            <CheckCircle2 className="h-3.5 w-3.5" /> 已登录：{st.nickname || "已认证"}
+          {/* Mounted Room Receiver Modules */}
+          {rooms.length > 0 && (
+            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-[var(--canto-hairline)] pt-4 lg:grid-cols-2">
+              {rooms.map((rm) => {
+                const isOpen = rm.kind === "bilibili_open_live";
+                const isConn = rm.state === "connected";
+                const isBusy = rm.state === "connecting" || rm.state === "reconnecting";
+                return (
+                  <div
+                    key={rm.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-4 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            isConn
+                              ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                              : isBusy
+                              ? "animate-pulse bg-[var(--canto-accent)]"
+                              : "bg-[var(--canto-hairline-strong)]"
+                          }`}
+                        />
+                        <span className="truncate text-sm font-semibold text-[var(--canto-ink)]">
+                          {rm.label}
+                        </span>
+                        <span className="canto-mono shrink-0 rounded border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-secondary)]">
+                          {isOpen ? "OPENBLIVE" : "DIRECT WSS"}
+                        </span>
+                        {rm.room_id ? (
+                          <span className="canto-mono text-[11px] text-[var(--canto-ink-muted)]">
+                            #{rm.room_id}
                           </span>
-                        ) : (
-                          <span className="text-slate-400">未登录（游客模式）</span>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 truncate text-[11px] text-[var(--canto-ink-secondary)]">
+                        {rm.message || rm.state}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isConn || isBusy ? (
+                        <button
+                          type="button"
+                          onClick={() => fireflyApi.disconnectRoomSlot(rm.id)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-on-air)]/50 px-3 py-1 text-[11px] font-medium text-[var(--canto-on-air)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white"
+                        >
+                          <Unplug className="h-3 w-3" /> 断开
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => reconnectProfile(rm.id)}
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-3 py-1 text-[11px] font-medium text-emerald-400 transition-colors hover:bg-emerald-500/25"
+                        >
+                          <Radio className="h-3 w-3" /> 重连
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => fireflyApi.removeRoomProfile(rm.id)}
+                        title="移除此直播间配置"
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/50 hover:text-[var(--canto-on-air)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 2: Multi-Source Provider Credential Deck */}
+        <section className="canto-glass-sheet rounded-2xl p-5 sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--canto-hairline)] pb-4">
+            <div>
+              <div className="canto-mono text-[10px] tracking-[0.2em] text-[var(--canto-ink-muted)]">
+                PROVIDER VAULT // 本地 SQLITE 加密凭证
+              </div>
+              <h2 className="canto-serif mt-1 text-xl font-semibold text-[var(--canto-ink)]">
+                音源账号授权
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--canto-ink-secondary)]">
+                解锁无损音质、B站 1080P 视频流、实名弹幕、网易云每日推荐与 QQ 音乐 QRC 逐字歌词
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={refreshAuth}
+              className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:text-[var(--canto-ink)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> 刷新状态
+            </button>
+          </div>
+
+          {authActionError && (
+            <div className="mb-4 rounded-xl border-l-2 border-[var(--canto-on-air)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-on-air)]">
+              {authActionError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {statuses
+              .filter((s) => s.supports_qr_login || s.supports_cookie)
+              .map((st) => {
+                const channels =
+                  st.qr_channels && st.qr_channels.length > 0 ? st.qr_channels : ["default"];
+                return (
+                  <div
+                    key={st.provider}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-4 transition-colors hover:border-[var(--canto-hairline-strong)]"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              st.logged_in
+                                ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                                : "bg-[var(--canto-hairline-strong)]"
+                            }`}
+                          />
+                          <h3 className="text-sm font-semibold text-[var(--canto-ink)]">
+                            {st.display_name}
+                          </h3>
+                        </div>
+                        <div className="mt-1 pl-4 text-xs">
+                          {st.logged_in ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-400">
+                              <CheckCircle2 className="h-3.5 w-3.5" /> 已认证：
+                              {st.nickname || "账号有效"}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--canto-ink-muted)]">
+                              未登录（游客解析模式）
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {st.supports_qr_login &&
+                          channels.map((ch) => (
+                            <button
+                              key={ch}
+                              type="button"
+                              disabled={startingQr}
+                              onClick={() =>
+                                startQr(st.provider, ch === "default" ? undefined : ch)
+                              }
+                              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] px-3 text-[11px] font-medium text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)] disabled:opacity-45"
+                            >
+                              <QrCode className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+                              <span>
+                                {ch === "qq"
+                                  ? "QQ 扫码"
+                                  : ch === "wechat"
+                                  ? "微信扫码"
+                                  : "扫码登录"}
+                              </span>
+                            </button>
+                          ))}
+                        {st.logged_in && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setAuthActionError(null);
+                                await fireflyApi.logoutProvider(st.provider);
+                                refreshAuth();
+                              } catch (e) {
+                                setAuthActionError(`退出登录失败：${String(e)}`);
+                              }
+                            }}
+                            title="退出登录"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/50 hover:text-[var(--canto-on-air)]"
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {st.supports_qr_login &&
-                        channels.map((ch) => (
-                          <button
-                            key={ch}
-                            disabled={startingQr}
-                            onClick={() => startQr(st.provider, ch === "default" ? undefined : ch)}
-                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
-                              ch === "wechat"
-                                ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
-                                : ch === "qq"
-                                ? "border-sky-400/35 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
-                                : "border-amber-300/30 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
-                            }`}
-                          >
-                            <QrCode className="h-3.5 w-3.5" />
-                            {ch === "qq" ? "QQ 扫码" : ch === "wechat" ? "微信扫码" : "扫码登录"}
-                          </button>
-                        ))}
-                      {st.logged_in && (
+
+                    {st.supports_cookie && (
+                      <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+                        <input
+                          type="password"
+                          value={cookieInputs[st.provider] ?? ""}
+                          onChange={(e) =>
+                            setCookieInputs((prev) => ({
+                              ...prev,
+                              [st.provider]: e.target.value,
+                            }))
+                          }
+                          placeholder={
+                            st.provider === "qq"
+                              ? "或粘贴 QQ 音乐 Cookie（含 uin=...; qm_keyst=...）"
+                              : st.provider === "kuwo"
+                              ? "或粘贴酷我音乐 Cookie（含 userid=...; websid=...）"
+                              : st.provider === "netease"
+                              ? "或直接粘贴网易云 Cookie（含 MUSIC_U=...）"
+                              : st.provider === "kugou"
+                              ? "或直接粘贴酷狗凭证（token=...; userid=...）"
+                              : st.provider === "migu"
+                              ? "粘贴咪咕音乐 Cookie（可选，提升音质）"
+                              : "或直接粘贴 B站 Cookie（含 SESSDATA=...）"
+                          }
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
+                        />
                         <button
+                          type="button"
                           onClick={async () => {
+                            const c = (cookieInputs[st.provider] ?? "").trim();
+                            if (!c) return;
                             try {
                               setAuthActionError(null);
-                              await fireflyApi.logoutProvider(st.provider);
+                              await fireflyApi.setProviderCookie(st.provider, c);
+                              setCookieInputs((prev) => ({ ...prev, [st.provider]: "" }));
                               refreshAuth();
                             } catch (e) {
-                              setAuthActionError(`退出登录失败：${String(e)}`);
+                              setAuthActionError(`保存 Cookie 失败：${String(e)}`);
                             }
                           }}
-                          className="rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:text-rose-300"
-                          title="退出登录"
+                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-[11px] font-medium text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
                         >
-                          <LogOut className="h-3.5 w-3.5" />
+                          <KeyRound className="h-3 w-3 text-[var(--canto-accent)]" /> 保存凭证
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
-
-                  {st.supports_cookie && (
-                    <div className="mt-3 flex flex-wrap gap-2 sm:flex-nowrap">
-                      <input
-                        type="password"
-                        value={cookieInputs[st.provider] ?? ""}
-                        onChange={(e) =>
-                          setCookieInputs((prev) => ({ ...prev, [st.provider]: e.target.value }))
-                        }
-                        placeholder={
-                          st.provider === "qq"
-                            ? "或粘贴 QQ 音乐 Cookie（含 uin=...; qm_keyst=...）"
-                            : st.provider === "kuwo"
-                            ? "或粘贴酷我音乐 Cookie（含 userid=...; websid=...）"
-                            : st.provider === "netease"
-                            ? "或直接粘贴网易云 Cookie（含 MUSIC_U=...）"
-                            : st.provider === "kugou"
-                            ? "或直接粘贴酷狗凭证（token=...; userid=...）"
-                            : st.provider === "migu"
-                            ? "粘贴咪咕音乐 Cookie（可选，提升音质）"
-                            : "或直接粘贴 B站 Cookie（含 SESSDATA=...）"
-                        }
-                        className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-300/40"
-                      />
-                      <button
-                        onClick={async () => {
-                          const c = (cookieInputs[st.provider] ?? "").trim();
-                          if (!c) return;
-                          try {
-                            setAuthActionError(null);
-                            await fireflyApi.setProviderCookie(st.provider, c);
-                            setCookieInputs((prev) => ({ ...prev, [st.provider]: "" }));
-                            refreshAuth();
-                          } catch (e) {
-                            setAuthActionError(`保存 Cookie 失败：${String(e)}`);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/15"
-                      >
-                        <KeyRound className="h-3.5 w-3.5" /> 保存 Cookie
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-        </div>
-      </div>
-
-      {/* QR Login Modal (supports both direct PNG/JPEG QR image & QRCodeSVG!) */}
-      {qrSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div className="glass-panel animate-toast-in w-80 rounded-3xl p-6 text-center">
-            <h3 className="text-base font-bold text-white">手机扫码登录</h3>
-            <p className="mt-1 text-xs text-slate-400">{qrHintText(qrSession)}</p>
-            <div className="mx-auto my-5 inline-flex rounded-2xl bg-white p-3.5 shadow-xl">
-              {qrSession.image_data_url ? (
-                <img
-                  src={qrSession.image_data_url}
-                  alt="登录二维码"
-                  className="h-46 w-46 object-contain"
-                />
-              ) : (
-                <QRCodeSVG value={qrSession.url} size={184} />
-              )}
-            </div>
-            <div className="text-xs font-medium text-amber-300">{qrStatusMsg}</div>
-            <button
-              onClick={() => setQrSession(null)}
-              className="mt-5 w-full rounded-xl border border-white/10 bg-white/5 py-2 text-xs text-slate-300 hover:bg-white/10"
-            >
-              关闭
-            </button>
+                );
+              })}
           </div>
-        </div>
-      )}
+        </section>
+
+        {/* QR Login Frosted Dialog */}
+        {qrSession && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setQrSession(null)}
+            className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xl"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="canto-glass-sheet animate-toast-in relative w-80 rounded-2xl p-6 text-center text-[var(--canto-ink)]"
+            >
+              <button
+                type="button"
+                onClick={() => setQrSession(null)}
+                className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="canto-mono text-[9px] tracking-[0.22em] text-[var(--canto-accent)]">
+                SCAN TO AUTHORIZE
+              </div>
+              <h3 className="canto-serif mt-1 text-lg font-semibold">手机扫码登录</h3>
+              <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
+                {qrHintText(qrSession)}
+              </p>
+              <div className="mx-auto my-5 inline-flex rounded-2xl bg-white p-3.5 shadow-xl">
+                {qrSession.image_data_url ? (
+                  <img
+                    src={qrSession.image_data_url}
+                    alt="登录二维码"
+                    className="h-44 w-44 object-contain"
+                  />
+                ) : (
+                  <QRCodeSVG value={qrSession.url} size={176} />
+                )}
+              </div>
+              <div className="text-xs font-medium text-[var(--canto-accent)]">{qrStatusMsg}</div>
+              <button
+                type="button"
+                onClick={() => setQrSession(null)}
+                className="mt-5 w-full rounded-full border border-[var(--canto-hairline-strong)] py-2 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

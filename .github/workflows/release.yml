@@ -1,4 +1,4 @@
-name: Build & Release FireflyStage
+name: Build & Release Canto (歌匣)
 
 on:
   push:
@@ -51,54 +51,65 @@ jobs:
         with:
           projectPath: apps/desktop
           tagName: v__VERSION__
-          releaseName: "萤幕 FireflyStage v__VERSION__"
+          releaseName: "歌匣 · Canto v__VERSION__"
           releaseBody: |
-            ## 萤幕 FireflyStage v__VERSION__（特效字幕 OBS 浏览器源「真·所见即所得」正式版）
+            ## 歌匣 · Canto v__VERSION__（全新品牌视觉、剧场交互重构、背景点专辑与全链路抗卡顿同步正式版）
 
-            Windows x64 原生 Rust + Tauri v2 安装包（NSIS `.exe` / 简体中文 MSI `.msi`），**100% 纯 Rust 零 Node / 零 Electron / 零 Sidecar 内核**，双击即用。
-            > **从旧版升级提示**：从 `v0.4.x` / `v0.5.0` 覆盖升级时，您所有的本地歌单、黑名单、弹幕规则、OBS 视觉布局与各平台登录态均**无损保留**；若仍在使用 `v0.3.x`，建议先卸载旧版再安装。本项目基于 **GNU AGPL-3.0** 开源。
+            Windows x64 原生 Rust + Tauri v2 安装包（NSIS `Canto___VERSION___x64-setup.exe` / 简体中文 MSI `.msi`），**100% 纯 Rust 零 Node / 零 Electron / 零 Sidecar 内核**，双击即用。
 
-            ### v0.5.1 核心修复：特效字幕「预览 vs OBS」100% 真·所见即所得
-            - **根治预览与 OBS 文字大小 2×~4.4× 落差（两层统一缩放架构）**：
-              - 工坊预览重构为 **真实 `effW × effH` 逻辑画布渲染 + CSS 等比缩放入框**（如 `2560×1600`、`1920×1080`、`1080×1920`），使预览视口、`vw/vh`、断点、行数与折行位置与 OBS 浏览器源 100% 同一坐标系，并按缩放比自动降采预览后台显存；
-              - 新增 **1080p 基准动态根字号**（`resScale = clamp(min(W, H) / 1080, 0.5, 2.5)`），全面适配 `Classic`/`Partita`/`Tilt`/`Still`/`Monet`/`Pendolo`/`Sonnet`/`Tempera`/`Claddagh`/`Cappella`/`Cadenza`/副字幕层与角落歌卡在 2K/1600p/4K OBS 下的视觉比例；
-              - **接通 `Hanabi` 与 `Lumiere` 未透传的 `lyrics_font_scale`**：调节主控台「歌词字号倍率」现在实时生效于花火与绘光主歌词；
-              - 工坊新增 **三态预览垫底切换**（`透明棋盘` / `深色画面` / `亮色画面`）及 OBS `60fps` 自定义帧率提醒。
-            - **跨 WebView2 / OBS CEF / 双机局域网 100% 一致字体链路**：
-              - Rust 后端新增纯 Rust OpenType `name` 表族名解析（解决 GDI 31 字符截断）、中英别名映射（`/api/fonts/aliases`）及严格白名单的系统字体只读直供端点（`/api/fonts/face`），自定义本机字体经 `@font-face` 在本机 OBS 与双机局域网 OBS 像素级一致渲染，加载完成自动清理 Pretext 与各模式测量缓存；
-              - 重构默认字体栈，移除未打包私有字体名与 `system-ui` 歧义，并采用确定性封面配色种子确保预览与 OBS 配色完全一致。
-            - **OBS 透明离屏合成（OSR）零少特效 & 零少字全量除虫**：
-              - **PixiJS 8 全家桶保护**：新增最大单边 `≤ 3840px` 显存安全封顶（避免 `2560×1600 @ 2x` 跌入 `8192×8192` 纹理池爆表）；修复 `pixiWebGLContext` 死代码检查、`Hanabi` `CanvasSource` 小数分辨率清空画布 Bug、`Sonnet` 透明模式纯黑暗角框、`Tempera` 透明反转误判、以及 `Lumiere` 透明模式柔和径向对比底晕；
-              - **透明合成与 3D 保真**：修复 `Pendolo` 透明节拍光环与 WebGL 预乘 Alpha、`Machi` 天空霓虹/雨丝 Alpha 丢失及 30fps OBS 误降级、`Diorama` `-10000px` 辉光被 CEF 剔除与透明黑雾、`Nebbia` 预乘 Alpha 截断与复杂汉字骨架抗缺笔画；
-              - **零少字与排版加固**：整行 LRC 智能无损分词、尾字时间戳钳制与 `words`/`fullText` 对齐、合唱短行保护；修复 `Tilt` 非法 `ctx.font` 语法裁字、`Cappella` 气泡底行裁切、`Fume` 大字号竖向裁切，并默认开启 `Classic`/`Partita` `avoidOverlap` 防长句重叠裁边。
+            > **从旧版「萤幕 FireflyStage v0.4.x / v0.5.x」无损升级**：
+            > - 本次起正式更名为 **歌匣 · Canto**（仓库迁移至 `Morphling0717/Canto`），并在中国高速镜像保留 `v0.5.x` 桥接通道，**老用户可直接在应用内点击「检查更新」一键无感升至 v1.0.0**；
+            > - 安装程序内置 NSIS 迁移钩子，会自动静默清理旧版 `FireflyStage` 程序目录与旧快捷方式，**您的本地歌单、黑名单、弹幕规则、OBS 视觉布局与各平台登录态 100% 无损保留**。本项目基于 **GNU AGPL-3.0** 开源。
 
-            ### 同时完整包含 v0.5.0 全部核心特性
-            - 18 套文字 PV 特效字幕多比例独立源（`/effect.html`）、纯 Rust PlayerCap v4 兼容服务（`8765`）、浏览器沙盒第三方 Folium / PixiJS 8 模组导入、独立解耦悬浮穿透提词窗、B 站 BV 免歌词与倍速隔离、以及内外全链路音画同步加固。
+            ### v1.0.0 里程碑核心亮点
+            - **全新「歌匣 · Canto」纯矢量品牌识别体系**：
+              - 确立纯黑 `#000000` + 纯白 `#FFFFFF` + 信号红 `#E62E26` 的「声匣出碟 · 日版红 Obi 侧标（C + 黑胶唱片）」全套纯矢量 SVG 视觉母版、多光学尺寸 7 层 RGBA 原生图标（任务栏 / 托盘 / 安装包）、纯矢量 Favicon 与双色启幕幕布。
+            - **剧场式 UI / UX 全面重塑（暗夜 Nocturne × 开灯 Daylight 双模式）**：
+              - 呼吸隐退导航脊、3D 物理歌匣舞台主景 ↔ 3D 立体声匣弧轨双形态、侧脊抽屉 / 封面卡片双队列视图、可点仓外关闭的导播仓抽屉、以及重构后的点播台、曲目册（含真正可用的单曲拖拽编排）与暗房放映室；
+              - **6 套全新独立排版的 OBS 点歌板皮肤**（极简毛玻璃升级版、黑胶唱盘台、胶片底条、星轨仪表、赛博终端、落樱笺），全部完整校验内嵌歌词与无歌词双态构图；
+              - **动态提词器全面升级**：多套动效舞台皮肤、字级扫光律动，且与 OBS 歌词源彻底解耦。
+            - **大航海 / 房管 / SC ≥ ¥100（1000 电池）「背景点专辑」**：
+              - 跨网易云 / QQ / 酷狗 / 酷我四源智能检索与多曲目高质量打分，收录于独立背景专辑池（默认不限曲数、不占点歌队列配额）；
+              - 无人点歌时自动连播，收到观众点歌立刻记录精确秒数断点让位，观众点歌播完后无缝从断点无爆音续播；
+              - 新增 **跨音源可播音频自动回退**：遇到无 VIP 直链的专辑曲目（如 QQ 音乐《叶惠美》）自动按主播启用的顺位回退拉取可播音频流，同时完整保留原专辑封面与同步歌词。
+            - **开发者弹幕优先度调节 & 修复 `点B歌` 在「仅歌自动」下不播**：
+              - 特权调试账号支持弹幕指令 `优先度 <档位>`（覆盖开发者至无粉丝牌全 9 档）动态调节自身插队等级，规则页可一键恢复默认；
+              - `点B歌` 强制绑定纯音频模式，后端全链路「仅歌自动 (`AudioOnlyAuto`)」判定对齐 `PlaybackMode::VideoStage`，`点B歌` 秒播而 `点视频 BV` 仍挂起待主播审片。
+            - **高负载 / 电脑卡顿后音画不同步与四大字幕面漂移根治**：
+              - 后端按出声位置实施严格 Master-Slave 进度仲裁，失联外推封顶收敛至 `2.5s`；
+              - 前端视频守护引擎（`videoSyncGuard`）通过 `requestVideoFrameCallback` 监测单视频内部音画撕裂、卡死与丢帧突发并无重载自愈，审片窗新增手动 **「音画校准」** 按钮；
+              - 全链路统一抗卡顿 PLL 歌词时钟（`lyricSyncClock`），根治 `EffectStageApp` 负漂移锁死并封顶卡顿帧步长，同步保护点歌板内嵌歌词、独立歌词源、提词器与 18 套文字 PV 特效字幕。
           releaseDraft: false
           prerelease: false
 
-      - name: Generate SHA256SUMS.txt and upload to GitHub Release
+      - name: Generate SHA256SUMS.txt and upload legacy bridge copy to GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
           $tag = "v$version"
-          $setup = "target/release/bundle/nsis/FireflyStage_${version}_x64-setup.exe"
-          $msi = Get-ChildItem "target/release/bundle/msi/FireflyStage_${version}_x64_*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $setup = "target/release/bundle/nsis/Canto_${version}_x64-setup.exe"
+          $msi = Get-ChildItem "target/release/bundle/msi/Canto_${version}_x64_*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not (Test-Path $setup)) {
             throw "Expected NSIS installer not found at $setup"
           }
-          $hashes = @("$((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant())  $(Split-Path -Leaf $setup)")
+          $legacyCopy = "target/release/FireflyStage_${version}_x64-setup.exe"
+          Copy-Item $setup $legacyCopy -Force
+          $setupSha = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+          $hashes = @(
+            "$setupSha  $(Split-Path -Leaf $setup)",
+            "$setupSha  $(Split-Path -Leaf $legacyCopy)"
+          )
           if ($msi) {
             $hashes += "$((Get-FileHash -Algorithm SHA256 $msi.FullName).Hash.ToLowerInvariant())  $($msi.Name)"
           }
           $sumsPath = "target/release/SHA256SUMS.txt"
           Set-Content -Path $sumsPath -Value (($hashes -join "`n") + "`n") -Encoding UTF8 -NoNewline
-          gh release upload $tag $sumsPath --clobber
+          gh release upload $tag $legacyCopy $sumsPath --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Sign and publish China mirror update feed to firefly.uliuli.cn
+      - name: Sign and publish dual China mirror feeds (canto-latest.json + v0.5.x bridge latest.json)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -112,17 +123,19 @@ jobs:
           }
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
           $tag = "v$version"
-          $setup = "target/release/bundle/nsis/FireflyStage_${version}_x64-setup.exe"
-          $msi = Get-ChildItem "target/release/bundle/msi/FireflyStage_${version}_x64_*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $setup = "target/release/bundle/nsis/Canto_${version}_x64-setup.exe"
+          $msi = Get-ChildItem "target/release/bundle/msi/Canto_${version}_x64_*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
           $fileName = Split-Path -Leaf $setup
-          $manifest = "target/release/latest.json"
+          $legacyFileName = "FireflyStage_${version}_x64-setup.exe"
+          $cantoManifest = "target/release/canto-latest.json"
+          $legacyManifest = "target/release/latest.json"
           $sumsPath = "target/release/SHA256SUMS.txt"
           $notesFile = "target/release/release-notes.md"
           $expectedSha = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
           $releaseUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/$fileName"
 
           $ghBody = gh release view $tag --json body -q .body 2>$null
-          if (-not $ghBody) { $ghBody = "萤幕 FireflyStage v$version" }
+          if (-not $ghBody) { $ghBody = "歌匣 · Canto v$version" }
           [IO.File]::WriteAllText((Join-Path (Get-Location) $notesFile), $ghBody, [Text.UTF8Encoding]::new($false))
 
           $genArgs = @(
@@ -130,9 +143,11 @@ jobs:
             '--version', $version,
             '--setup', $setup,
             '--notes-file', $notesFile,
-            '--out', $manifest,
+            '--out', $cantoManifest,
+            '--legacy-out', $legacyManifest,
+            '--emit-legacy-bridge',
             '--sha256-out', $sumsPath,
-            '--title', "萤幕 FireflyStage v$version",
+            '--title', "歌匣 · Canto v$version",
             '--repo', $env:GITHUB_REPOSITORY
           )
           if ($msi) { $genArgs += @('--msi', $msi.FullName) }
@@ -146,7 +161,7 @@ jobs:
             $sshOpts = @('-i', $keyPath, '-o', 'StrictHostKeyChecking=accept-new', '-o', 'BatchMode=yes')
             $remoteHost = "root@$($env:MIA_SSH_HOST)"
 
-            # Fast path: pull the just-published installer directly onto the Hong Kong mirror from GitHub Release and verify SHA-256.
+            # Fast path: pull the just-published Canto installer once onto the HK mirror and verify SHA-256.
             $pullScript = @(
               'set -euo pipefail'
               'file_name="$1"'
@@ -179,23 +194,29 @@ jobs:
 
             scp @sshOpts $sumsPath "${remoteHost}:/opt/firefly-updates/SHA256SUMS.txt"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            scp @sshOpts $manifest "${remoteHost}:/opt/firefly-updates/latest.json.tmp"
+            scp @sshOpts $cantoManifest "${remoteHost}:/opt/firefly-updates/canto-latest.json.tmp"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            ssh @sshOpts $remoteHost "test -f /opt/firefly-updates/${fileName} && chmod 644 /opt/firefly-updates/SHA256SUMS.txt /opt/firefly-updates/latest.json.tmp && mv /opt/firefly-updates/latest.json.tmp /opt/firefly-updates/latest.json && ln -sf ${fileName} /opt/firefly-updates/FireflyStage-latest-setup.exe && ls -t /opt/firefly-updates/FireflyStage_*_x64-setup.exe | tail -n +3 | xargs -r rm -f"
+            scp @sshOpts $legacyManifest "${remoteHost}:/opt/firefly-updates/latest.json.tmp"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            ssh @sshOpts $remoteHost "test -f /opt/firefly-updates/${fileName} && ln -sf ${fileName} /opt/firefly-updates/${legacyFileName} && chmod 644 /opt/firefly-updates/SHA256SUMS.txt /opt/firefly-updates/canto-latest.json.tmp /opt/firefly-updates/latest.json.tmp && mv /opt/firefly-updates/canto-latest.json.tmp /opt/firefly-updates/canto-latest.json && mv /opt/firefly-updates/latest.json.tmp /opt/firefly-updates/latest.json && ln -sf ${fileName} /opt/firefly-updates/Canto-latest-setup.exe && ln -sf ${fileName} /opt/firefly-updates/FireflyStage-latest-setup.exe && ls -t /opt/firefly-updates/Canto_*_x64-setup.exe 2>/dev/null | tail -n +3 | xargs -r rm -f; ls -t /opt/firefly-updates/FireflyStage_*_x64-setup.exe 2>/dev/null | tail -n +3 | xargs -r rm -f"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            # Verify live public HTTPS mirror returns 200 with exact Content-Length and matching latest.json
-            $liveHead = Invoke-WebRequest -Method Head -Uri "https://firefly.uliuli.cn/updates/$fileName" -UseBasicParsing
-            $liveLen = [int64]($liveHead.Headers['Content-Length'] | Select-Object -First 1)
+            # Verify live public HTTPS mirror returns 200 for BOTH Canto and legacy FireflyStage feeds
             $expectedLen = (Get-Item $setup).Length
-            if ($liveHead.StatusCode -ne 200 -or $liveLen -ne $expectedLen) {
-              throw "Live mirror verification failed: status=$($liveHead.StatusCode) len=$liveLen expected=$expectedLen"
+            foreach ($checkFile in @($fileName, $legacyFileName)) {
+              $liveHead = Invoke-WebRequest -Method Head -Uri "https://firefly.uliuli.cn/updates/$checkFile" -UseBasicParsing
+              $liveLen = [int64]($liveHead.Headers['Content-Length'] | Select-Object -First 1)
+              if ($liveHead.StatusCode -ne 200 -or $liveLen -ne $expectedLen) {
+                throw "Live mirror verification failed for ${checkFile}: status=$($liveHead.StatusCode) len=$liveLen expected=$expectedLen"
+              }
             }
-            $liveManifest = Invoke-RestMethod -Uri "https://firefly.uliuli.cn/updates/latest.json" -UseBasicParsing
-            if ($liveManifest.version -ne $version -or $liveManifest.windows.sha256 -ne $expectedSha) {
-              throw "Live mirror manifest mismatch: got version=$($liveManifest.version) sha=$($liveManifest.windows.sha256)"
+            foreach ($feedName in @('canto-latest.json', 'latest.json')) {
+              $liveManifest = Invoke-RestMethod -Uri "https://firefly.uliuli.cn/updates/$feedName" -UseBasicParsing
+              if ($liveManifest.version -ne $version -or $liveManifest.windows.sha256 -ne $expectedSha) {
+                throw "Live mirror manifest mismatch ($feedName): got version=$($liveManifest.version) sha=$($liveManifest.windows.sha256)"
+              }
             }
-            Write-Host "Verified live China mirror: https://firefly.uliuli.cn/updates/$fileName ($liveLen bytes)"
+            Write-Host "Verified live dual China mirror feeds: canto-latest.json + latest.json ($expectedLen bytes)"
           } finally {
             Remove-Item -Force -ErrorAction SilentlyContinue $keyPath
           }

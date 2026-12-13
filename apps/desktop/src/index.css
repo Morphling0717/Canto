@@ -7,16 +7,547 @@
     --firefly-border: rgba(255, 255, 255, 0.08);
     --firefly-amber: #f5b95f;
     --firefly-cyan: #63c7ff;
+
+    /* 歌匣 · Canto 2.0 Living Soundstage Design Tokens */
+    --canto-bg: #090b0e;
+    --canto-bg-elevated: #111419;
+    --canto-surface: rgba(244, 241, 234, 0.045);
+    --canto-surface-hover: rgba(244, 241, 234, 0.09);
+    --canto-glass: rgba(12, 14, 18, 0.62);
+    --canto-glass-strong: rgba(14, 16, 21, 0.84);
+    --canto-glass-border: rgba(255, 255, 255, 0.11);
+    --canto-ink: #f4f1ea;
+    --canto-ink-secondary: #b0ada5;
+    --canto-ink-muted: #747169;
+    --canto-hairline: rgba(244, 241, 234, 0.10);
+    --canto-hairline-strong: rgba(244, 241, 234, 0.24);
+    --canto-rule-heavy: #f4f1ea;
+    --canto-cta-bg: #f4f1ea;
+    --canto-cta-ink: #090b0e;
+    --canto-accent: #dfb05b;
+    --canto-accent-soft: rgba(223, 176, 91, 0.16);
+    --canto-text-on-accent: #090b0e;
+    --canto-on-air: #ea5444;
+    --canto-ambient-rgb: 46, 128, 102;
+    --canto-ambient-secondary-rgb: 204, 152, 72;
+
+    --canto-font-serif: "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
+    --canto-font-sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+    --canto-font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(245, 185, 95, 0.28) transparent;
+    scrollbar-color: var(--canto-hairline-strong) transparent;
   }
 
   body {
-    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Segoe UI", Arial, sans-serif;
+    font-family: var(--canto-font-sans);
+    background-color: var(--canto-bg);
+    color: var(--canto-ink);
   }
+}
+
+.canto-serif {
+  font-family: var(--canto-font-serif);
+}
+
+.canto-mono {
+  font-family: var(--canto-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Primary Stagehouse theater canvas with restrained OKLab cover spotlight + archival grain */
+.canto-stage-canvas {
+  background-color: var(--canto-bg);
+  background-image:
+    radial-gradient(62% 58% at 24% 34%, rgba(var(--canto-ambient-rgb), 0.11), transparent 72%),
+    radial-gradient(46% 42% at 86% 12%, rgba(var(--canto-ambient-rgb), 0.055), transparent 68%);
+  color: var(--canto-ink);
+  transition: background-color 420ms cubic-bezier(0.22, 1, 0.36, 1), color 320ms ease;
+}
+
+html[data-canto-theme="playbill"] .canto-stage-canvas {
+  background-image:
+    radial-gradient(58% 54% at 22% 32%, rgba(var(--canto-ambient-rgb), 0.12), transparent 70%),
+    radial-gradient(42% 40% at 88% 82%, rgba(var(--canto-ambient-rgb), 0.07), transparent 68%);
+}
+
+/* Subtle photographic grain overlay (zero GPU blur cost, editorial print tactility) */
+.canto-grain::after {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  opacity: 0.026;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+html[data-canto-theme="playbill"] .canto-grain::after {
+  opacity: 0.04;
+  mix-blend-mode: multiply;
+}
+
+/* M-07: Radial View-Transition Ink Wave when toggling Nocturne <-> Playbill */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Editorial Playbill Stagger Entrance */
+@keyframes canto-row-arrive {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.canto-stagger-row {
+  animation: canto-row-arrive 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--canto-delay, 0ms);
+}
+
+/* Vertical mask title swap when track changes */
+@keyframes canto-title-unveil {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.canto-title-unveil {
+  animation: canto-title-unveil 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Physical Canto Case sleeve swap on track transition */
+@keyframes canto-sleeve-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 6px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.canto-sleeve-enter {
+  animation: canto-sleeve-enter 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Hairline expand from center */
+@keyframes canto-rule-expand {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.canto-rule-expand {
+  transform-origin: left center;
+  animation: canto-rule-expand 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* On-Air broadcast studio pulse */
+@keyframes canto-on-air-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(224, 82, 66, 0.55);
+  }
+  65% {
+    opacity: 0.72;
+    box-shadow: 0 0 0 6px rgba(224, 82, 66, 0);
+  }
+}
+
+.canto-on-air-dot {
+  animation: canto-on-air-pulse 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Living Soundstage Atmospheric Drift & Stage Light Beams (100% GPU transform) */
+@keyframes canto-aura-drift-a {
+  0%, 100% {
+    transform: translate3d(-4%, -3%, 0) scale(1.06) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.16) rotate(12deg);
+  }
+}
+
+@keyframes canto-aura-drift-b {
+  0%, 100% {
+    transform: translate3d(4%, 3%, 0) scale(1.12) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(1.04) rotate(-10deg);
+  }
+}
+
+@keyframes canto-beam-sway {
+  0%, 100% {
+    transform: translate3d(-50%, 0, 0) skewX(-6deg) scaleX(1);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translate3d(-46%, 0, 0) skewX(5deg) scaleX(1.1);
+    opacity: 0.78;
+  }
+}
+
+@keyframes canto-mote-drift {
+  0% {
+    transform: translate3d(0, 12px, 0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(18px, -46px, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.canto-aura-a {
+  animation: canto-aura-drift-a 22s ease-in-out infinite;
+}
+
+.canto-aura-b {
+  animation: canto-aura-drift-b 28s ease-in-out infinite;
+}
+
+.canto-stage-beam {
+  animation: canto-beam-sway 16s ease-in-out infinite;
+}
+
+.canto-mote {
+  animation: canto-mote-drift var(--mote-dur, 9s) ease-in-out var(--mote-delay, 0s) infinite;
+}
+
+/* Braun / Nagra Anodized Broadcast Studio Rack Chassis (Dark Titanium <-> Daylight Silver Aluminum) */
+.canto-rack-chassis {
+  background-color: var(--canto-rack-bg);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.016) 0px,
+      rgba(255, 255, 255, 0.016) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.05) 0%, transparent 42%, rgba(0, 0, 0, 0.14) 100%);
+  border: 1px solid var(--canto-rack-key-border);
+  box-shadow:
+    -18px 0 64px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(36px) saturate(1.25);
+  -webkit-backdrop-filter: blur(36px) saturate(1.25);
+}
+
+html[data-canto-theme="playbill"] .canto-rack-chassis {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(22, 22, 20, 0.018) 0px,
+      rgba(22, 22, 20, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.65) 0%, transparent 45%, rgba(22, 22, 20, 0.05) 100%);
+  box-shadow:
+    -18px 0 56px rgba(22, 22, 20, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* Broadcast Cinema Film / Teletype Sprocket-Hole Margin Rail */
+.canto-sprocket-rail {
+  background-image: repeating-linear-gradient(
+    180deg,
+    var(--canto-hairline-strong) 0px,
+    var(--canto-hairline-strong) 4px,
+    transparent 4px,
+    transparent 14px
+  );
+  background-size: 4px 14px;
+  background-repeat: repeat-y;
+  background-position: center top;
+}
+
+/* Micro Phosphor LED Glow for Broadcast Rack Mechanical Keys */
+.canto-led-active {
+  background-color: var(--canto-accent);
+  box-shadow: 0 0 8px var(--canto-accent), 0 0 2px #ffffff;
+}
+
+/* 02 Request Audition Booth: Braun Shortwave Precision Tick Ruler */
+.canto-tuner-scale {
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      var(--canto-hairline-strong) 0px,
+      var(--canto-hairline-strong) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      var(--canto-hairline) 0px,
+      var(--canto-hairline) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+  background-size: 100% 10px, 100% 5px;
+  background-position: left bottom, left bottom;
+  background-repeat: no-repeat;
+}
+
+/* Horizontal Cinema Film Sprocket Margin for BV 16:9 Audition Frame */
+.canto-film-sprockets-x {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0px,
+    rgba(255, 255, 255, 0.24) 7px,
+    transparent 7px,
+    transparent 16px
+  );
+  background-size: 16px 4px;
+  background-repeat: repeat-x;
+  background-position: left center;
+}
+
+/* Physical Vinyl Record Swap Animation on Audition Platter */
+@keyframes canto-platter-swap {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 10px, 0) scale(0.95) rotate(-1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+.canto-platter-swap {
+  animation: canto-platter-swap 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes canto-disc-slide {
+  0% {
+    opacity: 0;
+    transform: translate3d(-34px, -50%, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, -50%, 0) scale(1);
+  }
+}
+
+.canto-disc-slide {
+  animation: canto-disc-slide 460ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes canto-vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.canto-vinyl-spin {
+  animation: canto-vinyl-spin 22s linear infinite;
+}
+
+/* Magnetic Drop-Zone Active Pulse for Drag-to-Platter */
+.canto-drop-zone-active {
+  border-color: var(--canto-accent) !important;
+  background-color: var(--canto-accent-soft) !important;
+  box-shadow: 0 0 0 1px var(--canto-accent), 0 12px 32px rgba(0, 0, 0, 0.26);
+}
+
+/* Sculpted Frosted Floating Capsule & Utility Sheet */
+.canto-capsule {
+  background: var(--canto-glass);
+  border: 1px solid var(--canto-glass-border);
+  backdrop-filter: blur(26px) saturate(1.35);
+  -webkit-backdrop-filter: blur(26px) saturate(1.35);
+  box-shadow:
+    0 16px 44px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+html[data-canto-theme="playbill"] .canto-capsule {
+  box-shadow:
+    0 14px 36px rgba(22, 22, 20, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.canto-glass-sheet {
+  background: var(--canto-glass-strong);
+  border: 1px solid var(--canto-glass-border);
+  backdrop-filter: blur(32px) saturate(1.4);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  box-shadow:
+    0 24px 68px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-canto-theme="playbill"] .canto-glass-sheet {
+  box-shadow:
+    0 24px 56px rgba(22, 22, 20, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Reduced / Off motion hard guard */
+html[data-canto-motion="off"] .canto-stagger-row,
+html[data-canto-motion="off"] .canto-title-unveil,
+html[data-canto-motion="off"] .canto-sleeve-enter,
+html[data-canto-motion="off"] .canto-rule-expand,
+html[data-canto-motion="off"] .canto-on-air-dot,
+html[data-canto-motion="off"] .canto-aura-a,
+html[data-canto-motion="off"] .canto-aura-b,
+html[data-canto-motion="off"] .canto-stage-beam,
+html[data-canto-motion="off"] .canto-mote,
+html[data-canto-motion="off"] .canto-platter-swap,
+html[data-canto-motion="off"] .canto-disc-slide,
+html[data-canto-motion="off"] .canto-vinyl-spin {
+  animation: none !important;
+}
+
+html[data-canto-motion="reduced"] .canto-stagger-row,
+html[data-canto-motion="reduced"] .canto-sleeve-enter,
+html[data-canto-motion="reduced"] .canto-platter-swap,
+html[data-canto-motion="reduced"] .canto-disc-slide {
+  animation-duration: 150ms !important;
+  animation-delay: 0ms !important;
+}
+
+html[data-canto-motion="reduced"] .canto-vinyl-spin {
+  animation: none !important;
+}
+
+html[data-canto-motion="reduced"] .canto-aura-a,
+html[data-canto-motion="reduced"] .canto-aura-b,
+html[data-canto-motion="reduced"] .canto-stage-beam {
+  animation: none !important;
+}
+
+/* M2 Dual-Lighting Canto Studio Deck (applies cohesive Nocturne Titanium & Daylight Studio Paper to 04/06 decks while shielding live OBS monitors) */
+.canto-deck {
+  color: var(--canto-ink);
+}
+
+.canto-deck .glass-panel {
+  background: var(--canto-glass-strong);
+  border: 1px solid var(--canto-glass-border);
+  border-radius: 18px;
+  backdrop-filter: blur(28px) saturate(1.3);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  box-shadow:
+    0 20px 56px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-canto-theme="playbill"] .canto-deck .glass-panel {
+  background: rgba(252, 250, 245, 0.84);
+  border-color: rgba(22, 22, 20, 0.13);
+  box-shadow:
+    0 18px 46px rgba(22, 22, 20, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* Daylight Studio Paper high-contrast typography & surface remapping (strictly excluding live OBS preview monitors & OLED strips) */
+html[data-canto-theme="playbill"] .canto-deck :is(.text-white, .text-slate-100, .text-slate-200):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #161614 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-slate-300, .text-slate-400):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #525049 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck .text-slate-500:not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #6e6c64 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-amber-100, .text-amber-200, .text-amber-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #9a5508 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-sky-100, .text-sky-200, .text-sky-300, .text-cyan-200, .text-cyan-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #0369a1 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-emerald-100, .text-emerald-200, .text-emerald-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #047857 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-rose-100, .text-rose-200, .text-rose-300, .text-pink-200):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #be123c !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(.text-violet-100, .text-violet-200, .text-violet-300, .text-fuchsia-100, .text-fuchsia-200, .text-fuchsia-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  color: #6d28d9 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is([class*="bg-black/"], [class*="bg-[#0d111e]"], [class*="bg-[#0b0e18]"], [class*="bg-slate-900"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  background-color: rgba(22, 22, 20, 0.055) !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is([class*="bg-white/"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  background-color: rgba(22, 22, 20, 0.04) !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is([class*="border-white/"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  border-color: rgba(22, 22, 20, 0.14) !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
+  background-color: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(22, 22, 20, 0.18) !important;
+  color: #161614 !important;
+}
+
+html[data-canto-theme="playbill"] .canto-deck option {
+  background-color: #f7f4ec;
+  color: #161614;
+}
+
+.canto-deck option {
+  background-color: var(--canto-bg-elevated);
+  color: var(--canto-ink);
+}
+
+.canto-legacy-dark-well {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
 }
 
 .firefly-canvas {
@@ -277,4 +808,202 @@ html[data-desktop-lyrics="true"] #desktop-lyrics-root {
   background-color: rgba(0, 0, 0, 0) !important;
   background-image: none !important;
   overflow: hidden;
+}
+
+html[data-desktop-lyrics="true"] button:focus:not(:focus-visible) {
+  outline: none;
+}
+
+html[data-desktop-lyrics="true"] button:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 1px;
+}
+
+/* Canto Live Kinetic Teleprompter motion choreography */
+@keyframes canto-tp-line-enter {
+  0% {
+    opacity: 0.42;
+    transform: translate3d(0, 14px, 0) scale(0.955);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes canto-tp-prev-enter {
+  0% {
+    opacity: 0.78;
+    transform: translate3d(0, 10px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 0.48;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes canto-tp-next-enter {
+  0% {
+    opacity: 0.15;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canto-tp-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes canto-tp-breath-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 1;
+  }
+}
+
+.canto-tp-line-enter {
+  animation: canto-tp-line-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.canto-tp-prev-enter {
+  animation: canto-tp-prev-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.canto-tp-next-enter {
+  animation: canto-tp-next-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.canto-tp-wave-bar {
+  transform-origin: center bottom;
+  animation: canto-tp-wave-bar 1.15s ease-in-out infinite;
+}
+
+.canto-tp-breath-dot-active {
+  animation: canto-tp-breath-pulse 0.55s ease-in-out infinite;
+}
+
+/* Canto 6-Architecture OBS Song Board GPU Motion Keyframes */
+@keyframes canto-glass-sheen {
+  0%, 72% {
+    transform: translate3d(-120%, 0, 0) skewX(-14deg);
+    opacity: 0;
+  }
+  80% {
+    opacity: 1;
+  }
+  96% {
+    transform: translate3d(340%, 0, 0) skewX(-14deg);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(340%, 0, 0) skewX(-14deg);
+    opacity: 0;
+  }
+}
+
+@keyframes canto-turntable-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes canto-cyber-scan {
+  0% {
+    top: 4%;
+    opacity: 0.25;
+  }
+  50% {
+    top: 92%;
+    opacity: 0.95;
+  }
+  100% {
+    top: 4%;
+    opacity: 0.25;
+  }
+}
+
+@keyframes canto-cyber-glitch-in {
+  0% {
+    opacity: 0.45;
+    transform: translate3d(-4px, 0, 0);
+    filter: drop-shadow(-2px 0 0 rgba(34, 211, 238, 0.9)) drop-shadow(2px 0 0 rgba(244, 114, 182, 0.9));
+  }
+  45% {
+    opacity: 0.92;
+    transform: translate3d(3px, 0, 0);
+    filter: drop-shadow(2px 0 0 rgba(34, 211, 238, 0.7)) drop-shadow(-2px 0 0 rgba(244, 114, 182, 0.7));
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: none;
+  }
+}
+
+@keyframes canto-board-stagger {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canto-cursor-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0.15;
+  }
+}
+
+.canto-glass-sheen {
+  animation: canto-glass-sheen 9.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.canto-turntable-spin {
+  animation: canto-turntable-spin 9.2s linear infinite;
+  will-change: transform;
+}
+
+.canto-cyber-scan {
+  animation: canto-cyber-scan 3.4s ease-in-out infinite;
+  will-change: top, opacity;
+}
+
+.canto-cyber-glitch-in {
+  animation: canto-cyber-glitch-in 260ms steps(4, end) both;
+  will-change: transform, opacity;
+}
+
+.canto-board-stagger {
+  animation: canto-board-stagger 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.canto-cursor-blink {
+  animation: canto-cursor-blink 1.05s steps(1, end) infinite;
 }

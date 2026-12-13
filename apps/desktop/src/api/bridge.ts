@@ -117,6 +117,21 @@ export const fireflyApi = {
     });
   },
 
+  async clearAlbumQueue(): Promise<void> {
+    if (isTauriRuntime()) return invoke("clear_album_queue");
+    await apiJson("/api/album/clear", { method: "POST" });
+  },
+
+  async resetDeveloperPriority(): Promise<void> {
+    if (isTauriRuntime()) return invoke("reset_developer_priority");
+    await apiJson("/api/developer/reset_priority", { method: "POST" });
+  },
+
+  async resyncVideoNow(): Promise<void> {
+    if (isTauriRuntime()) return invoke("resync_video_now");
+    await apiJson("/api/player/video_resync", { method: "POST" });
+  },
+
   async listSystemFonts(): Promise<string[]> {
     if (isTauriRuntime()) return invoke<string[]>("list_system_fonts");
     return apiJson<string[]>("/api/system/fonts");

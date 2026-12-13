@@ -73,6 +73,7 @@ enum MpvCommand {
         volume: f32,
         loudness: LoudnessConfig,
         start_paused: bool,
+        initial_seek: Option<Duration>,
     },
     Pause {
         fade_ms: u32,
@@ -159,12 +160,25 @@ impl MpvIpcPlayer {
         loudness: LoudnessConfig,
         start_paused: bool,
     ) {
+        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
+    }
+
+    pub fn play_file_at(
+        &self,
+        track_id: String,
+        path: PathBuf,
+        volume: f32,
+        loudness: LoudnessConfig,
+        start_paused: bool,
+        initial_seek: Option<Duration>,
+    ) {
         let _ = self.cmd_tx.send(MpvCommand::PlayFile {
             track_id,
             path,
             volume,
             loudness,
             start_paused,
+            initial_seek,
         });
     }
 
@@ -386,11 +400,15 @@ async fn mpv_ipc_loop(
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
-                    Some(MpvCommand::PlayFile { track_id, path, volume, loudness, start_paused }) => {
+                    Some(MpvCommand::PlayFile { track_id, path, volume, loudness, start_paused, initial_seek }) => {
                         active_fade = None;
                         current_track_id = Some(track_id);
                         current_duration = None;
-                        current_pos_secs = 0.0;
+                        let start_secs = initial_seek
+                            .map(|d| d.as_secs_f64())
+                            .filter(|&s| s.is_finite() && s > 0.1)
+                            .unwrap_or(0.0);
+                        current_pos_secs = start_secs;
                         pending_loads = pending_loads.saturating_add(1);
                         target_vol_pct = (volume * 100.0).clamp(0.0, 150.0);
                         current_vol_pct = if start_paused { 0.0 } else { target_vol_pct };
@@ -409,6 +427,14 @@ async fn mpv_ipc_loop(
                         })).await;
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["set_property", "pause", start_paused]
+                        })).await;
+                        let start_prop = if start_secs > 0.1 {
+                            format!("{start_secs:.3}")
+                        } else {
+                            "none".to_string()
+                        };
+                        let _ = send_ipc_json(&mut writer, serde_json::json!({
+                            "command": ["set_property", "start", start_prop]
                         })).await;
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["loadfile", path.to_string_lossy(), "replace"]

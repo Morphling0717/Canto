@@ -147,6 +147,13 @@ pub struct QueueItem {
     pub priority: RequestPriority,
     pub requested_at_ms: i64,
     pub is_idle: bool,
+    /// True when this item belongs to a Captain+/Admin/SC album request (plays when no viewer requests are active,
+    /// pauses automatically when someone requests a song, and resumes once requests finish).
+    #[serde(default)]
+    pub is_album: bool,
+    /// Album title associated with an album-pool track.
+    #[serde(default)]
+    pub album_request_title: Option<String>,
     /// SuperChat amount in CNY when requested / promoted via SC priority jump.
     #[serde(default)]
     pub sc_price_cny: Option<u64>,
@@ -168,9 +175,18 @@ impl QueueItem {
             priority,
             requested_at_ms: chrono::Utc::now().timestamp_millis(),
             is_idle,
+            is_album: false,
+            album_request_title: None,
             sc_price_cny: None,
         }
     }
+}
+
+/// Suspended album track snapshot saved when a live song request preempts album playback.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PausedAlbumTrack {
+    pub item: QueueItem,
+    pub position_secs: f64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -305,6 +321,15 @@ pub struct StageSnapshot {
     pub status: PlayerStatus,
     pub now_playing: Option<NowPlaying>,
     pub queue: Vec<QueueItem>,
+    /// Dedicated background album pool (plays when no viewer requests are active; never blocks queue_max)
+    #[serde(default)]
+    pub album_queue: Vec<QueueItem>,
+    /// Paused album track waiting to resume once active viewer song requests finish
+    #[serde(default)]
+    pub paused_album_track: Option<PausedAlbumTrack>,
+    /// Runtime developer song-request priority override set via danmaku command (`None` = Developer default)
+    #[serde(default)]
+    pub developer_priority_override: Option<RequestPriority>,
     pub idle_playlist: Vec<QueueItem>,
     pub saved_playlists: Vec<SavedPlaylist>,
     pub active_playlist_id: String,

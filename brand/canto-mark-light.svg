@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="cantoMarkLight">
+      <rect x="64" y="84" width="166" height="344" rx="20"/>
+    </clipPath>
+    <mask id="cantoMarkLight_discMask">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <rect x="64" y="76" width="186" height="360" rx="22" fill="#000000"/>
+      <path d="M 407.94 186.05 A 132.00 132.00 0 1 0 407.94 325.95" stroke="#000000" stroke-width="7.5"/>
+      <path d="M 389.53 202.00 A 108.00 108.00 0 1 0 389.53 310.00" stroke="#000000" stroke-width="6"/>
+      <circle cx="296" cy="256" r="13" fill="#000000"/>
+    </mask>
+    <mask id="cantoMarkLight_sleeveMask">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <line x1="112" y1="84" x2="112" y2="428" stroke="#000000" stroke-width="6.5"/>
+      <path d="M 230 222 A 34 34 0 0 0 230 290 Z" fill="#000000"/>
+    </mask>
+  </defs>
+  <g mask="url(#cantoMarkLight_discMask)">
+    <path d="M 420.59 165.48 A 154.00 154.00 0 1 0 420.59 346.52 L 362.34 304.20 A 82.00 82.00 0 1 1 362.34 207.80 Z" fill="#000000"/>
+    <circle cx="296" cy="256" r="46" fill="#E62E26"/>
+  </g>
+  <g clip-path="url(#cantoMarkLight)" mask="url(#cantoMarkLight_sleeveMask)">
+    <rect x="64" y="84" width="166" height="344" fill="#000000"/>
+    <rect x="64" y="84" width="48" height="344" fill="#E62E26"/>
+    <rect x="83" y="122" width="10" height="42" rx="3" fill="#FFFFFF"/>
+    <circle cx="88" cy="388" r="6" fill="#FFFFFF"/>
+  </g>
+</svg>

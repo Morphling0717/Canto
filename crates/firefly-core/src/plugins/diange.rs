@@ -10,6 +10,24 @@ pub struct ParsedRequestCommand {
     pub keyword: String,
     pub requested_mode: PlaybackMode,
     pub explicit_video_command: bool,
+    /// True when the viewer invoked an explicit audio-source song shortcut (e.g. `点b歌`, `点w歌`, `点q歌`),
+    /// forcing `PlaybackMode::AudioOnly` so `点b歌` is ALWAYS played as audio and auto-plays in `AudioOnlyAuto`!
+    pub explicit_audio_command: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedAlbumCommand {
+    pub sources: Vec<String>,
+    pub keyword: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeveloperPriorityCommand {
+    Query,
+    Set {
+        priority: RequestPriority,
+        sc_price_cny: Option<u64>,
+    },
 }
 
 /// Stable per-user identity key for cooldowns and per-user queue limits.
@@ -68,6 +86,7 @@ pub fn parse_request_command_with_privilege(
             keyword: keyword.to_string(),
             requested_mode: PlaybackMode::VideoStage,
             explicit_video_command: true,
+            explicit_audio_command: false,
         });
     }
 
@@ -93,11 +112,13 @@ pub fn parse_request_command_with_privilege(
             keyword: keyword.to_string(),
             requested_mode: PlaybackMode::AudioOnly,
             explicit_video_command: false,
+            explicit_audio_command: false,
         });
     }
 
-    // 3. Per-source shortcut command (case-insensitive: `点w歌`/`点W歌`, `点q歌`/`点Q歌`, `点kg歌`/`点KG歌`, etc.)
-    // Explicit per-source commands work even if the source is excluded from general `点歌` fallback (like `kugou-instr`).
+    // 3. Per-source shortcut command (case-insensitive: `点w歌`/`点W歌`, `点q歌`/`点Q歌`, `点b歌`/`点B歌`, etc.)
+    // Explicit per-source commands work even if the source is excluded from general `点歌` fallback (like `kugou-instr`),
+    // and ALWAYS request AudioOnly playback (so `点b歌` plays high-bitrate Bilibili audio and auto-plays in AudioOnlyAuto).
     for (source_name, rule) in &cfg.sources {
         if !rule.command.is_empty()
             && rule
@@ -110,11 +131,226 @@ pub fn parse_request_command_with_privilege(
                 keyword: keyword.to_string(),
                 requested_mode: PlaybackMode::AudioOnly,
                 explicit_video_command: false,
+                explicit_audio_command: true,
             });
         }
     }
 
     None
+}
+
+/// Parse danmaku / SuperChat album request commands (e.g. `点专辑 叶惠美` or `点专辑 https://music.163.com/...`).
+/// Returns `Some(ParsedAlbumCommand)` even if `cfg.album_enabled` is false so the engine can report
+/// a clear "host disabled album requests" notice instead of falling through silently.
+pub fn parse_album_command(cfg: &DiangeConfig, raw_text: &str) -> Option<ParsedAlbumCommand> {
+    if cfg.album_commands.trim().is_empty() {
+        return None;
+    }
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (head, keyword) = split_command_head(trimmed)?;
+    let matches_head = cfg
+        .album_commands
+        .split('|')
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .any(|c| c.eq_ignore_ascii_case(head));
+    if !matches_head {
+        return None;
+    }
+
+    let mut enabled: Vec<(String, u32)> = cfg
+        .sources
+        .iter()
+        .filter(|(name, rule)| {
+            rule.enable && matches!(name.as_str(), "netease" | "qq" | "kuwo" | "kugou")
+        })
+        .map(|(name, rule)| (name.clone(), rule.priority))
+        .collect();
+    enabled.sort_by_key(|(_, prio)| *prio);
+    let mut sources: Vec<String> = enabled.into_iter().map(|(name, _)| name).collect();
+    // Ensure album-capable fallback providers exist even if host only enabled non-album providers
+    if sources.is_empty() {
+        sources = vec![
+            "netease".into(),
+            "qq".into(),
+            "kuwo".into(),
+            "kugou".into(),
+        ];
+    }
+    Some(ParsedAlbumCommand {
+        sources,
+        keyword: keyword.to_string(),
+    })
+}
+
+/// Returns `true` when this SuperChat meets the configured album-request SC threshold (default ≥ ¥100 / 1000 电池).
+pub fn is_qualifying_album_sc(cfg: &DiangeConfig, sc_price_cny: Option<u64>) -> bool {
+    cfg.album_enabled
+        && cfg.album_sc_enabled
+        && sc_price_cny
+            .map(|price| price >= cfg.album_sc_min_price_cny)
+            .unwrap_or(false)
+}
+
+/// Validate permission for `点专辑`:
+/// - Requires `cfg.album_enabled == true` (host can turn off the whole feature)
+/// - Allowed for: Host/Anchor, Privileged Developer, Guard (`1..=album_min_guard_level`, default 舰长+),
+///   Room Admin (when `album_allow_admin == true`, default true), or qualifying SC (default ≥ ¥100 / 1000 电池).
+pub fn check_album_permission(
+    cfg: &DiangeConfig,
+    user: &LiveUser,
+    is_privileged: bool,
+    sc_price_cny: Option<u64>,
+) -> Result<(), String> {
+    if !cfg.album_enabled {
+        return Err("主播已关闭点专辑功能".into());
+    }
+    if is_privileged || user.is_host_or_anchor() {
+        return Ok(());
+    }
+    if is_qualifying_album_sc(cfg, sc_price_cny) {
+        return Ok(());
+    }
+    let min_guard = cfg.album_min_guard_level.clamp(1, 3);
+    if user.guard_level >= 1 && user.guard_level <= min_guard {
+        return Ok(());
+    }
+    if cfg.album_allow_admin && user.is_admin {
+        return Ok(());
+    }
+
+    let guard_label = match min_guard {
+        1 => "总督",
+        2 => "提督及以上",
+        _ => "舰长及以上",
+    };
+    let mut roles = vec![guard_label.to_string()];
+    if cfg.album_allow_admin {
+        roles.push("房管".into());
+    }
+    if cfg.album_sc_enabled {
+        let yuan = cfg.album_sc_min_price_cny;
+        let battery = yuan.saturating_mul(10);
+        roles.push(format!("≥¥{yuan}（{battery}电池）SC"));
+    }
+    let sc_note = match sc_price_cny {
+        Some(p) if cfg.album_sc_enabled => format!("（当前 SC ¥{p} 未满 ¥{}）", cfg.album_sc_min_price_cny),
+        _ => String::new(),
+    };
+    Err(format!("点专辑仅限 {} 使用{sc_note}", roles.join(" / ")))
+}
+
+/// Parse developer priority adjustment command (MUST only be honored when `is_privileged == true`!).
+/// Examples: `优先度 舰长`, `优先度 无粉丝`, `优先度 SC 100`, `优先度 开发者`, `优先度 重置`, `优先度 查询`.
+pub fn parse_developer_priority_command(raw_text: &str) -> Option<DeveloperPriorityCommand> {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    const HEADS: &[&str] = &["优先度", "点歌优先度", "切换优先度", "设置优先度", "优先级"];
+
+    if HEADS.iter().any(|h| h.eq_ignore_ascii_case(trimmed)) {
+        return Some(DeveloperPriorityCommand::Query);
+    }
+
+    let (head, rest) = split_command_head(trimmed)?;
+    if !HEADS.iter().any(|h| h.eq_ignore_ascii_case(head)) {
+        return None;
+    }
+
+    let mut parts = rest.split_whitespace();
+    let first = parts.next()?.trim();
+    let lower = first.to_ascii_lowercase();
+
+    if matches!(
+        lower.as_str(),
+        "查询" | "查看" | "当前" | "状态" | "status" | "query" | "?"
+    ) {
+        return Some(DeveloperPriorityCommand::Query);
+    }
+
+    let extra_num = parts.next().and_then(|s| {
+        s.trim_start_matches(['¥', '￥'])
+            .parse::<u64>()
+            .ok()
+    });
+
+    let prio = match lower.as_str() {
+        "开发者" | "开发" | "作者" | "dev" | "developer" | "默认" | "重置" | "恢复" | "default"
+        | "reset" | "9" | "80" => RequestPriority::Developer,
+        "主播" | "房主" | "host" | "anchor" | "8" | "70" => RequestPriority::Host,
+        "sc" | "醒目留言" | "礼物" | "gift" | "superchat" | "7" | "60" => RequestPriority::Gift,
+        "房管" | "管理员" | "admin" | "manager" | "6" | "50" => RequestPriority::Admin,
+        "总督" | "governor" | "5" | "40" => RequestPriority::Governor,
+        "提督" | "admiral" | "4" | "30" => RequestPriority::Admiral,
+        "舰长" | "大航海" | "船长" | "captain" | "guard" | "3" | "20" => RequestPriority::Captain,
+        "灯牌" | "粉丝" | "粉丝牌" | "牌子" | "灯牌粉丝" | "medal" | "fan" | "2" | "10" => {
+            RequestPriority::Medal
+        }
+        "无粉丝" | "无粉丝牌" | "无牌" | "普通" | "普通观众" | "观众" | "路人" | "最低"
+        | "normal" | "none" | "1" | "0" => RequestPriority::Normal,
+        _ => {
+            // Also support compact `SC100` / `sc50`
+            if let Some(num_str) = lower.strip_prefix("sc") {
+                if let Ok(price) = num_str.trim_start_matches(['¥', '￥']).parse::<u64>() {
+                    return Some(DeveloperPriorityCommand::Set {
+                        priority: RequestPriority::Gift,
+                        sc_price_cny: Some(price),
+                    });
+                }
+            }
+            return None;
+        }
+    };
+
+    Some(DeveloperPriorityCommand::Set {
+        priority: prio,
+        sc_price_cny: if prio == RequestPriority::Gift {
+            extra_num
+        } else {
+            None
+        },
+    })
+}
+
+/// Insert an ordered album batch into `album_queue` preserving priority bands while keeping
+/// every track inside the album strictly in Track 1 -> Track 2 -> ... order!
+pub fn insert_album_batch_with_priority(
+    album_queue: &mut Vec<QueueItem>,
+    batch: Vec<QueueItem>,
+    sc_sort_by_price: bool,
+) -> usize {
+    let Some(first) = batch.first() else {
+        return album_queue.len();
+    };
+    let batch_prio = first.priority;
+    let batch_sc = first.sc_price_cny.unwrap_or(0);
+    let pos = if batch_prio == RequestPriority::Normal {
+        album_queue.len()
+    } else {
+        album_queue
+            .iter()
+            .position(|existing| {
+                if existing.priority < batch_prio {
+                    true
+                } else if existing.priority == batch_prio
+                    && batch_prio == RequestPriority::Gift
+                    && sc_sort_by_price
+                {
+                    existing.sc_price_cny.unwrap_or(0) < batch_sc
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(album_queue.len())
+    };
+    for (offset, item) in batch.into_iter().enumerate() {
+        album_queue.insert(pos + offset, item);
+    }
+    pos
 }
 
 /// Parse viewer cancel / withdraw song request commands (e.g. `取消点歌`, `撤回点歌`, `取消点歌 晴天`, `取消点歌 2`).
@@ -413,9 +649,19 @@ pub fn compute_priority_full(
     is_privileged: bool,
     sc_price_cny: Option<u64>,
 ) -> RequestPriority {
-    // 1. 开发者 (disclosed privileged UID when enabled)
+    compute_priority_with_dev_override(cfg, user, is_privileged, sc_price_cny, None)
+}
+
+pub fn compute_priority_with_dev_override(
+    cfg: &DiangeConfig,
+    user: &LiveUser,
+    is_privileged: bool,
+    sc_price_cny: Option<u64>,
+    dev_priority_override: Option<RequestPriority>,
+) -> RequestPriority {
+    // 1. 开发者 (disclosed privileged UID when enabled; supports runtime priority override via command)
     if is_privileged {
-        return RequestPriority::Developer;
+        return dev_priority_override.unwrap_or(RequestPriority::Developer);
     }
     // 2. 主播 (desktop host or live room owner)
     if user.is_host_or_anchor() {
@@ -485,7 +731,7 @@ pub fn insert_with_priority_and_sc(
     pos
 }
 
-fn is_user_blacklisted(blacklist: &[BlacklistEntry], uid: &str) -> bool {
+pub fn is_user_blacklisted(blacklist: &[BlacklistEntry], uid: &str) -> bool {
     let target = uid.trim();
     if target.is_empty() {
         return false;
@@ -495,7 +741,7 @@ fn is_user_blacklisted(blacklist: &[BlacklistEntry], uid: &str) -> bool {
         .any(|b| b.kind == BlacklistKind::UserUid && !b.value.trim().is_empty() && b.value.trim() == target)
 }
 
-fn match_keyword_blacklist(blacklist: &[BlacklistEntry], keyword: &str) -> Option<String> {
+pub fn match_keyword_blacklist(blacklist: &[BlacklistEntry], keyword: &str) -> Option<String> {
     let kw_lower = keyword.to_lowercase();
     for b in blacklist {
         if b.kind == BlacklistKind::Keyword || b.kind == BlacklistKind::Bvid {
@@ -521,7 +767,7 @@ fn match_keyword_blacklist(blacklist: &[BlacklistEntry], keyword: &str) -> Optio
     None
 }
 
-fn match_media_blacklist(blacklist: &[BlacklistEntry], media: &MediaInfo) -> Option<String> {
+pub fn match_media_blacklist(blacklist: &[BlacklistEntry], media: &MediaInfo) -> Option<String> {
     let title_lower = media.title.to_lowercase();
     let id_lower = media.meta.identifier.to_lowercase();
     for b in blacklist {
@@ -996,5 +1242,151 @@ mod tests {
             check_pre_search_limits(&cfg, &lighted_user, "夜曲", &[], &blank_bl, &HashMap::new(), 100)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn album_command_permissions_and_sc_threshold_work() {
+        let mut cfg = DiangeConfig::default();
+        assert!(cfg.album_enabled);
+        assert!(cfg.album_allow_admin);
+        assert_eq!(cfg.album_min_guard_level, 3);
+        assert!(cfg.album_sc_enabled);
+        assert_eq!(cfg.album_sc_min_price_cny, 100);
+        assert_eq!(cfg.album_max_tracks, 0);
+
+        let parsed = parse_album_command(&cfg, "点专辑 叶惠美").unwrap();
+        assert_eq!(parsed.keyword, "叶惠美");
+        assert!(!parsed.sources.is_empty());
+
+        let normal = LiveUser {
+            uid: "100".into(),
+            name: "路人".into(),
+            is_anchor: false,
+            is_admin: false,
+            guard_level: 0,
+            medal: None,
+        };
+        let captain = LiveUser { guard_level: 3, ..normal.clone() };
+        let admiral = LiveUser { guard_level: 2, ..normal.clone() };
+        let governor = LiveUser { guard_level: 1, ..normal.clone() };
+        let admin = LiveUser { is_admin: true, ..normal.clone() };
+
+        // Normal user blocked without SC, allowed with SC >= ¥100 (1000 电池), blocked with ¥30 / ¥99
+        assert!(check_album_permission(&cfg, &normal, false, None).is_err());
+        assert!(check_album_permission(&cfg, &normal, false, Some(30)).is_err());
+        assert!(check_album_permission(&cfg, &normal, false, Some(99)).is_err());
+        assert!(check_album_permission(&cfg, &normal, false, Some(100)).is_ok());
+        assert!(check_album_permission(&cfg, &normal, false, Some(500)).is_ok());
+
+        // Guards (Captain / Admiral / Governor) & Admin (default on) & Host & Privileged allowed
+        assert!(check_album_permission(&cfg, &captain, false, None).is_ok());
+        assert!(check_album_permission(&cfg, &admiral, false, None).is_ok());
+        assert!(check_album_permission(&cfg, &governor, false, None).is_ok());
+        assert!(check_album_permission(&cfg, &admin, false, None).is_ok());
+        assert!(check_album_permission(&cfg, &LiveUser::host(), false, None).is_ok());
+        assert!(check_album_permission(&cfg, &normal, true, None).is_ok());
+
+        // Tightening min guard to Admiral (2) blocks Captain (3)
+        cfg.album_min_guard_level = 2;
+        assert!(check_album_permission(&cfg, &captain, false, None).is_err());
+        assert!(check_album_permission(&cfg, &admiral, false, None).is_ok());
+
+        // Disabling admin switch blocks Admin
+        cfg.album_allow_admin = false;
+        assert!(check_album_permission(&cfg, &admin, false, None).is_err());
+
+        // Disabling master album switch blocks everyone including guards, SC & privileged
+        cfg.album_enabled = false;
+        assert!(check_album_permission(&cfg, &governor, false, Some(200)).is_err());
+        assert!(check_album_permission(&cfg, &normal, true, None).is_err());
+    }
+
+    #[test]
+    fn developer_priority_command_covers_all_9_tiers_and_overrides_priority() {
+        let cfg = DiangeConfig::default();
+        let cases = [
+            ("优先度 开发者", RequestPriority::Developer),
+            ("优先度 重置", RequestPriority::Developer),
+            ("优先度 主播", RequestPriority::Host),
+            ("优先度 SC", RequestPriority::Gift),
+            ("点歌优先度 房管", RequestPriority::Admin),
+            ("切换优先度 总督", RequestPriority::Governor),
+            ("优先度 提督", RequestPriority::Admiral),
+            ("优先度 舰长", RequestPriority::Captain),
+            ("优先度 灯牌", RequestPriority::Medal),
+            ("优先度 无粉丝", RequestPriority::Normal),
+            ("优先度 普通观众", RequestPriority::Normal),
+        ];
+        for (text, expected) in cases {
+            match parse_developer_priority_command(text) {
+                Some(DeveloperPriorityCommand::Set { priority, .. }) => {
+                    assert_eq!(priority, expected, "input={text}");
+                }
+                other => panic!("unexpected parse for {text}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            parse_developer_priority_command("优先度"),
+            Some(DeveloperPriorityCommand::Query)
+        );
+        assert_eq!(
+            parse_developer_priority_command("优先度 SC 100"),
+            Some(DeveloperPriorityCommand::Set {
+                priority: RequestPriority::Gift,
+                sc_price_cny: Some(100),
+            })
+        );
+
+        let dev_user = LiveUser {
+            uid: "8628183".into(),
+            name: "Dev".into(),
+            is_anchor: false,
+            is_admin: true,
+            guard_level: 0,
+            medal: None,
+        };
+        assert_eq!(
+            compute_priority_with_dev_override(&cfg, &dev_user, true, None, None),
+            RequestPriority::Developer
+        );
+        assert_eq!(
+            compute_priority_with_dev_override(
+                &cfg,
+                &dev_user,
+                true,
+                None,
+                Some(RequestPriority::Normal)
+            ),
+            RequestPriority::Normal
+        );
+        assert_eq!(
+            compute_priority_with_dev_override(
+                &cfg,
+                &dev_user,
+                true,
+                None,
+                Some(RequestPriority::Captain)
+            ),
+            RequestPriority::Captain
+        );
+    }
+
+    #[test]
+    fn b_song_command_marks_explicit_audio_while_video_command_marks_explicit_video() {
+        let cfg = DiangeConfig::default();
+        let b_cmd = parse_request_command(&cfg, "点b歌 晴天").unwrap();
+        assert_eq!(b_cmd.sources, vec!["bilibili-video".to_string()]);
+        assert!(b_cmd.explicit_audio_command);
+        assert!(!b_cmd.explicit_video_command);
+        assert_eq!(b_cmd.requested_mode, PlaybackMode::AudioOnly);
+
+        let v_cmd = parse_request_command(&cfg, "点视频 BV1xx411c7mD").unwrap();
+        assert!(v_cmd.explicit_video_command);
+        assert!(!v_cmd.explicit_audio_command);
+        assert_eq!(v_cmd.requested_mode, PlaybackMode::VideoStage);
+
+        let g_cmd = parse_request_command(&cfg, "点歌 BV1xx411c7mD").unwrap();
+        assert!(!g_cmd.explicit_video_command);
+        assert!(!g_cmd.explicit_audio_command);
     }
 }

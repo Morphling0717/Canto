@@ -1,13 +1,22 @@
 #!/usr/bin/env node
-// Generate an Ed25519-signed FireflyStage update manifest (`latest.json`) and optional `SHA256SUMS.txt`
-// for the China-accessible Hong Kong mirror (`https://firefly.uliuli.cn/updates/latest.json`).
+// Generate Ed25519-signed Canto update manifest (`canto-latest.json`), optional v0.5.x
+// legacy bridge manifest (`latest.json` + `FireflyStage_<ver>_x64-setup.exe` copy),
+// and optional `SHA256SUMS.txt` for the China-accessible Hong Kong mirror (`firefly.uliuli.cn`).
 //
-// Usage:
+// Usage (normal Canto release):
 //   node scripts/generate-update-manifest.mjs \
-//     --version 0.4.0 \
-//     --setup target/release/bundle/nsis/FireflyStage_0.4.0_x64-setup.exe \
+//     --version 0.6.0 \
+//     --setup target/release/bundle/nsis/Canto_0.6.0_x64-setup.exe \
 //     --notes-file target/release/release-notes.md \
-//     --out target/release/latest.json
+//     --out target/release/canto-latest.json
+//
+// Usage (with v0.5.x -> Canto seamless bridge for legacy FireflyStage users):
+//   node scripts/generate-update-manifest.mjs \
+//     --version 0.6.0 \
+//     --setup target/release/bundle/nsis/Canto_0.6.0_x64-setup.exe \
+//     --notes-file target/release/release-notes.md \
+//     --out target/release/canto-latest.json \
+//     --emit-legacy-bridge
 //
 // Reads Ed25519 PKCS#8 PEM private key from env `FIREFLY_UPDATE_PRIVATE_KEY` or `--key-file <path>`.
 
@@ -18,6 +27,9 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const DEFAULT_CANTO_REPO = 'Morphling0717/Canto';
+const LEGACY_FIREFLY_REPO = 'Morphling0717/FireflyStage';
 
 function parseArgs(argv) {
   const out = {};
@@ -73,21 +85,25 @@ function run() {
     throw new Error(`Invalid semver version: "${version}"`);
   }
 
+  const defaultCantoSetup = path.resolve(__dirname, `../target/release/bundle/nsis/Canto_${version}_x64-setup.exe`);
+  const defaultLegacySetup = path.resolve(__dirname, `../target/release/bundle/nsis/FireflyStage_${version}_x64-setup.exe`);
   const setupPath = path.resolve(
-    args.setup || path.resolve(__dirname, `../target/release/bundle/nsis/FireflyStage_${version}_x64-setup.exe`)
+    args.setup || (fs.existsSync(defaultCantoSetup) ? defaultCantoSetup : defaultLegacySetup)
   );
   if (!fs.existsSync(setupPath)) {
     throw new Error(`Setup installer not found: ${setupPath}`);
   }
 
-  const outPath = path.resolve(args.out || path.join(path.dirname(setupPath), 'latest.json'));
+  const outPath = path.resolve(args.out || path.join(path.dirname(setupPath), 'canto-latest.json'));
   const feedOrigin = (args['feed-origin'] || 'https://firefly.uliuli.cn').replace(/\/+$/, '');
-  const repo = (args.repo || 'Morphling0717/FireflyStage').trim();
-  const title = (args.title || `萤幕 FireflyStage v${version}`).trim();
+  const repo = (args.repo || DEFAULT_CANTO_REPO).trim();
+  const title = (args.title || `歌匣 · Canto v${version}`).trim();
   const fileName = path.basename(setupPath);
 
-  if (!/^FireflyStage_[0-9A-Za-z._-]+-setup\.exe$/.test(fileName)) {
-    throw new Error(`Unexpected installer filename "${fileName}"; expected FireflyStage_<ver>_x64-setup.exe`);
+  if (!/^(?:Canto|FireflyStage)_[0-9A-Za-z._-]+-setup\.exe$/.test(fileName)) {
+    throw new Error(
+      `Unexpected installer filename "${fileName}"; expected Canto_<ver>_x64-setup.exe or FireflyStage_<ver>_x64-setup.exe`
+    );
   }
 
   const bytes = fs.readFileSync(setupPath);
@@ -107,11 +123,12 @@ function run() {
     throw new Error('Missing Ed25519 private key (set FIREFLY_UPDATE_PRIVATE_KEY or pass --key-file)');
   }
 
+  const publishedAt = new Date().toISOString();
   const baseManifest = {
     schema: 1,
     version,
     title,
-    publishedAt: new Date().toISOString(),
+    publishedAt,
     notes,
     releasePageUrl: `https://github.com/${repo}/releases/tag/v${version}`,
     windows: {
@@ -129,8 +146,55 @@ function run() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, JSON.stringify(signed, null, 2) + '\n', 'utf8');
 
+  const emitLegacyBridge = args['emit-legacy-bridge'] === 'true' || Boolean(args['legacy-out']);
+  let legacyFileName = null;
+  if (emitLegacyBridge) {
+    legacyFileName = fileName.startsWith('FireflyStage_')
+      ? fileName
+      : fileName.replace(/^Canto_/, 'FireflyStage_');
+    const legacyOutPath = path.resolve(
+      args['legacy-out'] || path.join(path.dirname(outPath), 'latest.json')
+    );
+    const legacyCopyDir = path.resolve(args['legacy-copy-dir'] || path.dirname(legacyOutPath));
+    fs.mkdirSync(legacyCopyDir, { recursive: true });
+    const legacySetupCopy = path.join(legacyCopyDir, legacyFileName);
+    if (path.resolve(legacySetupCopy) !== path.resolve(setupPath)) {
+      fs.copyFileSync(setupPath, legacySetupCopy);
+    }
+
+    // Shipped v0.5.0 / v0.5.1 clients strictly validate:
+    //   1. fileName matches ^FireflyStage_...-setup\.exe$
+    //   2. releasePageUrl path starts with /Morphling0717/FireflyStage/releases/
+    //      (GitHub permanently 301-redirects this to Morphling0717/Canto)
+    const legacyManifest = {
+      schema: 1,
+      version,
+      title,
+      publishedAt,
+      notes,
+      releasePageUrl: `https://github.com/${LEGACY_FIREFLY_REPO}/releases/tag/v${version}`,
+      windows: {
+        fileName: legacyFileName,
+        size: bytes.length,
+        sha256,
+        urls: [
+          `${feedOrigin}/updates/${encodeURIComponent(legacyFileName)}`,
+          `https://github.com/${LEGACY_FIREFLY_REPO}/releases/download/v${version}/${encodeURIComponent(legacyFileName)}`,
+        ],
+      },
+    };
+    const signedLegacy = signManifest(legacyManifest, privateKeyPem);
+    fs.mkdirSync(path.dirname(legacyOutPath), { recursive: true });
+    fs.writeFileSync(legacyOutPath, JSON.stringify(signedLegacy, null, 2) + '\n', 'utf8');
+    console.log(`Signed legacy v0.5.x bridge manifest written to ${legacyOutPath}`);
+    console.log(`Legacy bridge installer copy written to ${legacySetupCopy}`);
+  }
+
   if (args['sha256-out']) {
     const sums = [`${sha256}  ${fileName}`];
+    if (legacyFileName && legacyFileName !== fileName) {
+      sums.push(`${sha256}  ${legacyFileName}`);
+    }
     if (args.msi && fs.existsSync(args.msi)) {
       const msiBytes = fs.readFileSync(args.msi);
       const msiSha = crypto.createHash('sha256').update(msiBytes).digest('hex').toLowerCase();

@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Disc3, Film, Music2, User } from "lucide-react";
-import { CoverImage } from "./CoverImage";
+import { Film, User } from "lucide-react";
 import { LyricStage } from "./LyricStage";
 import { ScaledStageBox } from "./ScaledStageBox";
-import { MiniSpectrumBars, SpectrumStage } from "./SpectrumStage";
+import { SpectrumStage } from "./SpectrumStage";
+import { SongBoardDispatcher } from "./boards/SongBoardDispatcher";
 import { useCoverColors } from "../utils/coverColor";
 import { resolveLocalAssetUrl, resolveMediaProxyUrl, VideoFadeController } from "../utils/videoFade";
+import { useVideoSyncGuard } from "../utils/videoSyncGuard";
 import {
   formatTime,
   getPriorityBadge,
@@ -111,6 +112,21 @@ export function buildCommandMarqueeItems(diange?: DiangeConfig, qiege?: QiegeCon
   if (diange.sc_priority_insert !== false) {
     const minPrice = diange.sc_min_price_cny ?? 30;
     items.push(minPrice > 0 ? `SC ≥¥${minPrice} 点歌插队` : "SC 点歌插队");
+  }
+
+  if (diange.album_enabled !== false) {
+    const albumCmd = firstCmd(diange.album_commands || "点专辑|点播专辑");
+    if (albumCmd) {
+      const minG = diange.album_min_guard_level ?? 3;
+      const gLabel = minG <= 1 ? "总督" : minG === 2 ? "提督+" : "舰长+";
+      const roles = [gLabel];
+      if (diange.album_allow_admin !== false) roles.push("房管");
+      if (diange.album_sc_enabled !== false) {
+        const scAmt = diange.album_sc_min_price_cny ?? 100;
+        roles.push(`SC≥¥${scAmt}`);
+      }
+      items.push(`${albumCmd} <专辑名>（${roles.join("/")}）`);
+    }
   }
 
   const cancelCmd = firstCmd(diange.cancel_commands || "取消点歌|撤回点歌");
@@ -338,6 +354,27 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
       // ignore if metadata not yet loaded (onLoadedMetadata will pick up initial_seek_secs)
     }
   }, [videoSeekSignal?.seq, nowPlaying?.item.id]);
+
+  // Lag-resilient A/V sync guard:
+  // - When `audioEnabled` (OBS Master): detects internal CEF hardware decode skew via rVFC / PC lag / stalls & self-heals
+  // - When `!audioEnabled` (OBS Slave in `desktop_preview` mode): smoothly phase-locks OBS video to Desktop audio clock!
+  useVideoSyncGuard({
+    videoRef,
+    enabled: Boolean(isLiveObs && shouldRenderVideoPlayer && isVideoStage && resolvedProxyUrl),
+    isMaster: Boolean(audioEnabled),
+    status,
+    trackKey: `${nowPlaying?.item.id ?? ""}-${resolvedProxyUrl ?? ""}-${videoRetry}`,
+    basePlaybackRate: safeVideoRate,
+    masterPositionSecs: nowPlaying?.position_secs ?? 0,
+    masterPositionAtMs: nowPlaying?.position_at_ms,
+    isFadingOut: () => fadeCtrlRef.current.isFadingOut(),
+    onMasterResynced: (pos, dur) => {
+      if (isLiveObs && onVideoProgress && nowPlaying) {
+        lastReportRef.current = performance.now();
+        onVideoProgress(nowPlaying.item.id, pos, dur > 0 ? dur : nowPlaying.duration_secs);
+      }
+    },
+  });
 
   // OBS live video blank-frame / stall recovery watchdog:
   // Only retries on fatal error, blank decode (`videoWidth === 0`), or 2 consecutive stalled ticks
@@ -642,6 +679,25 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
                   v.muted = false;
                   v.volume = Math.max(0, Math.min(1, Number(volume) || 0));
                 }
+                if (isLiveObs && onVideoProgress && status === "playing") {
+                  lastReportRef.current = performance.now();
+                  const safeDur =
+                    Number.isFinite(v.duration) && v.duration > 0
+                      ? v.duration
+                      : nowPlaying.duration_secs;
+                  onVideoProgress(nowPlaying.item.id, v.currentTime, safeDur);
+                }
+              }}
+              onSeeked={(e) => {
+                if (!isLiveObs || !onVideoProgress || fadeCtrlRef.current.isFadingOut()) return;
+                if (status !== "playing") return;
+                const v = e.currentTarget;
+                lastReportRef.current = performance.now();
+                const safeDur =
+                  Number.isFinite(v.duration) && v.duration > 0
+                    ? v.duration
+                    : nowPlaying.duration_secs;
+                onVideoProgress(nowPlaying.item.id, v.currentTime, safeDur);
               }}
               onError={() => {
                 if (isLiveObs && videoRetry < 4) {
@@ -656,7 +712,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
                 if (!isLiveObs || !onVideoProgress || fadeCtrlRef.current.isFadingOut()) return;
                 if (status !== "playing") return;
                 const now = performance.now();
-                if (now - lastReportRef.current > 400) {
+                if (now - lastReportRef.current >= 240) {
                   lastReportRef.current = now;
                   const v = e.currentTarget;
                   const safeDur =
@@ -787,7 +843,8 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   }
 
   // =========================================================================
-  // 3. ULTRA-SLIM HORIZONTAL BAR THEME (`theme === "bar"`)
+  // 3. SIX ARCHITECTURALLY DISTINCT OBS SONG BOARDS (`?widget=board` / `all`)
+  //    glass | vinyl | bar | firefly | cyber | sakura
   // =========================================================================
   const badge = nowPlaying
     ? providerBadge(nowPlaying.item.media.meta.provider, nowPlaying.source_label)
@@ -795,529 +852,37 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   const requesterName = (nowPlaying?.item.requester.name || "").trim();
   const showEmbeddedLyrics = overlay.show_lyrics && !lyricsSeparate;
 
-  if (theme === "bar") {
-    const barWidth = Math.max(cardWidth, 480);
-    return (
-      <ScaledStageBox
-        widthPx={barWidth}
-        scale={overlay.scale || 1}
-        fitViewport={isLiveObs}
-      >
-        <div
-          className="relative select-none text-slate-100"
-          style={{
-            width: `${barWidth}px`,
-            opacity: overlay.opacity ?? 0.92,
-            fontFamily: boardFontFamily,
-          }}
-        >
-          <div
-            key={nowPlaying?.item.id ?? "idle"}
-            className={`relative overflow-hidden border px-4 pb-3.5 pt-3 transition-all duration-500 ${animOn ? "animate-track-enter" : ""} ${themeSurface}`}
-          style={{
-            borderRadius: radius,
-            boxShadow:
-              coverAmbientEnabled && coverPalette
-                ? `0 10px 34px -10px ${coverPalette.primary}45, inset 0 1px 0 rgba(255,255,255,0.08)`
-                : undefined,
-          }}
-        >
-          {coverAmbientEnabled && coverPalette && (
-            <>
-              <div
-                className="pointer-events-none absolute -left-10 -top-10 h-32 w-40 rounded-full opacity-25 blur-3xl transition-colors duration-700"
-                style={{ backgroundColor: coverPalette.primary }}
-              />
-              <div
-                className="pointer-events-none absolute -bottom-12 -right-10 h-32 w-40 rounded-full opacity-20 blur-3xl transition-colors duration-700"
-                style={{ backgroundColor: coverPalette.secondary }}
-              />
-            </>
-          )}
-          <div className="relative flex items-center gap-3.5">
-            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-slate-900">
-              <CoverImage
-                src={resolvedCoverUrl}
-                alt={nowPlaying?.item.media.title || ""}
-                className="h-full w-full object-cover"
-                serverPort={serverPort}
-                fallback={
-                  <div className="flex h-full w-full items-center justify-center text-slate-400">
-                    <Music2 className="h-5 w-5" />
-                  </div>
-                }
-              />
-            </div>
-
-            <div className="min-w-0 flex-1 overflow-hidden">
-              <div className="flex min-w-0 items-center gap-2">
-                {boardTitle && (
-                  <span
-                    className="max-w-[26%] shrink truncate font-extrabold tracking-wide"
-                    style={{ color: accent, fontSize: fs(16 * Math.min(1.4, titleFontScale)) }}
-                  >
-                    {boardTitle}
-                  </span>
-                )}
-                {badge && (
-                  <span
-                    className={`shrink-0 rounded border px-1.5 py-0.5 font-medium ${badge.color}`}
-                    style={{ fontSize: fs(11) }}
-                  >
-                    {badge.label}
-                  </span>
-                )}
-                <span className="min-w-[100px] flex-1 truncate font-bold text-white" style={{ fontSize: fs(16) }}>
-                  {nowPlaying ? nowPlaying.item.media.title : "等待弹幕点歌中..."}
-                </span>
-                {nowPlaying?.item.media.artist && (
-                  <span className="min-w-0 max-w-[22%] shrink truncate text-slate-400" style={{ fontSize: fs(13) }}>
-                    · {nowPlaying.item.media.artist}
-                  </span>
-                )}
-                {overlay.show_requester && nowPlaying && requesterName && (
-                  <span className="ml-auto max-w-[96px] shrink truncate text-slate-300" style={{ fontSize: fs(12) }}>
-                    点播：{requesterName}
-                  </span>
-                )}
-              </div>
-
-              {showEmbeddedLyrics && nowPlaying?.lyric_now?.now.text ? (
-                <div className="mt-1 flex items-center gap-2 truncate" style={{ fontSize: fs(14) }}>
-                  <span className="truncate font-semibold" style={{ color: accent }}>
-                    ♪ {nowPlaying.lyric_now.now.text}
-                  </span>
-                  {overlay.show_translation && nowPlaying.lyric_trans?.text && (
-                    <span className="truncate text-slate-300/85" style={{ fontSize: fs(12) }}>
-                      {nowPlaying.lyric_trans.text}
-                    </span>
-                  )}
-                </div>
-              ) : overlay.show_queue && visibleQueue[0] ? (
-                <div className="mt-1 truncate text-slate-300" style={{ fontSize: fs(13) }}>
-                  下一首：{visibleQueue[0].media.title}（共 {queue.length} 首待播）
-                </div>
-              ) : null}
-            </div>
-
-            {status === "playing" && animOn && (
-              <div className="flex shrink-0 items-center">
-                <MiniSpectrumBars
-                  accent={coverAmbientEnabled && coverPalette ? coverPalette.primary : accent}
-                  isPlaying={status === "playing"}
-                  isLiveObs={isLiveObs}
-                  serverPort={serverPort}
-                  stageSource={stageSource}
-                />
-              </div>
-            )}
-
-            {nowPlaying && (
-              <div
-                className="shrink-0 font-mono tabular-nums text-slate-300"
-                style={{ fontSize: fs(13) }}
-              >
-                {formatTime(nowPlaying.position_secs)} / {formatTime(nowPlaying.duration_secs)}
-              </div>
-            )}
-          </div>
-
-          {showMarquee && marqueeText && (
-            <div
-              className="mt-2 overflow-hidden border-t border-white/10 pt-1.5 text-slate-300/90"
-              style={{ fontSize: `${marqueeFontSize}px` }}
-            >
-              <div
-                className="firefly-marquee-track"
-                style={{ animationDuration: `${marqueeSpeed}s` }}
-              >
-                <span className="pr-12">{marqueeText}</span>
-                <span className="pr-12" aria-hidden="true">
-                  {marqueeText}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {nowPlaying && (
-            <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/10">
-              <div
-                className="h-full transition-all duration-300"
-                style={{ width: `${pct}%`, backgroundColor: accent }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      </ScaledStageBox>
-    );
-  }
-
-  // =========================================================================
-  // 4. STANDARD SONG BOARD CARD (`?widget=board` / Firefly / Glass / Vinyl / Cyber / Sakura)
-  // =========================================================================
   return (
-    <ScaledStageBox
-      widthPx={cardWidth}
-      scale={overlay.scale || 1}
-      fitViewport={isLiveObs}
-    >
-    <div
-      className="relative select-none text-slate-100"
-      style={{
-        width: `${cardWidth}px`,
-        opacity: overlay.opacity ?? 0.92,
-        fontFamily: boardFontFamily,
-      }}
-    >
-      <div
-        className={`relative overflow-hidden border p-5 transition-all duration-500 ${themeSurface}`}
-        style={{
-          borderRadius: radius,
-          boxShadow:
-            coverAmbientEnabled && coverPalette
-              ? `0 12px 42px -12px ${coverPalette.primary}45, inset 0 1px 0 rgba(255,255,255,0.08)`
-              : undefined,
-        }}
-      >
-        {/* Cover-extracted dynamic ambient color glow */}
-        {coverAmbientEnabled && coverPalette && (
-          <>
-            <div
-              className="pointer-events-none absolute -left-14 -top-14 h-48 w-48 rounded-full opacity-25 blur-3xl transition-colors duration-700"
-              style={{ backgroundColor: coverPalette.primary }}
-            />
-            <div
-              className="pointer-events-none absolute -bottom-16 -right-14 h-48 w-48 rounded-full opacity-20 blur-3xl transition-colors duration-700"
-              style={{ backgroundColor: coverPalette.secondary }}
-            />
-          </>
-        )}
-
-        {/* Ambient firefly sparks (strictly clipped inside overflow-hidden card!) */}
-        {theme === "firefly" && (
-          <>
-            <div
-              className={`pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full opacity-20 blur-3xl ${
-                animOn && status === "playing" ? "animate-stage-breathe" : ""
-              }`}
-              style={{ backgroundColor: accent }}
-            />
-            {animOn && (
-              <>
-                <span
-                  className="animate-firefly pointer-events-none absolute right-6 top-4 h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: accent }}
-                />
-                <span
-                  className="animate-firefly pointer-events-none absolute right-14 top-9 h-1 w-1 rounded-full opacity-60"
-                  style={{ backgroundColor: "#63c7ff", animationDelay: "1.4s" }}
-                />
-              </>
-            )}
-          </>
-        )}
-
-        {/* Ambient Sakura petals */}
-        {theme === "sakura" && (
-          <>
-            <div
-              className="pointer-events-none absolute -left-8 -top-10 h-36 w-36 rounded-full opacity-20 blur-3xl"
-              style={{ backgroundColor: "#f472b6" }}
-            />
-            {animOn && (
-              <>
-                <span className="animate-petal pointer-events-none absolute right-8 top-2 h-2 w-3 rounded-full bg-pink-300/75" />
-                <span
-                  className="animate-petal pointer-events-none absolute right-24 top-1 h-1.5 w-2.5 rounded-full bg-rose-200/70"
-                  style={{ animationDelay: "1.9s" }}
-                />
-                <span
-                  className="animate-petal pointer-events-none absolute right-14 top-6 h-1.5 w-2 rounded-full bg-pink-400/60"
-                  style={{ animationDelay: "3.4s" }}
-                />
-              </>
-            )}
-          </>
-        )}
-
-        {/* Cyber subtle scanlines */}
-        {theme === "cyber" && (
-          <div className="cyber-scanlines pointer-events-none absolute inset-0 opacity-70" />
-        )}
-
-        {/* Custom Board Title Header (replaces software name & logo, larger than all other text!) */}
-        {boardTitle && (
-          <div className="relative mb-3.5 flex items-center justify-between gap-3 border-b border-white/10 pb-2.5">
-            <div
-              className="truncate font-extrabold tracking-wide text-white"
-              style={{
-                fontSize: fs(22 * titleFontScale),
-                lineHeight: 1.2,
-                color: accent,
-              }}
-            >
-              {boardTitle}
-            </div>
-            {status === "playing" && animOn && (
-              <div className="flex shrink-0 items-center">
-                <MiniSpectrumBars
-                  accent={coverAmbientEnabled && coverPalette ? coverPalette.primary : accent}
-                  isPlaying={status === "playing"}
-                  isLiveObs={isLiveObs}
-                  serverPort={serverPort}
-                  stageSource={stageSource}
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Now Playing Main Block */}
-        {nowPlaying ? (
-          <div
-            key={nowPlaying.item.id}
-            className={`relative flex items-center gap-4 ${animOn ? "animate-track-enter" : ""}`}
-          >
-            <div className="relative h-20 w-20 shrink-0">
-              <div
-                className={`h-20 w-20 overflow-hidden border border-white/15 bg-slate-900 ${
-                  theme === "vinyl" ? "rounded-full ring-2 ring-amber-200/15" : "rounded-2xl"
-                } ${theme === "vinyl" && status === "playing" && animOn ? "animate-spin-slow" : ""}`}
-              >
-                <CoverImage
-                  src={resolvedCoverUrl}
-                  alt={nowPlaying.item.media.title}
-                  className="h-full w-full object-cover"
-                  serverPort={serverPort}
-                  fallback={
-                    <div className="flex h-full w-full items-center justify-center text-slate-400">
-                      {theme === "vinyl" ? <Disc3 className="h-9 w-9" /> : <Music2 className="h-8 w-8" />}
-                    </div>
-                  }
-                />
-              </div>
-              {theme === "vinyl" && (
-                <>
-                  <div className="pointer-events-none absolute left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-[#121010]" />
-                  <div
-                    className={`pointer-events-none absolute right-0.5 top-0.5 h-6 w-1 origin-top rounded-full bg-gradient-to-b from-amber-200 to-amber-500/60 transition-transform duration-500 ${
-                      status === "playing" ? "rotate-[24deg]" : "rotate-[6deg]"
-                    }`}
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {badge && (
-                  <span
-                    className={`shrink-0 rounded-md border px-2 py-0.5 font-medium ${badge.color}`}
-                    style={{ fontSize: fs(11) }}
-                  >
-                    {badge.label}
-                  </span>
-                )}
-                {nowPlaying.effective_mode === "video_stage" && (
-                  <span
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/20 px-2 py-0.5 font-medium text-sky-200"
-                    style={{ fontSize: fs(11) }}
-                  >
-                    <Film className="h-3 w-3" /> 独立视频源播放中
-                  </span>
-                )}
-                {(() => {
-                  const prioBadge = getPriorityBadge(
-                    nowPlaying.item.priority,
-                    nowPlaying.item.sc_price_cny,
-                  );
-                  if (!prioBadge) return null;
-                  return (
-                    <span
-                      className={`shrink-0 rounded-md border px-2 py-0.5 ${prioBadge.className}`}
-                      style={{ fontSize: fs(11) }}
-                    >
-                      {prioBadge.label}
-                    </span>
-                  );
-                })()}
-                {overlay.show_requester && requesterName && (
-                  <span className="truncate text-slate-300" style={{ fontSize: fs(12) }}>
-                    点播：{requesterName}
-                  </span>
-                )}
-              </div>
-              <div
-                className="mt-1 truncate font-bold text-white"
-                style={{ fontSize: fs(19), lineHeight: 1.3 }}
-              >
-                {nowPlaying.item.media.title}
-              </div>
-              <div className="truncate text-slate-300/90" style={{ fontSize: fs(14) }}>
-                {nowPlaying.item.media.artist || "未知歌手"}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="relative flex items-center gap-3.5 py-2 text-slate-300">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
-              <Music2 className="h-6 w-6 opacity-75" />
-            </div>
-            <div>
-              <div className="font-semibold text-white" style={{ fontSize: fs(17) }}>
-                等待弹幕点歌中...
-              </div>
-              <div className="mt-0.5 text-slate-400" style={{ fontSize: fs(13) }}>
-                发送「点歌 歌名」或「点视频 BV号」
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Progress bar */}
-        {nowPlaying && (
-          <div className="relative mt-3.5">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-white/12">
-              <div
-                className="relative h-full rounded-full transition-all duration-300"
-                style={{ width: `${pct}%`, backgroundColor: accent }}
-              />
-            </div>
-            <div
-              className="mt-1 flex justify-between font-mono tabular-nums text-slate-300/85"
-              style={{ fontSize: fs(12) }}
-            >
-              <span>{formatTime(nowPlaying.position_secs)}</span>
-              <span>{formatTime(nowPlaying.duration_secs)}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Synced Bilingual Lyrics (ONLY in embedded mode; hidden when standalone lyrics source mode is selected) */}
-        {showEmbeddedLyrics && nowPlaying?.lyric_now && (
-          <div className="relative mt-3.5 rounded-2xl border border-white/10 bg-black/28 px-4 py-3 text-center">
-            <div
-              className="font-bold leading-snug tracking-wide transition-all duration-300"
-              style={{ color: accent, fontSize: fs(17) }}
-            >
-              {nowPlaying.lyric_now.now.text || "♪ 间奏中 ♪"}
-            </div>
-            {overlay.show_translation && nowPlaying.lyric_now.now.text.trim() && nowPlaying.lyric_trans?.text && (
-              <div className="mt-1 text-slate-200/85" style={{ fontSize: fs(14) }}>
-                {nowPlaying.lyric_trans.text}
-              </div>
-            )}
-            {nowPlaying.lyric_now.next[0]?.text && (
-              <div className="mt-1 truncate text-slate-400" style={{ fontSize: fs(13) }}>
-                {nowPlaying.lyric_now.next[0].text}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Queue Section (auto-scrolls smoothly when exceeding max_visible_queue!) */}
-        {overlay.show_queue && (() => {
-          const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-          const shouldScrollQueue = queueAutoScroll && queue.length > maxVisible;
-          const estRowPx = Math.round(14 * fontScale * 1.55 + 26);
-          const scrollViewportMaxH = Math.max(60, maxVisible * estRowPx);
-          const scrollDurationSecs = Math.max(8, Math.round(queue.length * 2.6));
-
-          const renderBoardQueueItem = (item: QueueItem, rankIdx: number, keyPrefix: string) => (
-            <div
-              key={`${keyPrefix}-${item.id}-${rankIdx}`}
-              className="flex items-center gap-2.5 rounded-xl bg-white/[0.05] px-3 py-2"
-              style={{ fontSize: fs(14) }}
-            >
-              <span
-                className="w-6 shrink-0 font-mono font-bold tabular-nums"
-                style={{ color: rankIdx === 0 ? accent : "#94a3b8", fontSize: fs(13) }}
-              >
-                {rankIdx + 1}
-              </span>
-              {item.playback_mode === "video_stage" && (
-                <Film className="h-4 w-4 shrink-0 text-sky-400" />
-              )}
-              {(() => {
-                const prioBadge = getPriorityBadge(item.priority, item.sc_price_cny);
-                if (!prioBadge) return null;
-                return (
-                  <span
-                    className={`shrink-0 rounded border px-1.5 py-0.5 ${prioBadge.className}`}
-                    style={{ fontSize: fs(10) }}
-                  >
-                    {prioBadge.shortLabel}
-                  </span>
-                );
-              })()}
-              <span className="min-w-0 flex-1 truncate font-medium text-white">{item.media.title}</span>
-              <span
-                className="ml-auto max-w-[110px] shrink-0 truncate text-slate-300/85"
-                style={{ fontSize: fs(12) }}
-              >
-                {item.requester.name}
-              </span>
-            </div>
-          );
-
-          return (
-            <div className="relative mt-3.5 border-t border-white/10 pt-3">
-              <div
-                className="mb-2 flex items-center justify-between text-slate-300/90"
-                style={{ fontSize: fs(13) }}
-              >
-                <span className="font-medium">
-                  待播队列{shouldScrollQueue ? " · 自动滚动" : ""}
-                </span>
-                <span className="font-mono tabular-nums">{queue.length} 项</span>
-              </div>
-              {queue.length === 0 ? (
-                <div className="py-2 text-center text-slate-400" style={{ fontSize: fs(13) }}>
-                  队列空空如也，发弹幕点一首吧 ♪
-                </div>
-              ) : shouldScrollQueue ? (
-                <div
-                  className="firefly-queue-mask relative overflow-hidden"
-                  style={{ maxHeight: `${scrollViewportMaxH}px` }}
-                >
-                  <div
-                    className="firefly-queue-scroll-track"
-                    style={{ animationDuration: `${scrollDurationSecs}s` }}
-                  >
-                    <div className="flex flex-col gap-1.5 pb-1.5">
-                      {queue.map((item, idx) => renderBoardQueueItem(item, idx, "a"))}
-                    </div>
-                    <div className="flex flex-col gap-1.5 pb-1.5" aria-hidden="true">
-                      {queue.map((item, idx) => renderBoardQueueItem(item, idx, "b"))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  {visibleQueue.map((item, idx) => renderBoardQueueItem(item, idx, "s"))}
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Bottom Horizontal Scrolling Command Marquee (dedicated marquee_font_size!) */}
-        {showMarquee && marqueeText && (
-          <div className="relative mt-3.5 overflow-hidden rounded-xl border border-white/10 bg-black/30 px-3 py-2">
-            <div
-              className="firefly-marquee-track font-medium text-slate-200/95"
-              style={{ animationDuration: `${marqueeSpeed}s`, fontSize: `${marqueeFontSize}px` }}
-            >
-              <span className="pr-14">{marqueeText}</span>
-              <span className="pr-14" aria-hidden="true">
-                {marqueeText}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-    </ScaledStageBox>
+    <SongBoardDispatcher
+      status={status}
+      nowPlaying={nowPlaying}
+      queue={queue}
+      overlay={overlay}
+      coverPalette={coverPalette}
+      coverAmbientEnabled={coverAmbientEnabled}
+      resolvedCoverUrl={resolvedCoverUrl}
+      badge={badge}
+      requesterName={requesterName}
+      boardTitle={boardTitle}
+      boardFontFamily={boardFontFamily}
+      marqueeText={marqueeText}
+      showMarquee={showMarquee}
+      marqueeSpeed={marqueeSpeed}
+      marqueeFontSize={marqueeFontSize}
+      showEmbeddedLyrics={showEmbeddedLyrics}
+      queueAutoScroll={queueAutoScroll}
+      animOn={animOn}
+      accent={accent}
+      radius={radius}
+      cardWidth={cardWidth}
+      fontScale={fontScale}
+      titleFontScale={titleFontScale}
+      pct={pct}
+      fs={fs}
+      isLiveObs={isLiveObs}
+      demoClockLoop={demoClockLoop}
+      serverPort={serverPort}
+      stageSource={stageSource}
+    />
   );
 };

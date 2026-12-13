@@ -134,7 +134,7 @@ pub fn run() {
             let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
 
             // Setup native system tray for Windows/macOS streamers
-            let show_i = MenuItem::with_id(app, "show", "打开萤幕 FireflyStage", true, None::<&str>)?;
+            let show_i = MenuItem::with_id(app, "show", "打开歌匣 · Canto", true, None::<&str>)?;
             let lyrics_i = MenuItem::with_id(
                 app,
                 "toggle_desktop_lyrics",
@@ -169,7 +169,7 @@ pub fn run() {
             let tray_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&tray_menu)
-                .tooltip("萤幕 FireflyStage — 左键还原窗口 / 右键快捷控制")
+                .tooltip("歌匣 · Canto — 左键还原窗口 / 右键快捷控制")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -380,6 +380,9 @@ pub fn run() {
             commands::import_effect_mod_zip,
             commands::toggle_effect_mod,
             commands::delete_effect_mod,
+            commands::clear_album_queue,
+            commands::reset_developer_priority,
+            commands::resync_video_now,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireflyStage desktop application")

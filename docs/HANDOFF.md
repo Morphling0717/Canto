@@ -1,19 +1,22 @@
-# 萤幕 · FireflyStage 项目交接与 Windows 实测手册（HANDOFF）
+# 歌匣 · Canto（原 萤幕 FireflyStage）项目交接与维护手册（HANDOFF）
 
-> 本文档面向 **回家后切换到 Windows 环境实测** 的项目维护者，以及 **后续接手开发的开发者 / AI 助手**。
-> 建议新开协作会话时，直接先阅读本文件与 [DEVLOG.md](./DEVLOG.md)。
+> 本文档面向 **项目维护者** 与 **后续接手开发的开发者 / AI 助手**，全面对齐截至 **`v1.0.0`** 的真实代码架构、纯矢量品牌资产、双通道更新迁移、运行路径、验证门禁与工程红线。  
+> 建议新开协作会话时，先阅读本文件与 [DEVLOG.md](./DEVLOG.md)。
 
 ---
 
 ## 1. 当前项目状态速览
 
-- **项目名称**：萤幕 · FireflyStage
-- **Git 仓库**：https://github.com/Morphling0717/FireflyStage
-- **主分支与代码基线**：`main`（初始代码提交 `1acb086`）
-- **当前版本**：`0.1.0`
-- **当前完成度**：
-  - 核心架构、9/9 音源实现、B 站直播间协议、原生音频引擎、规则系统、桌面端 UI（41 个 IPC 命令）与 OBS 透明叠加层（4 套主题）已全部编码完成并通过离线编译与 21 项单元测试。
-  - **核心待办**：**联网真实接口实测（Windows 真机）** + 按实测结果修复各音乐平台/B 站线上接口细节 + 第二批进阶功能开发。
+- **项目名称**：歌匣 · Canto（原名 萤幕 FireflyStage）
+- **Git 仓库**：https://github.com/Morphling0717/Canto（旧地址 `Morphling0717/FireflyStage` 由 GitHub 永久 301 重定向）
+- **主分支与最新正式版**：`main` · **`v1.0.0`**（Tag `v1.0.0`）
+- **开源协议**：`v0.5.0` 起采用 **GNU AGPL-3.0**（历史 `v0.4.0` 及更早版本保持发布当时的 MIT License）
+- **核心架构规模**：
+  - **6 个纯 Rust Workspace Crates + 1 个 Tauri v2 桌面壳**（100% 纯 Rust，零 Node / 零 Electron / 零 Sidecar 二进制）
+  - **80 个 Tauri IPC 命令**（`apps/desktop/src-tauri/src/commands.rs`，含 `clear_album_queue` / `reset_developer_priority` / `resync_video_now`），前后端经 `bridge.ts` 自动适配 Tauri IPC 与局域网 HTTP+WS 双模通信
+  - **4 个物理隔离的前端构建入口**：`index.html`（歌匣剧场主控台）、`overlay.html`（OBS 4 路轻量源 + 6 套独立点歌板）、`desktop-lyrics.html`（独立动效穿透提词窗）、`effect.html`（18 套文字 PV 特效字幕源 + 第三方 Folium/PixiJS 8 沙盒模组宿主）
+  - **品牌与升级体系**：`brand/*.svg`（B2 声匣出碟纯黑 `#000` / 纯白 `#FFF` / 信号红 `#E62E26`）+ `scripts/generate-brand-icons.py` 一键派生 7 层 `icon.ico`；`tauri.conf.json` `productName = "Canto"` 配合 `nsis/hooks.nsh` 静默清理旧 `FireflyStage` 程序并 100% 保留 `%LOCALAPPDATA%\io.github.Morphling0717.FireflyStage` 数据；中国镜像同步发布新版 `canto-latest.json` 与 v0.5.x 桥接 `latest.json`
+  - **自动化基线**：`139` 项离线 Rust 单元测试（含跨语言 Node→Rust 双清单 Ed25519 验签）+ `tsc && vite build` + `/effect.html` 物理隔离守卫全部通过；GitHub Actions 自动构建 `Canto_*_x64-setup.exe`/`.msi` 并同步双通道至 `firefly.uliuli.cn`
 
 ---
 
@@ -23,198 +26,218 @@
 
 ```text
 FireflyStage/
-├── Cargo.toml                            # Workspace 根配置（Rust 2021, release thin-LTO）
-├── .github/workflows/release.yml         # CI：main 跑 rust-tests；v* tag / 手动触发 Windows 打包
+├── Cargo.toml                                # Workspace 根配置（v0.5.1, Rust 2021, AGPL-3.0-only）
+├── .github/workflows/release.yml             # CI：Ubuntu rust-tests -> Windows NSIS/MSI 打包 -> GitHub Release -> 中国镜像同步
+├── scripts/
+│   ├── verify-effect-bundle-isolation.mjs    # 硬守卫：确保 index/overlay/desktop-lyrics 绝不引入 Pixi/Three/Motion
+│   └── generate-update-manifest.mjs          # 生成中国高速镜像 latest.json（Ed25519 签名）与 SHA256SUMS.txt
 ├── docs/
-│   ├── DEVLOG.md                         # 开发日志与排坑记录
-│   └── HANDOFF.md                        # 本交接文档
+│   ├── DEVLOG.md                             # 完整开发日志（v0.1.0 ~ v0.5.1）
+│   ├── HANDOFF.md                            # 本交接与维护手册
+│   ├── NEXT_GEN_ROADMAP.md                   # v0.3.0 ~ v0.5.0 架构演进蓝图（已全量落地）
+│   └── PLAYERCAP_ANALYSIS.md                 # PlayerCap v4 协议与外源采集调研文档
 ├── crates/
-│   ├── firefly-miaosic/                  # 9/9 多音源原生实现
+│   ├── firefly-audiocap/                     # 原生 2048 点 FFT 频谱 + 5 感知频段/节拍通量 + WASAPI 进程树隔离助手
 │   │   └── src/
-│   │       ├── lib.rs                    # MediaProvider trait、MediaRegistry、数据结构
-│   │       ├── wbi.rs                    # B站 WBI 签名器
-│   │       ├── lyric.rs                  # LRC / 双语歌词解析与高亮计算
-│   │       └── providers/                # netease / qq / kuwo / kugou / migu / bilivideo / bilibili / local
-│   ├── firefly-liveroom/                 # B站直播间弹幕长连客户端
+│   │       ├── lib.rs                        # SpectrumHub（零订阅 0% CPU 休眠）与 512 点线性频段发布
+│   │       ├── dsp.rs                        # 2048-pt FFT、Hann 窗、32 对数频段、EMA-AGC、Spectral Flux 节拍检测
+│   │       ├── tap.rs                        # 音频分路 Tap 抽象
+│   │       ├── wasapi.rs                     # Win10 2004+ 进程树独占 WASAPI Loopback 采集
+│   │       ├── helper.rs                     # `--audio-helper` 子进程托管 + Win32 Job Object 零孤儿隔离
+│   │       └── protocol.rs                   # 进程间二进制 PCM 帧协议
+│   ├── firefly-capture/                      # Windows 只读外部播放器采集内核（7+ 播放器）
 │   │   └── src/
-│   │       ├── protocol.rs               # 二进制封包编解码（Zlib / Brotli 递归解压）
-│   │       ├── bilibili.rs               # 房号初始化 / WBI getDanmuInfo / WSS / 心跳 / 指数退避重连
-│   │       └── lib.rs                    # LiveRoomManager & 离线模拟弹幕注入
-│   ├── firefly-core/                     # 核心引擎与规则系统
+│   │       ├── lib.rs / model.rs             # 外部播放器统一事件模型
+│   │       ├── pe.rs / winmem.rs             # 只读 PE32/PE64 导出表与 MSVC RTTI 运行时解析
+│   │       ├── wesing_parser.rs              # 全民K歌双轨 QRC 逐字歌词/音译与 PCM 时钟自检
+│   │       ├── gsmtc_mapper.rs               # WinRT GSMTC 进程映射、防自回环与 B 站桌面端过滤
+│   │       └── players/                      # wesing.rs / gsmtc.rs / netease_clock.rs / kuwo_fallback.rs
+│   ├── firefly-miaosic/                      # 9/9 多音源原生实现 + 5 维逐字歌词/跨源补词
 │   │   └── src/
-│   │       ├── lib.rs                    # FireflyEngine 总编排、并发搜索、双模式切流、MediaProxyStore
-│   │       ├── config.rs                 # AppConfig / Diange / Qiege / Yinliang / Overlay / TextInfo
-│   │       ├── model.rs                  # QueueItem / SavedPlaylist / BlacklistEntry / StageSnapshot
-│   │       ├── player.rs                 # rodio + symphonia 独立播放线程、缓存清理、声卡枚举与热切换
-│   │       ├── storage.rs                # SQLite (WAL) 持久化与配置/旧歌单自动迁移
-│   │       ├── event.rs                  # tokio::sync::broadcast 强类型事件总线
-│   │       └── plugins/                  # diange.rs / qiege.rs / yinliang.rs / textinfo.rs
-│   ├── firefly-server/                   # 本地 HTTP + WS + 防盗链流媒体代理
+│   │       ├── lib.rs / error.rs / wbi.rs    # MediaProvider trait、MediaRegistry、B 站 WBI 签名
+│   │       ├── lyric.rs                      # YRC / QRC / KRC / LRC 五维逐字、双语、振假名与音译解析
+│   │       ├── lyric_matcher.rs              # 后台异步跨源补词 + LCS 字级音译借用
+│   │       └── providers/                    # netease / qq / qq_qrc / kuwo / kugou / migu / bilivideo / bilibili / local
+│   ├── firefly-liveroom/                     # B 站直播间多房弹幕长连 + OpenBLive v2
 │   │   └── src/
-│   │       ├── lib.rs                    # Axum 路由（/ws、/api/*、/overlay.html）
-│   │       └── proxy.rs                  # /proxy/media/{token}（支持 Range 206，注入上游 Header）
-└── apps/desktop/                         # Tauri v2 + React 19 + Tailwind v4 UI 壳
-    ├── vite.config.ts                    # 双入口打包（index.html + overlay.html），开发代理 1420 -> 29580
-    ├── pnpm-workspace.yaml               # pnpm v11 onlyBuiltDependencies: [esbuild]
+│   │       ├── protocol.rs                   # 二进制封包编解码（Zlib / Brotli 递归解压 + 4 MiB 防炸弹）
+│   │       ├── bilibili.rs                   # 房号初始化 / buvid3 / WBI getDanmuInfo / WSS / 心跳 / 重连
+│   │       ├── openblive.rs                  # 官方 OpenBLive v2 HMAC-SHA256 鉴权、心跳与场次管理
+│   │       └── lib.rs                        # LiveRoomManager & 9 身份离线模拟弹幕注入
+│   ├── firefly-core/                         # 核心业务引擎
+│   │   └── src/
+│   │       ├── lib.rs                        # FireflyEngine 总编排、并发搜歌、双模式切流、防竞态 play_generation
+│   │       ├── stage_router.rs               # 对称式多源路由器（点歌机 / 全民K歌 / 外部播放器）与自动避让续播
+│   │       ├── player.rs / decoder.rs        # rodio + symphonia 独立音频线程、余弦暂停淡出、声卡热切换
+│   │       ├── loudness.rs / mpv.rs          # EBU R128 响度均衡 + 可选外部 mpv IPC 后端
+│   │       ├── config.rs / model.rs          # 全量配置（含 OBS 五源 / 提词窗 / PlayerCap / 规则）与状态快照
+│   │       ├── storage.rs / logging.rs       # SQLite (WAL + busy_timeout) 持久化、备份脱敏恢复与 7 天滚动日志
+│   │       ├── obs.rs                        # 本机 OBS 探测 + OBS WS v5 五源一键注入（含 60fps 与透明 CSS）
+│   │       ├── fonts.rs                      # 纯 Rust OpenType `name` 表解析、注册表字体索引与白名单系统字体直供
+│   │       ├── effect_mods.rs                # 安全 ZIP 特效模组解压校验（防 Zip Slip、禁 Node main 脚本）
+│   │       ├── updater.rs                    # 中国高速镜像优先 + Ed25519/SHA-256 双验签 + GitHub 回退自动更新
+│   │       ├── event.rs                      # tokio::sync::broadcast 强类型事件总线
+│   │       └── plugins/                      # diange.rs / qiege.rs / yinliang.rs / textinfo.rs
+│   └── firefly-server/                       # Axum HTTP + WS + 代理 + PlayerCap v4 兼容服务
+│       └── src/
+│           ├── lib.rs                        # 主服务（29580）：/ws、/ws/spectrum、/api/*、/api/fonts/*、/effects/*、四 HTML 入口
+│           ├── proxy.rs                      # /proxy/media/{token} (Range 206) 与 /proxy/image (SSRF + 栅格魔数校验)
+│           └── playercap.rs                  # 独立纯 Rust PlayerCap v4 兼容服务（按需启用，默认 127.0.0.1:8765，含 WATV v1 /audio-ws）
+└── apps/desktop/                             # Tauri v2 + React 19 + Tailwind v4 + Vite 6.4
+    ├── index.html / overlay.html / desktop-lyrics.html / effect.html
+    ├── vite.config.ts                        # 四入口独立分包配置，开发代理 1420 -> 29580
     ├── src/
-    │   ├── api/bridge.ts                 # 自动识别 Tauri IPC / 浏览器 HTTP+WS 双模通信桥
-    │   ├── types.ts                      # 与 Rust 结构体对齐的 TypeScript 定义
-    │   └── components/                   # StageDashboard / SearchRequestPanel / OverlayStudio /
-    │                                     # RoomAccountPanel / RulesPanel / ObsOverlayView / Sidebar
+    │   ├── api/bridge.ts                     # Tauri IPC / 局域网 HTTP+WS 双模通信桥
+    │   ├── utils/                            # coverColor.ts / engineEvents.ts / videoFade.ts
+    │   ├── components/                       # StageDashboard / SearchRequestPanel / OverlayStudio / PlaylistsPanel /
+    │   │                                     # RoomAccountPanel / RulesPanel / ObsOverlayView / LyricStage / SpectrumStage /
+    │   │                                     # ScaledStageBox / CoverImage / EffectModsManagerCard / PlayerCapCompatCard / Sidebar
+    │   └── folia-effect/                     # 隔离打包的 18 套文字 PV 引擎、5 套动态背景、stageResScale.ts 与 Folium 模组宿主
     └── src-tauri/
-        ├── tauri.conf.json               # 窗口、NSIS 中文安装器、embedBootstrapper、../dist 静态资源打包
-        └── src/
-            ├── lib.rs                    # 启动引擎、内置 Axum 服务、事件转发、系统托盘
-            └── commands.rs               # 41 个 Tauri IPC 命令
+        ├── build.rs                          # 嵌入 Windows 管理员提权清单（perMachine）
+        ├── tauri.conf.json                   # 窗口、NSIS/MSI 配置、INSTALL_NOTICE.txt、../dist 资源打包
+        └── src/                              # main.rs (--audio-helper 入口) / lib.rs / commands.rs (77 命令) / single_instance.rs / smtc.rs
 ```
 
 ---
 
-## 3. 全部 9 个音源能力与默认点歌指令速查
+## 3. 内置 9 音源与外部播放器能力速查
 
-| Provider ID | 平台名称 | 默认点歌指令 | 默认优先级 | 默认加入泛搜池 | 鉴权方式 | 歌单/合集导入 | 备注 |
-| --- | --- | --- | :---: | :---: | --- | :---: | --- |
-| `netease` | 网易云音乐 | `点w歌` | 1 | 是 | 扫码登录 / Cookie | 支持 | WEAPI 加密 |
-| `kuwo` | 酷我音乐 | `点k歌` | 2 | 是 | 无需 / Cookie | 支持 | 纯 64 位 KuwoDES，MP3/FLAC |
-| `bilibili-video` | B站视频 | `点b歌` / `点视频` | 3 | 是 | 扫码登录 / Cookie | 分 P / 合集 / 收藏夹 | 支持 BV/av/b23.tv、音视频双流 |
-| `qq` | QQ音乐 | `点q歌` | 4 | 是 | Cookie（待补扫码） | 支持 | `zzb` 签名 |
-| `kugou` | 酷狗音乐 | `点kg歌` | 5 | 是 | 扫码登录 / Cookie | 支持 | Android/Web 双签名 |
-| `migu` | 咪咕音乐 | `点m歌` | 6 | 是 | Cookie | 支持 | 多品质直链 |
-| `bilibili` | B站音频区 | `点au歌` | 7 | 是 | 复用 / Cookie | 支持 | `au` 音频编号 |
-| `local` | 本地曲库 | `点l歌` | 8 | 是 | 无需 | 目录扫描 | `lofty` 读标签 + 同名 `.lrc` |
-| `kugou-instr` | 酷狗伴奏 | `点伴奏` | 9 | **否** | 共享酷狗态 | — | 唱见专用，避免普通 `点歌` 误播伴奏 |
+### 3.1 内置点歌源（9 / 9）
 
-> 通用弹幕指令默认值：
-> - 点歌：`点歌|点播`
-> - 点视频：`点视频|点播视频`
-> - 切歌：`切歌|下一首`（默认普通观众 3 人投票切歌，点歌人/舰长/房管可直接切）
-> - 调音量：`音量调大|大声点`、`音量调小|小声点`、`音量 <数值>`（默认仅房管可用）
+| Provider ID | 平台名称 | 默认点歌指令 | 优先级 | 默认泛搜 | 鉴权方式 | 歌词能力 | 歌单/合集导入 |
+| --- | --- | --- | :---: | :---: | --- | --- | :---: |
+| `netease` | 网易云音乐 | `点w歌` | 1 | 是 | 扫码登录 / Cookie | YRC 逐字 + 译文 + 粤语音译 | 支持（含每日推荐） |
+| `kuwo` | 酷我音乐 | `点k歌` | 2 | 是 | 双渠道扫码 / Cookie | LRC 双语对齐 | 支持 |
+| `bilibili-video` | B 站视频 | `点b歌` / `点视频` | 3 | 是 | 扫码登录 / Cookie | **双模式均免歌词**（防错词） | 分 P / 合集 / 收藏夹 |
+| `qq` | QQ 音乐 | `点q歌` | 4 | 是 | QQ & 微信双渠道扫码 / Cookie | QRC 逐字 + 译文 + 日语振假名 | 支持（含短链） |
+| `kugou` | 酷狗音乐 | `点kg歌` | 5 | 是 | 扫码登录 / Cookie | KRC 逐字 + 译文 + 逐字音译 | 支持 |
+| `migu` | 咪咕音乐 | `点m歌` | 6 | 是 | Cookie | LRC 双语 | 支持 |
+| `bilibili` | B 站音频区 | `点au歌` | 7 | 是 | 复用 / Cookie | 正常歌词 + 跨源补词 | 支持 |
+| `local` | 本地曲库 | `点l歌` | 8 | 是 | 无需（严格防 UNC/越界） | 内嵌 + `.krc/.qrc/.yrc/.lrc` + 跨源补词 | 目录扫描 |
+| `kugou-instr` | 酷狗伴奏 | `点伴奏` | 9 | **否** | 共享酷狗态 | 共享酷狗逐字歌词 | — |
+
+> 通用弹幕指令默认值（全部可在规则页自定义）：
+> - 点歌：`点歌|点播` · 点视频：`点视频|点播视频` · 撤回点歌：`取消点歌|撤回点歌`
+> - 切歌：`切歌|下一首`（点歌人/大航海/房管直切，普通观众默认 3 人投票）
+> - 调音量：`音量调大|大声点`、`音量调小|小声点`、`音量 <数值>`（默认仅房管，限幅 `[0.05, 1.0]`）
+> - 8 级优先权：`开发者 > 主播 > SC(默认≥¥30) > 房管 > 总督 > 提督 > 舰长 > 灯牌粉丝 > 普通观众`
+
+### 3.2 外部播放器采集（`firefly-capture`）
+
+- **全民K歌 PC (`wesing`)**：只读 PE32/RTTI 实时捕获伴奏双轨逐字歌词、音译与毫秒级 PCM 时钟。
+- **WinRT SMTC 通用采集 (`gsmtc`)**：支持网易云（叠加 PE64 毫秒实时时钟解决 `00:00` 停滞）、QQ 音乐、酷狗、酷我（含窗口标题兜底）、Spotify、Apple Music、汽水音乐；暂停状态精确冻结时间轴防恢复跳变，自动屏蔽 `bilibili.exe` 与自身回环。
 
 ---
 
 ## 4. 运行端口、本地数据路径与关键端点
 
-- **本地数据目录**（由 `directories::ProjectDirs::from("io.github", "Morphling0717", "FireflyStage")` 决定）：
-  - **Windows**：`%LOCALAPPDATA%\Morphling0717\FireflyStage\data\`（不同版本 `directories` 可能无 `data` 子目录，实际打开看 `%LOCALAPPDATA%\Morphling0717\FireflyStage\`）
-    - SQLite 数据库：`firefly.db`（WAL 模式，存放配置、队列、歌单、黑名单、历史、登录 Cookie）
-    - 远程音频缓存：`cache\`
-  - **macOS**：`~/Library/Application Support/io.github.Morphling0717.FireflyStage/`
-- **内置服务端口**：默认 `29580`（默认 `allow_lan_remote = true`，监听 `0.0.0.0:29580`）
-  - **OBS 浏览器源 URL**：`http://127.0.0.1:29580/overlay.html`（或 `/overlay` 自动跳转）
-  - **局域网手机/副屏控台**：`http://<本机局域网IP>:29580/`（`bridge.ts` 会自动降级为 HTTP + WebSocket 控制模式）
-  - **实时状态 WebSocket**：`ws://127.0.0.1:29580/ws`
-  - **防盗链媒体代理**：`http://127.0.0.1:29580/proxy/media/{token}`
-- **前端开发服务器端口**：`1420`（`vite.config.ts` 已配置 `/api`、`/proxy`、`/ws` 自动反代到 `127.0.0.1:29580`）
+### 4.1 本地数据目录
+由 `directories::ProjectDirs::from("io.github", "Morphling0717", "FireflyStage").data_local_dir()` 决定：
+- **Windows**：`%LOCALAPPDATA%\Morphling0717\FireflyStage\data\`
+  - `firefly.db`：SQLite 数据库（WAL 模式，存放配置、队列、歌单、黑名单、历史、登录 Cookie）
+  - `cache/`：远程音频解码缓存
+  - `logs/`：按天滚动日志 `firefly-YYYY-MM-DD.log`（自动保留最近 7 天）
+  - `effect_mods/`：已导入的第三方 Folium / PixiJS 8 视觉模组沙盒目录
+
+### 4.2 主服务端口（默认 `29580`）
+- **OBS 4 路轻量挂件**：`http://127.0.0.1:29580/overlay.html?widget={board|video|lyrics|spectrum}`（均带 `Cache-Control: no-store`，可选 `&source=auto|internal|wesing`）
+- **OBS 第 5 独立特效字幕源**：`http://127.0.0.1:29580/effect.html`（18 套文字 PV + 5 套动态背景 + 第三方模组宿主）
+- **桌面独立提词窗**：Tauri 独立无边框置顶窗口加载 `desktop-lyrics.html`（完全解耦 OBS 歌词上下句设置）
+- **实时通道**：`/ws`（状态快照与增量事件）、`/ws/spectrum`（Drop-Oldest 32 频段 + 5 感知频段 + 节拍通量）
+- **媒体与资源安全端点**：
+  - `/proxy/media/{token}`：防盗链流媒体代理（Range 206，64 槽环形淘汰）
+  - `/proxy/image`：封面图片代理（SSRF 校验 + 禁 SVG + 栅格魔数校验）
+  - `/api/fonts/aliases` & `/api/fonts/face`：只读跨域系统字体族名别名与字体文件直供（严格白名单限定 Windows 系统字体目录，支撑双机局域网 OBS 字体 1:1 一致）
+  - `/effects/{mod_id}/{*path}`：第三方模组静态 ESM 托管（防穿越 + `no-store` + `nosniff`）
+- **局域网手机/副屏控台**：开启 `allow_lan_remote` 后访问 `http://<局域网IP>:29580/`（敏感路径与本地目录操作仍严格受回环守卫保护）
+
+### 4.3 PlayerCap v4 兼容服务（按需启用，默认 `127.0.0.1:8765`）
+- 实现 `/health-check`、`/service-status`、`/status`、`/song_info`、`/all_lyrics`、`/lyric`、`/ws`、`/sse`、`/{player}/*` 及 `WATV` v1 二进制 `/audio-ws`（48B 头 + 512 × `f32` 线性频段），支持热启停与 `allow_lan` 无冲突热重绑。
 
 ---
 
-## 5. Windows 环境搭建、调试与打包指南
+## 5. Windows 本地开发、验证门禁与发版流程
 
 ### 5.1 前置环境
-1. **Rust 工具链**：安装 `rustup`（`stable-x86_64-pc-windows-msvc`）及 Visual Studio Build Tools（勾选「使用 C++ 的桌面开发」）。
-2. **Node.js 22 + pnpm**：安装 Node.js 22 LTS，执行 `corepack enable` 或 `npm i -g pnpm`。
-3. **WebView2 Runtime**：Windows 11 默认自带，Windows 10 如缺失可安装 Evergreen WebView2 Runtime。
-4. **Tauri CLI v2（重要提示）**：
-   - `apps/desktop/package.json` 目前未将 `@tauri-apps/cli` 写入 `devDependencies`（云端 CI 由 `tauri-apps/tauri-action@v0` 自带 CLI）。
-   - 在 Windows 本地调试前，二选一安装 CLI：
-     ```powershell
-     # 方式 A（推荐，安装一次全局通用）：
-     cargo install tauri-cli --version "^2" --locked
+- **Rust**：`stable-x86_64-pc-windows-msvc` + Visual Studio Build Tools（C++ 桌面开发）
+- **Node.js 22 + pnpm 10+**：前端依赖已内含 `@tauri-apps/cli`，直接通过 `pnpm exec tauri` 调用即可
 
-     # 方式 B（作为前端 devDependency 安装到项目）：
-     cd apps\desktop
-     pnpm add -D @tauri-apps/cli@^2
-     ```
+### 5.2 日常开发与全套必跑门禁
 
-### 5.2 拉取代码与启动调试
 ```powershell
-git clone https://github.com/Morphling0717/FireflyStage.git
-cd FireflyStage
+# 1. 运行全量 Rust 单元测试（当前基线：125 passed, 0 failed）
+cargo test --workspace --exclude firefly-stage-desktop
 
-# 1. 先跑一遍 Rust 核心单元测试确认环境正常
-cargo test -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server
+# 2. 运行 Rust Clippy 正确性与可疑项零容忍门禁
+cargo clippy --workspace --all-targets -- -A clippy::style -A clippy::complexity -A clippy::perf -D clippy::correctness -D clippy::suspicious
 
-# 2. 安装前端依赖并先打一次静态包（供内置 Axum 服务托管 /overlay.html）
+# 3. 前端类型检查、生产构建与物理隔离守卫
 cd apps\desktop
 pnpm install
 pnpm build
+cd ..\..
+node scripts/verify-effect-bundle-isolation.mjs
 
-# 3. 启动 Tauri v2 开发窗口（自动热更新前端 + 编译运行 Rust 后端）
-cargo tauri dev
-# 如已走方式 B 安装 @tauri-apps/cli，也可用：pnpm tauri dev
+# 4. 启动 Tauri v2 热更新调试窗口
+cd apps\desktop
+pnpm exec tauri dev
 ```
 
-### 5.3 打 Windows 安装包（本地或云端）
-- **本地打包**（产出 NSIS `.exe` 与 MSI 安装包，位于 `target\release\bundle\`）：
+### 5.3 本地与云端打包发版
+- **本地仅打 NSIS 安装包**（快速验证）：
   ```powershell
   cd apps\desktop
-  cargo tauri build
+  pnpm exec tauri build --bundles nsis
   ```
-- **GitHub Actions 云端打包**：
-  - 方式 1：打版本标签推送 `git tag v0.1.0 && git push origin v0.1.0`
-  - 方式 2：打开 GitHub 仓库 → **Actions** → **Build & Release FireflyStage** → **Run workflow**
-  - **CI 小提醒**：`.github/workflows/release.yml` 第 30 行当前写的 `pnpm/action-setup` `version: 9`，而 `pnpm-lock.yaml` 由 pnpm 11 生成（`lockfileVersion: '9.0'` 一般兼容）。如果首次跑云端 Windows 构建时提示 pnpm 版本不匹配，直接把 `version: 9` 改为 `11` 即可。
+  产物位于 `target\release\bundle\nsis\FireflyStage_<ver>_x64-setup.exe`。
+- **正式云端发版（GitHub Release + 中国高速镜像同步）**：
+  1. 同步升级版本号：`Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json`，更新 `apps/desktop/src-tauri/INSTALL_NOTICE.txt`、`.github/workflows/release.yml` 发行说明及 `docs/DEVLOG.md`。
+  2. 提交并打附注标签推送：
+     ```powershell
+     git tag -a v0.5.x -m "萤幕 FireflyStage v0.5.x 正式版"
+     git push origin main
+     git push origin v0.5.x
+     ```
+  3. GitHub Actions 将依次执行：**Ubuntu `rust-tests`** → **Windows 前端构建与隔离守卫** → **NSIS `.exe` + 简体中文 `.msi` 打包与发布** → **上传 `SHA256SUMS.txt`** → **使用 `FIREFLY_UPDATE_PRIVATE_KEY` / `MIA_SSH_KEY` / `MIA_SSH_HOST` 自动签名并发布至中国高速镜像 `firefly.uliuli.cn`**。
 
 ---
 
-## 6. Windows 真机实测清单（Checklist）
+## 6. 发版前回归验收清单（`v0.5.x` 核心矩阵）
 
-建议回家后按以下顺序逐项验证，记录下每项的报错日志（启动时可加环境变量 `RUST_LOG=debug` 查看详细请求日志）：
+发大版本或改核心播放/渲染链路时，建议按以下清单抽检：
 
-### A. 基础启动与声卡播放
-- [ ] `cargo tauri dev` 正常弹出主控台窗口，无白屏或 IPC 报错。
-- [ ] 系统托盘图标正常显示，右键「打开 / 播放暂停 / 切下一首 / 退出」均生效。
-- [ ] 重启软件后，修改过的配置、队列、空闲歌单和黑名单仍能从 SQLite 恢复。
-- [ ] 主舞台底部「音频输出设备」下拉框能列出 Windows 扬声器 / 耳机 / VB-Cable 等设备；播放中途切换设备能无缝续播且不崩溃。
-
-### B. 8 个在线音源 + 本地曲库实测（**最高优先级**）
-逐个在「搜歌点播」页测试搜索、点击播放出声、歌词同步、以及歌单导入：
-- [ ] **网易云 (`netease`)**：搜歌 / 播放 / 歌词 / 歌单导入 / 扫码登录（验证 VIP/无损与登录态持久化）
-- [ ] **QQ 音乐 (`qq`)**：搜歌 / 播放 / 歌词 / 歌单导入 / 手动粘贴 Cookie 后播放
-- [ ] **酷我 (`kuwo`)**：搜歌 / 播放（验证 `KuwoDES` 协议当前是否仍有效）/ 歌词 / 歌单
-- [ ] **酷狗 (`kugou`)**：搜歌 / 播放 / 歌词 / 歌单 / 扫码登录
-- [ ] **酷狗伴奏 (`kugou-instr`)**：`点伴奏` 搜歌与播放
-- [ ] **咪咕 (`migu`)**：搜歌 / 播放 / 歌词 / 歌单
-- [ ] **B 站视频 (`bilibili-video`)**：关键词搜 BV / 直接输 `BV...` / `av...` / `b23.tv` 短链 / 多 P 视频 / 合集与收藏夹导入 / B 站扫码登录
-- [ ] **B 站音频 (`bilibili`)**：`au` 编号解析与播放
-- [ ] **本地曲库 (`local`)**：在规则页配置本地音乐文件夹 → 点击「重新扫描」→ 搜索、播放及加载同名 `.lrc` 歌词
-
-### C. B 站直播间弹幕与规则引擎实测
-- [ ] 先用主控台右下角「模拟弹幕」测试：`点歌`、`点视频`、`点w歌`、`点伴奏`、`切歌`、普通观众 3 人投票切歌、`音量调大/音量 50`、黑名单拦截、时长超限截断（`skip_on_play_exceed` / `skip_on_reach_exceed`）。
-- [ ] 连接真实 B 站直播间号（匿名与带 B 站 Cookie 各测一次）：验证弹幕实时流入、30s 心跳保活、断网后自动重连。
-
-### D. BV 双模式 & OBS 浏览器源实测
-- [ ] 在 OBS Studio 中添加浏览器源：`http://127.0.0.1:29580/overlay.html`（尺寸 `800×600` 或 `1280×720`，勾选「通过 OBS 控制音频」）。
-- [ ] 验证透明背景、4 套主题皮肤切换、透明度/缩放/强调色/布局（卡片/画中画/铺满）实时生效。
-- [ ] 发送 `点视频 BV...`：
-  - 验证主控台后台静音审片窗正常出画面；
-  - 验证 OBS 浏览器源经 `/proxy/media/{token}` 正常出画且有声（**重点观察**：B 站 `fnval=1&platform=html5` 下发的 MP4 编码在 Windows WebView2 与 OBS CEF 中是否流畅解码、播完后能否自动上报 `VideoEnded` 切回下一首）；
-  - 验证后台审核按钮：「仅播音频（关画面）」热切换、「紧急切歌」、「拉黑此 BV」。
-- [ ] 关闭主控台顶部「BV 画面总开关」，确认此时点播 BV 只走原生音频解码器出声、OBS 不弹视频画面。
+- [ ] **自动化门禁全绿**：`cargo test`（125+）、`cargo clippy`（0 错 0 警）、`pnpm build`、`verify-effect-bundle-isolation.mjs` 全绿。
+- [ ] **音画同步与内外播放器**：内置歌曲暂停/Seek/恢复无跳变；外部 Spotify/QQ/网易云/酷狗暂停 5s+ 恢复零前跳；全民K歌双轨逐字与自动避让续播正常。
+- [ ] **B 站 BV 行为**：`VideoStage` 与 `AudioOnly` 双模式均跳过歌词搜索（显示暂无歌词）；视频 `1.5x` 倍速切至普通歌后倍速自动复位 `1.0x`。
+- [ ] **OBS 特效字幕真·所见即所得**：在 `2560×1600`（16:10）、`1920×1080`（16:9）、`1080×1920`（9:16）下核对 `Pendolo` 与四大 PixiJS 8 模式（`Sonnet`/`Tempera`/`Lumiere`/`Hanabi`）及 3D 模式（`Machi`/`Diorama`/`Nebbia`）在工坊 1:1 预览与 OBS 透明源中的字号、字体、透明度与无裁字表现。
+- [ ] **独立提词窗与规则持久化**：关闭 OBS 歌词上下句后，独立提词窗仍显示下 1–2 句；规则页改输入框后立即点复选框无回滚。
+- [ ] **第三方模组与 PlayerCap v4**：导入 `.zip` 模组后工坊动态出参、高危含 `main` 模组被拦；`8765` 端口 `allow_lan` 热重绑无端口冲突。
+- [ ] **备份脱敏与更新弹窗**：`/api/system/backup` 敏感凭证脱敏且恢复时自动保留原密码；侧栏检查更新走中国镜像 Ed25519 验签弹窗正常。
 
 ---
 
-## 7. 后续迭代路线图（Backlog）
+## 7. 版本演进速览与后续方向（Backlog）
 
-### P0 — 实测驱动修复（第一优先）
-1. 根据 Windows 联网实测结果，逐一修复可能失效或触发风控的在线音源接口（重点关注网易云匿名/游客风控、QQ `zzb` 签名与 Cookie 有效期、酷我/酷狗/咪咕上游 API 变动、B 站未登录画质/防盗链 Header）。
-2. 验证 Windows WebView2 与 OBS CEF 下 BV 视频流编解码兼容性（如遇到非 H.264 编码或未登录低码率问题，在 `bilivideo.rs` 增加编码过滤或 DASH/MP4 降级策略）。
-3. 将 `@tauri-apps/cli` 规范写入 `apps/desktop/package.json`，并校准 `.github/workflows/release.yml` 中的 `pnpm` 版本后试跑一次云端 Windows 构建。
+### 已完成里程碑
+- **`v0.1.0 ~ v0.1.3`**：9/9 音源原生实现、B 站直播间直连/OpenBLive v2、BV 音视频双流、OBS 三源独立外观与 WS v5 一键注入、酷我/QQ 扫码。
+- **`v0.2.0`**：8 级优先权体系、SC 醒目留言插队、全平台双语歌词重构、单实例/熔断/防竞态/滚动日志/撤回点歌与配置备份恢复。
+- **`v0.3.0`**：5 维逐字卡拉 OK 与跨源补词、原生 2048 点 FFT 频谱（`firefly-audiocap`）与第 4 OBS 源、独立透明穿透桌面提词窗、全链路暂停余弦淡出。
+- **`v0.4.0`**：唱见融合舞台（`StageRouter` + 自动避让）、7+ 外部播放器只读采集（`firefly-capture` + 全民K歌 PE/RTTI + 网易云 PE64 时钟）、WASAPI 进程树频谱隔离、中国高速镜像 Ed25519 签名自动更新。
+- **`v0.5.0`**：AGPL-3.0 升级、18 套文字 PV 特效字幕（第 5 OBS 独立源 `/effect.html` + 多比例全画幅适配）、纯 Rust PlayerCap v4 兼容服务（`8765`）、浏览器沙盒第三方视觉模组、BV 免歌词与内外音画同步根治。
+- **`v0.5.1`**：OBS 特效字幕真「所见即所得」全栈修复（工坊 1:1 真实画布预览 + 三态底布、1080p 动态根字号与逐模式 `resScale`、纯 Rust OpenType 系统字体直供 `/api/fonts/face`、PixiJS 8 `CanvasSource`/VRAM 封顶与全量透明 OSR 保真）。
 
-### P1 — 补齐 `AynaLivePlayer + miaosic` 剩余进阶特性（✅ 已编码完成，待联网实测）
-1. **QQ 音乐深度增强**：✅ QQ / 微信双渠道扫码登录、动态 QIMEI 生成与持久化、QRC 加密歌词 3DES+Zlib 解密（`crates/firefly-miaosic/src/providers/qq.rs`、`qq_qrc.rs`）。
-2. **直播间进阶能力**：✅ 同时挂载多个直播间 + 接入 B 站直播开放平台官方身份码（`openblive` v2 HMAC-SHA256 / 心跳 / 场次释放，`crates/firefly-liveroom/src/openblive.rs`）。
-3. **Windows 桌面生态集成**：✅ Windows SMTC 系统媒体传输控制（`apps/desktop/src-tauri/src/smtc.rs`）+ GitHub Release 自动检查更新（`crates/firefly-core/src/updater.rs`）。
-
-### P2 — 体验打磨与发版
-1. ✅ 可选 `mpv` IPC 外部播放器后端（Windows Named Pipe / Unix Socket）+ 纯 Rust ITU-R BS.1770-4 / EBU R128 响度均衡（`crates/firefly-core/src/{loudness.rs, mpv.rs, player.rs}`）。
-2. ✅ 主控台队列拖拽排序、全局快捷键、实时 R128 徽标、动效润色与 6 套 OBS 皮肤（新增「樱花和风」与「游戏极简横条」）。
-3. ⏳ 待 Windows 真机联调通过后，打 `v0.1.0` Tag，通过 GitHub Actions 发布首个正式 Windows 安装包。
+### 后续可演进方向
+1. **视觉与展示**：在 `README.md` 补充精选深色背景特效实拍对比图或演示动图；持续扩充社区 Folium 模组兼容性。
+2. **跨平台与协议拓展**：按需评估 macOS 桌面打包（已有 `#[cfg(not(windows))]` 隔离基础）及其他直播平台弹幕源接入。
+3. **OBS 高级联动**：支持更多自定义场景切换联动与双机推流一键诊断向导。
 
 ---
 
-## 8. 给下一任 AI 协作会话的接棒提示
+## 8. 给下一任开发者 / AI 协作会话的接棒红线
 
-如果你在 Windows 上新开了一个 AI 编程会话，可以直接发送下面这段开场白：
-
-> 请先阅读本仓库的 `docs/HANDOFF.md` 和 `docs/DEVLOG.md` 了解 **萤幕 FireflyStage** 的当前状态。我现在已经切换到 Windows 环境，准备按交接文档的第 6 节开始真机联网联调与问题修复。
+1. **架构红线**：保持 **100% 纯 Rust 后端（零 Node / 零 Electron / 零 Sidecar 二进制）**；严禁以 `eval` / Node 进程方式运行任何第三方模组。
+2. **隔离红线**：每次改动前端构建或特效模块后，**必须运行 `node scripts/verify-effect-bundle-isolation.mjs`**，确保 `index.html`、`overlay.html`、`desktop-lyrics.html` 对 PixiJS / Three.js / Framer Motion 保持零静态污染。
+3. **跨平台 CI 红线**：GitHub Actions 首道门禁 `rust-tests` 跑在 `ubuntu-latest`，任何新增 Win32 API 代码必须严格用 `#[cfg(windows)]` 隔离并提供 `#[cfg(not(windows))]` 降级实现。
+4. **合规与安全红线**：遵循 AGPL-3.0 协议并保留 `folia-effect/NOTICE.md` 上游归属声明；严禁在 HTTP API、备份 JSON 或日志中泄露 OBS 密码、平台 Cookie 或 OpenBLive 密钥；所有文件/字体/本地曲库路径必须经过严格白名单与防目录穿越校验。
+5. **文档同步习惯**：每次发版（或重大架构变更）同步更新 `docs/DEVLOG.md`、`docs/HANDOFF.md` 与 `README.md`，避免文档再次脱节。

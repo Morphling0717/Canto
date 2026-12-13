@@ -1,92 +1,46 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { GripHorizontal, Lock, Minus, Plus, RotateCcw, X } from "lucide-react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  GripHorizontal,
+  Lock,
+  Minus,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
-import { LyricStage } from "./components/LyricStage";
 import { applyEngineEvent } from "./utils/engineEvents";
+import { useCoverColors } from "./utils/coverColor";
+import { TeleprompterFxCanvas } from "./components/teleprompter/TeleprompterFxCanvas";
+import { TeleprompterStage } from "./components/teleprompter/TeleprompterStage";
+import { useTeleprompterSpectrum } from "./components/teleprompter/useTeleprompterSpectrum";
+import {
+  hexToRgba,
+  loadTeleprompterPrefs,
+  resolveTeleprompterPalette,
+  saveTeleprompterPrefs,
+  TELEPROMPTER_COLOR_MODES,
+  TELEPROMPTER_PRESETS,
+  type ActiveWordAnchor,
+  type TeleprompterAlign,
+  type TeleprompterFxLevel,
+  type TeleprompterPrefs,
+} from "./components/teleprompter/teleprompterTypes";
 import {
   resolveLyricsWidget,
   stageOutputToNowPlaying,
   type DesktopLyricsStatus,
   type EngineEvent,
-  type LyricsWidgetConfig,
   type PlayerStatus,
   type StageSnapshot,
 } from "./types";
 import "./index.css";
-
-interface TeleprompterPrefs {
-  /** Number of upcoming lyric lines to preview (independent of OBS `show_prev_next`) */
-  nextLines: 0 | 1 | 2;
-  /** Whether to also show the previous sung line above current lyric */
-  showPrev: boolean;
-  /** Independent translation toggle */
-  showTranslation: boolean;
-  /** Independent romanization / pronunciation toggle */
-  showRoma: boolean;
-  /** Independent Japanese furigana toggle */
-  showFurigana: boolean;
-  /** Independent teleprompter font scale (0.7..1.8), decoupled from OBS canvas font_scale */
-  fontScale: number;
-}
-
-const TELEPROMPTER_PREFS_KEY = "firefly_teleprompter_prefs_v1";
-
-const DEFAULT_TELEPROMPTER_PREFS: TeleprompterPrefs = {
-  nextLines: 2,
-  showPrev: false,
-  showTranslation: true,
-  showRoma: true,
-  showFurigana: true,
-  fontScale: 1.05,
-};
-
-function loadTeleprompterPrefs(): TeleprompterPrefs {
-  try {
-    const raw = window.localStorage.getItem(TELEPROMPTER_PREFS_KEY);
-    if (!raw) return DEFAULT_TELEPROMPTER_PREFS;
-    const parsed = JSON.parse(raw) as Partial<TeleprompterPrefs>;
-    const nextLines =
-      parsed.nextLines === 0 || parsed.nextLines === 1 || parsed.nextLines === 2
-        ? parsed.nextLines
-        : DEFAULT_TELEPROMPTER_PREFS.nextLines;
-    const fontScale =
-      typeof parsed.fontScale === "number" && Number.isFinite(parsed.fontScale)
-        ? Math.max(0.7, Math.min(1.8, Math.round(parsed.fontScale * 100) / 100))
-        : DEFAULT_TELEPROMPTER_PREFS.fontScale;
-    return {
-      nextLines,
-      showPrev:
-        typeof parsed.showPrev === "boolean"
-          ? parsed.showPrev
-          : DEFAULT_TELEPROMPTER_PREFS.showPrev,
-      showTranslation:
-        typeof parsed.showTranslation === "boolean"
-          ? parsed.showTranslation
-          : DEFAULT_TELEPROMPTER_PREFS.showTranslation,
-      showRoma:
-        typeof parsed.showRoma === "boolean"
-          ? parsed.showRoma
-          : DEFAULT_TELEPROMPTER_PREFS.showRoma,
-      showFurigana:
-        typeof parsed.showFurigana === "boolean"
-          ? parsed.showFurigana
-          : DEFAULT_TELEPROMPTER_PREFS.showFurigana,
-      fontScale,
-    };
-  } catch {
-    return DEFAULT_TELEPROMPTER_PREFS;
-  }
-}
-
-function saveTeleprompterPrefs(prefs: TeleprompterPrefs) {
-  try {
-    window.localStorage.setItem(TELEPROMPTER_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // ignore storage quota errors
-  }
-}
 
 function buildFontStack(fontFamily?: string): string | undefined {
   const custom = (fontFamily || "").trim();
@@ -111,8 +65,8 @@ class TeleprompterErrorBoundary extends React.Component<
   render() {
     if (this.state.error) {
       return (
-        <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-slate-950/92 p-4 text-center text-xs text-rose-200">
-          <div className="font-semibold">桌面提词窗渲染异常</div>
+        <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-[#0b0d13]/95 p-4 text-center text-xs text-rose-200">
+          <div className="font-semibold">歌匣 · 桌面提词台渲染异常</div>
           <div className="mt-1 max-w-full truncate text-[11px] text-rose-300/80">
             {this.state.error}
           </div>
@@ -120,7 +74,7 @@ class TeleprompterErrorBoundary extends React.Component<
             onClick={() => fireflyApi.toggleDesktopLyrics().catch(() => {})}
             className="mt-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-white hover:bg-white/20"
           >
-            关闭提词窗
+            关闭提词台
           </button>
         </div>
       );
@@ -137,7 +91,29 @@ const DesktopLyricsApp: React.FC = () => {
     click_through: false,
   });
   const [prefs, setPrefs] = useState<TeleprompterPrefs>(loadTeleprompterPrefs);
+  const [tuningOpen, setTuningOpen] = useState(false);
+
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const stageContentRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const tuningBtnRef = useRef<HTMLButtonElement | null>(null);
+  const hasWsSnapshotRef = useRef(false);
+  const serverPortLockedRef = useRef(false);
+  const [stageFitScale, setStageFitScale] = useState(1);
+
+  const anchorRef = useRef<ActiveWordAnchor>({
+    active: false,
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    lineY: 0,
+    lineLeft: 0,
+    lineWidth: 0,
+    progress: 0,
+    wordSeq: 0,
+    lineSeq: 0,
+  });
 
   const updatePrefs = (patch: Partial<TeleprompterPrefs>) => {
     setPrefs((prev) => {
@@ -148,26 +124,55 @@ const DesktopLyricsApp: React.FC = () => {
           patch.fontScale !== undefined
             ? Math.max(0.7, Math.min(1.8, Math.round(patch.fontScale * 100) / 100))
             : prev.fontScale,
+        glassOpacity:
+          patch.glassOpacity !== undefined
+            ? Math.max(0.42, Math.min(0.95, Math.round(patch.glassOpacity * 100) / 100))
+            : prev.glassOpacity,
       };
       saveTeleprompterPrefs(next);
       return next;
     });
   };
-  const stageContentRef = useRef<HTMLDivElement | null>(null);
-  const hasWsSnapshotRef = useRef(false);
-  const serverPortLockedRef = useRef(false);
-  const [stageFitScale, setStageFitScale] = useState(1);
+
+  // Close tuning popover automatically when window locks into click-through mode
+  useEffect(() => {
+    if (winState.click_through && tuningOpen) {
+      setTuningOpen(false);
+    }
+  }, [winState.click_through, tuningOpen]);
+
+  // Close tuning popover on click-outside or Escape key
+  useEffect(() => {
+    if (!tuningOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (tuningBtnRef.current?.contains(target)) return;
+      setTuningOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTuningOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tuningOpen]);
 
   // Layer 1: Hold a lightweight WebLock while mounted so Windows Edge WebView2 never suspends
   // or intensively throttles this unfocused/click-through floating window (see Tauri #5250).
-  // Guards against React StrictMode unmount-before-grant race so the lock never leaks.
   useEffect(() => {
     let released = false;
     let releaseLock: (() => void) | null = null;
     try {
-      const locks = (navigator as Navigator & {
-        locks?: { request: (name: string, cb: () => Promise<void>) => Promise<void> };
-      }).locks;
+      const locks = (
+        navigator as Navigator & {
+          locks?: { request: (name: string, cb: () => Promise<void>) => Promise<void> };
+        }
+      ).locks;
       if (locks && typeof locks.request === "function") {
         locks
           .request(
@@ -265,9 +270,7 @@ const DesktopLyricsApp: React.FC = () => {
     };
   }, []);
 
-  // Layer 3: Subscribe directly to the local Axum WebSocket `ws://127.0.0.1:{port}/ws`
-  // (exact same dedicated transport as OBS! Completely bypasses Tauri UI-thread ExecuteScript
-  // contention AND keeps Chromium's network event loop continuously awake while playing!).
+  // Layer 3: Subscribe directly to local Axum WebSocket `ws://127.0.0.1:{port}/ws`
   useEffect(() => {
     let closed = false;
     let ws: WebSocket | null = null;
@@ -276,8 +279,6 @@ const DesktopLyricsApp: React.FC = () => {
     const applyEvent = (ev: EngineEvent) => {
       if (ev.event === "snapshot") {
         hasWsSnapshotRef.current = true;
-        // Freeze runtime WS port once locked so changing server_port in Settings (restart-only)
-        // never breaks the live teleprompter WebSocket mid-session!
         if (!serverPortLockedRef.current && ev.data.config?.server_port) {
           serverPortLockedRef.current = true;
           setServerPort(ev.data.config.server_port);
@@ -311,7 +312,6 @@ const DesktopLyricsApp: React.FC = () => {
         }
       };
       ws.onclose = () => {
-        // Reset WS snapshot lock so `visibilitychange` can resync cleanly if WS dropped while hidden!
         hasWsSnapshotRef.current = false;
         if (!closed) {
           retryTimer = window.setTimeout(connect, 1500);
@@ -334,7 +334,8 @@ const DesktopLyricsApp: React.FC = () => {
   const startDrag = (e: React.MouseEvent) => {
     if (winState.click_through) return;
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button")) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('button, input, select, [data-no-drag="true"]')) return;
     if (isTauriRuntime()) {
       getCurrentWindow()
         .startDragging()
@@ -371,69 +372,74 @@ const DesktopLyricsApp: React.FC = () => {
     [snapshot?.config.overlay],
   );
 
-  // Decouple singer teleprompter readability from OBS viewer overlay toggles:
-  // turning off OBS `show_prev_next` / `show_translation` / `show_roma`, shrinking OBS font_scale,
-  // left-aligning OBS, or picking `apple_depth` blur will NEVER hide or blur upcoming singer cues!
-  const lyricsCfg = useMemo<LyricsWidgetConfig>(
-    () => ({
-      ...obsLyricsCfg,
-      theme: "transparent",
-      align: "center",
-      scale: 1.0,
-      opacity: 1.0,
-      font_scale: prefs.fontScale,
-      show_prev_next: prefs.nextLines > 0 || prefs.showPrev,
-      show_translation: prefs.showTranslation,
-      show_roma: prefs.showRoma,
-      show_furigana: prefs.showFurigana,
-      effect_style:
-        obsLyricsCfg.effect_style === "apple_depth"
-          ? "karaoke_sweep"
-          : obsLyricsCfg.effect_style,
-      stroke_width: Math.max(2, obsLyricsCfg.stroke_width ?? 2),
-    }),
-    [obsLyricsCfg, prefs],
-  );
-
   const externalActiveView =
     snapshot?.stage_output && snapshot.stage_output.source !== "internal"
       ? snapshot.stage_output
       : null;
+
   const activeNp = useMemo(
-    () => (externalActiveView ? stageOutputToNowPlaying(externalActiveView) : snapshot?.now_playing ?? null),
+    () =>
+      externalActiveView ? stageOutputToNowPlaying(externalActiveView) : snapshot?.now_playing ?? null,
     [externalActiveView, snapshot?.now_playing],
   );
+
   const activeStatus: PlayerStatus = externalActiveView
     ? externalActiveView.status
     : snapshot?.status ?? "idle";
+
   const activeRate = externalActiveView
     ? externalActiveView.playback_rate ?? 1
     : snapshot?.now_playing?.effective_mode === "video_stage"
-      ? (snapshot.config.video_playback_rate ?? 1)
-      : 1;
+    ? snapshot.config.video_playback_rate ?? 1
+    : 1;
+
+  // Live album cover adaptive palette + luminance lifting
+  const coverPalette = useCoverColors(
+    activeNp?.item.media.cover.url,
+    prefs.colorMode === "cover",
+    serverPort,
+  );
+
+  const palette = useMemo(
+    () =>
+      resolveTeleprompterPalette(
+        prefs.preset,
+        prefs.colorMode,
+        coverPalette,
+        obsLyricsCfg.accent_color || "#f5b95f",
+      ),
+    [prefs.preset, prefs.colorMode, coverPalette, obsLyricsCfg.accent_color],
+  );
+
+  // Zero-rerender 60fps Rust FFT audio telemetry (disabled automatically in `studio` or `fxLevel=off`)
+  const spectrumEnabled =
+    activeStatus === "playing" && prefs.preset !== "studio" && prefs.fxLevel !== "off";
+  const audioRef = useTeleprompterSpectrum(spectrumEnabled, serverPort);
 
   const lyricCapability = useMemo(() => {
     const np = activeNp;
-    if (!np) return { label: "待命中", tone: "slate" as const, hasLyrics: false };
+    if (!np) return { label: "待命中", hasLyrics: false, hasWords: false };
     const primary = (np.lyrics ?? []).find(
       (t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0,
     );
     if (!primary) {
-      return { label: "无时间轴歌词", tone: "slate" as const, hasLyrics: false };
+      return { label: "无歌词", hasLyrics: false, hasWords: false };
     }
     const hasWords = primary.lines.some((l) => (l.words?.length ?? 0) > 0);
-    if (hasWords) {
-      return { label: "逐字卡拉OK", tone: "emerald" as const, hasLyrics: true };
-    }
-    return { label: "逐行歌词", tone: "amber" as const, hasLyrics: true };
+    return {
+      label: hasWords ? "逐字" : "逐行",
+      hasLyrics: true,
+      hasWords,
+    };
   }, [activeNp]);
 
   const offsetMs = snapshot?.config.lyric_offset_ms ?? 0;
   const locked = winState.click_through;
   const np = activeNp;
+  const activePresetMeta =
+    TELEPROMPTER_PRESETS.find((p) => p.id === prefs.preset) ?? TELEPROMPTER_PRESETS[0];
 
-  // Auto-fit lyric stage inside the middle flex region whenever the teleprompter window is shrunk
-  // so lyrics NEVER clip or overlap the top control bar or bottom guidance hint!
+  // Auto-fit lyric stage inside available space so shrinking the window NEVER clips text
   useLayoutEffect(() => {
     const box = stageBoxRef.current;
     const content = stageContentRef.current;
@@ -447,7 +453,7 @@ const DesktopLyricsApp: React.FC = () => {
       if (boxW <= 0 || boxH <= 0 || contentH <= 0) return;
       const fitW = contentW > boxW ? boxW / contentW : 1;
       const fitH = contentH > boxH ? boxH / contentH : 1;
-      const next = Math.max(0.2, Math.min(1, fitW, fitH));
+      const next = Math.max(0.24, Math.min(1, fitW, fitH));
       const rounded = Math.round(next * 100) / 100;
       setStageFitScale((prev) => (Math.abs(prev - rounded) > 0.015 ? rounded : prev));
     };
@@ -461,71 +467,126 @@ const DesktopLyricsApp: React.FC = () => {
   }, [
     np?.item.id,
     np?.lyric_now?.now.text,
-    lyricsCfg.font_scale,
-    lyricsCfg.effect_style,
-    lyricsCfg.show_prev_next,
-    lyricsCfg.show_roma,
-    lyricsCfg.show_translation,
-    lyricsCfg.show_furigana,
+    prefs.fontScale,
+    prefs.preset,
     prefs.nextLines,
     prefs.showPrev,
-    prefs.fontScale,
+    prefs.showRoma,
+    prefs.showTranslation,
+    prefs.showFurigana,
+    prefs.align,
   ]);
 
   return (
     <div
       onMouseDown={startDrag}
-      className={`relative flex h-screen w-screen flex-col overflow-hidden px-3 py-2 [@media(max-height:175px)]:py-1 transition-colors duration-200 ${
-        locked
-          ? "bg-transparent"
-          : "cursor-move rounded-2xl border border-amber-300/35 bg-slate-950/78 shadow-[0_12px_40px_rgba(0,0,0,0.65)] backdrop-blur-md"
+      className={`relative flex h-screen w-screen flex-col overflow-hidden px-3 py-2 [@media(max-height:175px)]:py-1 transition-[background-color,border-color,box-shadow] duration-250 ${
+        locked ? "bg-transparent border border-transparent shadow-none" : "cursor-move rounded-[20px] border"
       }`}
+      style={
+        locked
+          ? undefined
+          : {
+              backgroundColor: `rgba(10, 12, 18, ${prefs.glassOpacity})`,
+              borderColor: hexToRgba(palette.primary, 0.28),
+              boxShadow: `0 18px 48px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08)`,
+              backdropFilter: "blur(14px)",
+            }
+      }
     >
-      {/* Normal-flow compact control bar (opacity-0 when locked -> ZERO vertical jump & ZERO overlap with lyrics!) */}
+      {/* Layer A: Full-window DPR-crisp transparent Canvas 2D Acoustic & Particle FX */}
+      <TeleprompterFxCanvas
+        preset={prefs.preset}
+        fxLevel={prefs.fxLevel}
+        palette={palette}
+        isPlaying={activeStatus === "playing"}
+        audioRef={audioRef}
+        anchorRef={anchorRef}
+      />
+
+      {/* Layer B: Canto Anodized Floating Micro-Console (opacity-0 when locked -> ZERO layout shift!) */}
       <div
         aria-hidden={locked}
-        className={`flex shrink-0 items-center justify-between gap-1.5 rounded-full border border-white/15 bg-slate-900/92 px-2.5 py-1 text-[11px] text-slate-200 shadow-lg transition-opacity duration-200 ${
+        className={`relative z-20 flex shrink-0 items-center justify-between gap-1.5 rounded-full border border-white/12 bg-[#0b0d14]/88 px-2.5 py-1 text-[11px] text-slate-200 shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-opacity duration-200 ${
           locked ? "pointer-events-none select-none opacity-0" : "opacity-100"
         }`}
       >
+        {/* Left: Drag Handle + Track / Source Identity */}
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className="inline-flex shrink-0 cursor-move items-center gap-1 font-medium text-amber-200"
-            title="按住空白区域即可拖拽提词窗，拖到合适位置后点击「锁定穿透」"
+            className="inline-flex shrink-0 cursor-move items-center gap-1.5 font-medium"
+            style={{ color: palette.primary }}
+            title="按住空白区域拖拽提词台，拖边角缩放；点击「锁定穿透」后隐去窗框且鼠标穿透"
           >
-            <GripHorizontal className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">桌面提词窗</span>
+            <GripHorizontal className="h-3.5 w-3.5 opacity-85" />
+            <span className="hidden max-w-[120px] truncate text-[11px] font-semibold tracking-wide xl:inline">
+              {np ? np.item.media.title : "歌匣提词台"}
+            </span>
           </span>
+
           {externalActiveView && (
-            <span className="truncate rounded-full border border-amber-300/45 bg-amber-400/20 px-1.5 py-0.2 text-[10px] font-semibold text-amber-100">
+            <span
+              className="hidden shrink-0 truncate rounded-full border px-1.5 py-[1px] text-[9.5px] font-semibold sm:inline-flex"
+              style={{
+                borderColor: hexToRgba(palette.primary, 0.42),
+                backgroundColor: hexToRgba(palette.primary, 0.14),
+                color: palette.primary,
+              }}
+            >
               {externalActiveView.source_label}
               {externalActiveView.routing_state.state === "holding"
-                ? ` · 宽限 ${Math.max(1, Math.ceil(externalActiveView.routing_state.remaining_ms / 1000))}s`
+                ? ` · ${Math.max(1, Math.ceil(externalActiveView.routing_state.remaining_ms / 1000))}s`
                 : ""}
             </span>
           )}
-          <span
-            className={`hidden truncate rounded-full border px-1.5 py-0.2 text-[10px] font-medium lg:inline ${
-              lyricCapability.tone === "emerald"
-                ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
-                : lyricCapability.tone === "amber"
-                ? "border-amber-300/35 bg-amber-400/12 text-amber-200"
-                : "border-white/15 bg-white/5 text-slate-400"
-            }`}
-            title={
-              lyricCapability.tone === "emerald"
-                ? "当前歌曲包含逐字时间戳，支持逐字扫光与弹跳发光"
-                : lyricCapability.tone === "amber"
-                ? "当前歌曲仅有逐行 LRC 歌词，自动以整行高亮呈现（无逐字弹跳）"
-                : "当前暂无时间轴歌词"
-            }
-          >
-            {lyricCapability.label}
-          </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-          {/* Independent teleprompter display controls (never affected by OBS lyrics widget settings) */}
+        {/* Center: 5 Signature Kinetic Preset Switcher */}
+        <div
+          data-no-drag="true"
+          className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5"
+          role="tablist"
+          aria-label="提词声景特效预设"
+        >
+          {TELEPROMPTER_PRESETS.map((item) => {
+            const active = prefs.preset === item.id;
+            return (
+              <button
+                key={item.id}
+                role="tab"
+                aria-selected={active}
+                onClick={() => updatePrefs({ preset: item.id })}
+                title={`${item.name} — ${item.desc}`}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-[2px] text-[10.5px] font-medium transition-all duration-150 ${
+                  active
+                    ? "text-white shadow-sm"
+                    : "text-slate-400 hover:bg-white/[0.06] hover:text-slate-200"
+                }`}
+                style={
+                  active
+                    ? {
+                        backgroundColor: hexToRgba(palette.primary, 0.22),
+                        boxShadow: `inset 0 0 0 1px ${hexToRgba(palette.primary, 0.55)}`,
+                      }
+                    : undefined
+                }
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full transition-transform duration-150"
+                  style={{
+                    backgroundColor: active ? palette.primary : item.dot,
+                    opacity: active ? 1 : 0.45,
+                    boxShadow: active ? `0 0 7px ${palette.primary}` : undefined,
+                  }}
+                />
+                <span>{item.shortName}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Quick Singer Controls + Fine-Tune Gear + Click-Through Lock + Close */}
+        <div data-no-drag="true" className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <button
             onClick={() =>
               updatePrefs({
@@ -534,96 +595,92 @@ const DesktopLyricsApp: React.FC = () => {
             }
             className={`whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
               prefs.nextLines > 0
-                ? "border-emerald-400/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
-                : "border-white/15 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
+                ? "border-emerald-400/40 bg-emerald-500/18 text-emerald-100 hover:bg-emerald-500/28"
+                : "border-white/12 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
             }`}
-            title="独立控制提词窗「下一句」预览行数（点击切换 2句 / 1句 / 关；不受 OBS 歌词上下句开关影响）"
+            title="独立控制提词台「下一句」预览行数（2句 / 1句 / 关；不受 OBS 设置影响）"
           >
             {prefs.nextLines === 2 ? "下句×2" : prefs.nextLines === 1 ? "下句×1" : "下句关"}
-          </button>
-
-          <button
-            onClick={() => updatePrefs({ showPrev: !prefs.showPrev })}
-            className={`hidden whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors sm:inline-flex ${
-              prefs.showPrev
-                ? "border-sky-400/40 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30"
-                : "border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
-            }`}
-            title="在提词窗独立显示/隐藏上一句歌词"
-          >
-            上句
           </button>
 
           <button
             onClick={() => updatePrefs({ showTranslation: !prefs.showTranslation })}
             className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
               prefs.showTranslation
-                ? "border-amber-300/40 bg-amber-400/18 text-amber-100 hover:bg-amber-400/28"
+                ? "border-amber-300/38 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25"
                 : "border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
             }`}
-            title="在提词窗独立显示/隐藏双语翻译"
+            title="显示 / 隐藏双语翻译"
           >
             译
           </button>
 
           <button
             onClick={() => updatePrefs({ showRoma: !prefs.showRoma })}
-            className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+            className={`hidden rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors sm:inline-flex ${
               prefs.showRoma
-                ? "border-amber-300/40 bg-amber-400/18 text-amber-100 hover:bg-amber-400/28"
+                ? "border-amber-300/38 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25"
                 : "border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
             }`}
-            title="在提词窗独立显示/隐藏罗马音 / 音译"
+            title="显示 / 隐藏罗马音 / 音译"
           >
             音
           </button>
 
-          <button
-            onClick={() => updatePrefs({ fontScale: prefs.fontScale - 0.1 })}
-            className="hidden rounded-md px-1 py-0.5 font-mono text-[10px] text-slate-300 hover:bg-white/10 hover:text-white md:inline-flex"
-            title={`缩小提词字号（当前 ${Math.round(prefs.fontScale * 100)}%，独立于 OBS 字号）`}
-          >
-            A-
-          </button>
-          <button
-            onClick={() => updatePrefs({ fontScale: prefs.fontScale + 0.1 })}
-            className="hidden rounded-md px-1 py-0.5 font-mono text-[10px] text-slate-300 hover:bg-white/10 hover:text-white md:inline-flex"
-            title={`放大提词字号（当前 ${Math.round(prefs.fontScale * 100)}%，独立于 OBS 字号）`}
-          >
-            A+
-          </button>
+          <span className="mx-0.5 hidden h-3 w-px bg-white/12 md:inline-block" />
 
-          <span className="mx-0.5 h-3 w-px bg-white/15" />
-
-          <button
-            onClick={() => adjustOffset(-100)}
-            className="rounded-md px-1 py-0.5 text-slate-300 hover:bg-white/10 hover:text-white"
-            title="歌词延后 100ms"
-          >
-            <Minus className="h-3 w-3" />
-          </button>
-          <button
-            onClick={() => adjustOffset(null)}
-            className="inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-white/10"
-            title="点击重置歌词提前量为 0ms"
-          >
-            {offsetMs >= 0 ? `+${offsetMs}` : offsetMs}ms
-            {offsetMs !== 0 && <RotateCcw className="h-2.5 w-2.5 opacity-75" />}
-          </button>
-          <button
-            onClick={() => adjustOffset(100)}
-            className="rounded-md px-1 py-0.5 text-slate-300 hover:bg-white/10 hover:text-white"
-            title="歌词提前 100ms"
-          >
-            <Plus className="h-3 w-3" />
-          </button>
-
-          <span className="mx-0.5 h-3 w-px bg-white/15" />
+          <div className="hidden items-center md:inline-flex">
+            <button
+              onClick={() => adjustOffset(-100)}
+              className="rounded-md px-1 py-0.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              title="歌词延后 100ms"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              onClick={() => adjustOffset(null)}
+              className="canto-mono inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-[10px] hover:bg-white/10"
+              style={{ color: palette.primary }}
+              title="点击重置歌词提前量为 0ms"
+            >
+              {offsetMs >= 0 ? `+${offsetMs}` : offsetMs}ms
+              {offsetMs !== 0 && <RotateCcw className="h-2.5 w-2.5 opacity-75" />}
+            </button>
+            <button
+              onClick={() => adjustOffset(100)}
+              className="rounded-md px-1 py-0.5 text-slate-300 hover:bg-white/10 hover:text-white"
+              title="歌词提前 100ms"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
 
           <button
-            onClick={() => fireflyApi.setDesktopLyricsClickThrough(true).catch(() => {})}
-            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/45 bg-amber-400/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-400/30"
-            title="锁定后隐去背景框并完全穿透鼠标点击（主控台顶栏或系统托盘右键可随时解锁）"
+            ref={tuningBtnRef}
+            onClick={() => setTuningOpen((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+              tuningOpen
+                ? "border-white/35 bg-white/18 text-white"
+                : "border-white/12 bg-white/5 text-slate-300 hover:bg-white/12 hover:text-white"
+            }`}
+            title="打开细调面板（字号 / 配色 / 特效强度 / 对齐 / 上句 / 假名 / 透明度）"
+          >
+            <SlidersHorizontal className="h-3 w-3" />
+            <span className="hidden lg:inline">细调</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setTuningOpen(false);
+              fireflyApi.setDesktopLyricsClickThrough(true).catch(() => {});
+            }}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-semibold transition-colors"
+            style={{
+              borderColor: hexToRgba(palette.primary, 0.48),
+              backgroundColor: hexToRgba(palette.primary, 0.18),
+              color: "#ffffff",
+            }}
+            title="锁定后隐去背景框并完全穿透鼠标点击（主控台或系统托盘右键可随时解锁）"
           >
             <Lock className="h-3 w-3" /> 锁定穿透
           </button>
@@ -631,17 +688,184 @@ const DesktopLyricsApp: React.FC = () => {
           <button
             onClick={() => fireflyApi.toggleDesktopLyrics().catch(() => {})}
             className="rounded-full p-1 text-slate-400 hover:bg-rose-500/25 hover:text-rose-200"
-            title="隐藏桌面提词窗"
+            title="隐藏桌面提词台"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* 60fps Karaoke Lyric Stage (auto-fits cleanly into available vertical & horizontal space) */}
+      {/* Floating Fine-Tune Popover (does NOT shift stage layout!) */}
+      {!locked && tuningOpen && (
+        <div
+          ref={popoverRef}
+          data-no-drag="true"
+          className="absolute right-3 top-11 z-40 max-h-[calc(100vh-54px)] w-[308px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border border-white/14 bg-[#0c0f17]/95 p-3 text-[11px] text-slate-200 shadow-[0_18px_46px_rgba(0,0,0,0.75)] backdrop-blur-xl"
+        >
+          <div className="mb-2.5 flex items-center justify-between border-b border-white/10 pb-1.5">
+            <div className="flex items-center gap-1.5 font-semibold text-white">
+              <Sparkles className="h-3.5 w-3.5" style={{ color: palette.primary }} />
+              <span>{activePresetMeta.name}</span>
+            </div>
+            <span className="canto-mono rounded bg-white/8 px-1.5 py-0.5 text-[9.5px] text-slate-300">
+              {lyricCapability.label}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            {/* Row 1: Font scale + Aux line switches */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">提词字号</span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => updatePrefs({ fontScale: prefs.fontScale - 0.08 })}
+                  className="rounded-md border border-white/12 bg-white/6 px-2 py-0.5 font-mono text-[10.5px] text-slate-200 hover:bg-white/14"
+                >
+                  A-
+                </button>
+                <button
+                  onClick={() => updatePrefs({ fontScale: 1.08 })}
+                  className="canto-mono min-w-[44px] rounded-md px-1.5 py-0.5 text-center text-[10.5px] text-white hover:bg-white/10"
+                  title="点击重置默认字号"
+                >
+                  {Math.round(prefs.fontScale * 100)}%
+                </button>
+                <button
+                  onClick={() => updatePrefs({ fontScale: prefs.fontScale + 0.08 })}
+                  className="rounded-md border border-white/12 bg-white/6 px-2 py-0.5 font-mono text-[10.5px] text-slate-200 hover:bg-white/14"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            {/* Row 2: Color mode swatches */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">流光配色</span>
+              <div className="flex items-center gap-1.5">
+                {TELEPROMPTER_COLOR_MODES.map((cm) => {
+                  const active = prefs.colorMode === cm.id;
+                  return (
+                    <button
+                      key={cm.id}
+                      onClick={() => updatePrefs({ colorMode: cm.id })}
+                      title={cm.label}
+                      className={`group relative flex h-5 w-5 items-center justify-center rounded-full transition-transform ${
+                        active ? "scale-110 ring-2 ring-white" : "opacity-80 hover:scale-105 hover:opacity-100"
+                      }`}
+                      style={{ background: cm.swatch }}
+                    >
+                      {active && <span className="h-1.5 w-1.5 rounded-full bg-slate-950/90" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Row 3: FX Intensity */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">特效强度</span>
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+                {(
+                  [
+                    { id: "vivid", label: "炫彩" },
+                    { id: "subtle", label: "柔和" },
+                    { id: "off", label: "纯字" },
+                  ] as Array<{ id: TeleprompterFxLevel; label: string }>
+                ).map((lvl) => (
+                  <button
+                    key={lvl.id}
+                    onClick={() => updatePrefs({ fxLevel: lvl.id })}
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                      prefs.fxLevel === lvl.id
+                        ? "bg-white/18 text-white"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Row 4: Alignment + Prev/Furigana switches */}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">对齐与辅助</span>
+              <div className="flex items-center gap-1">
+                <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
+                  {(
+                    [
+                      { id: "left", icon: AlignLeft, label: "左对齐" },
+                      { id: "center", icon: AlignCenter, label: "居中" },
+                      { id: "right", icon: AlignRight, label: "右对齐" },
+                    ] as Array<{ id: TeleprompterAlign; icon: React.ElementType; label: string }>
+                  ).map((al) => {
+                    const Icon = al.icon;
+                    return (
+                      <button
+                        key={al.id}
+                        onClick={() => updatePrefs({ align: al.id })}
+                        title={al.label}
+                        className={`rounded-md p-1 transition-colors ${
+                          prefs.align === al.id
+                            ? "bg-white/18 text-white"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        <Icon className="h-3 w-3" />
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  onClick={() => updatePrefs({ showPrev: !prefs.showPrev })}
+                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                    prefs.showPrev
+                      ? "border-sky-400/45 bg-sky-500/20 text-sky-100"
+                      : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  上句
+                </button>
+                <button
+                  onClick={() => updatePrefs({ showFurigana: !prefs.showFurigana })}
+                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                    prefs.showFurigana
+                      ? "border-amber-300/45 bg-amber-400/18 text-amber-100"
+                      : "border-white/10 bg-white/5 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  假名
+                </button>
+              </div>
+            </div>
+
+            {/* Row 5: Unlocked backdrop opacity */}
+            <div className="flex flex-col gap-1 border-t border-white/8 pt-2">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="text-slate-400">未锁定底框透明度</span>
+                <span className="canto-mono text-slate-200">
+                  {Math.round(prefs.glassOpacity * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.42}
+                max={0.95}
+                step={0.02}
+                value={prefs.glassOpacity}
+                onChange={(e) => updatePrefs({ glassOpacity: Number(e.target.value) })}
+                className="h-1.5 w-full cursor-pointer accent-amber-300"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Layer C: 60fps Live Kinetic Teleprompter Stage (auto-fits cleanly into available space) */}
       <div
         ref={stageBoxRef}
-        className="flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden px-1 py-1"
+        className="relative z-10 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden px-1 py-1"
       >
         <div
           ref={stageContentRef}
@@ -653,7 +877,10 @@ const DesktopLyricsApp: React.FC = () => {
         >
           {np && !lyricCapability.hasLyrics ? (
             <div className="px-4 py-2 text-center select-none">
-              <div className="truncate text-lg font-bold text-amber-200 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+              <div
+                className="truncate text-lg font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+                style={{ color: palette.primary }}
+              >
                 ♪ {np.item.media.title}
               </div>
               <div className="mt-1 text-xs text-slate-300/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
@@ -661,32 +888,30 @@ const DesktopLyricsApp: React.FC = () => {
               </div>
             </div>
           ) : (
-            <LyricStage
+            <TeleprompterStage
               status={activeStatus}
               nowPlaying={activeNp}
-              lyricsCfg={lyricsCfg}
+              prefs={prefs}
+              palette={palette}
               lyricOffsetMs={offsetMs}
               videoPlaybackRate={activeRate}
-              isLiveObs={false}
-              isDesktopTeleprompter={true}
-              teleprompter={{
-                prevCount: prefs.showPrev ? 1 : 0,
-                nextCount: prefs.nextLines,
-              }}
-              fontFamily={buildFontStack(lyricsCfg.font_family)}
+              strokeWidth={Math.max(2, obsLyricsCfg.stroke_width ?? 2)}
+              fontFamily={buildFontStack(obsLyricsCfg.font_family)}
+              audioRef={audioRef}
+              anchorRef={anchorRef}
             />
           )}
         </div>
       </div>
 
-      {/* Single-line normal-flow unlock guidance footer (hidden on ultra-short <=175px windows so lyrics get full room) */}
+      {/* Subtle Bottom Whisper Hint (zero vertical shift when locked; hidden on ultra-short windows) */}
       <div
         aria-hidden={locked}
-        className={`pointer-events-none shrink-0 truncate px-2 text-center text-[10px] leading-4 text-slate-400/90 transition-opacity duration-200 [@media(max-height:175px)]:hidden ${
+        className={`pointer-events-none relative z-20 shrink-0 truncate px-2 text-center text-[10px] leading-4 text-slate-400/85 transition-opacity duration-200 [@media(max-height:175px)]:hidden ${
           locked ? "select-none opacity-0" : "opacity-100"
         }`}
       >
-        提词窗下一句/翻译/字号已独立于 OBS 歌词源 · 拖拽空白处移动 / 拖边角缩放 · 点「锁定穿透」后隐去边框且不挡鼠标
+        {activePresetMeta.name} · {activePresetMeta.desc} · 点「锁定穿透」隐框穿透鼠标
       </div>
     </div>
   );

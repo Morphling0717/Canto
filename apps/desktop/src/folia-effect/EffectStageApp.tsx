@@ -11,6 +11,12 @@ import {
   type StageSnapshot,
 } from "../types";
 import { applyEngineEvent } from "../utils/engineEvents";
+import {
+  advanceClockFrame,
+  createSyncClockState,
+  ingestClockTick,
+  type SyncClockState,
+} from "../utils/lyricSyncClock";
 import VisualizerRenderer from "./vendor/components/visualizer/VisualizerRenderer";
 import { hasVisualizerMode } from "./vendor/components/visualizer/registry";
 import { LyricRenderQualityGlobalContext } from "./vendor/components/visualizer/renderQuality/lyricRenderQualityPin";
@@ -639,22 +645,12 @@ export const EffectStageApp: React.FC = () => {
     };
   }, [effectCfg.font_family, effectCfg.font_weight]);
 
-  // High-precision, jitter-damped, monotonic 60fps lyric clock matching `LyricStage.tsx`:
-  // - Clamps transport age to `0..500ms` (prevents Dual-PC clock skew jumps & stale-anchor snaps)
-  // - Applies asymmetric hysteresis (`+0.35s / -0.90s`) and gentle `0.35` pull on small drift so
-  //   4Hz external-player jitter NEVER triggers backward micro-jumps or resets Folia beatFx/words
-  // - Decouples `lyricOffsetMs` from anchor re-initialization (applied live per frame) so saving
-  //   any config or tuning offset NEVER snaps playback position backwards!
-  // - Caps dead-reckoning at 15s on WS drop + provides 50ms interval fallback when rAF stalls.
-  const clockRef = useRef({
-    trackKey: null as string | null,
-    posSec: 0,
-    durSec: 0,
-    anchoredAtPerf: performance.now(),
-    playing: false,
-    rate: 1.0,
-    lastEmittedSec: 0,
-  });
+  // Lag-resilient PLL 60fps lyric clock shared with `LyricStage.tsx` / `TeleprompterStage.tsx`:
+  // - Prevents permanent forward-overshoot locks after CPU/GPU lag spikes (smooth PLL slow-down
+  //   + guaranteed snap on sustained negative drift or post-hitch recovery window)
+  // - Caps single-frame main-thread hitch jumps & bounds stale-tick extrapolation to 2.2s
+  // - Decouples `lyricOffsetMs` (applied live per frame) so saving config never snaps playback!
+  const clockRef = useRef<SyncClockState>(createSyncClockState());
   const linesRef = useRef(lyricData?.lines ?? NO_LYRIC_LINES);
   linesRef.current = lyricData?.lines ?? NO_LYRIC_LINES;
 
@@ -666,83 +662,27 @@ export const EffectStageApp: React.FC = () => {
     if (useDemo) return;
     const nowPerf = performance.now();
     if (!activeView) {
-      clockRef.current = {
-        trackKey: null,
-        posSec: 0,
-        durSec: 0,
-        anchoredAtPerf: nowPerf,
-        playing: false,
-        rate: 1.0,
-        lastEmittedSec: 0,
-      };
+      clockRef.current = createSyncClockState(null, 0, 0, false, 1.0, nowPerf);
       return;
     }
-    const prev = clockRef.current;
     const isPlaying = activeView.status === "playing";
     const rate =
       activeView.playback_rate && Number.isFinite(activeView.playback_rate) && activeView.playback_rate > 0
         ? Math.max(0.5, Math.min(2.0, activeView.playback_rate))
         : 1.0;
-    const durSec = Math.max(0, activeView.duration_secs || 0);
-    const nowWall = Date.now();
-    // Tight 500ms transport-age cap (matches `LyricStage.tsx` & stays safe across Dual-PC clocks)
-    const serverAgeMs =
-      isPlaying && activeView.position_at_ms && activeView.position_at_ms > 0
-        ? Math.max(0, Math.min(500, nowWall - activeView.position_at_ms))
-        : 0;
-    const incomingRaw = Math.max(
-      0,
-      activeView.position_secs + (isPlaying ? (serverAgeMs / 1000) * rate : 0),
-    );
-    const incoming = durSec > 0 ? Math.min(durSec, incomingRaw) : incomingRaw;
-
-    const trackChanged = prev.trackKey !== activeView.track_key;
-    const playStateChanged = prev.playing !== isPlaying;
-    const rateChanged = Math.abs(prev.rate - rate) > 0.01;
-
-    if (trackChanged || !isPlaying || playStateChanged) {
-      clockRef.current = {
+    ingestClockTick(
+      clockRef.current,
+      {
         trackKey: activeView.track_key,
-        posSec: incoming,
-        durSec,
-        anchoredAtPerf: nowPerf,
+        positionSecs: activeView.position_secs,
+        positionAtMs: activeView.position_at_ms,
+        durationSecs: Math.max(0, activeView.duration_secs || 0),
         playing: isPlaying,
         rate,
-        lastEmittedSec: incoming,
-      };
-      return;
-    }
-
-    // Continuous playback tick: compute current local estimate & apply jitter hysteresis
-    const elapsedSec = Math.max(0, Math.min(15, (nowPerf - prev.anchoredAtPerf) / 1000));
-    const localEst = prev.posSec + elapsedSec * prev.rate;
-    const drift = incoming - localEst;
-
-    let nextAnchor = localEst;
-    let nextEmitted = prev.lastEmittedSec;
-    if (drift > 0.35 || drift < -0.90) {
-      // Genuine seek or major resync -> snap cleanly
-      nextAnchor = incoming;
-      nextEmitted = incoming;
-    } else if (drift > 0.04) {
-      // Slightly behind server -> pull forward smoothly
-      nextAnchor = localEst + drift * 0.45;
-    } else if (drift < -0.06) {
-      // Slightly ahead of server -> gently damp without snapping backwards
-      nextAnchor = Math.max(prev.lastEmittedSec, localEst + drift * 0.35);
-    } else if (rateChanged) {
-      nextAnchor = localEst;
-    }
-
-    clockRef.current = {
-      trackKey: activeView.track_key,
-      posSec: Math.max(0, nextAnchor),
-      durSec,
-      anchoredAtPerf: nowPerf,
-      playing: true,
-      rate,
-      lastEmittedSec: Math.max(0, nextEmitted),
-    };
+      },
+      nowPerf,
+      Date.now(),
+    );
   }, [
     useDemo,
     activeView?.track_key,
@@ -855,11 +795,7 @@ export const EffectStageApp: React.FC = () => {
       } else {
         const clk = clockRef.current;
         isPlaying = clk.playing;
-        const elapsed = Math.max(0, Math.min(15, (nowPerf - clk.anchoredAtPerf) / 1000));
-        const raw = clk.playing ? clk.posSec + elapsed * clk.rate : clk.posSec;
-        const clamped = clk.durSec > 0 ? Math.min(clk.durSec, Math.max(0, raw)) : Math.max(0, raw);
-        const mono = clk.playing ? Math.max(clk.lastEmittedSec, clamped) : clamped;
-        clk.lastEmittedSec = mono;
+        const mono = advanceClockFrame(clk, nowPerf);
         tSec = Math.max(0, mono + offsetSecRef.current);
 
         const spec = latestSpecRef.current;

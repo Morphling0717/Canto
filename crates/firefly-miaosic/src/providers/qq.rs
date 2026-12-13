@@ -5,8 +5,8 @@ use crate::lyric::{
 };
 use crate::providers::qq_qrc::{decode_qrc_hex, normalize_qrc_to_lrc, parse_qrc_rich};
 use crate::{
-    MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture, Playlist,
-    ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
+    AlbumDetail, AlbumSummary, MediaInfo, MediaKind, MediaMeta, MediaProvider, MediaUrl, Picture,
+    Playlist, ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus, Quality,
 };
 use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
 use async_trait::async_trait;
@@ -200,6 +200,14 @@ fn toplist_url_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"y\.qq\.com/(?:n/ryqq(?:_v2)?/toplist/|[^\s]*?toplist\.html[^\s]*?[?&]id=)(\d+)")
             .expect("valid qq toplist regex")
+    })
+}
+
+fn album_url_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"y\.qq\.com/(?:n/ryqq(?:_v2)?/albumDetail/|[^\s]*?album\.html[^\s]*?[?&]albummid=)([0-9A-Za-z]+)")
+            .expect("valid qq album url regex")
     })
 }
 
@@ -1556,6 +1564,16 @@ impl QQMusicProvider {
         page: usize,
         size: usize,
     ) -> Result<serde_json::Value> {
+        self.search_desktop_with_type(keyword, page, size, 0).await
+    }
+
+    async fn search_desktop_with_type(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+        search_type: u8,
+    ) -> Result<serde_json::Value> {
         let cred = self.cred.read().clone();
         let mut comm = serde_json::json!({
             "ct": "19",
@@ -1599,7 +1617,7 @@ impl QQMusicProvider {
                     "page_num": page.max(1),
                     "query": keyword,
                     "remoteplace": "txt.newclient.top",
-                    "search_type": 0,
+                    "search_type": search_type,
                     "searchid": random_search_id(),
                 },
             }),
@@ -2087,6 +2105,200 @@ impl MediaProvider for QQMusicProvider {
 
         Ok(Playlist {
             title,
+            medias,
+            meta: meta.clone(),
+        })
+    }
+
+    async fn search_albums(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+    ) -> Result<Vec<AlbumSummary>> {
+        let data = self
+            .search_desktop_with_type(keyword, page, size.clamp(1, 20), 2)
+            .await?;
+        let mut out = Vec::new();
+        let list = data["data"]["body"]["album"]["list"]
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .or_else(|| data["data"]["body"]["item_album"].as_array());
+        if let Some(items) = list {
+            for al in items {
+                let mid = al["albumMID"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| al["albumMid"].as_str().filter(|s| !s.is_empty()))
+                    .or_else(|| al["mid"].as_str().filter(|s| !s.is_empty()))
+                    .unwrap_or_default();
+                if mid.is_empty() {
+                    continue;
+                }
+                let title = al["albumName"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| al["title"].as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let mut artist = al["singerName"].as_str().unwrap_or_default().to_string();
+                if artist.is_empty() {
+                    let (a, _) = Self::parse_singers(&al["singer_list"]);
+                    artist = a;
+                }
+                let track_count = al["song_count"]
+                    .as_u64()
+                    .or_else(|| al["songCount"].as_u64())
+                    .unwrap_or(0) as usize;
+                out.push(AlbumSummary {
+                    title,
+                    artist,
+                    cover: Self::album_cover(mid),
+                    track_count,
+                    meta: MediaMeta::new(self.name(), mid),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    fn match_album(&self, input: &str) -> Option<MediaMeta> {
+        if let Some(cap) = album_url_regex().captures(input.trim()) {
+            return Some(MediaMeta::new(self.name(), cap.get(1)?.as_str()));
+        }
+        None
+    }
+
+    async fn get_album(&self, meta: &MediaMeta) -> Result<AlbumDetail> {
+        let album_mid = meta.identifier.trim();
+        if album_mid.is_empty() {
+            return Err(MiaosicError::InvalidIdentifier(meta.identifier.clone()));
+        }
+
+        let mut title = format!("QQ专辑 {album_mid}");
+        let mut artist = String::new();
+        let cover = Self::album_cover(album_mid);
+        let mut medias = Vec::new();
+        let cookie = self.current_cookie_header();
+
+        // Tier 1: musicu.fcg GetAlbumSongList (paginated, returns full songInfo)
+        for page in 0..10usize {
+            let mut req = self
+                .client
+                .post("https://u.y.qq.com/cgi-bin/musicu.fcg")
+                .header("Referer", "https://y.qq.com/")
+                .header("Content-Type", "application/json")
+                .json(&serde_json::json!({
+                    "comm": { "ct": 24, "cv": 10000 },
+                    "albumSonglist": {
+                        "module": "music.musichallAlbum.AlbumSongList",
+                        "method": "GetAlbumSongList",
+                        "param": {
+                            "albumMid": album_mid,
+                            "begin": page * 100,
+                            "num": 100,
+                            "order": 2,
+                        }
+                    }
+                }));
+            if let Some(ck) = cookie.as_deref() {
+                req = req.header("Cookie", ck);
+            }
+            let Ok(resp) = req.send().await else {
+                break;
+            };
+            let Ok(json) = resp.json::<serde_json::Value>().await else {
+                break;
+            };
+            let inner = &json["albumSonglist"];
+            if inner["code"].as_i64().unwrap_or(-1) != 0 {
+                break;
+            }
+            let total = inner["data"]["totalNum"].as_u64().unwrap_or(0) as usize;
+            let Some(list) = inner["data"]["songList"].as_array() else {
+                break;
+            };
+            if list.is_empty() {
+                break;
+            }
+            for row in list {
+                let info = if row["songInfo"].is_object() {
+                    &row["songInfo"]
+                } else {
+                    row
+                };
+                if let Some(mut m) = self.parse_playlist_song(info) {
+                    if page == 0 && medias.is_empty() {
+                        if !m.album.is_empty() {
+                            title = m.album.clone();
+                        }
+                        if !m.artist.is_empty() {
+                            artist = m.artist.clone();
+                        }
+                    }
+                    if !m.cover.exists() {
+                        m.cover = cover.clone();
+                    }
+                    medias.push(m);
+                }
+            }
+            if (total > 0 && medias.len() >= total) || list.len() < 100 {
+                break;
+            }
+        }
+
+        // Tier 2: Legacy c.y.qq.com fcg_v8_album_info_cp.fcg fallback
+        if medias.is_empty() {
+            let mut req = self
+                .client
+                .get("https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg")
+                .header("Referer", "https://y.qq.com/")
+                .query(&[
+                    ("albummid", album_mid),
+                    ("format", "json"),
+                    ("inCharset", "utf8"),
+                    ("outCharset", "utf-8"),
+                ]);
+            if let Some(ck) = cookie.as_deref() {
+                req = req.header("Cookie", ck);
+            }
+            if let Ok(resp) = req.send().await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    let data = &json["data"];
+                    if let Some(t) = data["name"].as_str().filter(|s| !s.is_empty()) {
+                        title = t.to_string();
+                    }
+                    if let Some(a) = data["singername"].as_str().filter(|s| !s.is_empty()) {
+                        artist = a.to_string();
+                    }
+                    if let Some(list) = data["list"].as_array() {
+                        for info in list {
+                            if let Some(mut m) = self.parse_playlist_song(info) {
+                                if m.album.is_empty() {
+                                    m.album = title.clone();
+                                }
+                                if !m.cover.exists() {
+                                    m.cover = cover.clone();
+                                }
+                                medias.push(m);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if medias.is_empty() {
+            return Err(MiaosicError::ExternalApi {
+                provider: self.name().into(),
+                message: format!("未获取到 QQ 音乐专辑({album_mid})曲目"),
+            });
+        }
+
+        Ok(AlbumDetail {
+            title,
+            artist,
+            cover,
             medias,
             meta: meta.clone(),
         })

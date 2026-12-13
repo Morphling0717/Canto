@@ -302,7 +302,14 @@ export interface QueueItem {
   priority: RequestPriority;
   requested_at_ms: number;
   is_idle: boolean;
+  is_album?: boolean;
+  album_request_title?: string | null;
   sc_price_cny?: number | null;
+}
+
+export interface PausedAlbumTrack {
+  item: QueueItem;
+  position_secs: number;
 }
 
 export interface BlacklistEntry {
@@ -345,6 +352,13 @@ export interface DiangeConfig {
   song_commands: string;
   video_commands: string;
   cancel_commands?: string;
+  album_enabled?: boolean;
+  album_commands?: string;
+  album_min_guard_level?: number;
+  album_allow_admin?: boolean;
+  album_sc_enabled?: boolean;
+  album_sc_min_price_cny?: number;
+  album_max_tracks?: number;
   allow_everyone: boolean;
   allow_guard: boolean;
   allow_admin: boolean;
@@ -959,6 +973,9 @@ export interface StageSnapshot {
   status: PlayerStatus;
   now_playing?: NowPlaying | null;
   queue: QueueItem[];
+  album_queue?: QueueItem[];
+  paused_album_track?: PausedAlbumTrack | null;
+  developer_priority_override?: RequestPriority | null;
   idle_playlist: QueueItem[];
   saved_playlists: SavedPlaylist[];
   active_playlist_id: string;
