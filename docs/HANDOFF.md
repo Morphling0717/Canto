@@ -16,6 +16,7 @@
   - **80 个 Tauri IPC 命令**（`apps/desktop/src-tauri/src/commands.rs`，含 `clear_album_queue` / `reset_developer_priority` / `resync_video_now`），前后端经 `bridge.ts` 自动适配 Tauri IPC 与局域网 HTTP+WS 双模通信
   - **4 个物理隔离的前端构建入口**：`index.html`（歌匣剧场主控台）、`overlay.html`（OBS 4 路轻量源 + 6 套独立点歌板）、`desktop-lyrics.html`（独立动效穿透提词窗）、`effect.html`（18 套文字 PV 特效字幕源 + 第三方 Folium/PixiJS 8 沙盒模组宿主）
   - **品牌与升级体系**：`brand/*.svg`（B2 声匣出碟纯黑 `#000` / 纯白 `#FFF` / 信号红 `#E62E26`）+ `scripts/generate-brand-icons.py` 一键派生 7 层 `icon.ico`；`tauri.conf.json` `productName = "Canto"` 配合 `nsis/hooks.nsh` 静默清理旧 `FireflyStage` 程序并 100% 保留 `%LOCALAPPDATA%\io.github.Morphling0717.FireflyStage` 数据；中国镜像同步发布新版 `canto-latest.json` 与 v0.5.x 桥接 `latest.json`
+  - **Release 更新日志红线**：所有 GitHub Release 说明面向普通主播用户撰写，沿用 `README.md` 的简洁直观口吻，不堆砌底层代码/技术类名，也**不写**仅面向开发者本人的调试功能更新（软件内规则页与安装协议已履行透明告知义务）。
   - **自动化基线**：`139` 项离线 Rust 单元测试（含跨语言 Node→Rust 双清单 Ed25519 验签）+ `tsc && vite build` + `/effect.html` 物理隔离守卫全部通过；GitHub Actions 自动构建 `Canto_*_x64-setup.exe`/`.msi` 并同步双通道至 `firefly.uliuli.cn`
 
 ---
