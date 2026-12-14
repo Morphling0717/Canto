@@ -151,7 +151,8 @@ export const MobileFontSelect: React.FC<{
         <div className="relative mb-2 flex items-center">
           <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-[var(--canto-ink-muted)]" />
           <input
-            type="search"
+            type="text"
+            enterKeyHint="search"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="筛选字体名称..."

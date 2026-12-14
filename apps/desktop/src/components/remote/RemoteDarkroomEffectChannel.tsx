@@ -162,24 +162,25 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                     <div className="h-[34px] w-full">
                       <EffectArtSignature mode={preset.id} accent={preset.accent} />
                     </div>
-
-                    {active && (
-                      <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow">
-                        <Check className="h-2.5 w-2.5 stroke-[3]" />
-                      </span>
-                    )}
                   </div>
 
                   {/* Preset Label & Description */}
                   <div className="p-2">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: preset.accent }}
-                      />
-                      <span className="truncate text-[12px] font-semibold text-[var(--canto-ink-primary)]">
-                        {preset.name}
-                      </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: preset.accent }}
+                        />
+                        <span className="truncate text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                          {preset.name}
+                        </span>
+                      </div>
+                      {active && (
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-sm">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[var(--canto-ink-muted)]">
                       {preset.desc}

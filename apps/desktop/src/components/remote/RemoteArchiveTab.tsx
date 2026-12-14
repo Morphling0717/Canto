@@ -620,7 +620,8 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
         <div className="relative flex items-center">
           <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--canto-ink-muted)]" />
           <input
-            type="search"
+            type="text"
+            enterKeyHint="search"
             value={trackFilter}
             onChange={(e) => setTrackFilter(e.target.value)}
             placeholder={`在「${activePlaylist.name}」内筛选曲目...`}

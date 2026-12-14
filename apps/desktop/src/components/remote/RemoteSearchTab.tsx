@@ -231,7 +231,8 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
         <div className="relative flex flex-1 items-center">
           <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--canto-ink-muted)]" />
           <input
-            type="search"
+            type="text"
+            enterKeyHint="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜歌名、歌手、BV号，或粘贴歌单链接..."

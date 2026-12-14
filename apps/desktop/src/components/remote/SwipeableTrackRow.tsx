@@ -52,6 +52,8 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
   className = "",
 }) => {
   const foregroundRef = useRef<HTMLDivElement | null>(null);
+  const rightCurtainRef = useRef<HTMLDivElement | null>(null);
+  const leftTrayRef = useRef<HTMLDivElement | null>(null);
   const springRef = useRef<SpringState>({ value: 0, velocity: 0 });
   const rafRef = useRef<number>(0);
 
@@ -86,6 +88,13 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
     const el = foregroundRef.current;
     if (el) {
       el.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+    }
+    if (rightCurtainRef.current) {
+      rightCurtainRef.current.style.opacity = x > 1.5 ? "1" : "0";
+    }
+    if (leftTrayRef.current) {
+      leftTrayRef.current.style.opacity = x < -1.5 ? "1" : "0";
+      leftTrayRef.current.style.pointerEvents = x < -12 ? "auto" : "none";
     }
   }, []);
 
@@ -244,6 +253,8 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
       {/* Left-edge reveal curtain for Swipe Right (Primary Commit Action) */}
       {rightAction && (
         <div
+          ref={rightCurtainRef}
+          style={{ opacity: 0 }}
           className={`pointer-events-none absolute inset-y-0 left-0 flex w-28 items-center justify-start gap-1.5 pl-4 transition-colors duration-150 ${
             rightArmed
               ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
@@ -259,7 +270,11 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
 
       {/* Right-edge tucked hardware drawer for Swipe Left */}
       {leftActions.length > 0 && (
-        <div className="absolute inset-y-0 right-0 flex items-stretch">
+        <div
+          ref={leftTrayRef}
+          style={{ opacity: 0, pointerEvents: "none" }}
+          className="absolute inset-y-0 right-0 flex items-stretch"
+        >
           {leftActions.map((act) => (
             <button
               key={act.id}
