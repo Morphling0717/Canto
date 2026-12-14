@@ -18,7 +18,7 @@ function collectBoxCovers(pl: SavedPlaylist): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const item of pl.items) {
-    const url = resolveRemoteCoverUrl(item.media.cover.url);
+    const url = resolveRemoteCoverUrl(item.media.cover.url, 200);
     if (!url || seen.has(url)) continue;
     seen.add(url);
     out.push(url);
@@ -33,7 +33,7 @@ function collectBoxCovers(pl: SavedPlaylist): string[] {
  *   and 2x2 live album cover mosaic (or Canto architectural gradient poster fallback)
  * - Selected sleeve elevates smoothly and slides out a peeking grooved vinyl edge
  */
-export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = ({
+export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
   playlists,
   selectedId,
   activeMainId,
@@ -56,7 +56,7 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = ({
   return (
     <div
       style={{ perspective: "920px" }}
-      className="flex snap-x snap-proximity items-stretch gap-3 overflow-x-auto px-0.5 pb-2 pt-2 [scrollbar-width:none]"
+      className="flex snap-x snap-proximity items-stretch gap-3 overflow-x-auto px-1 pb-2.5 pt-3 [scrollbar-width:none]"
     >
       {playlists.map((pl, idx) => {
         const selected = pl.id === selectedId;
@@ -143,8 +143,12 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = ({
                           key={ci}
                           src={src}
                           alt=""
-                          className="h-full w-full object-cover"
+                          crossOrigin="anonymous"
+                          loading="lazy"
+                          fetchPriority="low"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
                         />
                       ))}
                     </div>
@@ -152,8 +156,12 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = ({
                     <img
                       src={covers[0]}
                       alt=""
-                      className="h-full w-full object-cover"
+                      crossOrigin="anonymous"
+                      loading="lazy"
+                          fetchPriority="low"
+                      decoding="async"
                       referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
                     />
                   ) : (
                     <div
@@ -213,4 +221,5 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = ({
       </button>
     </div>
   );
-};
+});
+RemoteCrateShelf.displayName = "RemoteCrateShelf";

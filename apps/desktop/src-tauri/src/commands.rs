@@ -169,22 +169,19 @@ pub async fn search_media(
 }
 
 #[tauri::command]
-pub async fn enqueue_media(
+pub fn enqueue_media(
     state: State<'_, AppState>,
     media: MediaInfo,
     mode: PlaybackMode,
     play_now: bool,
 ) -> Result<QueueItem, String> {
-    state
-        .engine
-        .enqueue_manual(media, mode, play_now)
-        .await
-        .map_err(|e| e.to_string())
+    Ok(state.engine.enqueue_manual_nowait(media, mode, play_now))
 }
 
 #[tauri::command]
-pub async fn play_next(state: State<'_, AppState>) -> Result<(), String> {
-    state.engine.play_next().await.map_err(|e| e.to_string())
+pub fn play_next(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.play_next_nowait();
+    Ok(())
 }
 
 #[tauri::command]
@@ -583,15 +580,14 @@ pub async fn refresh_playlist(
 }
 
 #[tauri::command]
-pub async fn play_playlist_item(
+pub fn play_playlist_item(
     state: State<'_, AppState>,
     playlist_id: String,
     item_id: String,
 ) -> Result<(), String> {
     state
         .engine
-        .play_playlist_item(&playlist_id, &item_id)
-        .await
+        .play_playlist_item_nowait(&playlist_id, &item_id)
         .map_err(|e| e.to_string())
 }
 
@@ -733,11 +729,10 @@ pub fn set_auto_play_mode(state: State<'_, AppState>, mode: AutoPlayMode) {
 }
 
 #[tauri::command]
-pub async fn play_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
+pub fn play_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
     state
         .engine
-        .play_queue_item(&item_id)
-        .await
+        .play_queue_item_nowait(&item_id)
         .map_err(|e| e.to_string())
 }
 

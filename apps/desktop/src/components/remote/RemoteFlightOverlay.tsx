@@ -39,8 +39,9 @@ const FlightDisc: React.FC<{
 
     const targetEl = document.querySelector<HTMLElement>("[data-remote-dock-target='stage']");
     const targetRect = targetEl?.getBoundingClientRect();
-    const endX = targetRect ? targetRect.left + targetRect.width / 2 : 58;
-    const endY = targetRect ? targetRect.top + targetRect.height / 2 : window.innerHeight - 44;
+    const hasRect = Boolean(targetRect && targetRect.width > 0 && targetRect.height > 0);
+    const endX = hasRect ? targetRect!.left + targetRect!.width / 2 : 58;
+    const endY = hasRect ? targetRect!.top + targetRect!.height / 2 : window.innerHeight - 44;
 
     const sx = flight.startX;
     const sy = flight.startY;
@@ -94,8 +95,9 @@ const FlightDisc: React.FC<{
         <img
           src={flight.coverUrl}
           alt=""
-          className="h-full w-full object-cover"
+          crossOrigin="anonymous"
           referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
         />
       ) : (
         <div

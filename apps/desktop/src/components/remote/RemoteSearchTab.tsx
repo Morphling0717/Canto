@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookmarkPlus,
   Disc3,
@@ -23,7 +23,7 @@ interface RemoteSearchTabProps {
   snapshot: StageSnapshot;
   ecoMode: boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (force?: boolean) => Promise<void>;
   onLaunchFlight: (
     originEl: HTMLElement | null,
     coverUrl: string | null,
@@ -57,11 +57,10 @@ function isPlaylistImportUri(raw: string): boolean {
   return detectPlaylistPlatformLabel(raw) !== null;
 }
 
-export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
+export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
   snapshot,
   ecoMode,
   remoteFetch,
-  refreshSnapshot,
   onLaunchFlight,
   onToast,
 }) => {
@@ -72,6 +71,14 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
   const [searchedOnce, setSearchedOnce] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   const [archiveTargetId, setArchiveTargetId] = useState<string>(
     snapshot.active_playlist_id || snapshot.saved_playlists[0]?.id || "default",
@@ -114,7 +121,6 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
         setImportUri("");
         setImporterOpen(false);
       }
-      void refreshSnapshot();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(msg);
@@ -138,6 +144,11 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
       return;
     }
 
+    searchAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
+    const mySeq = ++searchSeqRef.current;
+
     const activeProvider = overrideProvider ?? provider;
     setSearching(true);
     setErrorMsg(null);
@@ -145,14 +156,19 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
     try {
       const data = await remoteFetch<{ items: MediaInfo[] }>(
         `/api/search?provider=${encodeURIComponent(activeProvider)}&q=${encodeURIComponent(q)}&page=1&size=20`,
+        { signal: ctrl.signal },
       );
+      if (mySeq !== searchSeqRef.current) return;
       setResults(Array.isArray(data?.items) ? data.items : []);
     } catch (err) {
+      if (ctrl.signal.aborted || mySeq !== searchSeqRef.current) return;
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(msg);
       setResults([]);
     } finally {
-      setSearching(false);
+      if (mySeq === searchSeqRef.current) {
+        setSearching(false);
+      }
     }
   };
 
@@ -167,7 +183,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
     hapticCommit();
     onLaunchFlight(
       originEl ?? null,
-      resolveRemoteCoverUrl(media.cover.url) || null,
+      resolveRemoteCoverUrl(media.cover.url, 200) || null,
       media.title,
       playNow ? "play" : "queue",
     );
@@ -194,7 +210,6 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
           : "已加入待播队列",
         `${media.title}${media.artist ? ` — ${media.artist}` : ""}`,
       );
-      void refreshSnapshot();
     } catch (err) {
       onToast("error", "点歌失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -216,7 +231,6 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
       const targetName =
         snapshot.saved_playlists.find((p) => p.id === archiveTargetId)?.name || "曲目册";
       onToast("success", `已收藏至「${targetName}」`, media.title);
-      void refreshSnapshot();
     } catch (err) {
       onToast("error", "收藏失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -236,16 +250,16 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜歌名、歌手、BV号，或粘贴歌单链接..."
-            className="h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] pl-10 pr-9 text-[14px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
+            className="h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] pl-10 pr-10 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="清除搜索词"
-              className="absolute right-2.5 flex h-6 w-6 items-center justify-center rounded-full text-[var(--canto-ink-muted)]"
+              className="absolute right-2 flex h-8 w-8 items-center justify-center rounded-full text-[var(--canto-ink-muted)]"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -342,11 +356,11 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
             粘贴网易云 / QQ / 酷狗 / 酷我 / 咪咕 / B站收藏夹链接一键导入
           </p>
           <input
-            type="url"
+            type="text"
             value={importUri}
             onChange={(e) => setImportUri(e.target.value)}
-            placeholder="https://music.163.com/playlist?id=..."
-            className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[12px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
+            placeholder="粘贴网易云 / QQ / 酷狗 / 酷我 / B站分享文案或链接..."
+            className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
           />
           <div className="flex items-center gap-2">
             <select
@@ -390,7 +404,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
         <div className="flex flex-col gap-2">
           {results.map((media, idx) => {
             const pBadge = providerBadge(media.meta.provider);
-            const cover = resolveRemoteCoverUrl(media.cover.url);
+            const cover = resolveRemoteCoverUrl(media.cover.url, 200);
             const baseKey = `${media.meta.provider}:${media.meta.identifier}`;
             const isVideo = media.media_kind === "video" || media.meta.provider === "bilibili-video";
             return (
@@ -404,7 +418,16 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
                 <div className="flex items-center gap-3">
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-[var(--canto-hairline)]/60 bg-[var(--canto-surface-2)]">
                     {cover ? (
-                      <img src={cover} alt="" className="h-full w-full object-cover" />
+                      <img
+                        src={cover}
+                        alt=""
+                        crossOrigin="anonymous"
+                        loading="lazy"
+                        fetchPriority="low"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-[var(--canto-ink-muted)]">
                         <Music className="h-5 w-5" />
@@ -519,4 +542,5 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
       )}
     </div>
   );
-};
+});
+RemoteSearchTab.displayName = "RemoteSearchTab";

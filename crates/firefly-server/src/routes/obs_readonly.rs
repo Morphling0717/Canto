@@ -96,8 +96,21 @@ pub fn router(
     r
 }
 
-async fn api_snapshot(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    Json(redact_snapshot(engine.snapshot()))
+#[derive(Debug, Default, Deserialize)]
+struct SnapshotQuery {
+    #[serde(default)]
+    slim: Option<String>,
+}
+
+async fn api_snapshot(
+    State(engine): State<Arc<FireflyEngine>>,
+    Query(q): Query<SnapshotQuery>,
+) -> impl IntoResponse {
+    let mut snap = redact_snapshot(engine.snapshot());
+    if matches!(q.slim.as_deref(), Some("1") | Some("true")) {
+        snap = ws::slim_snapshot_for_mobile(snap);
+    }
+    Json(snap)
 }
 
 async fn api_capture_cover(
@@ -129,7 +142,11 @@ async fn api_capture_cover(
 }
 
 async fn api_system_fonts(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    Json(engine.list_system_fonts())
+    let eng = Arc::clone(&engine);
+    let fonts = tokio::task::spawn_blocking(move || eng.list_system_fonts())
+        .await
+        .unwrap_or_default();
+    Json(fonts)
 }
 
 #[derive(Deserialize)]

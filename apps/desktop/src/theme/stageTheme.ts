@@ -578,6 +578,6 @@ export function switchThemeWithRipple(
   }
 }
 
-if (typeof document !== "undefined") {
+if (typeof document !== "undefined" && !document.getElementById("remote-root")) {
   applyStagePaletteToDocument(readStoredTheme(), readStoredAccentMode(), null);
 }

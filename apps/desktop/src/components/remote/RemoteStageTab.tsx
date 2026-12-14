@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Disc3,
   Film,
   ListMusic,
+  Loader2,
   Maximize2,
   MessageSquareText,
   Pause,
@@ -19,14 +20,17 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { AutoPlayMode, PlayOrderMode, StageSnapshot } from "../../types";
+import type { AutoPlayMode, LyricLine, PlayOrderMode, StageSnapshot } from "../../types";
 import { formatTime, getAutoPlayMode, getPriorityBadge, providerBadge } from "../../types";
 import {
   advanceClockFrame,
   createSyncClockState,
   ingestClockTick,
 } from "../../utils/lyricSyncClock";
-import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
+import {
+  resolveRemoteCoverUrl,
+  type RemoteClockFeed,
+} from "../../remote/useRemoteSession";
 import type { RemoteSpectrumFeed } from "../../remote/useRemoteSpectrum";
 import { hapticCommit, hapticTick } from "../../remote/remotePhysics";
 import { RemotePocketCase } from "./RemotePocketCase";
@@ -37,13 +41,16 @@ import { RemoteStagePatchbaySubView } from "./RemoteStagePatchbaySubView";
 
 interface RemoteStageTabProps {
   snapshot: StageSnapshot;
+  clockFeed: RemoteClockFeed;
   serverClockOffsetMs: number;
   rttMs: number | null;
   spectrumFeed: RemoteSpectrumFeed;
   ecoMode: boolean;
+  isActive?: boolean;
+  suspended?: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (force?: boolean) => Promise<void>;
   patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
   onOpenTeleprompter: () => void;
@@ -65,13 +72,52 @@ const AUTO_PLAY_MODES: { id: AutoPlayMode; label: string }[] = [
 
 const VIDEO_RATES = [0.75, 1.0, 1.25, 1.5, 2.0];
 const VIDEO_QUALITIES = ["360p", "480p", "720p", "1080p"];
+const VOLUME_DETENTS = [0, 0.5, 1];
 
-export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
+function findStageLyricSnippet(
+  lines: LyricLine[],
+  lyricTime: number,
+): { now: string; next: string } {
+  if (!lines.length || !Number.isFinite(lyricTime)) {
+    return { now: "", next: "" };
+  }
+  let lo = 0;
+  let hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const w0 = lines[mid].words?.[0];
+    const start = w0 && Number.isFinite(w0.start) && w0.start >= 0 ? Math.min(w0.start, lines[mid].time) : lines[mid].time;
+    if (start <= lyricTime) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  const idx = lo > 0 ? lo - 1 : -1;
+  let nowText = "";
+  if (idx >= 0 && idx < lines.length) {
+    nowText = lines[idx].text.trim();
+  }
+  let nextText = "";
+  for (let i = Math.max(0, idx + 1); i < lines.length; i++) {
+    const t = lines[i].text.trim();
+    if (t) {
+      nextText = t;
+      break;
+    }
+  }
+  return { now: nowText, next: nextText };
+}
+
+export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   snapshot,
+  clockFeed,
   serverClockOffsetMs,
   rttMs,
   spectrumFeed,
   ecoMode,
+  isActive = true,
+  suspended = false,
   sendCmd,
   remoteFetch,
   refreshSnapshot,
@@ -80,10 +126,14 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
   onOpenTeleprompter,
 }) => {
   const [subTab, setSubTab] = useState<StageSubTab>("main");
+  const [busyQuality, setBusyQuality] = useState(false);
+  const [busyRate, setBusyRate] = useState(false);
 
   const np = snapshot.now_playing ?? null;
   const stage = snapshot.stage_output ?? null;
   const isExternalActive = Boolean(stage && stage.source !== "internal");
+  const isLoading = !isExternalActive && snapshot.status === "loading";
+  const mainVisible = isActive && !suspended && subTab === "main";
 
   const activeTitle = isExternalActive
     ? stage?.title || "外部舞台播放中"
@@ -110,6 +160,14 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
     ? `ext:${stage?.source_id}:${stage?.track_key}`
     : np?.item.id ?? null;
 
+  const primaryLines = useMemo(() => {
+    const list = isExternalActive ? stage?.lyrics ?? [] : np?.lyrics ?? [];
+    const primary = list.find(
+      (t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0,
+    );
+    return primary?.lines ?? [];
+  }, [isExternalActive, stage?.lyrics, np?.lyrics]);
+
   const badge = useMemo(() => {
     if (isExternalActive && stage) {
       const providerKey = stage.source === "we_sing" ? "wesing" : stage.source_id;
@@ -125,47 +183,109 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
     ? getPriorityBadge(np.item.priority, np.item.sc_price_cny)
     : null;
 
-  const currentLyricText = isExternalActive
-    ? stage?.lyric_now?.now?.text
-    : np?.lyric_now?.now?.text;
-  const nextLyricText = isExternalActive
-    ? stage?.lyric_now?.next?.[0]?.text
-    : np?.lyric_now?.next?.[0]?.text;
-
-  // Smooth local playback position interpolation
+  // Smooth local playback position interpolation driven by zero-re-render clockFeed
   const clockRef = useRef(createSyncClockState());
+  const clockOffsetRef = useRef(serverClockOffsetMs);
+  clockOffsetRef.current = serverClockOffsetMs;
   const [displayPos, setDisplayPos] = useState(activePosition);
+  const [liveTickLyric, setLiveTickLyric] = useState<{ now: string; next: string }>({
+    now: "",
+    next: "",
+  });
   const [seekingPos, setSeekingPos] = useState<number | null>(null);
   const [localVol, setLocalVol] = useState<number | null>(null);
+  const volReleaseTimerRef = useRef<number | null>(null);
+  const seekReleaseTimerRef = useRef<number | null>(null);
+  const lastVolSentAtRef = useRef<number>(0);
 
   useEffect(() => {
-    const nowPerf = performance.now();
+    return () => {
+      if (volReleaseTimerRef.current !== null) window.clearTimeout(volReleaseTimerRef.current);
+      if (seekReleaseTimerRef.current !== null) window.clearTimeout(seekReleaseTimerRef.current);
+    };
+  }, []);
+
+  // Re-anchor clock when structural snapshot track/status changes — ALWAYS prefer fresher clockFeed
+  // for the active track so periodic NTP offset updates or theme/config changes NEVER rewind to 0:00!
+  useEffect(() => {
+    const latest = clockFeed.getLatest();
+    const useFeed = Boolean(latest && latest.trackKey === activeTrackKey);
+    const seedPos = useFeed ? latest!.positionSecs : activePosition;
+    const seedPosAt = useFeed ? latest!.positionAtMs : activePositionAt;
+    const seedDur = useFeed && latest!.durationSecs > 0 ? latest!.durationSecs : activeDuration;
+    const seedPlaying = useFeed ? latest!.status === "playing" : activePlaying;
+    const seedRate = useFeed ? latest!.playbackRate : activeRate;
     const anchored = ingestClockTick(
       clockRef.current,
       {
         trackKey: activeTrackKey,
-        positionSecs: activePosition,
-        positionAtMs: activePositionAt,
-        durationSecs: activeDuration,
-        playing: activePlaying,
-        rate: activeRate,
+        positionSecs: seedPos,
+        positionAtMs: seedPosAt,
+        durationSecs: seedDur,
+        playing: seedPlaying,
+        rate: seedRate,
       },
-      nowPerf,
-      Date.now() + serverClockOffsetMs,
+      performance.now(),
+      Date.now() + clockOffsetRef.current,
     );
     setDisplayPos(anchored);
+    const snapNow =
+      (useFeed ? latest!.lyricNow?.now?.text : null) ||
+      (isExternalActive ? stage?.lyric_now?.now?.text : np?.lyric_now?.now?.text) ||
+      "";
+    const snapNext =
+      (useFeed ? latest!.lyricNow?.next?.[0]?.text : null) ||
+      (isExternalActive ? stage?.lyric_now?.next?.[0]?.text : np?.lyric_now?.next?.[0]?.text) ||
+      "";
+    setLiveTickLyric({ now: snapNow, next: snapNext });
   }, [
+    clockFeed,
     activeTrackKey,
     activePosition,
     activePositionAt,
     activeDuration,
     activePlaying,
     activeRate,
-    serverClockOffsetMs,
+    isExternalActive,
+    stage?.lyric_now,
+    np?.lyric_now,
   ]);
 
+  // Subscribe to 4Hz clockFeed without triggering root App re-renders
   useEffect(() => {
-    if (!activePlaying) return;
+    const applyTick = (tick: NonNullable<ReturnType<RemoteClockFeed["getLatest"]>>) => {
+      const anchored = ingestClockTick(
+        clockRef.current,
+        {
+          trackKey: tick.trackKey,
+          positionSecs: tick.positionSecs,
+          positionAtMs: tick.positionAtMs,
+          durationSecs: tick.durationSecs,
+          playing: tick.status === "playing",
+          rate: tick.playbackRate,
+        },
+        performance.now(),
+        Date.now() + clockOffsetRef.current,
+      );
+      if (mainVisible) {
+        setDisplayPos(anchored);
+      }
+      const nextNow = tick.lyricNow?.now?.text || "";
+      const nextUp = tick.lyricNow?.next?.[0]?.text || "";
+      setLiveTickLyric((prev) =>
+        prev.now === nextNow && prev.next === nextUp ? prev : { now: nextNow, next: nextUp },
+      );
+    };
+    const latest = clockFeed.getLatest();
+    if (latest) {
+      applyTick(latest);
+    }
+    return clockFeed.subscribe(applyTick);
+  }, [clockFeed, mainVisible]);
+
+  // Only run 12.5Hz progress interpolation when Stage main panel is visible & actively playing
+  useEffect(() => {
+    if (!activePlaying || !mainVisible) return;
     let rafId = 0;
     let lastPaint = 0;
     const step = (now: number) => {
@@ -178,7 +298,29 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
     };
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [activePlaying]);
+  }, [activePlaying, mainVisible]);
+
+  const stageLyricTime = displayPos + (snapshot.config.lyric_offset_ms ?? 0) / 1000;
+  const computedLyric = useMemo(
+    () =>
+      primaryLines.length > 0
+        ? findStageLyricSnippet(primaryLines, stageLyricTime)
+        : liveTickLyric,
+    [primaryLines, stageLyricTime, liveTickLyric],
+  );
+  const currentLyricText = computedLyric.now;
+  const nextLyricText = computedLyric.next;
+
+  const dispatchCmd = useCallback(
+    (payload: Record<string, unknown>): boolean => {
+      const ok = sendCmd(payload);
+      if (!ok) {
+        onToast("warning", "控制通道正在重连，请稍后再试");
+      }
+      return ok;
+    },
+    [sendCmd, onToast],
+  );
 
   const effectivePos = seekingPos !== null ? seekingPos : displayPos;
   const effectiveVol = localVol !== null ? localVol : snapshot.config.volume;
@@ -201,7 +343,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
       : "CANTO // IDLE";
 
   const handleSetVideoRate = async (rate: number) => {
+    if (busyRate) return;
     hapticTick();
+    setBusyRate(true);
     try {
       await remoteFetch("/api/player/video_rate", {
         method: "POST",
@@ -210,11 +354,15 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
       onToast("info", `视频倍速已切换为 ${rate}x`);
     } catch (e) {
       onToast("error", "设置视频倍速失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyRate(false);
     }
   };
 
   const handleSetVideoQuality = async (quality: string) => {
+    if (busyQuality) return;
     hapticTick();
+    setBusyQuality(true);
     try {
       await remoteFetch("/api/player/video_quality", {
         method: "POST",
@@ -223,6 +371,8 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
       onToast("info", `视频清晰度已切换为 ${quality}`);
     } catch (e) {
       onToast("error", "切换清晰度失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyQuality(false);
     }
   };
 
@@ -230,7 +380,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
     try {
       await remoteFetch("/api/developer/reset_priority", { method: "POST" });
       onToast("info", "已恢复默认优先度档位");
-      void refreshSnapshot();
+      void refreshSnapshot(true);
     } catch (e) {
       onToast("error", "重置优先度失败", e instanceof Error ? e.message : String(e));
     }
@@ -372,6 +522,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 trackKey={activeTrackKey ?? "idle"}
                 spineCode={spineCode}
                 isPlaying={activePlaying}
+                isLoading={isLoading}
                 ecoMode={ecoMode}
                 externalKind={externalKind}
                 onTap={() => {
@@ -399,6 +550,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 spectrumFeed={spectrumFeed}
                 isPlaying={activePlaying}
                 ecoMode={ecoMode}
+                suspended={!mainVisible}
                 measuredLufs={!isExternalActive ? np?.measured_lufs : null}
               />
             </div>
@@ -449,12 +601,27 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 disabled={isExternalActive || !np || activeDuration <= 0}
                 tickCount={13}
                 formatValue={(v) => formatTime(v)}
-                onChange={(v) => setSeekingPos(v)}
+                onChange={(v) => {
+                  if (seekReleaseTimerRef.current !== null) {
+                    window.clearTimeout(seekReleaseTimerRef.current);
+                    seekReleaseTimerRef.current = null;
+                  }
+                  setSeekingPos(v);
+                }}
                 onCommit={(target) => {
-                  setSeekingPos(null);
                   if (!isExternalActive && np) {
                     hapticCommit();
-                    sendCmd({ cmd: "seek", secs: target });
+                    dispatchCmd({ cmd: "seek", secs: target });
+                    setSeekingPos(target);
+                    if (seekReleaseTimerRef.current !== null) {
+                      window.clearTimeout(seekReleaseTimerRef.current);
+                    }
+                    seekReleaseTimerRef.current = window.setTimeout(() => {
+                      setSeekingPos(null);
+                      seekReleaseTimerRef.current = null;
+                    }, 400);
+                  } else {
+                    setSeekingPos(null);
                   }
                 }}
               />
@@ -470,7 +637,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 type="button"
                 onClick={() => {
                   hapticTick();
-                  sendCmd({ cmd: "stop" });
+                  dispatchCmd({ cmd: "stop" });
                 }}
                 aria-label="停止播放"
                 className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] shadow-sm transition-transform duration-150 active:scale-90"
@@ -482,12 +649,18 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 type="button"
                 onClick={() => {
                   hapticCommit();
-                  sendCmd({ cmd: "toggle_pause" });
+                  if (isExternalActive) {
+                    onToast("info", "当前由外部播放器接管", "请在原播放器中暂停或恢复播放");
+                    return;
+                  }
+                  dispatchCmd({ cmd: "toggle_pause" });
                 }}
-                aria-label={snapshot.status === "playing" ? "暂停" : "播放"}
+                aria-label={isLoading ? "加载中" : activePlaying ? "暂停" : "播放"}
                 className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-[0_10px_28px_rgba(223,176,91,0.38)] transition-transform duration-150 focus:outline-none active:scale-90"
               >
-                {snapshot.status === "playing" ? (
+                {isLoading ? (
+                  <Loader2 className="h-7 w-7 animate-spin" />
+                ) : activePlaying ? (
                   <Pause className="h-7 w-7 fill-current" />
                 ) : (
                   <Play className="ml-0.5 h-7 w-7 fill-current" />
@@ -498,7 +671,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 type="button"
                 onClick={() => {
                   hapticTick();
-                  sendCmd({ cmd: "play_next" });
+                  dispatchCmd({ cmd: "play_next" });
                 }}
                 aria-label="切歌"
                 className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] shadow-sm transition-transform duration-150 active:scale-90"
@@ -516,8 +689,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                     type="button"
                     onClick={() => {
                       hapticCommit();
-                      sendCmd({ cmd: "resync_video" });
-                      onToast("info", "已触发视频音画重对齐");
+                      if (dispatchCmd({ cmd: "resync_video" })) {
+                        onToast("info", "已触发视频音画重对齐");
+                      }
                     }}
                     className="inline-flex items-center gap-1 rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-300 active:scale-95"
                   >
@@ -533,8 +707,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                       <button
                         key={r}
                         type="button"
+                        disabled={busyRate}
                         onClick={() => void handleSetVideoRate(r)}
-                        className={`canto-mono rounded-lg py-1 text-[10.5px] font-medium transition active:scale-95 ${
+                        className={`canto-mono rounded-lg py-1 text-[10.5px] font-medium transition active:scale-95 disabled:opacity-50 ${
                           Math.abs(currentVideoRate - r) < 0.05
                             ? "bg-sky-400 text-[#090b0e]"
                             : "border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
@@ -553,8 +728,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                       <button
                         key={q}
                         type="button"
+                        disabled={busyQuality}
                         onClick={() => void handleSetVideoQuality(q)}
-                        className={`canto-mono rounded-lg py-1 text-[10.5px] font-medium transition active:scale-95 ${
+                        className={`canto-mono rounded-lg py-1 text-[10.5px] font-medium transition active:scale-95 disabled:opacity-50 ${
                           currentVideoQuality === q
                             ? "bg-sky-400 text-[#090b0e]"
                             : "border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
@@ -576,7 +752,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                 type="button"
                 onClick={() => {
                   hapticTick();
-                  sendCmd({ cmd: "set_muted", muted: !snapshot.config.muted });
+                  dispatchCmd({ cmd: "set_muted", muted: !snapshot.config.muted });
                 }}
                 aria-label={snapshot.config.muted ? "取消静音" : "静音"}
                 className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition active:scale-90 ${
@@ -599,18 +775,34 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                   max={1}
                   step={0.01}
                   value={effectiveVol}
-                  detents={[0, 0.5, 1]}
+                  detents={VOLUME_DETENTS}
                   defaultValue={0.5}
                   tickCount={11}
                   accentColor={snapshot.config.muted ? "#fb7185" : undefined}
                   formatValue={(v) => `${Math.round(v * 100)}%`}
                   onChange={(v) => {
+                    if (volReleaseTimerRef.current !== null) {
+                      window.clearTimeout(volReleaseTimerRef.current);
+                      volReleaseTimerRef.current = null;
+                    }
                     setLocalVol(v);
-                    sendCmd({ cmd: "set_volume", volume: v });
+                    const now = performance.now();
+                    if (now - lastVolSentAtRef.current >= 50) {
+                      lastVolSentAtRef.current = now;
+                      sendCmd({ cmd: "set_volume", volume: v });
+                    }
                   }}
                   onCommit={(v) => {
-                    setLocalVol(null);
-                    sendCmd({ cmd: "set_volume", volume: v });
+                    lastVolSentAtRef.current = performance.now();
+                    dispatchCmd({ cmd: "set_volume", volume: v });
+                    setLocalVol(v);
+                    if (volReleaseTimerRef.current !== null) {
+                      window.clearTimeout(volReleaseTimerRef.current);
+                    }
+                    volReleaseTimerRef.current = window.setTimeout(() => {
+                      setLocalVol(null);
+                      volReleaseTimerRef.current = null;
+                    }, 350);
                   }}
                 />
               </div>
@@ -637,7 +829,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                       type="button"
                       onClick={() => {
                         hapticTick();
-                        sendCmd({ cmd: "set_order_mode", mode: m.id });
+                        dispatchCmd({ cmd: "set_order_mode", mode: m.id });
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium transition active:scale-95 ${
                         active
@@ -667,7 +859,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                       type="button"
                       onClick={() => {
                         hapticTick();
-                        sendCmd({ cmd: "set_auto_play_mode", mode: m.id });
+                        dispatchCmd({ cmd: "set_auto_play_mode", mode: m.id });
                       }}
                       className={`rounded-lg py-2 text-[12px] font-medium transition active:scale-95 ${
                         active
@@ -686,4 +878,5 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
       )}
     </div>
   );
-};
+});
+RemoteStageTab.displayName = "RemoteStageTab";

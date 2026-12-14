@@ -24,6 +24,7 @@ interface SwipeableTrackRowProps {
   };
   leftActions?: SwipeAction[];
   ecoMode?: boolean;
+  disabled?: boolean;
   className?: string;
 }
 
@@ -49,6 +50,7 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
   rightAction,
   leftActions = [],
   ecoMode = false,
+  disabled = false,
   className = "",
 }) => {
   const foregroundRef = useRef<HTMLDivElement | null>(null);
@@ -138,7 +140,7 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
   useEffect(() => stopSpring, [stopSpring]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!rightAction && leftActions.length === 0) return;
+    if (disabled || (!rightAction && leftActions.length === 0)) return;
     // Do not hijack taps inside explicit buttons/inputs
     if ((e.target as HTMLElement)?.closest("button, a, input, select")) return;
     stopSpring();
@@ -280,6 +282,7 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
               key={act.id}
               type="button"
               onClick={() => {
+                if (disabled) return;
                 animateTo(0);
                 act.onClick();
               }}

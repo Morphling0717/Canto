@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Contrast,
   FlipHorizontal2,
@@ -13,14 +20,17 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import type { LyricLine, Lyrics, StageSnapshot } from "../../types";
+import type { LyricContext, LyricLine, Lyrics, StageSnapshot } from "../../types";
 import { formatTime } from "../../types";
 import {
   advanceClockFrame,
   createSyncClockState,
   ingestClockTick,
 } from "../../utils/lyricSyncClock";
-import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
+import {
+  resolveRemoteCoverUrl,
+  type RemoteClockFeed,
+} from "../../remote/useRemoteSession";
 import type { RemoteSpectrumFeed } from "../../remote/useRemoteSpectrum";
 import {
   SPRING_SILK,
@@ -34,6 +44,7 @@ import type { WakeLockMode } from "../../remote/wakeLock";
 
 interface RemoteTeleprompterViewProps {
   snapshot: StageSnapshot;
+  clockFeed: RemoteClockFeed;
   serverClockOffsetMs: number;
   rttMs: number | null;
   wakeLockMode: WakeLockMode;
@@ -42,13 +53,32 @@ interface RemoteTeleprompterViewProps {
   onToggleWakeLock: () => void;
   onTriggerSync: () => void;
   sendCmd: (payload: Record<string, unknown>) => boolean;
+  onToast?: (
+    level: "info" | "success" | "warning" | "error",
+    title: string,
+    detail?: string,
+  ) => void;
   onClose: () => void;
+}
+
+interface KaraokeUnit {
+  text: string;
+  ruby?: string | null;
+  start: number;
+  duration: number;
+}
+
+interface FallbackLyricBundle {
+  now: LyricContext | null;
+  trans: LyricLine | null;
+  roma: LyricLine | null;
 }
 
 const LOCAL_OFFSET_KEY = "canto_remote_teleprompter_offset_ms_v1";
 const FONT_SCALE_KEY = "canto_remote_teleprompter_font_scale_v1";
 const OLED_MODE_KEY = "canto_remote_teleprompter_oled_v1";
 const MIRROR_MODE_KEY = "canto_remote_teleprompter_mirror_v1";
+const DOUBLE_TAP_WINDOW_MS = 240;
 
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo;
@@ -73,6 +103,14 @@ function readStoredBool(key: string, fallback: boolean): boolean {
     return raw === "1";
   } catch {
     return fallback;
+  }
+}
+
+function writeStored(key: string, val: string): void {
+  try {
+    window.localStorage.setItem(key, val);
+  } catch {
+    // ignore storage quota / private mode errors
   }
 }
 
@@ -106,9 +144,29 @@ function findActiveIndex(lines: LyricLine[], t: number): number {
     }
   }
   if (lo === 0) {
-    return lineStart(lines[0]) <= t + 0.15 ? 0 : -1;
+    return lineStart(lines[0]) <= t + 0.12 ? 0 : -1;
   }
   return lo - 1;
+}
+
+function findPrevNonEmptyLine(lines: LyricLine[], fromIdx: number): LyricLine | null {
+  for (let i = Math.min(fromIdx - 1, lines.length - 1); i >= 0; i--) {
+    if (lines[i].text.trim()) return lines[i];
+  }
+  return null;
+}
+
+function findNextNonEmptyLines(lines: LyricLine[], afterIdx: number): [LyricLine | null, LyricLine | null] {
+  let first: LyricLine | null = null;
+  for (let i = Math.max(0, afterIdx + 1); i < lines.length; i++) {
+    if (!lines[i].text.trim()) continue;
+    if (!first) {
+      first = lines[i];
+    } else {
+      return [first, lines[i]];
+    }
+  }
+  return [first, null];
 }
 
 function findAlignedAux(
@@ -121,20 +179,21 @@ function findAlignedAux(
   }
   const nowTime = primaryLines[activeIdx].time;
   const maxTol = 0.5;
-  const prevTol =
-    activeIdx > 0
-      ? Math.min(Math.max(0, nowTime - primaryLines[activeIdx - 1].time) * 0.45, maxTol)
-      : maxTol;
-  const nextTol =
+  const prevDiff = activeIdx > 0 ? Math.max(0, nowTime - primaryLines[activeIdx - 1].time) : maxTol;
+  const nextDiff =
     activeIdx + 1 < primaryLines.length
-      ? Math.min(Math.max(0, primaryLines[activeIdx + 1].time - nowTime) * 0.45, maxTol)
+      ? Math.max(0, primaryLines[activeIdx + 1].time - nowTime)
       : maxTol;
+  // Guard against duplicate primary timestamps collapsing tolerance to 0
+  const prevTol = prevDiff < 0.02 ? 0.15 : Math.min(prevDiff * 0.45, maxTol);
+  const nextTol = nextDiff < 0.02 ? 0.15 : Math.min(nextDiff * 0.45, maxTol);
 
   let best: LyricLine | null = null;
   let bestDist = Infinity;
   for (const line of aux.lines) {
     if (line.time < nowTime - prevTol) continue;
     if (line.time > nowTime + nextTol) break;
+    if (!line.text.trim()) continue;
     const d = Math.abs(line.time - nowTime);
     if (d < bestDist) {
       bestDist = d;
@@ -144,8 +203,126 @@ function findAlignedAux(
   return best;
 }
 
-export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
+function computeCountdownDots(
+  curLine: LyricLine | null,
+  nextLine1: LyricLine | null,
+  lyricTime: number,
+): number {
+  if (!nextLine1 || !Number.isFinite(lyricTime)) return 0;
+  const nextStart = lineStart(nextLine1);
+  let delta: number | null = null;
+  if (!curLine) {
+    if (nextStart >= 4.0) {
+      delta = nextStart - lyricTime;
+    }
+  } else {
+    const curEnd = lineEndEstimate(curLine);
+    const interludeGap = nextStart - curEnd;
+    if (interludeGap >= 4.0 && lyricTime > curEnd + 0.5) {
+      delta = nextStart - lyricTime;
+    }
+  }
+  if (delta !== null && delta > 0.1 && delta <= 3.3) {
+    return Math.min(3, Math.max(1, Math.ceil(delta / 1.05)));
+  }
+  return 0;
+}
+
+/**
+ * Align word-by-word karaoke timing with optional Japanese Furigana ruby segments.
+ * Preserves exact `<ruby>` annotations even when `words.length > 0`.
+ */
+function buildKaraokeUnits(line: LyricLine | null): KaraokeUnit[] | null {
+  if (!line) return null;
+  const words = line.words ?? [];
+  if (words.length === 0) return null;
+
+  const furigana = line.furigana ?? [];
+  if (furigana.length === 0) {
+    return words.map((w) => ({
+      text: w.text,
+      start: w.start,
+      duration: Math.max(0.04, w.duration),
+    }));
+  }
+
+  // Build per-character start/end timeline from words
+  const wordText = words.map((w) => w.text).join("");
+  const furiText = furigana.map((s) => s.text).join("");
+  if (!wordText || wordText !== furiText) {
+    // Fallback if whitespace normalization diverges: align ignoring whitespace
+    const charStarts: number[] = [];
+    const charEnds: number[] = [];
+    let strippedWords = "";
+    for (const w of words) {
+      const chars = Array.from(w.text);
+      const len = Math.max(1, chars.length);
+      const dur = Math.max(0.04, w.duration);
+      chars.forEach((ch, idx) => {
+        if (!/\s/.test(ch)) {
+          strippedWords += ch;
+          charStarts.push(w.start + (dur * idx) / len);
+          charEnds.push(w.start + (dur * (idx + 1)) / len);
+        }
+      });
+    }
+    const strippedFuri = furiText.replace(/\s+/g, "");
+    if (!strippedWords || strippedWords !== strippedFuri) {
+      return words.map((w) => ({
+        text: w.text,
+        start: w.start,
+        duration: Math.max(0.04, w.duration),
+      }));
+    }
+    let cursor = 0;
+    return furigana.map((seg) => {
+      const nonWsLen = Array.from(seg.text).filter((ch) => !/\s/.test(ch)).length;
+      const startIdx = Math.min(cursor, charStarts.length - 1);
+      const endIdx = Math.min(Math.max(startIdx, cursor + nonWsLen - 1), charEnds.length - 1);
+      cursor += nonWsLen;
+      const start = charStarts[startIdx] ?? line.time;
+      const end = charEnds[endIdx] ?? start + 0.2;
+      return {
+        text: seg.text,
+        ruby: seg.ruby,
+        start,
+        duration: Math.max(0.04, end - start),
+      };
+    });
+  }
+
+  const charStarts: number[] = [];
+  const charEnds: number[] = [];
+  for (const w of words) {
+    const chars = Array.from(w.text);
+    const len = Math.max(1, chars.length);
+    const dur = Math.max(0.04, w.duration);
+    for (let i = 0; i < chars.length; i++) {
+      charStarts.push(w.start + (dur * i) / len);
+      charEnds.push(w.start + (dur * (i + 1)) / len);
+    }
+  }
+
+  let cursor = 0;
+  return furigana.map((seg) => {
+    const segLen = Math.max(1, Array.from(seg.text).length);
+    const startIdx = Math.min(cursor, charStarts.length - 1);
+    const endIdx = Math.min(cursor + segLen - 1, charEnds.length - 1);
+    cursor += Array.from(seg.text).length;
+    const start = charStarts[startIdx] ?? line.time;
+    const end = charEnds[endIdx] ?? start + 0.2;
+    return {
+      text: seg.text,
+      ruby: seg.ruby,
+      start,
+      duration: Math.max(0.04, end - start),
+    };
+  });
+}
+
+export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = React.memo(({
   snapshot,
+  clockFeed,
   serverClockOffsetMs,
   rttMs,
   wakeLockMode,
@@ -154,6 +331,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
   onToggleWakeLock,
   onTriggerSync,
   sendCmd,
+  onToast,
   onClose,
 }) => {
   const [hudVisible, setHudVisible] = useState(true);
@@ -194,13 +372,138 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
       : 1.0;
 
   const lyricsList = isExternal ? stage?.lyrics ?? [] : np?.lyrics ?? [];
-  const fallbackNow = isExternal ? stage?.lyric_now ?? null : np?.lyric_now ?? null;
-  const fallbackTrans = isExternal ? stage?.lyric_trans ?? null : np?.lyric_trans ?? null;
-  const fallbackRoma = isExternal ? stage?.lyric_roma ?? null : np?.lyric_roma ?? null;
 
-  // High-precision 60fps PLL clock calibrated by NTP serverClockOffsetMs
+  const { primaryTrack, transTrack, romaTrack } = useMemo(() => {
+    const primary = lyricsList.find(
+      (t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0,
+    );
+    const trans = lyricsList.find((t) => t.lang === "trans" && t.lines.length > 0);
+    const roma = lyricsList.find((t) => t.lang === "roma" && t.lines.length > 0);
+    return { primaryTrack: primary, transTrack: trans, romaTrack: roma };
+  }, [lyricsList]);
+
+  const primaryLines = primaryTrack?.lines ?? [];
+  const hasFullLyrics = primaryLines.length > 0;
+  const totalOffsetSecs = ((snapshot.config.lyric_offset_ms ?? 0) + localOffsetMs) / 1000;
+
+  // Fallback lyrics for external sources without full lyric arrays (updated only when text changes)
+  const [fallbackBundle, setFallbackBundle] = useState<FallbackLyricBundle>(() => ({
+    now: isExternal ? stage?.lyric_now ?? null : np?.lyric_now ?? null,
+    trans: isExternal ? stage?.lyric_trans ?? null : np?.lyric_trans ?? null,
+    roma: isExternal ? stage?.lyric_roma ?? null : np?.lyric_roma ?? null,
+  }));
+
+  useEffect(() => {
+    const nextNow = isExternal ? stage?.lyric_now ?? null : np?.lyric_now ?? null;
+    const nextTrans = isExternal ? stage?.lyric_trans ?? null : np?.lyric_trans ?? null;
+    const nextRoma = isExternal ? stage?.lyric_roma ?? null : np?.lyric_roma ?? null;
+    setFallbackBundle((prev) => {
+      if (
+        prev.now?.now?.text === nextNow?.now?.text &&
+        prev.now?.next?.[0]?.text === nextNow?.next?.[0]?.text &&
+        prev.trans?.text === nextTrans?.text &&
+        prev.roma?.text === nextRoma?.text
+      ) {
+        return prev;
+      }
+      return { now: nextNow, trans: nextTrans, roma: nextRoma };
+    });
+  }, [
+    isExternal,
+    stage?.lyric_now,
+    stage?.lyric_trans,
+    stage?.lyric_roma,
+    np?.lyric_now,
+    np?.lyric_trans,
+    np?.lyric_roma,
+  ]);
+
+  // High-precision zero-re-render PLL clock & direct DOM paint refs
   const clockRef = useRef(createSyncClockState());
-  const [clockPos, setClockPos] = useState<number>(positionSecs);
+  const clockPosRef = useRef<number>(positionSecs);
+  const clockOffsetRef = useRef(serverClockOffsetMs);
+  clockOffsetRef.current = serverClockOffsetMs;
+  const totalOffsetRef = useRef(totalOffsetSecs);
+  totalOffsetRef.current = totalOffsetSecs;
+  const durationRef = useRef(durationSecs);
+  durationRef.current = durationSecs;
+  const primaryLinesRef = useRef(primaryLines);
+  primaryLinesRef.current = primaryLines;
+  const ecoModeRef = useRef(ecoMode);
+  ecoModeRef.current = ecoMode;
+
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const elapsedTimeRef = useRef<HTMLSpanElement | null>(null);
+  const lastElapsedSecRef = useRef<number>(-1);
+  const wordSpanMapRef = useRef<Map<number, HTMLSpanElement>>(new Map());
+  const activeUnitsRef = useRef<KaraokeUnit[] | null>(null);
+
+  const [activeIdx, setActiveIdx] = useState<number>(() =>
+    hasFullLyrics ? findActiveIndex(primaryLines, positionSecs + totalOffsetSecs) : -1,
+  );
+  const [countdownDots, setCountdownDots] = useState<number>(0);
+
+  const activeIdxRef = useRef(activeIdx);
+  activeIdxRef.current = activeIdx;
+  const countdownDotsRef = useRef(countdownDots);
+  countdownDotsRef.current = countdownDots;
+
+  // Derived lyric lines (strictly honors full lyrics vs external fallback without duplicating line 0)
+  const curLine: LyricLine | null = useMemo(() => {
+    if (hasFullLyrics) {
+      if (activeIdx >= 0 && activeIdx < primaryLines.length) {
+        const line = primaryLines[activeIdx];
+        return line.text.trim() ? line : null;
+      }
+      // activeIdx < 0 means intro / before first lyric (including negative offset) -> never duplicate line 0!
+      return null;
+    }
+    return fallbackBundle.now?.now?.text?.trim() ? fallbackBundle.now.now : null;
+  }, [hasFullLyrics, activeIdx, primaryLines, fallbackBundle.now]);
+
+  const prevLine: LyricLine | null = useMemo(() => {
+    if (hasFullLyrics) {
+      return activeIdx > 0 ? findPrevNonEmptyLine(primaryLines, activeIdx) : null;
+    }
+    const prevList = fallbackBundle.now?.prev ?? [];
+    for (let i = prevList.length - 1; i >= 0; i--) {
+      if (prevList[i]?.text?.trim()) return prevList[i];
+    }
+    return null;
+  }, [hasFullLyrics, activeIdx, primaryLines, fallbackBundle.now]);
+
+  const [nextLine1, nextLine2] = useMemo<[LyricLine | null, LyricLine | null]>(() => {
+    if (hasFullLyrics) {
+      return findNextNonEmptyLines(primaryLines, activeIdx);
+    }
+    const nextList = (fallbackBundle.now?.next ?? []).filter((l) => l?.text?.trim());
+    return [nextList[0] ?? null, nextList[1] ?? null];
+  }, [hasFullLyrics, activeIdx, primaryLines, fallbackBundle.now]);
+
+  // Never leak stale fallbackTrans/fallbackRoma when full primaryLines exist
+  const alignedTrans = useMemo(() => {
+    if (hasFullLyrics) {
+      if (activeIdx < 0 || !curLine) return null;
+      return findAlignedAux(transTrack, primaryLines, activeIdx);
+    }
+    return fallbackBundle.trans?.text?.trim() ? fallbackBundle.trans : null;
+  }, [hasFullLyrics, activeIdx, curLine, transTrack, primaryLines, fallbackBundle.trans]);
+
+  const alignedRoma = useMemo(() => {
+    if (hasFullLyrics) {
+      if (activeIdx < 0 || !curLine) return null;
+      return findAlignedAux(romaTrack, primaryLines, activeIdx);
+    }
+    return fallbackBundle.roma?.text?.trim() ? fallbackBundle.roma : null;
+  }, [hasFullLyrics, activeIdx, curLine, romaTrack, primaryLines, fallbackBundle.roma]);
+
+  const karaokeUnits = useMemo(() => buildKaraokeUnits(curLine), [curLine]);
+  activeUnitsRef.current = karaokeUnits;
+
+  const curLineRef = useRef(curLine);
+  curLineRef.current = curLine;
+  const nextLine1Ref = useRef(nextLine1);
+  nextLine1Ref.current = nextLine1;
 
   // Bass-reactive aura ref (zero React re-renders)
   const bassAuraRef = useRef<HTMLDivElement | null>(null);
@@ -211,22 +514,74 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
   const cameraRafRef = useRef<number>(0);
   const prevLineKeyRef = useRef<string>("");
 
-  // Gesture state refs (pinch-to-zoom, double-tap, offset swipe)
+  // Main stage element ref (for non-passive touchmove / gesturestart listeners)
+  const stageMainRef = useRef<HTMLElement | null>(null);
+  const fontScaleRef = useRef(fontScale);
+  fontScaleRef.current = fontScale;
+
+  // Gesture state refs
   const badgeTimerRef = useRef<number | null>(null);
   const glyphTimerRef = useRef<number | null>(null);
   const singleTapTimerRef = useRef<number | null>(null);
   const lastTapMsRef = useRef<number>(0);
-  const pinchRef = useRef<{ active: boolean; initialDist: number; baseScale: number }>({
+  const pinchRef = useRef<{
+    active: boolean;
+    initialDist: number;
+    baseScale: number;
+    latestScale: number;
+    suppressClickUntil: number;
+  }>({
     active: false,
     initialDist: 0,
     baseScale: 1,
+    latestScale: 1,
+    suppressClickUntil: 0,
   });
   const offsetSwipeRef = useRef<{
     pointerId: number | null;
     startX: number;
     baseOffset: number;
     lastStepped: number;
-  }>({ pointerId: null, startX: 0, baseOffset: 0, lastStepped: 0 });
+    dragged: boolean;
+    startedOnCenter: boolean;
+  }>({
+    pointerId: null,
+    startX: 0,
+    baseOffset: 0,
+    lastStepped: 0,
+    dragged: false,
+    startedOnCenter: false,
+  });
+
+  // Android Back / Edge-Back closes teleprompter gracefully without leaving PWA
+  const closedByPopRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    let pushed = false;
+    try {
+      window.history.pushState({ cantoTeleprompter: true }, "");
+      pushed = true;
+    } catch {
+      // ignore restricted history API
+    }
+    const handlePop = () => {
+      closedByPopRef.current = true;
+      onCloseRef.current();
+    };
+    window.addEventListener("popstate", handlePop);
+    return () => {
+      window.removeEventListener("popstate", handlePop);
+      if (pushed && !closedByPopRef.current && window.history.state?.cantoTeleprompter) {
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
 
   const flashBadge = useCallback((label: string) => {
     setGestureBadge(label);
@@ -255,207 +610,252 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
     };
   }, []);
 
+  /**
+   * Direct DOM frame painter (progress hairline, elapsed MM:SS, word-by-word karaoke sweep)
+   * plus rare state transitions ONLY when activeIdx or countdownDots changes!
+   */
+  const paintFrameAt = useCallback((pos: number) => {
+    clockPosRef.current = pos;
+
+    // 1. GPU-only progress hairline (`scaleX`)
+    const dur = durationRef.current;
+    if (progressBarRef.current) {
+      const ratio = dur > 0 ? clamp(pos / dur, 0, 1) : 0;
+      progressBarRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+
+    // 2. Elapsed MM:SS text (only touch DOM once per integer second)
+    const secInt = Math.max(0, Math.floor(pos));
+    if (elapsedTimeRef.current && secInt !== lastElapsedSecRef.current) {
+      lastElapsedSecRef.current = secInt;
+      elapsedTimeRef.current.textContent = formatTime(pos);
+    }
+
+    const lyricT = pos + totalOffsetRef.current;
+
+    // 3. Re-compute active lyric line index (React updates ONLY on line transition)
+    const lines = primaryLinesRef.current;
+    let nextActiveIdx = activeIdxRef.current;
+    if (lines.length > 0) {
+      const idx = findActiveIndex(lines, lyricT);
+      if (idx !== activeIdxRef.current) {
+        activeIdxRef.current = idx;
+        nextActiveIdx = idx;
+        setActiveIdx(idx);
+      }
+    } else if (activeIdxRef.current !== -1) {
+      activeIdxRef.current = -1;
+      nextActiveIdx = -1;
+      setActiveIdx(-1);
+    }
+
+    // 4. Interlude 3-2-1 countdown dots (React updates ONLY when dot count changes)
+    let evalCur = curLineRef.current;
+    let evalNext1 = nextLine1Ref.current;
+    if (lines.length > 0) {
+      evalCur =
+        nextActiveIdx >= 0 && nextActiveIdx < lines.length && lines[nextActiveIdx].text.trim()
+          ? lines[nextActiveIdx]
+          : null;
+      evalNext1 = findNextNonEmptyLines(lines, nextActiveIdx)[0];
+    }
+    const nextDots = computeCountdownDots(evalCur, evalNext1, lyricT);
+    if (nextDots !== countdownDotsRef.current) {
+      countdownDotsRef.current = nextDots;
+      setCountdownDots(nextDots);
+    }
+
+    // 5. Word-by-word karaoke sweep directly on DOM spans (zero React re-renders, no Safari filter+clip glitch)
+    const units = activeUnitsRef.current;
+    if (units && units.length > 0) {
+      const eco = ecoModeRef.current;
+      for (let i = 0; i < units.length; i++) {
+        const el = wordSpanMapRef.current.get(i);
+        if (!el) continue;
+        const u = units[i];
+        const prog = clamp((lyricT - u.start) / u.duration, 0, 1);
+        const pct = Math.round(prog * 100);
+        const active = prog > 0 && prog < 1;
+        el.style.backgroundImage = `linear-gradient(90deg, #f5b95f 0%, #fff3c4 ${pct}%, rgba(244,241,234,0.36) ${pct}%, rgba(244,241,234,0.36) 100%)`;
+        el.style.transform = active && !eco ? "translate3d(0, -2px, 0) scale(1.03)" : "";
+      }
+    }
+  }, []);
+
+  // Re-anchor clock when structural snapshot track/status changes — ALWAYS prefer fresher clockFeed
+  // for the active track so periodic NTP offset jitter or offset nudges NEVER rewind to snapshot 0:00!
   useEffect(() => {
+    const latest = clockFeed.getLatest();
+    const useFeed = Boolean(latest && latest.trackKey === trackKey);
     const anchored = ingestClockTick(
       clockRef.current,
       {
         trackKey,
-        positionSecs,
-        positionAtMs,
-        durationSecs,
-        playing: isPlaying,
-        rate: playbackRate,
+        positionSecs: useFeed ? latest!.positionSecs : positionSecs,
+        positionAtMs: useFeed ? latest!.positionAtMs : positionAtMs,
+        durationSecs: useFeed && latest!.durationSecs > 0 ? latest!.durationSecs : durationSecs,
+        playing: useFeed ? latest!.status === "playing" : isPlaying,
+        rate: useFeed ? latest!.playbackRate : playbackRate,
       },
       performance.now(),
-      Date.now() + serverClockOffsetMs,
+      Date.now() + clockOffsetRef.current,
     );
-    setClockPos(anchored);
+    lastElapsedSecRef.current = -1;
+    paintFrameAt(anchored);
   }, [
+    clockFeed,
     trackKey,
     positionSecs,
     positionAtMs,
     durationSecs,
     isPlaying,
     playbackRate,
-    serverClockOffsetMs,
+    paintFrameAt,
   ]);
 
+  // Immediately repaint lyric highlighting when user tweaks local/global lyric offset (without resetting clock!)
+  useEffect(() => {
+    paintFrameAt(advanceClockFrame(clockRef.current, performance.now()));
+  }, [totalOffsetSecs, serverClockOffsetMs, paintFrameAt]);
+
+  // Repaint word spans immediately after active line DOM mounts/changes
+  useLayoutEffect(() => {
+    paintFrameAt(clockPosRef.current);
+  }, [karaokeUnits, ecoMode, paintFrameAt]);
+
+  // Subscribe to 4Hz clockFeed (zero root re-render)
+  useEffect(() => {
+    const applyTick = (tick: NonNullable<ReturnType<RemoteClockFeed["getLatest"]>>) => {
+      const anchored = ingestClockTick(
+        clockRef.current,
+        {
+          trackKey: tick.trackKey,
+          positionSecs: tick.positionSecs,
+          positionAtMs: tick.positionAtMs,
+          durationSecs: tick.durationSecs,
+          playing: tick.status === "playing",
+          rate: tick.playbackRate,
+        },
+        performance.now(),
+        Date.now() + clockOffsetRef.current,
+      );
+      paintFrameAt(anchored);
+
+      if (primaryLinesRef.current.length === 0) {
+        setFallbackBundle((prev) => {
+          if (
+            prev.now?.now?.text === tick.lyricNow?.now?.text &&
+            prev.now?.next?.[0]?.text === tick.lyricNow?.next?.[0]?.text &&
+            prev.trans?.text === tick.lyricTrans?.text &&
+            prev.roma?.text === tick.lyricRoma?.text
+          ) {
+            return prev;
+          }
+          return {
+            now: tick.lyricNow,
+            trans: tick.lyricTrans,
+            roma: tick.lyricRoma,
+          };
+        });
+      }
+    };
+    const latest = clockFeed.getLatest();
+    if (latest) {
+      applyTick(latest);
+    }
+    return clockFeed.subscribe(applyTick);
+  }, [clockFeed, paintFrameAt]);
+
+  // 60-120fps direct-DOM karaoke & clock advancement loop (ZERO React renders per frame!)
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
     const step = (now: number) => {
-      setClockPos(advanceClockFrame(clockRef.current, now));
+      paintFrameAt(advanceClockFrame(clockRef.current, now));
       rafId = window.requestAnimationFrame(step);
     };
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying]);
+  }, [isPlaying, paintFrameAt]);
 
-  // Bass-reactive ambient breathing behind lyrics
+  // Bass-reactive ambient breathing behind lyrics (smoothly decays back to 1 on silence)
   useEffect(() => {
-    if (ecoMode || oledMode) {
+    const resetAura = () => {
       if (bassAuraRef.current) {
         bassAuraRef.current.style.transform = "translate3d(0,0,0) scale3d(1,1,1)";
       }
+    };
+    if (ecoMode || oledMode) {
+      resetAura();
       return;
     }
     let smoothBass = 0;
-    return spectrumFeed.subscribe((t) => {
-      const target = t.active ? t.bass : 0;
-      smoothBass += (target - smoothBass) * (target > smoothBass ? 0.32 : 0.12);
+    let decayRaf = 0;
+    const renderAura = () => {
       if (bassAuraRef.current) {
         const s = 1 + smoothBass * 0.16;
         bassAuraRef.current.style.transform = `translate3d(0,0,0) scale3d(${s.toFixed(3)}, ${s.toFixed(3)}, 1)`;
       }
+    };
+    const startDecay = () => {
+      if (decayRaf) return;
+      const tick = () => {
+        smoothBass *= 0.86;
+        if (smoothBass < 0.004) {
+          smoothBass = 0;
+          resetAura();
+          decayRaf = 0;
+          return;
+        }
+        renderAura();
+        decayRaf = window.requestAnimationFrame(tick);
+      };
+      decayRaf = window.requestAnimationFrame(tick);
+    };
+
+    const unsub = spectrumFeed.subscribe((t) => {
+      if (decayRaf) {
+        window.cancelAnimationFrame(decayRaf);
+        decayRaf = 0;
+      }
+      const target = t.active ? t.bass : 0;
+      smoothBass += (target - smoothBass) * (target > smoothBass ? 0.32 : 0.14);
+      renderAura();
+      if (!t.active && smoothBass > 0.004) {
+        startDecay();
+      }
     });
+    return () => {
+      unsub();
+      if (decayRaf) window.cancelAnimationFrame(decayRaf);
+      resetAura();
+    };
   }, [ecoMode, oledMode, spectrumFeed]);
 
-  const setOffsetPersisted = useCallback((nextVal: number) => {
-    const clamped = clamp(Math.round(nextVal), -2000, 2000);
-    setLocalOffsetMs(clamped);
-    try {
-      window.localStorage.setItem(LOCAL_OFFSET_KEY, String(clamped));
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const adjustLocalOffset = useCallback(
-    (delta: number) => {
-      hapticTick();
-      setLocalOffsetMs((prev) => {
-        const next = delta === 0 ? 0 : clamp(prev + delta, -2000, 2000);
-        try {
-          window.localStorage.setItem(LOCAL_OFFSET_KEY, String(next));
-        } catch {
-          // ignore
-        }
-        flashBadge(next === 0 ? "本机偏移归零" : `偏移 ${next > 0 ? "+" : ""}${next}ms`);
-        return next;
-      });
-    },
-    [flashBadge],
-  );
-
-  const setScalePersisted = useCallback((raw: number) => {
-    const next = Math.round(clamp(raw, 0.75, 1.75) * 20) / 20;
-    setFontScale(next);
-    try {
-      window.localStorage.setItem(FONT_SCALE_KEY, String(next));
-    } catch {
-      // ignore
-    }
-    return next;
-  }, []);
-
-  const adjustFontScale = useCallback(
-    (delta: number) => {
-      hapticTick();
-      setFontScale((prev) => {
-        const next = Math.round(clamp(prev + delta, 0.75, 1.75) * 20) / 20;
-        try {
-          window.localStorage.setItem(FONT_SCALE_KEY, String(next));
-        } catch {
-          // ignore
-        }
-        flashBadge(`字号 ${Math.round(next * 100)}%`);
-        return next;
-      });
-    },
-    [flashBadge],
-  );
-
-  const toggleOledMode = () => {
-    hapticTick();
-    setOledMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(OLED_MODE_KEY, next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      flashBadge(next ? "OLED 纯黑高对比舞台" : "流光氛围舞台");
-      return next;
-    });
-  };
-
-  const toggleMirrorMode = () => {
-    hapticTick();
-    setMirrorMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(MIRROR_MODE_KEY, next ? "1" : "0");
-      } catch {
-        // ignore
-      }
-      flashBadge(next ? "水平镜像已开启（分光镜）" : "已恢复正常视角");
-      return next;
-    });
-  };
-
-  const lyricTime =
-    clockPos + ((snapshot.config.lyric_offset_ms ?? 0) + localOffsetMs) / 1000;
-
-  const { primaryTrack, transTrack, romaTrack } = useMemo(() => {
-    const primary = lyricsList.find(
-      (t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0,
-    );
-    const trans = lyricsList.find((t) => t.lang === "trans" && t.lines.length > 0);
-    const roma = lyricsList.find((t) => t.lang === "roma" && t.lines.length > 0);
-    return { primaryTrack: primary, transTrack: trans, romaTrack: roma };
-  }, [lyricsList]);
-
-  const primaryLines = primaryTrack?.lines ?? [];
-  const activeIdx = primaryLines.length > 0 ? findActiveIndex(primaryLines, lyricTime) : -1;
-
-  const curLine: LyricLine | null =
-    activeIdx >= 0 && activeIdx < primaryLines.length
-      ? primaryLines[activeIdx]
-      : fallbackNow?.now?.text
-        ? fallbackNow.now
-        : null;
-
-  const prevLine: LyricLine | null =
-    activeIdx > 0
-      ? primaryLines[activeIdx - 1]
-      : activeIdx < 0 && (fallbackNow?.prev?.length ?? 0) > 0
-        ? fallbackNow!.prev[fallbackNow!.prev.length - 1] ?? null
-        : null;
-
-  const nextLine1: LyricLine | null =
-    activeIdx >= 0 && activeIdx + 1 < primaryLines.length
-      ? primaryLines[activeIdx + 1]
-      : activeIdx < 0 && primaryLines.length > 0
-        ? primaryLines[0]
-        : fallbackNow?.next?.[0] ?? null;
-
-  const nextLine2: LyricLine | null =
-    activeIdx >= 0 && activeIdx + 2 < primaryLines.length
-      ? primaryLines[activeIdx + 2]
-      : activeIdx < 0 && primaryLines.length > 1
-        ? primaryLines[1]
-        : fallbackNow?.next?.[1] ?? null;
-
-  const alignedTrans =
-    activeIdx >= 0
-      ? findAlignedAux(transTrack, primaryLines, activeIdx) ?? fallbackTrans
-      : fallbackTrans;
-  const alignedRoma =
-    activeIdx >= 0
-      ? findAlignedAux(romaTrack, primaryLines, activeIdx) ?? fallbackRoma
-      : fallbackRoma;
-
-  // Trigger damped spring camera glide whenever the active lyric line advances
+  // Trigger damped spring camera glide BEFORE paint (`useLayoutEffect`) whenever active line changes
   const activeLineIdentity = `${trackKey ?? "idle"}:${activeIdx}:${curLine?.text ?? ""}`;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (ecoMode) {
+      if (cameraRafRef.current) {
+        window.cancelAnimationFrame(cameraRafRef.current);
+        cameraRafRef.current = 0;
+      }
+      if (cameraRef.current) {
+        cameraRef.current.style.transform = "translate3d(0, 0, 0)";
+      }
+      prevLineKeyRef.current = activeLineIdentity;
+      return;
+    }
     if (prevLineKeyRef.current === activeLineIdentity) return;
     const wasEmpty = !prevLineKeyRef.current;
     prevLineKeyRef.current = activeLineIdentity;
 
-    if (wasEmpty || ecoMode || !cameraRef.current) return;
+    if (wasEmpty || !cameraRef.current) return;
     if (cameraRafRef.current) window.cancelAnimationFrame(cameraRafRef.current);
 
     cameraSpringRef.current = { value: 26, velocity: -40 };
+    cameraRef.current.style.transform = "translate3d(0, 26.0px, 0)";
+
     let lastT = performance.now();
     const tick = (now: number) => {
       const dt = (now - lastT) / 1000;
@@ -473,25 +873,95 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
     cameraRafRef.current = window.requestAnimationFrame(tick);
   }, [activeLineIdentity, ecoMode]);
 
-  // Interlude / vocal-entry 3-2-1 countdown dots (only when gap > 4.0s and within 3.3s before entry)
-  const upcomingEntryDelta = useMemo(() => {
-    if (!nextLine1) return null;
-    const nextStart = lineStart(nextLine1);
-    if (!curLine) {
-      return nextStart >= 4.0 ? nextStart - lyricTime : null;
-    }
-    const curEnd = lineEndEstimate(curLine);
-    const interludeGap = nextStart - curEnd;
-    if (interludeGap >= 4.0 && lyricTime > curEnd + 0.5) {
-      return nextStart - lyricTime;
-    }
-    return null;
-  }, [curLine, nextLine1, lyricTime]);
+  // Non-passive touchmove & Safari gesturestart suppression for clean pinch-to-zoom
+  useEffect(() => {
+    const el = stageMainRef.current;
+    if (!el) return;
+    const onNativeTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2 || pinchRef.current.active) {
+        e.preventDefault();
+      }
+    };
+    const onSafariGesture = (e: Event) => {
+      e.preventDefault();
+    };
+    el.addEventListener("touchmove", onNativeTouchMove, { passive: false });
+    el.addEventListener("gesturestart", onSafariGesture, { passive: false } as AddEventListenerOptions);
+    el.addEventListener("gesturechange", onSafariGesture, { passive: false } as AddEventListenerOptions);
+    return () => {
+      el.removeEventListener("touchmove", onNativeTouchMove);
+      el.removeEventListener("gesturestart", onSafariGesture);
+      el.removeEventListener("gesturechange", onSafariGesture);
+    };
+  }, []);
 
-  const countdownDots =
-    upcomingEntryDelta !== null && upcomingEntryDelta > 0.1 && upcomingEntryDelta <= 3.3
-      ? Math.min(3, Math.max(1, Math.ceil(upcomingEntryDelta / 1.05)))
-      : 0;
+  const setOffsetPersisted = useCallback((nextVal: number) => {
+    const clamped = clamp(Math.round(nextVal), -2000, 2000);
+    setLocalOffsetMs(clamped);
+    writeStored(LOCAL_OFFSET_KEY, String(clamped));
+  }, []);
+
+  const adjustLocalOffset = useCallback(
+    (delta: number) => {
+      hapticTick();
+      setLocalOffsetMs((prev) => {
+        const next = delta === 0 ? 0 : clamp(prev + delta, -2000, 2000);
+        writeStored(LOCAL_OFFSET_KEY, String(next));
+        flashBadge(next === 0 ? "本机偏移归零" : `偏移 ${next > 0 ? "+" : ""}${next}ms`);
+        return next;
+      });
+    },
+    [flashBadge],
+  );
+
+  const adjustFontScale = useCallback(
+    (delta: number) => {
+      hapticTick();
+      setFontScale((prev) => {
+        const next = Math.round(clamp(prev + delta, 0.75, 1.75) * 20) / 20;
+        writeStored(FONT_SCALE_KEY, String(next));
+        flashBadge(`字号 ${Math.round(next * 100)}%`);
+        return next;
+      });
+    },
+    [flashBadge],
+  );
+
+  const toggleOledMode = () => {
+    hapticTick();
+    setOledMode((prev) => {
+      const next = !prev;
+      writeStored(OLED_MODE_KEY, next ? "1" : "0");
+      flashBadge(next ? "OLED 纯黑高对比舞台" : "流光氛围舞台");
+      return next;
+    });
+  };
+
+  const toggleMirrorMode = () => {
+    hapticTick();
+    setMirrorMode((prev) => {
+      const next = !prev;
+      writeStored(MIRROR_MODE_KEY, next ? "1" : "0");
+      flashBadge(next ? "水平镜像已开启（分光镜）" : "已恢复正常视角");
+      return next;
+    });
+  };
+
+  const handleTogglePlayPause = useCallback(() => {
+    hapticCommit();
+    if (isExternal) {
+      flashBadge("外源播放中 · 请在原播放器控制");
+      onToast?.("info", "当前由外部播放器接管", "请在原播放器中暂停或恢复播放");
+      return;
+    }
+    const ok = sendCmd({ cmd: "toggle_pause" });
+    if (!ok) {
+      flashBadge("控制通道重连中");
+      onToast?.("warning", "控制通道正在重连，请稍后再试");
+      return;
+    }
+    flashGlyph(isPlaying ? "pause" : "play");
+  }, [isExternal, isPlaying, sendCmd, flashBadge, flashGlyph, onToast]);
 
   // Stage Touch Gestures: Pinch-to-Zoom + Double-Tap Play/Pause + Single-Tap HUD Toggle
   const handleStageTouchStart = (e: React.TouchEvent<HTMLElement>) => {
@@ -501,12 +971,15 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
       pinchRef.current = {
         active: true,
         initialDist: Math.max(20, Math.hypot(dx, dy)),
-        baseScale: fontScale,
+        baseScale: fontScaleRef.current,
+        latestScale: fontScaleRef.current,
+        suppressClickUntil: performance.now() + 450,
       };
       if (singleTapTimerRef.current !== null) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
+      lastTapMsRef.current = 0;
     }
   };
 
@@ -516,47 +989,68 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.hypot(dx, dy);
       const ratio = dist / pinchRef.current.initialDist;
-      const next = setScalePersisted(pinchRef.current.baseScale * ratio);
-      flashBadge(`字号 ${Math.round(next * 100)}%`);
+      const next = Math.round(clamp(pinchRef.current.baseScale * ratio, 0.75, 1.75) * 20) / 20;
+      if (next !== pinchRef.current.latestScale) {
+        pinchRef.current.latestScale = next;
+        setFontScale(next);
+        flashBadge(`字号 ${Math.round(next * 100)}%`);
+      }
+      pinchRef.current.suppressClickUntil = performance.now() + 450;
+    }
+  };
+
+  const finishPinch = (remainingTouches: number) => {
+    if (!pinchRef.current.active) return;
+    if (remainingTouches === 0) {
+      pinchRef.current.active = false;
+      pinchRef.current.suppressClickUntil = performance.now() + 360;
+      writeStored(FONT_SCALE_KEY, String(pinchRef.current.latestScale));
     }
   };
 
   const handleStageTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
-    if (e.touches.length < 2 && pinchRef.current.active) {
-      pinchRef.current.active = false;
-    }
+    finishPinch(e.touches.length);
+  };
+
+  const handleStageTouchCancel = () => {
+    finishPinch(0);
   };
 
   const handleStageClick = () => {
-    if (pinchRef.current.active) return;
     const now = performance.now();
-    if (now - lastTapMsRef.current < 270) {
+    if (pinchRef.current.active || now < pinchRef.current.suppressClickUntil) return;
+    if (now - lastTapMsRef.current < DOUBLE_TAP_WINDOW_MS) {
       lastTapMsRef.current = 0;
       if (singleTapTimerRef.current !== null) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
-      hapticCommit();
-      flashGlyph(snapshot.status === "playing" ? "pause" : "play");
-      sendCmd({ cmd: "toggle_pause" });
+      handleTogglePlayPause();
       return;
     }
     lastTapMsRef.current = now;
     singleTapTimerRef.current = window.setTimeout(() => {
       setHudVisible((v) => !v);
       singleTapTimerRef.current = null;
-    }, 260);
+    }, DOUBLE_TAP_WINDOW_MS);
   };
 
-  // Horizontal swipe on bottom offset capsule (+/-25ms steps + magnetic 0ms snap)
+  // Horizontal swipe on bottom offset capsule (+/-25ms steps + center tap reset)
   const handleOffsetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement)?.closest("button")) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-offset-btn="step"]')) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore synthetic pointer without active touch
+    }
     offsetSwipeRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       baseOffset: localOffsetMs,
       lastStepped: localOffsetMs,
+      dragged: false,
+      startedOnCenter: Boolean(target?.closest('[data-offset-center="true"]')),
     };
   };
 
@@ -564,8 +1058,17 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
     const s = offsetSwipeRef.current;
     if (s.pointerId !== e.pointerId) return;
     const dx = e.clientX - s.startX;
+    if (!s.dragged) {
+      if (Math.abs(dx) < 8) return;
+      s.dragged = true;
+    }
     let stepped = Math.round((s.baseOffset + (dx / 12) * 25) / 25) * 25;
-    if (Math.abs(stepped) <= 25 && Math.abs(s.baseOffset) > 0 && Math.abs(dx) > 10) {
+    // Soft zero crossing detent only when crossing from non-zero side into 0
+    if (
+      s.baseOffset !== 0 &&
+      Math.sign(stepped) !== Math.sign(s.baseOffset) &&
+      Math.abs(stepped) <= 25
+    ) {
       stepped = 0;
     }
     stepped = clamp(stepped, -2000, 2000);
@@ -578,10 +1081,29 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
   };
 
   const handleOffsetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = offsetSwipeRef.current;
+    if (s.pointerId !== e.pointerId) return;
+    const shouldReset = !s.dragged && s.startedOnCenter;
+    s.pointerId = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    if (shouldReset) {
+      adjustLocalOffset(0);
+    }
+  };
+
+  const handleOffsetPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     if (offsetSwipeRef.current.pointerId === e.pointerId) {
       offsetSwipeRef.current.pointerId = null;
       try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
       } catch {
         // ignore
       }
@@ -589,35 +1111,38 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
   };
 
   const renderActiveLine = (line: LyricLine) => {
-    const words = line.words ?? [];
-    if (words.length > 0) {
+    if (karaokeUnits && karaokeUnits.length > 0) {
       return (
-        <span className="inline-flex flex-wrap items-baseline justify-center">
-          {words.map((w, idx) => {
-            const dur = Math.max(0.04, w.duration);
-            const prog = clamp((lyricTime - w.start) / dur, 0, 1);
-            const pct = Math.round(prog * 100);
-            const active = prog > 0 && prog < 1;
-            return (
-              <span
-                key={`${w.start}-${idx}`}
-                className="inline-block whitespace-pre-wrap transition-transform duration-100"
-                style={{
-                  transform: active && !ecoMode ? "translateY(-2px) scale(1.03)" : undefined,
-                  backgroundImage: `linear-gradient(90deg, #f5b95f 0%, #fff0c2 ${pct}%, rgba(244,241,234,0.36) ${pct}%, rgba(244,241,234,0.36) 100%)`,
-                  WebkitBackgroundClip: "text",
-                  backgroundClip: "text",
-                  color: "transparent",
-                  filter:
-                    active && !ecoMode
-                      ? "drop-shadow(0 0 10px rgba(245,185,95,0.45))"
-                      : undefined,
-                }}
-              >
-                {w.text}
-              </span>
-            );
-          })}
+        <span className="inline-flex flex-wrap items-end justify-center">
+          {karaokeUnits.map((u, idx) => (
+            <span
+              key={`${u.start}-${idx}`}
+              ref={(node) => {
+                if (node) {
+                  wordSpanMapRef.current.set(idx, node);
+                } else {
+                  wordSpanMapRef.current.delete(idx);
+                }
+              }}
+              className="inline-block whitespace-pre-wrap transition-transform duration-100"
+              style={{
+                backgroundImage:
+                  "linear-gradient(90deg, #f5b95f 0%, #fff3c4 0%, rgba(244,241,234,0.36) 0%, rgba(244,241,234,0.36) 100%)",
+                WebkitBackgroundClip: "text",
+                backgroundClip: "text",
+                color: "transparent",
+              }}
+            >
+              {u.ruby ? (
+                <ruby className="leading-snug">
+                  {u.text}
+                  <rt className="text-[0.42em] font-normal text-[#f5b95f]/90">{u.ruby}</rt>
+                </ruby>
+              ) : (
+                u.text
+              )}
+            </span>
+          ))}
         </span>
       );
     }
@@ -642,14 +1167,12 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
     return <span className="text-[#ffe6a8]">{line.text}</span>;
   };
 
-  const progressPct =
-    durationSecs > 0 ? clamp((clockPos / durationSecs) * 100, 0, 100) : 0;
   const wakeActive = wakeLockMode === "native" || wakeLockMode === "canvas_stream";
 
   return (
     <div
       data-canto-keep-dark="true"
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#f4f1ea] select-none ${
+      className={`fixed inset-0 z-50 flex flex-col overflow-hidden text-[#f4f1ea] select-none ${
         oledMode ? "bg-[#000000]" : "bg-[#06080b]"
       }`}
       style={{
@@ -663,30 +1186,34 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
       {!oledMode && !ecoMode && (
         <>
           {coverUrl && (
-            <div
-              className="pointer-events-none absolute inset-0 scale-115 opacity-20 blur-3xl transition-opacity duration-700"
-              style={{
-                backgroundImage: `url("${coverUrl}")`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-              }}
+            <img
+              src={coverUrl}
+              alt=""
+              aria-hidden="true"
+              crossOrigin="anonymous"
+              referrerPolicy="no-referrer"
+              decoding="async"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-115 object-cover opacity-20 blur-3xl transition-opacity duration-700"
             />
           )}
           <div
             ref={bassAuraRef}
-            className="pointer-events-none absolute left-1/2 top-1/2 -ml-[42vw] -mt-[38vh] h-[76vh] w-[84vw] rounded-full blur-[86px] will-change-transform"
+            className="pointer-events-none absolute left-1/2 top-1/2 -ml-[42vw] -mt-[38vh] h-[76vh] w-[84vw] rounded-full will-change-transform"
             style={{
               background:
-                "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.30) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.14) 50%, transparent 76%)",
+                "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.30) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.14) 50%, transparent 74%)",
             }}
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/70 via-black/38 to-black/80" />
         </>
       )}
 
-      {/* Floating Gesture Readout Pill */}
+      {/* Floating Gesture Readout Pill (Dynamic Island / Notch safe) */}
       {gestureBadge && (
-        <div className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-full border border-white/20 bg-black/80 px-3.5 py-1.5 text-[12px] font-semibold text-amber-200 shadow-2xl backdrop-blur-xl">
+        <div
+          className="pointer-events-none fixed left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/20 bg-black/80 px-3.5 py-1.5 text-[12px] font-semibold text-amber-200 shadow-2xl backdrop-blur-xl"
+          style={{ top: "calc(3.25rem + env(safe-area-inset-top))" }}
+        >
           {gestureBadge}
         </div>
       )}
@@ -702,114 +1229,36 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
         </div>
       )}
 
-      {/* Ultra-thin Top Progress Hairline */}
-      <div className="relative z-20 h-[2px] w-full bg-white/10">
+      {/* Ultra-thin Top Progress Hairline (GPU transform scaleX) */}
+      <div className="relative z-30 h-[2px] w-full shrink-0 bg-white/10">
         <div
-          className="h-full bg-[#f5b95f] transition-[width] duration-100"
-          style={{ width: `${progressPct}%` }}
+          ref={progressBarRef}
+          className="h-full w-full origin-left bg-[#f5b95f] will-change-transform"
+          style={{ transform: "scaleX(0)" }}
         />
       </div>
 
-      {/* Top Translucent HUD */}
-      <header
-        className={`relative z-20 flex items-center justify-between gap-2 px-4 py-2.5 transition-opacity duration-200 ${
-          hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-[14px] font-semibold text-white">{title}</span>
-            <span className="canto-mono shrink-0 text-[11px] text-white/55">
-              {formatTime(clockPos)} / {formatTime(durationSecs)}
-            </span>
-          </div>
-          {artist && <p className="truncate text-[11px] text-white/55">{artist}</p>}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              hapticTick();
-              onTriggerSync();
-              flashBadge("已重校 NTP 时钟");
-            }}
-            className="canto-mono inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] text-emerald-300 backdrop-blur active:scale-95"
-            title="重新校准时钟"
-          >
-            <RefreshCw className="h-3 w-3" />
-            <span>{rttMs !== null ? `${rttMs}ms` : "校准"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleOledMode();
-            }}
-            aria-label="切换 OLED 纯黑舞台"
-            title="OLED 纯黑舞台"
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium backdrop-blur active:scale-95 ${
-              oledMode
-                ? "border-white/50 bg-white text-[#06080b]"
-                : "border-white/15 bg-white/8 text-white/75"
-            }`}
-          >
-            <Contrast className="h-3.5 w-3.5" />
-            <span>OLED</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleWakeLock();
-            }}
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium backdrop-blur active:scale-95 ${
-              wakeActive
-                ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
-                : "border-white/15 bg-white/8 text-white/70"
-            }`}
-          >
-            {wakeActive ? <Lightbulb className="h-3.5 w-3.5" /> : <LightbulbOff className="h-3.5 w-3.5" />}
-            <span>常亮</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              hapticTick();
-              onClose();
-            }}
-            aria-label="退出无线提词台"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white active:scale-90"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Main Kinetic Lyric Stage (tap HUD / double-tap play-pause / pinch font scale / mirror flip) */}
+      {/* Main Kinetic Lyric Stage (full height; tap anywhere to toggle HUD / double-tap play-pause / pinch font scale) */}
       <main
+        ref={stageMainRef}
         onClick={handleStageClick}
         onTouchStart={handleStageTouchStart}
         onTouchMove={handleStageTouchMove}
         onTouchEnd={handleStageTouchEnd}
+        onTouchCancel={handleStageTouchCancel}
         style={{
           touchAction: "none",
           transform: mirrorMode ? "scaleX(-1)" : undefined,
         }}
-        className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center"
+        className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-6 py-16 text-center"
       >
         <div
           ref={cameraRef}
-          className="flex w-full flex-col items-center justify-center gap-3 will-change-transform"
+          className="flex w-full max-w-full flex-col items-center justify-center gap-3 will-change-transform"
         >
           {/* Previous Line */}
           <p
-            className="max-w-4xl truncate font-medium text-white/30 transition-all duration-300"
+            className="w-full max-w-4xl truncate font-medium text-white/30 transition-all duration-300"
             style={{ fontSize: `calc(clamp(14px, 2.5vw, 22px) * ${fontScale})` }}
           >
             {prevLine?.text || "\u00A0"}
@@ -835,7 +1284,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
 
           {/* Active Karaoke Focus Line */}
           <div
-            className="max-w-5xl font-bold leading-[1.28] tracking-tight drop-shadow-[0_3px_14px_rgba(0,0,0,0.88)]"
+            className="w-full max-w-5xl font-bold leading-[1.28] tracking-tight drop-shadow-[0_3px_14px_rgba(0,0,0,0.88)]"
             style={{ fontSize: `calc(clamp(24px, 5.2vw, 48px) * ${fontScale})` }}
           >
             {curLine ? (
@@ -849,7 +1298,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
 
           {/* Translation / Romanization */}
           {showAux && (alignedTrans?.text || alignedRoma?.text) && (
-            <div className="flex max-w-4xl flex-col items-center gap-0.5">
+            <div className="flex w-full max-w-4xl flex-col items-center gap-0.5">
               {alignedRoma?.text && (
                 <p
                   className="font-normal text-sky-200/78"
@@ -870,16 +1319,16 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
           )}
 
           {/* Next 2 Upcoming Lines (always visible for singer look-ahead) */}
-          <div className="mt-2 flex max-w-4xl flex-col items-center gap-1.5">
+          <div className="mt-2 flex w-full max-w-4xl flex-col items-center gap-1.5">
             <p
-              className="font-semibold text-white/80 transition-all duration-300"
+              className="w-full font-semibold text-white/80 transition-all duration-300"
               style={{ fontSize: `calc(clamp(17px, 3.2vw, 28px) * ${fontScale})` }}
             >
               {nextLine1?.text || "\u00A0"}
             </p>
             {nextLine2?.text && (
               <p
-                className="font-medium text-white/40 transition-all duration-300"
+                className="w-full font-medium text-white/40 transition-all duration-300"
                 style={{ fontSize: `calc(clamp(13px, 2.2vw, 20px) * ${fontScale})` }}
               >
                 {nextLine2.text}
@@ -889,42 +1338,145 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
         </div>
       </main>
 
-      {/* Bottom Translucent Controls HUD */}
-      <footer
-        className={`relative z-20 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/62 px-4 py-2.5 backdrop-blur-xl transition-opacity duration-200 ${
+      {/* Top Translucent HUD (overlay so hiding frees full screen with zero dead tap zones) */}
+      <header
+        style={{
+          top: "calc(2px + env(safe-area-inset-top))",
+          paddingLeft: "max(1rem, env(safe-area-inset-left))",
+          paddingRight: "max(1rem, env(safe-area-inset-right))",
+        }}
+        className={`absolute inset-x-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/75 via-black/45 to-transparent py-2.5 transition-opacity duration-200 ${
           hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
-        {/* Swipeable Local Offset Fine-Tuning Capsule */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[14px] font-semibold text-white">{title}</span>
+            <span className="canto-mono shrink-0 text-[11px] text-white/60">
+              <span ref={elapsedTimeRef}>{formatTime(positionSecs)}</span> / {formatTime(durationSecs)}
+            </span>
+          </div>
+          {artist && <p className="truncate text-[11px] text-white/55">{artist}</p>}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              hapticTick();
+              onTriggerSync();
+              flashBadge("已重校 NTP 时钟");
+            }}
+            className="canto-mono inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2 py-1 text-[11px] text-emerald-300 backdrop-blur active:scale-95"
+            title="重新校准时钟"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>{rttMs !== null ? `${rttMs}ms` : "校准"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleOledMode();
+            }}
+            aria-label="切换 OLED 纯黑舞台"
+            title="OLED 纯黑舞台"
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium backdrop-blur active:scale-95 ${
+              oledMode
+                ? "border-white/50 bg-white text-[#06080b]"
+                : "border-white/15 bg-white/8 text-white/75"
+            }`}
+          >
+            <Contrast className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">OLED</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWakeLock();
+            }}
+            aria-label="切换屏幕常亮"
+            title="屏幕常亮"
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium backdrop-blur active:scale-95 ${
+              wakeActive
+                ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+                : "border-white/15 bg-white/8 text-white/70"
+            }`}
+          >
+            {wakeActive ? <Lightbulb className="h-3.5 w-3.5" /> : <LightbulbOff className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">常亮</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              hapticTick();
+              onClose();
+            }}
+            aria-label="退出无线提词台"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white active:scale-90"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Bottom Translucent Controls HUD */}
+      <footer
+        style={{
+          bottom: 0,
+          paddingBottom: "max(0.65rem, env(safe-area-inset-bottom))",
+          paddingLeft: "max(1rem, env(safe-area-inset-left))",
+          paddingRight: "max(1rem, env(safe-area-inset-right))",
+        }}
+        className={`absolute inset-x-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/68 pt-2.5 backdrop-blur-xl transition-opacity duration-200 ${
+          hudVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        {/* Swipeable Local Offset Fine-Tuning Capsule (center chip supports horizontal drag & tap-to-zero) */}
         <div
           onPointerDown={handleOffsetPointerDown}
           onPointerMove={handleOffsetPointerMove}
           onPointerUp={handleOffsetPointerUp}
-          onPointerCancel={handleOffsetPointerUp}
+          onPointerCancel={handleOffsetPointerCancel}
           style={{ touchAction: "none" }}
-          className="flex cursor-ew-resize items-center gap-1 rounded-full border border-white/15 bg-white/8 px-1.5 py-1"
-          title="左右滑动或点按微调本机延迟"
+          className="ml-1 flex cursor-ew-resize items-center gap-1 rounded-full border border-white/15 bg-white/8 px-1.5 py-1"
+          title="左右滑动微调本机延迟，轻点中间归零"
         >
           <button
             type="button"
+            data-offset-btn="step"
             onClick={() => adjustLocalOffset(-50)}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/80 active:bg-white/15"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 active:bg-white/15"
             aria-label="提词延迟减 50 毫秒"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => adjustLocalOffset(0)}
-            className="canto-mono min-w-[66px] px-1 text-center text-[11px] font-medium text-amber-200"
-            title="点击归零本机偏移"
+          <span
+            role="button"
+            tabIndex={0}
+            data-offset-center="true"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                adjustLocalOffset(0);
+              }
+            }}
+            className="canto-mono min-w-[68px] px-1.5 py-1 text-center text-[11px] font-medium text-amber-200 select-none"
+            title="左右拖动微调，轻点归零"
           >
             {localOffsetMs >= 0 ? `+${localOffsetMs}ms` : `${localOffsetMs}ms`}
-          </button>
+          </span>
           <button
             type="button"
+            data-offset-btn="step"
             onClick={() => adjustLocalOffset(50)}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/80 active:bg-white/15"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 active:bg-white/15"
             aria-label="提词延迟加 50 毫秒"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -982,14 +1534,11 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              hapticCommit();
-              sendCmd({ cmd: "toggle_pause" });
-            }}
-            aria-label={snapshot.status === "playing" ? "暂停" : "播放"}
+            onClick={handleTogglePlayPause}
+            aria-label={isPlaying ? "暂停" : "播放"}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f5b95f] text-[#090b0e] active:scale-90"
           >
-            {snapshot.status === "playing" ? (
+            {isPlaying ? (
               <Pause className="h-4 w-4 fill-current" />
             ) : (
               <Play className="ml-0.5 h-4 w-4 fill-current" />
@@ -999,7 +1548,10 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
             type="button"
             onClick={() => {
               hapticTick();
-              sendCmd({ cmd: "play_next" });
+              if (!sendCmd({ cmd: "play_next" })) {
+                flashBadge("控制通道重连中");
+                onToast?.("warning", "控制通道正在重连，请稍后再试");
+              }
             }}
             aria-label="切歌"
             className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white active:scale-90"
@@ -1010,4 +1562,5 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
       </footer>
     </div>
   );
-};
+});
+RemoteTeleprompterView.displayName = "RemoteTeleprompterView";

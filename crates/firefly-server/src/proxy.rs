@@ -217,13 +217,43 @@ fn shared_image_cache() -> &'static Mutex<ImageCache> {
     CACHE.get_or_init(|| Mutex::new(ImageCache::new()))
 }
 
+fn shared_in_flight_images() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Notify>>> {
+    static IN_FLIGHT: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
+    IN_FLIGHT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct InFlightImageGuard {
+    key: String,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for InFlightImageGuard {
+    fn drop(&mut self) {
+        shared_in_flight_images().lock().remove(&self.key);
+        self.notify.notify_waiters();
+    }
+}
+
+pub(crate) fn build_image_ok_response(bytes: Bytes, mime: String) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::VARY, "Origin")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CONTENT_SECURITY_POLICY, "sandbox")
+        .header(header::CACHE_CONTROL, "public, max-age=3600")
+        .body(Body::from(bytes))
+        .unwrap()
+}
+
 fn shared_image_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(15))
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(6))
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
             .build()
             .expect("build shared SSRF-safe image proxy client")
@@ -340,7 +370,8 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// SSRF-protected CORS image proxy with 10 MiB hard cap, redirect re-validation, and 32-slot FIFO cache.
+/// SSRF-protected CORS image proxy with 10 MiB hard cap, redirect re-validation,
+/// single-flight concurrent deduplication, `Vary: Origin`, and 32-slot FIFO cache.
 pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
     let initial_url = match validate_image_proxy_url(&q.url) {
         Ok(u) => u,
@@ -349,16 +380,51 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
     let cache_key = initial_url.as_str().to_string();
 
     if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key) {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, cached_mime)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-            .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-            .header(header::CACHE_CONTROL, "public, max-age=3600")
-            .body(Body::from(cached_bytes))
-            .unwrap();
+        return build_image_ok_response(cached_bytes, cached_mime);
     }
+
+    // Single-flight dedup: if another caller (e.g. backdrop + pocket case + OKLab fetch) is already
+    // downloading this exact cover URL, wait for it instead of firing duplicate upstream CDN requests!
+    let _leader_guard = {
+        let mut waited_once = false;
+        loop {
+            let waiter = {
+                let mut map = shared_in_flight_images().lock();
+                if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key)
+                {
+                    return build_image_ok_response(cached_bytes, cached_mime);
+                }
+                if let Some(n) = map.get(&cache_key) {
+                    if !waited_once {
+                        Some(Arc::clone(n))
+                    } else {
+                        // Leader failed to populate cache; become leader on retry instead of looping
+                        let notify = Arc::new(tokio::sync::Notify::new());
+                        map.insert(cache_key.clone(), Arc::clone(&notify));
+                        break InFlightImageGuard {
+                            key: cache_key.clone(),
+                            notify,
+                        };
+                    }
+                } else {
+                    let notify = Arc::new(tokio::sync::Notify::new());
+                    map.insert(cache_key.clone(), Arc::clone(&notify));
+                    break InFlightImageGuard {
+                        key: cache_key.clone(),
+                        notify,
+                    };
+                }
+            };
+            if let Some(notify) = waiter {
+                waited_once = true;
+                let _ = tokio::time::timeout(Duration::from_secs(12), notify.notified()).await;
+                if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key)
+                {
+                    return build_image_ok_response(cached_bytes, cached_mime);
+                }
+            }
+        }
+    };
 
     let client = shared_image_client();
     let mut current_url = initial_url;
@@ -469,15 +535,7 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
         .lock()
         .insert(cache_key, (bytes.clone(), final_mime.clone()));
 
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, final_mime)
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        .header(header::CONTENT_SECURITY_POLICY, "sandbox")
-        .header(header::CACHE_CONTROL, "public, max-age=3600")
-        .body(Body::from(bytes))
-        .unwrap()
+    build_image_ok_response(bytes, final_mime)
 }
 
 #[cfg(test)]

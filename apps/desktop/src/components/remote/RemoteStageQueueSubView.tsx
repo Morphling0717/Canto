@@ -25,14 +25,14 @@ interface RemoteStageQueueSubViewProps {
   snapshot: StageSnapshot;
   ecoMode: boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (force?: boolean) => Promise<void>;
   patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
 }
 
 type QueueSection = "queue" | "album" | "history";
 
-export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = ({
+export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = React.memo(({
   snapshot,
   ecoMode,
   remoteFetch,
@@ -77,8 +77,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         method: "POST",
         body: JSON.stringify({ id }),
       });
-      void refreshSnapshot();
     } catch (e) {
+      void refreshSnapshot(true);
       onToast("error", "切换音视频模式失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -106,9 +106,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         body: JSON.stringify({ id }),
       });
       onToast("success", "已置顶曲目", title);
-      void refreshSnapshot();
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "置顶失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -116,6 +115,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
   };
 
   const handleReorder = async (from: number, to: number) => {
+    if (busyId !== null) return;
     if (to < 0 || to >= snapshot.queue.length || from === to) return;
     const itemId = snapshot.queue[from]?.id;
     patchSnapshot((prev) => {
@@ -131,9 +131,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         method: "POST",
         body: JSON.stringify({ from, to }),
       });
-      void refreshSnapshot();
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "调整顺序失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -152,9 +151,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         body: JSON.stringify({ id }),
       });
       onToast("info", "已移出队列", title);
-      void refreshSnapshot();
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "移除失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -169,8 +167,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         body: JSON.stringify({ id }),
       });
       onToast("success", "开始播放", title);
-      void refreshSnapshot();
     } catch (e) {
+      void refreshSnapshot(true);
       onToast("error", "播放失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -183,9 +181,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
     try {
       await remoteFetch("/api/queue/clear", { method: "POST" });
       onToast("warning", "已清空待播队列");
-      void refreshSnapshot();
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "清空队列失败", e instanceof Error ? e.message : String(e));
     }
   };
@@ -196,9 +193,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
     try {
       await remoteFetch("/api/album/clear", { method: "POST" });
       onToast("warning", "已清空背景专辑池");
-      void refreshSnapshot();
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "清空专辑池失败", e instanceof Error ? e.message : String(e));
     }
   };
@@ -231,8 +227,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         kind === "user_uid" ? item.requester.name : item.media.title,
       );
       setBlacklistTarget(null);
-      void refreshSnapshot();
     } catch (e) {
+      void refreshSnapshot(true);
       onToast("error", "拉黑失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
@@ -255,7 +251,6 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         }),
       });
       onToast("success", playNow ? "已再次插播" : "已重新加入待播队列", item.media.title);
-      void refreshSnapshot();
     } catch (e) {
       onToast("error", "点歌失败", e instanceof Error ? e.message : String(e));
     } finally {
@@ -297,17 +292,18 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
         ))}
       </div>
 
-      {/* Blacklist Confirmation Strip */}
+      {/* Blacklist Confirmation Sheet (fixed near bottom so it is always visible regardless of scroll!) */}
       {blacklistTarget && (
-        <div className="rounded-2xl border border-rose-400/45 bg-rose-500/12 p-3 text-[12px]">
-          <p className="font-semibold text-rose-200">
+        <div className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl rounded-2xl border border-rose-400/55 bg-[var(--canto-surface-1)]/96 p-3.5 text-[12px] shadow-2xl backdrop-blur-xl">
+          <p className="font-semibold text-rose-300">
             快捷屏蔽：「{blacklistTarget.media.title}」
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2.5 flex flex-wrap gap-2">
             <button
               type="button"
+              disabled={busyId !== null}
               onClick={() => void handleBlacklistItem(blacklistTarget, "title")}
-              className="rounded-lg bg-rose-500 px-3 py-1.5 text-[11px] font-semibold text-white"
+              className="min-h-[38px] rounded-xl bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white active:scale-95 disabled:opacity-50"
             >
               拉黑该曲名
             </button>
@@ -316,16 +312,18 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
               blacklistTarget.requester.uid !== "stage" && (
                 <button
                   type="button"
+                  disabled={busyId !== null}
                   onClick={() => void handleBlacklistItem(blacklistTarget, "user_uid")}
-                  className="rounded-lg border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-100"
+                  className="min-h-[38px] rounded-xl border border-rose-400/50 bg-rose-500/20 px-3.5 py-1.5 text-[12px] font-semibold text-rose-100 active:scale-95 disabled:opacity-50"
                 >
                   拉黑观众 ({blacklistTarget.requester.name})
                 </button>
               )}
             <button
               type="button"
+              disabled={busyId !== null}
               onClick={() => setBlacklistTarget(null)}
-              className="rounded-lg border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)]"
+              className="min-h-[38px] rounded-xl border border-[var(--canto-hairline)] px-3.5 py-1.5 text-[12px] text-[var(--canto-ink-secondary)]"
             >
               取消
             </button>
@@ -383,7 +381,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
             snapshot.queue.map((item, idx) => {
               const pBadge = providerBadge(item.media.meta.provider);
               const prio = getPriorityBadge(item.priority, item.sc_price_cny);
-              const cover = resolveRemoteCoverUrl(item.media.cover.url);
+              const cover = resolveRemoteCoverUrl(item.media.cover.url, 200);
               const canVideo =
                 item.media.media_kind === "video" ||
                 item.media.meta.provider === "bilibili-video";
@@ -425,6 +423,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                 <SwipeableTrackRow
                   key={item.id}
                   ecoMode={ecoMode}
+                  disabled={busyId !== null}
                   rightAction={
                     idx > 0
                       ? {
@@ -443,7 +442,16 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                   <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/92 p-2.5 backdrop-blur-md">
                     <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--canto-surface-2)]">
                       {cover ? (
-                        <img src={cover} alt="" className="h-full w-full object-cover" />
+                        <img
+                          src={cover}
+                          alt=""
+                          crossOrigin="anonymous"
+                          loading="lazy"
+                          fetchPriority="low"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-[11px] font-semibold text-[var(--canto-ink-muted)]">
                           #{idx + 1}
@@ -487,25 +495,25 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                     </div>
 
                     {/* Streamlined 1-Tap Quick Controls (swipe left/right for full power actions) */}
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={busyId === item.id}
+                        disabled={busyId !== null}
                         onClick={() => void handlePlayQueueItem(item.id, item.media.title)}
                         aria-label="立即播放"
                         title="立即播放"
-                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent)]/18 text-[var(--canto-accent)] transition active:scale-90 disabled:opacity-50"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--canto-accent)]/18 text-[var(--canto-accent)] transition active:scale-90 disabled:opacity-50"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
                       </button>
                       {idx > 0 && (
                         <button
                           type="button"
-                          disabled={busyId === item.id}
+                          disabled={busyId !== null}
                           onClick={() => void handlePromoteQueue(item.id, item.media.title)}
                           aria-label="置顶"
                           title="置顶"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-50"
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-50"
                         >
                           <ArrowUpToLine className="h-3.5 w-3.5" />
                         </button>
@@ -513,10 +521,10 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                       {idx > 0 && (
                         <button
                           type="button"
-                          disabled={busyId === item.id}
+                          disabled={busyId !== null}
                           onClick={() => void handleReorder(idx, idx - 1)}
                           aria-label="上移一位"
-                          className="flex h-8 w-7 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
+                          className="flex h-9 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                         </button>
@@ -524,10 +532,10 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                       {idx < snapshot.queue.length - 1 && (
                         <button
                           type="button"
-                          disabled={busyId === item.id}
+                          disabled={busyId !== null}
                           onClick={() => void handleReorder(idx, idx + 1)}
                           aria-label="下移一位"
-                          className="flex h-8 w-7 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
+                          className="flex h-9 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
@@ -716,4 +724,5 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
       )}
     </div>
   );
-};
+});
+RemoteStageQueueSubView.displayName = "RemoteStageQueueSubView";

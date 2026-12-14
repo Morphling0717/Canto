@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import type { EffectModInfo, EffectWidgetConfig } from "../../types";
 import {
@@ -37,7 +37,7 @@ const EFFECT_GROUPS: { id: EffectGroupFilter; label: string }[] = [
   { id: "webgl3d", label: "WebGL 3D" },
 ];
 
-export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelProps> = ({
+export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelProps> = React.memo(({
   effectCfg,
   boardAccent,
   mods,
@@ -51,6 +51,11 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
   const [groupFilter, setGroupFilter] = useState<EffectGroupFilter>("all");
   const [customW, setCustomW] = useState(String(effectCfg.width));
   const [customH, setCustomH] = useState(String(effectCfg.height));
+
+  useEffect(() => {
+    setCustomW(String(effectCfg.width));
+    setCustomH(String(effectCfg.height));
+  }, [effectCfg.width, effectCfg.height]);
 
   const isCustomModActive = !EFFECT_VISUALIZER_PRESETS.some((p) => p.id === effectCfg.mode);
   const enabledMods = useMemo(() => mods.filter((m) => m.enabled && !m.error), [mods]);
@@ -499,7 +504,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
               <select
                 value={String(effectCfg.render_scale)}
                 onChange={(e) => onUpdateEffect({ render_scale: Number(e.target.value) })}
-                className="canto-mono h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+                className="canto-mono h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
               >
                 <option value="0.5">0.5x 省 GPU</option>
                 <option value="0.75">0.75x 均衡</option>
@@ -513,7 +518,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
               <select
                 value={effectCfg.antialias}
                 onChange={(e) => onUpdateEffect({ antialias: e.target.value })}
-                className="h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+                className="h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
               >
                 <option value="auto">自动</option>
                 <option value="on">强制开启</option>
@@ -525,4 +530,5 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
       )}
     </div>
   );
-};
+});
+RemoteDarkroomEffectChannel.displayName = "RemoteDarkroomEffectChannel";

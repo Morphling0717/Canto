@@ -17,6 +17,7 @@ export class ScreenWakeLockController {
   private videoEl: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private heartbeatTimer: number | null = null;
+  private resumeRetryArmed = false;
   private onChange?: (mode: WakeLockMode) => void;
 
   constructor(onChange?: (mode: WakeLockMode) => void) {
@@ -44,23 +45,46 @@ export class ScreenWakeLockController {
   private handleVisibility = () => {
     if (!this.desired || typeof document === "undefined") return;
     if (document.visibilityState === "visible") {
-      void this.acquire();
+      void this.acquire(true);
     }
   };
 
+  private handleResumeGesture = () => {
+    this.disarmResumeGesture();
+    if (this.desired && document.visibilityState === "visible") {
+      void this.acquire(false);
+    }
+  };
+
+  private armResumeGesture() {
+    if (this.resumeRetryArmed || typeof document === "undefined") return;
+    this.resumeRetryArmed = true;
+    document.addEventListener("pointerdown", this.handleResumeGesture, { once: true, passive: true });
+    document.addEventListener("touchstart", this.handleResumeGesture, { once: true, passive: true });
+  }
+
+  private disarmResumeGesture() {
+    if (!this.resumeRetryArmed || typeof document === "undefined") return;
+    this.resumeRetryArmed = false;
+    document.removeEventListener("pointerdown", this.handleResumeGesture);
+    document.removeEventListener("touchstart", this.handleResumeGesture);
+  }
+
   async enable(): Promise<WakeLockMode> {
     this.desired = true;
-    return this.acquire();
+    return this.acquire(false);
   }
 
   async disable(): Promise<void> {
     this.desired = false;
+    this.disarmResumeGesture();
     await this.releaseActive();
     this.setMode("off");
   }
 
   destroy() {
     this.desired = false;
+    this.disarmResumeGesture();
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.handleVisibility);
     }
@@ -104,7 +128,7 @@ export class ScreenWakeLockController {
     }
   }
 
-  private async acquire(): Promise<WakeLockMode> {
+  private async acquire(fromVisibilityResume = false): Promise<WakeLockMode> {
     if (!this.desired || typeof window === "undefined") {
       this.setMode("off");
       return "off";
@@ -121,13 +145,14 @@ export class ScreenWakeLockController {
             if (this.sentinel === sent) {
               this.sentinel = null;
               if (this.desired && document.visibilityState === "visible") {
-                void this.acquire();
+                void this.acquire(true);
               } else if (!this.desired) {
                 this.setMode("off");
               }
             }
           });
         }
+        this.disarmResumeGesture();
         this.setMode("native");
         return "native";
       } catch {
@@ -177,11 +202,18 @@ export class ScreenWakeLockController {
           this.stream = stream;
           this.videoEl = video;
           this.heartbeatTimer = window.setInterval(paint, 15000);
+          this.disarmResumeGesture();
           this.setMode("canvas_stream");
           return "canvas_stream";
         }
       } catch {
         await this.releaseActive();
+        if (fromVisibilityResume) {
+          // On HTTP LAN resume, browsers require a user gesture to restart `<video>.play()`:
+          // silently re-arm on next touch instead of permanently showing "unsupported"!
+          this.armResumeGesture();
+          return this.mode;
+        }
       }
     }
 

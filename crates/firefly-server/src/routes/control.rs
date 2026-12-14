@@ -83,6 +83,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/blacklist/remove", post(api_remove_blacklist))
         .route("/api/auth/statuses", get(api_auth_statuses))
         .route("/api/remote/self_disconnect", post(api_remote_self_disconnect))
+        .route("/api/remote/diag", post(api_remote_diag))
         .route("/api/desktop_lyrics/toggle", post(api_toggle_desktop_lyrics))
 }
 
@@ -234,21 +235,12 @@ async fn api_enqueue(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<EnqueueBody>,
 ) -> impl IntoResponse {
-    match engine
-        .enqueue_manual(
-            body.media,
-            body.mode.unwrap_or(PlaybackMode::AudioOnly),
-            body.play_now.unwrap_or(false),
-        )
-        .await
-    {
-        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
+    let item = engine.enqueue_manual_nowait(
+        body.media,
+        body.mode.unwrap_or(PlaybackMode::AudioOnly),
+        body.play_now.unwrap_or(false),
+    );
+    (StatusCode::OK, Json(item)).into_response()
 }
 
 async fn api_remove_queue(
@@ -285,7 +277,10 @@ async fn api_history(State(engine): State<Arc<FireflyEngine>>) -> impl IntoRespo
 }
 
 async fn api_clear_album_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    let _ = engine.clear_album_queue().await;
+    let eng = Arc::clone(&engine);
+    tokio::spawn(async move {
+        let _ = eng.clear_album_queue().await;
+    });
     StatusCode::NO_CONTENT
 }
 
@@ -305,7 +300,13 @@ async fn api_toggle_item_mode(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<IdBody>,
 ) -> impl IntoResponse {
-    let _ = engine.toggle_item_playback_mode(&body.id).await;
+    let eng = Arc::clone(&engine);
+    let id = body.id;
+    tokio::spawn(async move {
+        if let Err(e) = eng.toggle_item_playback_mode(&id).await {
+            eng.emit_toast("error", "切换音视频模式失败", e.to_string());
+        }
+    });
     StatusCode::NO_CONTENT
 }
 
@@ -313,7 +314,7 @@ async fn api_play_queue_item(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<IdBody>,
 ) -> impl IntoResponse {
-    match engine.play_queue_item(&body.id).await {
+    match engine.play_queue_item_nowait(&body.id) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
@@ -424,10 +425,7 @@ async fn api_play_playlist_item(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<PlaylistItemBody>,
 ) -> impl IntoResponse {
-    match engine
-        .play_playlist_item(&body.playlist_id, &body.item_id)
-        .await
-    {
+    match engine.play_playlist_item_nowait(&body.playlist_id, &body.item_id) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
@@ -457,14 +455,23 @@ async fn api_sync_netease_daily(State(engine): State<Arc<FireflyEngine>>) -> imp
 }
 
 async fn api_audio_devices(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    Json(engine.list_audio_devices())
+    let eng = Arc::clone(&engine);
+    let devices = tokio::task::spawn_blocking(move || eng.list_audio_devices())
+        .await
+        .unwrap_or_default();
+    Json(devices)
 }
 
 async fn api_set_audio_device(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<AudioDeviceBody>,
 ) -> impl IntoResponse {
-    engine.set_audio_output_device(body.device_name);
+    let eng = Arc::clone(&engine);
+    let dev = body.device_name;
+    let _ = tokio::task::spawn_blocking(move || {
+        eng.set_audio_output_device(dev);
+    })
+    .await;
     StatusCode::NO_CONTENT
 }
 
@@ -473,7 +480,10 @@ async fn api_check_update(State(engine): State<Arc<FireflyEngine>>) -> impl Into
 }
 
 async fn api_rescan_local(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    let count = engine.rescan_local_library();
+    let eng = Arc::clone(&engine);
+    let count = tokio::task::spawn_blocking(move || eng.rescan_local_library())
+        .await
+        .unwrap_or(0);
     Json(serde_json::json!({ "dirs": count }))
 }
 
@@ -486,7 +496,7 @@ async fn api_set_order_mode(
 }
 
 async fn api_play_next(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    let _ = engine.play_next().await;
+    engine.play_next_nowait();
     StatusCode::NO_CONTENT
 }
 
@@ -554,7 +564,13 @@ async fn api_set_video_enabled(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<VideoToggleBody>,
 ) -> impl IntoResponse {
-    let _ = engine.set_global_video_enabled(body.enabled).await;
+    let eng = Arc::clone(&engine);
+    let enabled = body.enabled;
+    tokio::spawn(async move {
+        if let Err(e) = eng.set_global_video_enabled(enabled).await {
+            eng.emit_toast("error", "切换视频开关失败", e.to_string());
+        }
+    });
     StatusCode::NO_CONTENT
 }
 
@@ -570,14 +586,14 @@ async fn api_set_video_quality(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<VideoQualityBody>,
 ) -> impl IntoResponse {
-    match engine.set_video_quality(body.quality).await {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        )
-            .into_response(),
-    }
+    let eng = Arc::clone(&engine);
+    let quality = body.quality;
+    tokio::spawn(async move {
+        if let Err(e) = eng.set_video_quality(quality).await {
+            eng.emit_toast("error", "切换视频画质失败", e.to_string());
+        }
+    });
+    StatusCode::NO_CONTENT
 }
 
 async fn api_set_manual_only_mode(
@@ -685,6 +701,27 @@ async fn api_remote_self_disconnect(ext: Extensions) -> impl IntoResponse {
         hub.revoke_device(dev_id);
     }
     StatusCode::NO_CONTENT
+}
+
+async fn api_remote_diag(
+    ext: Extensions,
+    Json(payload): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    let caller = match ext.get::<ControlCaller>() {
+        Some(ControlCaller::Device(id)) => id.as_str(),
+        Some(ControlCaller::Session) => "session",
+        None => "unknown",
+    };
+    let serialized = serde_json::to_string(&payload).unwrap_or_default();
+    if serialized.len() > 16_384 {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(serde_json::json!({ "error": "Diagnostic payload too large" })),
+        )
+            .into_response();
+    }
+    tracing::info!(target: "canto_remote_diag", caller = %caller, payload = %serialized, "Mobile PWA diagnostic report received");
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn api_toggle_desktop_lyrics(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {

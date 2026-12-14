@@ -17,7 +17,7 @@ interface RemoteStagePatchbaySubViewProps {
   ecoMode: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (force?: boolean) => Promise<void>;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
 }
 
@@ -27,7 +27,7 @@ function formatClock(tsMs: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
 }
 
-export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProps> = ({
+export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProps> = React.memo(({
   mode,
   snapshot,
   ecoMode,
@@ -39,10 +39,15 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(false);
   const [switchingDevice, setSwitchingDevice] = useState(false);
+  const [activatingPlId, setActivatingPlId] = useState<string | null>(null);
   const [banCandidate, setBanCandidate] = useState<DanmakuMessage | null>(null);
+  const [banning, setBanning] = useState(false);
 
   const danmakuNewest = useMemo(
-    () => [...snapshot.recent_danmaku].reverse(),
+    () =>
+      snapshot.recent_danmaku
+        .map((msg, origIdx) => ({ msg, origIdx }))
+        .reverse(),
     [snapshot.recent_danmaku],
   );
 
@@ -51,18 +56,18 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
     try {
       const list = await remoteFetch<AudioDeviceInfo[]>("/api/audio/devices");
       setDevices(Array.isArray(list) ? list : []);
-    } catch {
-      // ignore
+    } catch (e) {
+      onToast("error", "获取音频设备失败", e instanceof Error ? e.message : String(e));
     } finally {
       setLoadingDevices(false);
     }
-  }, [remoteFetch]);
+  }, [remoteFetch, onToast]);
 
   useEffect(() => {
-    if (mode === "patchbay") {
+    if (mode === "patchbay" && devices.length === 0) {
       void loadAudioDevices();
     }
-  }, [mode, loadAudioDevices]);
+  }, [mode, devices.length, loadAudioDevices]);
 
   const handleSelectDevice = async (name: string) => {
     setSwitchingDevice(true);
@@ -72,8 +77,8 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         body: JSON.stringify({ device_name: name || null }),
       });
       onToast("success", "已切换输出声卡", name || "系统默认输出设备");
-      void refreshSnapshot();
     } catch (e) {
+      void refreshSnapshot(true);
       onToast("error", "切换声卡失败", e instanceof Error ? e.message : String(e));
     } finally {
       setSwitchingDevice(false);
@@ -81,20 +86,25 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
   };
 
   const handleActivatePlaylist = async (id: string, name: string) => {
+    if (activatingPlId) return;
+    setActivatingPlId(id);
     try {
       await remoteFetch("/api/playlists/activate", {
         method: "POST",
         body: JSON.stringify({ id }),
       });
       onToast("success", "已切换闲时垫场槽", name);
-      void refreshSnapshot();
     } catch (e) {
+      void refreshSnapshot(true);
       onToast("error", "切换失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setActivatingPlId(null);
     }
   };
 
   const handleBanUser = async (msg: DanmakuMessage) => {
-    if (!msg.user.uid) return;
+    if (!msg.user.uid || banning) return;
+    setBanning(true);
     try {
       await remoteFetch("/api/blacklist/add", {
         method: "POST",
@@ -107,9 +117,10 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
       });
       onToast("warning", "已屏蔽该观众点歌权限", msg.user.name);
       setBanCandidate(null);
-      void refreshSnapshot();
     } catch (e) {
       onToast("error", "屏蔽失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBanning(false);
     }
   };
 
@@ -117,22 +128,24 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
     return (
       <div className="flex flex-col gap-2">
         {banCandidate && (
-          <div className="rounded-2xl border border-rose-400/45 bg-rose-500/12 p-3 text-[12px]">
-            <p className="font-semibold text-rose-200">
+          <div className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl rounded-2xl border border-rose-400/55 bg-[var(--canto-surface-1)]/96 p-3.5 text-[12px] shadow-2xl backdrop-blur-xl">
+            <p className="font-semibold text-rose-300">
               屏蔽观众「{banCandidate.user.name}」(UID: {banCandidate.user.uid})？
             </p>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2.5 flex gap-2">
               <button
                 type="button"
+                disabled={banning}
                 onClick={() => void handleBanUser(banCandidate)}
-                className="rounded-lg bg-rose-500 px-3 py-1.5 text-[11px] font-semibold text-white"
+                className="min-h-[38px] rounded-xl bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white active:scale-95 disabled:opacity-50"
               >
-                确认拉黑
+                {banning ? "处理中..." : "确认拉黑"}
               </button>
               <button
                 type="button"
+                disabled={banning}
                 onClick={() => setBanCandidate(null)}
-                className="rounded-lg border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)]"
+                className="min-h-[38px] rounded-xl border border-[var(--canto-hairline)] px-3.5 py-1.5 text-[12px] text-[var(--canto-ink-secondary)]"
               >
                 取消
               </button>
@@ -149,20 +162,17 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
             </p>
           </div>
         ) : (
-          danmakuNewest.map((msg, i) => {
+          danmakuNewest.map(({ msg, origIdx }) => {
             const guard = getGuardBadge(msg.user.guard_level);
             const isSc = Boolean(msg.sc_price_cny && msg.sc_price_cny > 0);
             return (
               <div
-                key={`${msg.timestamp_ms}-${msg.user.uid}-${i}`}
+                key={`${msg.timestamp_ms}-${msg.user.uid}-${origIdx}`}
                 className={`relative overflow-hidden rounded-2xl border px-3 py-2.5 backdrop-blur-md ${
-                  !ecoMode && i < 8 ? "canto-stagger-row" : ""
-                } ${
                   isSc
                     ? "border-amber-400/50 bg-amber-500/14 shadow-[0_6px_22px_rgba(245,185,95,0.12)]"
                     : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90"
                 }`}
-                style={!ecoMode && i < 8 ? ({ "--canto-delay": `${i * 22}ms` } as React.CSSProperties) : undefined}
               >
                 {isSc && !ecoMode && (
                   <div className="canto-glass-sheen pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-amber-200/20 to-transparent" />
@@ -188,7 +198,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
                       {msg.user.name}
                     </span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
                       {formatClock(msg.timestamp_ms)}
                     </span>
@@ -197,7 +207,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
                         type="button"
                         onClick={() => setBanCandidate(msg)}
                         aria-label="拉黑该观众"
-                        className="text-[var(--canto-ink-muted)] active:text-rose-400"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--canto-ink-muted)] active:bg-rose-500/15 active:text-rose-400"
                       >
                         <Ban className="h-3.5 w-3.5" />
                       </button>
@@ -217,6 +227,8 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
 
   // Patchbay subview
   const cap = snapshot.capture;
+  const savedDevice = snapshot.config.audio_output_device ?? "";
+  const savedDeviceMissing = Boolean(savedDevice && !devices.some((d) => d.name === savedDevice));
   return (
     <div className="flex flex-col gap-3">
       {/* Audio Output Device Bus */}
@@ -231,19 +243,22 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
             type="button"
             onClick={() => void loadAudioDevices()}
             disabled={loadingDevices}
-            className="inline-flex items-center gap-1 text-[11px] text-[var(--canto-ink-muted)]"
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--canto-ink-muted)] active:bg-[var(--canto-surface-2)]"
           >
             <RefreshCw className={`h-3 w-3 ${loadingDevices ? "animate-spin" : ""}`} />
             刷新
           </button>
         </div>
         <select
-          value={snapshot.config.audio_output_device ?? ""}
+          value={savedDevice}
           disabled={switchingDevice}
           onChange={(e) => void handleSelectDevice(e.target.value)}
-          className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[12px] text-[var(--canto-ink-primary)] focus:border-[var(--canto-accent)] focus:outline-none"
+          className="h-11 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] focus:border-[var(--canto-accent)] focus:outline-none"
         >
           <option value="">系统默认输出设备</option>
+          {savedDeviceMissing && (
+            <option value={savedDevice}>{savedDevice}（当前未连接）</option>
+          )}
           {devices.map((d) => (
             <option key={d.name} value={d.name}>
               {d.name}
@@ -344,8 +359,9 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
               <button
                 key={pl.id}
                 type="button"
+                disabled={activatingPlId !== null}
                 onClick={() => void handleActivatePlaylist(pl.id, pl.name)}
-                className={`rounded-xl border px-3 py-1.5 text-[12px] font-medium transition active:scale-95 ${
+                className={`rounded-xl border px-3 py-1.5 text-[12px] font-medium transition active:scale-95 disabled:opacity-50 ${
                   active
                     ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/15 text-[var(--canto-accent)]"
                     : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
@@ -359,4 +375,5 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
       </section>
     </div>
   );
-};
+});
+RemoteStagePatchbaySubView.displayName = "RemoteStagePatchbaySubView";

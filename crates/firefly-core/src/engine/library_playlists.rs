@@ -70,6 +70,42 @@ impl FireflyEngine {
         mode: PlaybackMode,
         play_now: bool,
     ) -> Result<QueueItem> {
+        let (item, reserved_slot) = self.enqueue_manual_prepare(media, mode, play_now);
+
+        if let Some(slot) = reserved_slot {
+            self.play_item_reserved(item.clone(), slot).await?;
+        } else {
+            self.persist_queue();
+            self.publish_full_snapshot();
+        }
+        Ok(item)
+    }
+
+    /// Non-blocking manual enqueue for interactive Desktop/Mobile HTTP/Tauri callers:
+    /// synchronously reserves the play slot (or appends to queue), publishes the `Loading`/queue
+    /// snapshot immediately, and spawns stream/lyric/audio preparation off the request path (< 5ms).
+    pub fn enqueue_manual_nowait(
+        self: &Arc<Self>,
+        media: MediaInfo,
+        mode: PlaybackMode,
+        play_now: bool,
+    ) -> QueueItem {
+        let (item, reserved_slot) = self.enqueue_manual_prepare(media, mode, play_now);
+        if let Some(slot) = reserved_slot {
+            self.begin_reserved_slot_nowait(item.clone(), slot);
+        } else {
+            self.persist_queue();
+            self.publish_full_snapshot();
+        }
+        item
+    }
+
+    fn enqueue_manual_prepare(
+        self: &Arc<Self>,
+        media: MediaInfo,
+        mode: PlaybackMode,
+        play_now: bool,
+    ) -> (QueueItem, Option<super::ReservedPlaySlot>) {
         let effective_requested = if media.media_kind == MediaKind::Video {
             mode
         } else {
@@ -117,14 +153,11 @@ impl FireflyEngine {
                 None
             }
         };
-
-        if let Some(slot) = reserved_slot {
-            self.play_item_reserved(item.clone(), slot).await?;
-        } else {
-            self.persist_queue();
-            self.publish_full_snapshot();
+        // Ensure idle-triggered manual enqueue also clears any stale external suppression flag!
+        if reserved_slot.is_some() && !play_now {
+            self.stage_router.lock().notify_manual_internal_action();
         }
-        Ok(item)
+        (item, reserved_slot)
     }
 
     pub async fn import_playlist_to_idle(self: &Arc<Self>, uri: &str) -> Result<usize> {
@@ -377,31 +410,48 @@ impl FireflyEngine {
         playlist_id: &str,
         item_id: &str,
     ) -> Result<()> {
-        let picked = {
-            let mut st = self.state.write();
-            let Some(pl_idx) = st.saved_playlists.iter().position(|p| p.id == playlist_id) else {
-                return Err(anyhow!("歌单不存在"));
-            };
-            let Some(item_idx) = st.saved_playlists[pl_idx]
-                .items
-                .iter()
-                .position(|i| i.id == item_id)
-            else {
-                return Err(anyhow!("歌单中未找到该曲目"));
-            };
-            st.config.active_playlist_id = playlist_id.to_string();
-            let len = st.saved_playlists[pl_idx].items.len();
-            st.idle_cursor = (item_idx + 1) % len.max(1);
-            st.last_idle_index = Some(item_idx);
-            let _ = self.storage.save_config(&st.config);
-
-            let mut item = st.saved_playlists[pl_idx].items[item_idx].clone();
-            item.id = Uuid::new_v4().to_string();
-            item.is_idle = true;
-            item
-        };
+        let picked = self.pick_playlist_item_for_play(playlist_id, item_id)?;
         self.stage_router.lock().notify_manual_internal_action();
         self.play_item(picked).await
+    }
+
+    /// Non-blocking playlist item play for interactive Mobile/Desktop controls (< 5ms response).
+    pub fn play_playlist_item_nowait(
+        self: &Arc<Self>,
+        playlist_id: &str,
+        item_id: &str,
+    ) -> Result<()> {
+        let picked = self.pick_playlist_item_for_play(playlist_id, item_id)?;
+        self.play_item_nowait(picked);
+        Ok(())
+    }
+
+    fn pick_playlist_item_for_play(
+        &self,
+        playlist_id: &str,
+        item_id: &str,
+    ) -> Result<QueueItem> {
+        let mut st = self.state.write();
+        let Some(pl_idx) = st.saved_playlists.iter().position(|p| p.id == playlist_id) else {
+            return Err(anyhow!("歌单不存在"));
+        };
+        let Some(item_idx) = st.saved_playlists[pl_idx]
+            .items
+            .iter()
+            .position(|i| i.id == item_id)
+        else {
+            return Err(anyhow!("歌单中未找到该曲目"));
+        };
+        st.config.active_playlist_id = playlist_id.to_string();
+        let len = st.saved_playlists[pl_idx].items.len();
+        st.idle_cursor = (item_idx + 1) % len.max(1);
+        st.last_idle_index = Some(item_idx);
+        let _ = self.storage.save_config(&st.config);
+
+        let mut item = st.saved_playlists[pl_idx].items[item_idx].clone();
+        item.id = Uuid::new_v4().to_string();
+        item.is_idle = true;
+        Ok(item)
     }
 
     pub fn create_playlist(&self, name: String) -> SavedPlaylist {
@@ -546,6 +596,22 @@ impl FireflyEngine {
             self.persist_queue();
             self.play_item(item).await?;
         }
+        Ok(())
+    }
+
+    /// Non-blocking queue item play for interactive Mobile/Desktop controls (< 5ms response).
+    pub fn play_queue_item_nowait(self: &Arc<Self>, item_id: &str) -> Result<()> {
+        let picked = {
+            let mut st = self.state.write();
+            st.queue
+                .iter()
+                .position(|q| q.id == item_id)
+                .map(|idx| st.queue.remove(idx))
+        };
+        let Some(item) = picked else {
+            return Err(anyhow!("队列中未找到该曲目"));
+        };
+        self.play_item_nowait(item);
         Ok(())
     }
 

@@ -52,9 +52,10 @@ interface RemoteDarkroomTabProps {
   snapshot: StageSnapshot;
   spectrumFeed: RemoteSpectrumFeed;
   ecoMode: boolean;
+  isActive?: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (force?: boolean) => Promise<void>;
   patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
 }
@@ -69,10 +70,11 @@ const CHANNELS: { id: DarkroomChannel; code: string; label: string; dot: string 
   { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185" },
 ];
 
-export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
+export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
   snapshot,
   spectrumFeed,
   ecoMode,
+  isActive = true,
   sendCmd,
   remoteFetch,
   refreshSnapshot,
@@ -85,16 +87,51 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
   const [loadingFonts, setLoadingFonts] = useState(false);
   const [mods, setMods] = useState<EffectModInfo[]>([]);
 
+  // IME-safe local drafts for text inputs so incoming WS echoes never interrupt Chinese composition
+  const [boardTitleDraft, setBoardTitleDraft] = useState(snapshot.config.overlay.board_title ?? "");
+  const [marqueeTextDraft, setMarqueeTextDraft] = useState(
+    snapshot.config.overlay.marquee_custom_text ?? "",
+  );
+  const composingTitleRef = useRef(false);
+  const composingMarqueeRef = useRef(false);
+
+  // Single-flight serialized overlay config writer: eliminates out-of-order POST clobbers & lost edits
   const latestConfigRef = useRef<AppConfig>(snapshot.config);
-  latestConfigRef.current = snapshot.config;
-  const pendingConfigRef = useRef<AppConfig | null>(null);
+  const pendingOverlayRef = useRef<OverlayConfig | null>(null);
+  const inFlightFlushRef = useRef(false);
+  const dirtyWhileInFlightRef = useRef(false);
   const debounceTimerRef = useRef<number | null>(null);
+  const offsetDraftRef = useRef<number>(snapshot.config.lyric_offset_ms ?? 0);
+
+  if (!pendingOverlayRef.current && !inFlightFlushRef.current) {
+    latestConfigRef.current = snapshot.config;
+    offsetDraftRef.current = snapshot.config.lyric_offset_ms ?? 0;
+  } else {
+    // Keep non-overlay top-level config fields (e.g. volume, lyric_offset_ms, global_video_enabled)
+    // freshly merged from latest snapshot so overlay writes NEVER clobber concurrent controls!
+    latestConfigRef.current = {
+      ...snapshot.config,
+      overlay: pendingOverlayRef.current ?? latestConfigRef.current.overlay,
+    };
+  }
 
   const overlay = snapshot.config.overlay;
   const videoCfg = useMemo(() => resolveVideoWidget(overlay), [overlay]);
   const lyricsCfg = useMemo(() => resolveLyricsWidget(overlay), [overlay]);
   const spectrumCfg = useMemo(() => resolveSpectrumWidget(overlay), [overlay]);
   const effectCfg = useMemo(() => resolveEffectWidget(overlay), [overlay]);
+
+  useEffect(() => {
+    if (!composingTitleRef.current && !pendingOverlayRef.current) {
+      setBoardTitleDraft(overlay.board_title ?? "");
+    }
+  }, [overlay.board_title]);
+
+  useEffect(() => {
+    if (!composingMarqueeRef.current && !pendingOverlayRef.current) {
+      setMarqueeTextDraft(overlay.marquee_custom_text ?? "");
+    }
+  }, [overlay.marquee_custom_text]);
 
   const loadFonts = useCallback(async () => {
     setLoadingFonts(true);
@@ -123,41 +160,75 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
     }
   }, []);
 
-  useEffect(() => {
-    void loadFonts();
-    void loadMods();
-    return () => {
-      if (debounceTimerRef.current !== null) {
-        window.clearTimeout(debounceTimerRef.current);
-      }
-    };
-  }, [loadFonts, loadMods]);
-
   const flushConfig = useCallback(async () => {
-    const nextCfg = pendingConfigRef.current;
-    if (!nextCfg) return;
-    pendingConfigRef.current = null;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (!pendingOverlayRef.current) return;
+    if (inFlightFlushRef.current) {
+      dirtyWhileInFlightRef.current = true;
+      return;
+    }
+
+    inFlightFlushRef.current = true;
     try {
-      await remoteFetch("/api/config", {
-        method: "POST",
-        body: JSON.stringify(nextCfg),
-      });
+      while (pendingOverlayRef.current) {
+        dirtyWhileInFlightRef.current = false;
+        const overlayToSend = pendingOverlayRef.current;
+        pendingOverlayRef.current = null;
+        const payload: AppConfig = {
+          ...latestConfigRef.current,
+          overlay: overlayToSend,
+        };
+        await remoteFetch("/api/config", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (!dirtyWhileInFlightRef.current && !pendingOverlayRef.current) {
+          break;
+        }
+      }
     } catch (e) {
-      void refreshSnapshot();
+      pendingOverlayRef.current = null;
+      void refreshSnapshot(true);
       onToast("error", "同步放映室参数失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      inFlightFlushRef.current = false;
     }
   }, [remoteFetch, refreshSnapshot, onToast]);
 
+  useEffect(() => {
+    void loadFonts();
+    void loadMods();
+    const onPageHide = () => {
+      void flushConfig();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      void flushConfig();
+    };
+  }, [loadFonts, loadMods, flushConfig]);
+
+  // Flush any pending debounced edits immediately when switching away from 04 放映室
+  useEffect(() => {
+    if (!isActive) {
+      void flushConfig();
+    }
+  }, [isActive, flushConfig]);
+
   const scheduleOverlayUpdate = useCallback(
     (updater: (cur: OverlayConfig) => OverlayConfig, immediate = false) => {
-      const baseCfg = pendingConfigRef.current ?? latestConfigRef.current;
+      const baseOverlay = pendingOverlayRef.current ?? latestConfigRef.current.overlay;
+      const nextOverlay = updater(baseOverlay);
+      pendingOverlayRef.current = nextOverlay;
       const nextCfg: AppConfig = {
-        ...baseCfg,
-        overlay: updater(baseCfg.overlay),
+        ...latestConfigRef.current,
+        overlay: nextOverlay,
       };
-      pendingConfigRef.current = nextCfg;
       latestConfigRef.current = nextCfg;
-      patchSnapshot((prev) => ({ ...prev, config: nextCfg }));
+      patchSnapshot((prev) => ({ ...prev, config: { ...prev.config, overlay: nextOverlay } }));
 
       if (debounceTimerRef.current !== null) {
         window.clearTimeout(debounceTimerRef.current);
@@ -175,36 +246,54 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
     [patchSnapshot, flushConfig],
   );
 
-  const updateBoard = (patch: Partial<OverlayConfig>, immediate = false) =>
-    scheduleOverlayUpdate((cur) => ({ ...cur, ...patch }), immediate);
+  const updateBoard = useCallback(
+    (patch: Partial<OverlayConfig>, immediate = false) =>
+      scheduleOverlayUpdate((cur) => ({ ...cur, ...patch }), immediate),
+    [scheduleOverlayUpdate],
+  );
 
-  const updateVideo = (patch: Partial<VideoWidgetConfig>, immediate = false) =>
-    scheduleOverlayUpdate(
-      (cur) => ({ ...cur, video: { ...resolveVideoWidget(cur), ...patch } }),
-      immediate,
-    );
+  const updateVideo = useCallback(
+    (patch: Partial<VideoWidgetConfig>, immediate = false) =>
+      scheduleOverlayUpdate(
+        (cur) => ({ ...cur, video: { ...resolveVideoWidget(cur), ...patch } }),
+        immediate,
+      ),
+    [scheduleOverlayUpdate],
+  );
 
-  const updateLyrics = (patch: Partial<LyricsWidgetConfig>, immediate = false) =>
-    scheduleOverlayUpdate(
-      (cur) => ({ ...cur, lyrics: { ...resolveLyricsWidget(cur), ...patch } }),
-      immediate,
-    );
+  const updateLyrics = useCallback(
+    (patch: Partial<LyricsWidgetConfig>, immediate = false) =>
+      scheduleOverlayUpdate(
+        (cur) => ({ ...cur, lyrics: { ...resolveLyricsWidget(cur), ...patch } }),
+        immediate,
+      ),
+    [scheduleOverlayUpdate],
+  );
 
-  const updateSpectrum = (patch: Partial<SpectrumWidgetConfig>, immediate = false) =>
-    scheduleOverlayUpdate(
-      (cur) => ({ ...cur, spectrum: { ...resolveSpectrumWidget(cur), ...patch } }),
-      immediate,
-    );
+  const updateSpectrum = useCallback(
+    (patch: Partial<SpectrumWidgetConfig>, immediate = false) =>
+      scheduleOverlayUpdate(
+        (cur) => ({ ...cur, spectrum: { ...resolveSpectrumWidget(cur), ...patch } }),
+        immediate,
+      ),
+    [scheduleOverlayUpdate],
+  );
 
-  const updateEffect = (patch: Partial<EffectWidgetConfig>, immediate = false) =>
-    scheduleOverlayUpdate(
-      (cur) => ({ ...cur, effect: { ...resolveEffectWidget(cur), ...patch } }),
-      immediate,
-    );
+  const updateEffect = useCallback(
+    (patch: Partial<EffectWidgetConfig>, immediate = false) =>
+      scheduleOverlayUpdate(
+        (cur) => ({ ...cur, effect: { ...resolveEffectWidget(cur), ...patch } }),
+        immediate,
+      ),
+    [scheduleOverlayUpdate],
+  );
 
   const adjustHostLyricOffset = async (delta: number) => {
-    const cur = snapshot.config.lyric_offset_ms ?? 0;
-    const next = delta === 0 ? 0 : Math.max(-5000, Math.min(5000, cur + delta));
+    const cur = offsetDraftRef.current;
+    // Match backend hard clamp [-2000, 2000] so UI never overshoots and snaps back
+    const next = delta === 0 ? 0 : Math.max(-2000, Math.min(2000, cur + delta));
+    offsetDraftRef.current = next;
+    latestConfigRef.current = { ...latestConfigRef.current, lyric_offset_ms: next };
     patchSnapshot((prev) => ({
       ...prev,
       config: { ...prev.config, lyric_offset_ms: next },
@@ -215,7 +304,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
         body: JSON.stringify({ offset_ms: next }),
       });
     } catch (e) {
-      void refreshSnapshot();
+      void refreshSnapshot(true);
       onToast("error", "调整全局歌词偏移失败", e instanceof Error ? e.message : String(e));
     }
   };
@@ -229,13 +318,22 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() =>
-              sendCmd({
+            onClick={() => {
+              const nextEnabled = !snapshot.config.global_video_enabled;
+              const ok = sendCmd({
                 cmd: "set_global_video_enabled",
-                enabled: !snapshot.config.global_video_enabled,
-              })
-            }
-            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-[11.5px] font-medium transition active:scale-[0.98] ${
+                enabled: nextEnabled,
+              });
+              if (!ok) {
+                onToast("warning", "连接重连中，视频开关指令未送达");
+              } else {
+                latestConfigRef.current = {
+                  ...latestConfigRef.current,
+                  global_video_enabled: nextEnabled,
+                };
+              }
+            }}
+            className={`flex min-h-[42px] items-center justify-between rounded-xl border px-3 py-2 text-[11.5px] font-medium transition active:scale-[0.98] ${
               snapshot.config.global_video_enabled
                 ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
                 : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
@@ -253,10 +351,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
           <button
             type="button"
             onClick={() => {
-              sendCmd({ cmd: "toggle_desktop_lyrics" });
-              onToast("info", "已切换桌面浮窗提词器");
+              const ok = sendCmd({ cmd: "toggle_desktop_lyrics" });
+              if (ok) {
+                onToast("info", "已切换桌面浮窗提词器");
+              } else {
+                onToast("warning", "连接重连中，指令未送达");
+              }
             }}
-            className="flex items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 py-2 text-[11.5px] font-medium text-[var(--canto-ink-primary)] transition active:scale-[0.98]"
+            className="flex min-h-[42px] items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 py-2 text-[11.5px] font-medium text-[var(--canto-ink-primary)] transition active:scale-[0.98]"
           >
             <span className="inline-flex items-center gap-1.5">
               <Subtitles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
@@ -273,14 +375,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
               type="button"
               onClick={() => void adjustHostLyricOffset(-50)}
               aria-label="全局歌词偏移减 50 毫秒"
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] active:scale-95"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => void adjustHostLyricOffset(0)}
-              className="canto-mono min-w-[60px] text-center text-[11px] font-semibold text-[var(--canto-accent)]"
+              className="canto-mono min-w-[64px] py-1.5 text-center text-[11.5px] font-semibold text-[var(--canto-accent)]"
               title="点击归零"
             >
               {hostOffset >= 0 ? `+${hostOffset}ms` : `${hostOffset}ms`}
@@ -289,7 +391,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
               type="button"
               onClick={() => void adjustHostLyricOffset(50)}
               aria-label="全局歌词偏移加 50 毫秒"
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] active:scale-95"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -332,6 +434,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
         lyricsCfg={lyricsCfg}
         spectrumCfg={spectrumCfg}
         effectCfg={effectCfg}
+        mods={mods}
         activeTitle={
           snapshot.stage_output && snapshot.stage_output.source !== "internal"
             ? snapshot.stage_output.title
@@ -344,6 +447,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
         }
         spectrumFeed={spectrumFeed}
         ecoMode={ecoMode}
+        suspended={!isActive}
       />
 
       {/* Main Grading Console Card */}
@@ -430,10 +534,26 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
               <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">点歌板主标题</label>
               <input
                 type="text"
-                value={overlay.board_title ?? ""}
-                onChange={(e) => updateBoard({ board_title: e.target.value })}
+                value={boardTitleDraft}
+                onCompositionStart={() => {
+                  composingTitleRef.current = true;
+                }}
+                onCompositionEnd={(e) => {
+                  composingTitleRef.current = false;
+                  const val = e.currentTarget.value;
+                  setBoardTitleDraft(val);
+                  updateBoard({ board_title: val });
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBoardTitleDraft(val);
+                  if (!composingTitleRef.current) {
+                    updateBoard({ board_title: val });
+                  }
+                }}
+                onBlur={() => void flushConfig()}
                 placeholder="歌匣 · CANTO 点歌台"
-                className="h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[12px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
+                className="h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
               />
             </div>
 
@@ -499,10 +619,26 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
               <div className="flex flex-col gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/50 p-2.5">
                 <input
                   type="text"
-                  value={overlay.marquee_custom_text ?? ""}
-                  onChange={(e) => updateBoard({ marquee_custom_text: e.target.value })}
+                  value={marqueeTextDraft}
+                  onCompositionStart={() => {
+                    composingMarqueeRef.current = true;
+                  }}
+                  onCompositionEnd={(e) => {
+                    composingMarqueeRef.current = false;
+                    const val = e.currentTarget.value;
+                    setMarqueeTextDraft(val);
+                    updateBoard({ marquee_custom_text: val });
+                  }}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMarqueeTextDraft(val);
+                    if (!composingMarqueeRef.current) {
+                      updateBoard({ marquee_custom_text: val });
+                    }
+                  }}
+                  onBlur={() => void flushConfig()}
                   placeholder="自定义滚动提示文本（留空自动生成指令提示）"
-                  className="h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[12px] text-[var(--canto-ink-primary)] outline-none"
+                  className="h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none"
                 />
                 <MobileSlider
                   label="滚动周期（越小越快）"
@@ -1111,7 +1247,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
             loadingFonts={loadingFonts}
             onRefreshFonts={() => void loadFonts()}
             onSwitchMode={(mode, label) => {
-              sendCmd({ cmd: "switch_effect_mode", mode });
+              // Single serialized write path (eliminates WS + HTTP double-write race)
               updateEffect({ mode }, true);
               onToast("success", `特效文字 PV 已切换：${label || mode}`);
             }}
@@ -1127,4 +1263,5 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
       </div>
     </div>
   );
-};
+});
+RemoteDarkroomTab.displayName = "RemoteDarkroomTab";

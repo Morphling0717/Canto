@@ -1091,6 +1091,10 @@ impl FireflyEngine {
         if self.shutdown_done.swap(true, Ordering::AcqRel) {
             return;
         }
+        {
+            let cfg = self.state.read().config.clone();
+            let _ = self.storage.save_config(&cfg);
+        }
         self.persist_queue();
         self.persist_playlists();
         if let Some(mgr) = self.capture_manager.lock().as_ref() {

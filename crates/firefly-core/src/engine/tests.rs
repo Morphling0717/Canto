@@ -1707,3 +1707,76 @@ use std::time::Duration;
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn enqueue_manual_nowait_returns_immediately_and_set_volume_emits_config_updated() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_nowait_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).expect("init engine");
+        let mut rx = engine.events.subscribe();
+
+        let mk_media = |id: &str, title: &str| MediaInfo {
+            title: title.into(),
+            artist: "测试歌手".into(),
+            artists: vec!["测试歌手".into()],
+            album: String::new(),
+            cover: Picture::default(),
+            duration_secs: Some(180),
+            media_kind: MediaKind::Audio,
+            meta: MediaMeta::new("local", id),
+        };
+
+        let t0 = std::time::Instant::now();
+        let item1 = engine.enqueue_manual_nowait(
+            mk_media("nonexistent-fast-1", "秒响应测试一"),
+            PlaybackMode::AudioOnly,
+            true,
+        );
+        assert!(
+            t0.elapsed() < Duration::from_millis(300),
+            "enqueue_manual_nowait must return immediately without awaiting media prep"
+        );
+        let gen1 = engine.state.read().play_generation;
+        assert!(gen1 >= 1);
+
+        let item2 = engine.enqueue_manual_nowait(
+            mk_media("nonexistent-fast-2", "秒响应测试二"),
+            PlaybackMode::AudioOnly,
+            true,
+        );
+        let gen2 = engine.state.read().play_generation;
+        assert!(
+            gen2 > gen1,
+            "rapid consecutive play_now must monotonically advance play_generation"
+        );
+        assert_ne!(item1.id, item2.id);
+
+        // Drain earlier events, then assert `set_volume` emits lightweight ConfigUpdated (not Snapshot)
+        while rx.try_recv().is_ok() {}
+        engine.set_volume(0.42);
+        assert!((engine.snapshot().config.volume - 0.42).abs() < 0.001);
+        let mut saw_config_updated = false;
+        let mut saw_full_snapshot = false;
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                EngineEvent::ConfigUpdated(cfg) => {
+                    if (cfg.volume - 0.42).abs() < 0.001 {
+                        saw_config_updated = true;
+                    }
+                }
+                EngineEvent::Snapshot(_) => {
+                    saw_full_snapshot = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_config_updated, "set_volume must emit lightweight ConfigUpdated");
+        assert!(
+            !saw_full_snapshot,
+            "set_volume must NOT broadcast heavy full Snapshot"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }

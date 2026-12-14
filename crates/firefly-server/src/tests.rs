@@ -1321,3 +1321,174 @@ fn spectrum_fps_query_decimation_clamps_bounds() {
         Some(Duration::from_millis(16))
     );
 }
+
+#[tokio::test]
+async fn mobile_slim_snapshot_proxy_vary_header_and_remote_diag_endpoint() {
+    use crate::proxy::build_image_ok_response;
+    use crate::ws::prepare_ws_event;
+    use firefly_core::event::EngineEvent;
+    use firefly_core::model::{CaptureOverview, StageOutputView, StageRoutingState, StageSourceKind};
+    use firefly_miaosic::{LyricLine, Lyrics};
+
+    // 1. Proxy OK image response must emit `Vary: Origin` + `Access-Control-Allow-Origin: *`
+    //    so mobile browsers never poison CORS cache entries with no-cors `<img>` fetches.
+    let img_resp = build_image_ok_response(
+        bytes::Bytes::from_static(b"\x89PNG\r\n\x1a\n1234"),
+        "image/png".into(),
+    );
+    assert_eq!(
+        img_resp
+            .headers()
+            .get("vary")
+            .and_then(|v| v.to_str().ok()),
+        Some("Origin")
+    );
+    assert_eq!(
+        img_resp
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|v| v.to_str().ok()),
+        Some("*")
+    );
+    assert_eq!(
+        img_resp
+            .headers()
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+
+    // 2. `prepare_ws_event` slims Internal StageOutputChanged for paired mobile clients only
+    let sample_stage = StageOutputView {
+        source: StageSourceKind::Internal,
+        source_id: "internal".into(),
+        source_label: "歌匣".into(),
+        routing_state: StageRoutingState::Active,
+        status: firefly_core::model::PlayerStatus::Playing,
+        track_key: "t1".into(),
+        title: "Test".into(),
+        artist: "Artist".into(),
+        album: String::new(),
+        cover_url: String::new(),
+        requester_name: None,
+        duration_secs: 120.0,
+        position_secs: 1.0,
+        position_at_ms: 1000,
+        playback_rate: 1.0,
+        lyrics: vec![Lyrics {
+            lang: "orig".into(),
+            lines: vec![LyricLine {
+                time: 0.0,
+                end_time: Some(5.0),
+                text: "Hello".into(),
+                words: vec![],
+                roma_words: vec![],
+                furigana: vec![],
+            }],
+        }],
+        lyric_now: None,
+        lyric_trans: None,
+        lyric_roma: None,
+        audio_pid: None,
+    };
+    let ev = EngineEvent::StageOutputChanged {
+        auto_view: Some(sample_stage.clone()),
+        wesing_view: Some(sample_stage),
+        capture: CaptureOverview::default(),
+    };
+    if let EngineEvent::StageOutputChanged {
+        auto_view,
+        wesing_view,
+        ..
+    } = prepare_ws_event(ev.clone(), true)
+    {
+        assert!(wesing_view.is_none(), "mobile must not receive duplicate wesing_view");
+        assert!(
+            auto_view.unwrap().lyrics.is_empty(),
+            "mobile internal auto_view must drop duplicate lyrics"
+        );
+    } else {
+        panic!("expected StageOutputChanged");
+    }
+    if let EngineEvent::StageOutputChanged {
+        auto_view,
+        wesing_view,
+        ..
+    } = prepare_ws_event(ev, false)
+    {
+        assert!(wesing_view.is_some());
+        assert_eq!(auto_view.unwrap().lyrics.len(), 1);
+    }
+
+    // 3. `GET /api/snapshot?slim=1` & Tier 1 `POST /api/remote/diag`
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "firefly-mobile-slim-diag-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let engine = FireflyEngine::new_without_capture(Some(tmp_dir.clone())).unwrap();
+    let hub = crate::remote::RemoteHub::new(tmp_dir.clone(), 29580, true);
+    let playercap_rt = crate::playercap::PlayerCapRuntime::new(Arc::clone(&engine));
+    let auth = ServerAuthState::generate().with_remote_hub(Arc::clone(&hub));
+    let app = build_router_with_auth(Arc::clone(&engine), None, playercap_rt, auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    let http = reqwest::Client::new();
+    let slim_res = http
+        .get(format!("http://{addr}/api/snapshot?slim=1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(slim_res.status(), reqwest::StatusCode::OK);
+    let slim_json: serde_json::Value = slim_res.json().await.unwrap();
+    assert_eq!(slim_json["history"].as_array().unwrap().len(), 0);
+    assert_eq!(slim_json["idle_playlist"].as_array().unwrap().len(), 0);
+    assert!(slim_json["wesing_output"].is_null());
+
+    // Unauthenticated /api/remote/diag rejected
+    let unauth_diag = http
+        .post(format!("http://{addr}/api/remote/diag"))
+        .json(&serde_json::json!({ "wsStatus": "connected" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth_diag.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    // Paired mobile device accepted within 16 KiB limit, rejected if oversized
+    let pair_info = hub.pairing_info(true, addr.port());
+    let paired = hub
+        .exchange_pairing_ticket(&pair_info.pair_code, Some("Honor Win"), Some("android"), None)
+        .unwrap();
+    let ok_diag = http
+        .post(format!("http://{addr}/api/remote/diag"))
+        .header(CONTROL_TOKEN_HEADER, &paired.device_token)
+        .json(&serde_json::json!({
+            "wsStatus": "connected",
+            "rttMs": 14,
+            "okLabHex": "#e6a856"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_diag.status(), reqwest::StatusCode::NO_CONTENT);
+
+    let oversized = serde_json::json!({ "blob": "x".repeat(20_000) });
+    let big_diag = http
+        .post(format!("http://{addr}/api/remote/diag"))
+        .header(CONTROL_TOKEN_HEADER, &paired.device_token)
+        .json(&oversized)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(big_diag.status(), reqwest::StatusCode::PAYLOAD_TOO_LARGE);
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Monitor } from "lucide-react";
 import type {
+  EffectModInfo,
   EffectWidgetConfig,
   LyricsWidgetConfig,
   OverlayConfig,
@@ -22,10 +23,12 @@ interface RemoteDarkroomPreviewProps {
   lyricsCfg: LyricsWidgetConfig;
   spectrumCfg: SpectrumWidgetConfig;
   effectCfg: EffectWidgetConfig;
+  mods?: EffectModInfo[];
   activeTitle: string;
   activeArtist: string;
   spectrumFeed: RemoteSpectrumFeed;
   ecoMode: boolean;
+  suspended?: boolean;
 }
 
 /**
@@ -37,19 +40,21 @@ export const EffectArtSignature: React.FC<{
   accent: string;
   dayMode?: boolean;
 }> = ({ mode, accent, dayMode = false }) => {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const gradId = `sig-fume-${uid}`;
   const stroke = dayMode ? "rgba(22,22,20,0.45)" : "rgba(244,241,234,0.38)";
   switch (mode) {
     case "fume":
       return (
         <svg viewBox="0 0 120 44" className="h-full w-full">
           <defs>
-            <linearGradient id="sig-fume" x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor={accent} stopOpacity="0.45" />
               <stop offset="100%" stopColor={accent} stopOpacity="0.04" />
             </linearGradient>
           </defs>
           <rect x="8" y="8" width="54" height="4" rx="2" fill={accent} opacity="0.85" />
-          <rect x="8" y="16" width="82" height="6" rx="3" fill="url(#sig-fume)" />
+          <rect x="8" y="16" width="82" height="6" rx="3" fill={`url(#${gradId})`} />
           <rect x="26" y="27" width="68" height="3.5" rx="1.75" fill={stroke} />
           <circle cx="102" cy="14" r="6" fill="none" stroke={accent} strokeWidth="1.2" opacity="0.65" />
         </svg>
@@ -168,8 +173,11 @@ const MiniSpectrumCanvas: React.FC<{
   spectrumCfg: SpectrumWidgetConfig;
   spectrumFeed: RemoteSpectrumFeed;
   ecoMode: boolean;
-}> = ({ spectrumCfg, spectrumFeed, ecoMode }) => {
+  suspended?: boolean;
+}> = ({ spectrumCfg, spectrumFeed, ecoMode, suspended = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cfgRef = useRef(spectrumCfg);
+  cfgRef.current = spectrumCfg;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -184,32 +192,33 @@ const MiniSpectrumCanvas: React.FC<{
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const barCount = Math.min(32, Math.max(12, Math.round((spectrumCfg.bar_count || 28) * 0.7)));
-    const smooth = new Float32Array(barCount);
-    const accent = spectrumCfg.accent_color || "#e879f9";
-    const style = spectrumCfg.style || "mirror";
-    const sens = Math.min(2.2, Math.max(0.5, spectrumCfg.sensitivity || 1));
-
+    const smooth = new Float32Array(32);
     let rafId = 0;
-    let phase = 0;
+    let running = false;
 
-    const draw = () => {
-      phase += 0.045;
+    const draw = (advance: boolean) => {
+      const cfg = cfgRef.current;
+      const barCount = Math.min(32, Math.max(12, Math.round((cfg.bar_count || 28) * 0.7)));
+      const accent = cfg.accent_color || "#e879f9";
+      const style = cfg.style || "mirror";
+      const sens = Math.min(2.2, Math.max(0.5, cfg.sensitivity || 1));
+
       const t = spectrumFeed.getLatest();
-      const live = !ecoMode && t.active;
+      const live = !ecoMode && !suspended && t.active;
+      let residual = 0;
 
       for (let i = 0; i < barCount; i += 1) {
         const srcIdx = Math.min(31, Math.floor((i / barCount) * 28));
-        const demo =
-          0.22 +
-          0.24 * Math.sin(phase + i * 0.42) +
-          0.16 * Math.cos(phase * 1.4 - i * 0.25);
+        const staticDemo = 0.24 + 0.2 * Math.sin(i * 0.55) + 0.1 * Math.cos(i * 0.31);
         const raw = live
           ? Math.min(1, ((t.bands[srcIdx] ?? 0) / 255) * sens)
-          : ecoMode
-            ? 0.25 + 0.18 * Math.sin(i * 0.55)
-            : Math.max(0.08, demo);
-        smooth[i] += (raw - smooth[i]) * (raw > smooth[i] ? 0.42 : 0.16);
+          : Math.max(0.1, staticDemo);
+        if (advance) {
+          smooth[i] += (raw - smooth[i]) * (raw > smooth[i] ? 0.42 : 0.16);
+          if (live && smooth[i] > residual) residual = smooth[i];
+        } else {
+          smooth[i] = raw;
+        }
       }
 
       ctx.clearRect(0, 0, w, h);
@@ -269,16 +278,69 @@ const MiniSpectrumCanvas: React.FC<{
         }
       }
 
-      if (!ecoMode) {
-        rafId = window.requestAnimationFrame(draw);
+      if (advance) {
+        if (live || residual > 0.02) {
+          rafId = window.requestAnimationFrame(tick);
+        } else {
+          running = false;
+        }
       }
     };
 
-    draw();
+    const tick = () => draw(true);
+    const ensureLoop = () => {
+      if (!running && !ecoMode && !suspended) {
+        running = true;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    draw(false);
+    const unsub = spectrumFeed.subscribe((t) => {
+      if (ecoMode || suspended) return;
+      if (t.active) {
+        ensureLoop();
+      } else if (!running) {
+        draw(false);
+      }
+    });
+
     return () => {
+      unsub();
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [spectrumCfg.accent_color, spectrumCfg.bar_count, spectrumCfg.sensitivity, spectrumCfg.style, spectrumFeed, ecoMode]);
+  }, [spectrumFeed, ecoMode, suspended]);
+
+  // Repaint static preview cleanly on style/bar/color changes without wiping buffer
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const t = spectrumFeed.getLatest();
+    if (!t.active || ecoMode || suspended) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const w = 280;
+      const h = 88;
+      const barCount = Math.min(32, Math.max(12, Math.round((spectrumCfg.bar_count || 28) * 0.7)));
+      const accent = spectrumCfg.accent_color || "#e879f9";
+      const style = spectrumCfg.style || "mirror";
+      ctx.clearRect(0, 0, w, h);
+      const gap = 3;
+      const bw = Math.max(2, (w - 28 - (barCount - 1) * gap) / barCount);
+      for (let i = 0; i < barCount; i += 1) {
+        const val = Math.max(0.1, 0.24 + 0.2 * Math.sin(i * 0.55) + 0.1 * Math.cos(i * 0.31));
+        const x = 14 + i * (bw + gap);
+        ctx.fillStyle = accent;
+        if (style === "mirror") {
+          const half = Math.max(2, val * 34);
+          ctx.fillRect(x, h / 2 - half, bw, half * 2);
+        } else {
+          const bh = Math.max(3, val * 62);
+          ctx.fillRect(x, h - 12 - bh, bw, bh);
+        }
+      }
+    }
+  }, [spectrumCfg.accent_color, spectrumCfg.bar_count, spectrumCfg.sensitivity, spectrumCfg.style, spectrumFeed, ecoMode, suspended]);
 
   return <canvas ref={canvasRef} className="h-[88px] w-full max-w-[280px]" />;
 };
@@ -288,23 +350,25 @@ const MiniSpectrumCanvas: React.FC<{
  * - Zero PixiJS / Three.js / Shaders (pure SVG/CSS + single CH-04 Canvas 2D)
  * - Instant 60fps WYSIWYG visual response while grading Board / Video / Lyrics / Spectrum / Effect PV
  */
-export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
+export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React.memo(({
   channel,
   overlay,
   videoCfg,
   lyricsCfg,
   spectrumCfg,
   effectCfg,
+  mods = [],
   activeTitle,
   activeArtist,
   spectrumFeed,
   ecoMode,
+  suspended = false,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const pulseRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (channel !== "effect" || ecoMode || !effectCfg.audio_reactive) {
+    if (channel !== "effect" || ecoMode || collapsed || suspended || !effectCfg.audio_reactive) {
       if (pulseRef.current) pulseRef.current.style.transform = "scale3d(1,1,1)";
       return;
     }
@@ -317,11 +381,22 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
         pulseRef.current.style.transform = `scale3d(${s.toFixed(3)}, ${s.toFixed(3)}, 1)`;
       }
     });
-  }, [channel, ecoMode, effectCfg.audio_reactive, spectrumFeed]);
+  }, [channel, ecoMode, collapsed, suspended, effectCfg.audio_reactive, spectrumFeed]);
 
   const activeBoard = BOARD_THEMES.find((t) => t.id === overlay.theme) ?? BOARD_THEMES[0];
-  const activeEffect =
-    EFFECT_VISUALIZER_PRESETS.find((p) => p.id === effectCfg.mode) ?? EFFECT_VISUALIZER_PRESETS[0];
+  const matchedPreset = EFFECT_VISUALIZER_PRESETS.find((p) => p.id === effectCfg.mode);
+  const matchedMod = !matchedPreset ? mods.find((m) => m.id === effectCfg.mode) : undefined;
+  const activeEffect = matchedPreset ?? {
+    id: effectCfg.mode,
+    name: matchedMod?.name || effectCfg.mode || "自定义模组",
+    code: "MOD",
+    tier: "第三方模组",
+    accent: effectCfg.primary_color || "#a78bfa",
+  };
+  const effectAccent =
+    effectCfg.color_mode === "custom" && effectCfg.primary_color
+      ? effectCfg.primary_color
+      : activeEffect.accent;
   const activeSpecStyle =
     SPECTRUM_STYLES.find((s) => s.id === spectrumCfg.style) ?? SPECTRUM_STYLES[0];
 
@@ -453,9 +528,14 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
           {/* CH-02: 16:9 Video Stage Live Preview */}
           {channel === "video" && (
             <div
-              className="relative flex aspect-video w-[210px] flex-col justify-between overflow-hidden rounded-xl border bg-gradient-to-br from-[#0e1726] via-[#12192b] to-[#090d16] p-2.5 shadow-lg transition-transform duration-200"
+              className="relative flex aspect-video w-[210px] flex-col justify-between overflow-hidden border bg-gradient-to-br from-[#0e1726] via-[#12192b] to-[#090d16] p-2.5 shadow-lg transition-transform duration-200"
               style={{
-                borderColor: videoCfg.theme === "minimal" ? "rgba(255,255,255,0.12)" : `${boardAccent}80`,
+                borderColor:
+                  videoCfg.theme === "minimal"
+                    ? "rgba(255,255,255,0.12)"
+                    : `${videoCfg.accent_color || boardAccent}88`,
+                borderRadius: `${Math.min(20, Math.max(4, Math.round((videoCfg.corner_radius ?? 16) * 0.7)))}px`,
+                opacity: Math.max(0.35, videoCfg.opacity ?? 0.92),
                 transform: `scale(${Math.min(1.06, Math.max(0.75, videoCfg.scale ?? 1))})`,
               }}
             >
@@ -541,6 +621,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
                 spectrumCfg={spectrumCfg}
                 spectrumFeed={spectrumFeed}
                 ecoMode={ecoMode}
+                suspended={suspended || collapsed}
               />
             </div>
           )}
@@ -565,13 +646,13 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
                   <div
                     ref={pulseRef}
                     className="pointer-events-none absolute h-12 w-12 rounded-full border will-change-transform"
-                    style={{ borderColor: `${activeEffect.accent}55` }}
+                    style={{ borderColor: `${effectAccent}55` }}
                   />
                 )}
                 <div className="h-[46px] w-[116px]">
                   <EffectArtSignature
                     mode={effectCfg.mode}
-                    accent={activeEffect.accent}
+                    accent={effectAccent}
                     dayMode={effectCfg.is_daylight && !effectCfg.transparent}
                   />
                 </div>
@@ -590,4 +671,5 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = ({
       )}
     </section>
   );
-};
+});
+RemoteDarkroomPreview.displayName = "RemoteDarkroomPreview";

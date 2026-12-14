@@ -133,7 +133,7 @@ fn handle_connect(hub: Arc<RemoteHub>, headers: HeaderMap, q: ConnectQuery) -> R
                 ApkTarget::LocalFile(_) => "局域网缓存秒传 · 零公网流量",
                 ApkTarget::MirrorUrl(_) => "官方高速镜像直连 · 零应用商店",
             };
-            let html = render_android_download_landing(&web_target, source_badge);
+            let html = render_android_download_landing(&web_target, source_badge, &pair);
             return (
                 [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
                 Html(html),
@@ -213,13 +213,19 @@ async fn serve_remote_manifest() -> Response {
                 "src": "/canto-mark.svg",
                 "sizes": "any",
                 "type": "image/svg+xml",
-                "purpose": "any maskable"
+                "purpose": "any"
             },
             {
                 "src": "/apple-touch-icon.png",
                 "sizes": "256x256",
                 "type": "image/png",
-                "purpose": "any maskable"
+                "purpose": "any"
+            },
+            {
+                "src": "/apple-touch-icon.png",
+                "sizes": "256x256",
+                "type": "image/png",
+                "purpose": "maskable"
             }
         ]
     });
@@ -240,7 +246,11 @@ fn infer_platform_from_ua(ua: &str) -> &'static str {
     let lower = ua.to_ascii_lowercase();
     if lower.contains("harmonyos") || lower.contains("openharmony") {
         "harmony"
-    } else if lower.contains("iphone") || lower.contains("ipad") || lower.contains("ipod") {
+    } else if lower.contains("iphone")
+        || lower.contains("ipad")
+        || lower.contains("ipod")
+        || (lower.contains("macintosh") && lower.contains("mobile/"))
+    {
         "ios"
     } else if lower.contains("android") {
         "android"
@@ -326,7 +336,14 @@ fn handle_pair_exchange(
     }
 }
 
-fn render_android_download_landing(web_target: &str, source_badge: &str) -> String {
+fn render_android_download_landing(web_target: &str, source_badge: &str, pair_code: &str) -> String {
+    let pair_box = if pair_code.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<div class="pair-box"><span>当前一次性配对码</span><strong>{pair_code}</strong></div>"#
+        )
+    };
     format!(
         r#"<!doctype html>
 <html lang="zh-CN">
@@ -340,6 +357,8 @@ fn render_android_download_landing(web_target: &str, source_badge: &str) -> Stri
     .badge {{ display:inline-block; font-size:11px; color:#dfb05b; background:rgba(223,176,91,0.14); border:1px solid rgba(223,176,91,0.35); padding:4px 10px; border-radius:999px; margin-bottom:14px; }}
     h1 {{ margin:0 0 8px; font-size:22px; }}
     p {{ margin:0 0 18px; color:#b0ada5; font-size:13px; line-height:1.65; }}
+    .pair-box {{ display:flex; align-items:center; justify-content:space-between; padding:10px 14px; margin-bottom:14px; border-radius:12px; background:rgba(223,176,91,0.12); border:1px solid rgba(223,176,91,0.32); font-size:12px; color:#d8cfb9; }}
+    .pair-box strong {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:15px; letter-spacing:0.08em; color:#f4f1ea; user-select:all; }}
     .btn-primary {{ display:block; text-align:center; background:#f4f1ea; color:#090b0e; font-weight:700; text-decoration:none; padding:14px 18px; border-radius:14px; font-size:15px; margin-bottom:12px; }}
     .btn-ghost {{ display:block; text-align:center; background:rgba(244,241,234,0.06); color:#f4f1ea; border:1px solid rgba(244,241,234,0.16); text-decoration:none; padding:12px 18px; border-radius:14px; font-size:14px; }}
     .tip {{ margin-top:18px; padding:12px 14px; border-radius:12px; background:rgba(223,176,91,0.08); border:1px solid rgba(223,176,91,0.22); font-size:12px; color:#d8cfb9; line-height:1.6; }}
@@ -350,6 +369,7 @@ fn render_android_download_landing(web_target: &str, source_badge: &str) -> Stri
     <div class="badge">{source_badge}</div>
     <h1>歌匣 · Canto 手机遥控台</h1>
     <p>检测到当前为 Android 设备。推荐安装轻量原生遥控端（支持线性马达震动、息屏保活与音量键盲操），也可以免安装直接打开网页遥控台。</p>
+    {pair_box}
     <a class="btn-primary" href="/download/canto-remote.apk">下载原生 Android 遥控端 (.apk)</a>
     <a class="btn-ghost" href="{web_target}">暂不安装，直接使用网页版遥控台</a>
     <div class="tip">

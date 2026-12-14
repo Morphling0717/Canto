@@ -187,14 +187,21 @@ export function useRemoteSpectrum(enabled: boolean): RemoteSpectrumFeed {
           reconnectTimer = window.setTimeout(connect, delay);
         };
       } catch {
-        // ignore connection errors
+        if (!disposed && document.visibilityState === "visible") {
+          clearReconnect();
+          const delay = backoffMs;
+          backoffMs = Math.min(6000, Math.round(backoffMs * 1.6));
+          reconnectTimer = window.setTimeout(connect, delay);
+        }
       }
     };
 
-    const handleVisibility = () => {
+    const handleResume = () => {
       if (document.visibilityState === "visible") {
         backoffMs = 1000;
-        connect();
+        if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+          connect();
+        }
       } else {
         closeSocket();
         resetTelemetryInPlace(latestRef.current);
@@ -205,11 +212,15 @@ export function useRemoteSpectrum(enabled: boolean): RemoteSpectrumFeed {
     if (document.visibilityState === "visible") {
       connect();
     }
-    document.addEventListener("visibilitychange", handleVisibility);
+    document.addEventListener("visibilitychange", handleResume);
+    window.addEventListener("online", handleResume);
+    window.addEventListener("pageshow", handleResume);
 
     return () => {
       disposed = true;
-      document.removeEventListener("visibilitychange", handleVisibility);
+      document.removeEventListener("visibilitychange", handleResume);
+      window.removeEventListener("online", handleResume);
+      window.removeEventListener("pageshow", handleResume);
       closeSocket();
       resetTelemetryInPlace(latestRef.current);
       notifyAll();

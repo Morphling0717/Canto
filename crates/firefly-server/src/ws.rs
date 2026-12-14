@@ -380,9 +380,9 @@ fn current_wall_ms() -> i64 {
 }
 
 /// Trim mobile-unused duplicate fields from `StageSnapshot` pushed over `/ws/control`
-/// to paired phone clients (cuts typical snapshot size ~75%: ~145 KB -> ~35 KB, eliminating
-/// Wi-Fi head-of-line RTT spikes during rapid track skips & song requests).
-fn slim_snapshot_for_mobile(
+/// or `GET /api/snapshot?slim=1` to paired phone clients (cuts typical snapshot size ~75%:
+/// ~145 KB -> ~35 KB, eliminating Wi-Fi head-of-line RTT spikes during rapid track skips & song requests).
+pub(crate) fn slim_snapshot_for_mobile(
     mut snap: firefly_core::model::StageSnapshot,
 ) -> firefly_core::model::StageSnapshot {
     snap.history.clear();
@@ -396,13 +396,29 @@ fn slim_snapshot_for_mobile(
     snap
 }
 
-fn prepare_ws_event(ev: EngineEvent, is_mobile_device: bool) -> EngineEvent {
+pub(crate) fn prepare_ws_event(ev: EngineEvent, is_mobile_device: bool) -> EngineEvent {
     let safe = redact_event(ev);
     if !is_mobile_device {
         return safe;
     }
     match safe {
         EngineEvent::Snapshot(snap) => EngineEvent::Snapshot(slim_snapshot_for_mobile(snap)),
+        EngineEvent::StageOutputChanged {
+            mut auto_view,
+            capture,
+            ..
+        } => {
+            if let Some(ref mut st) = auto_view {
+                if st.source == StageSourceKind::Internal {
+                    st.lyrics.clear();
+                }
+            }
+            EngineEvent::StageOutputChanged {
+                auto_view,
+                wesing_view: None,
+                capture,
+            }
+        }
         other => other,
     }
 }
@@ -487,6 +503,10 @@ async fn handle_ws_connection(
     let resync_engine = engine.clone();
     let mut send_task = tokio::spawn(async move {
         let mut revoked_rx = revoked_rx_opt;
+        // 20s protocol-level Ping heartbeat catches half-open mobile Wi-Fi sockets cleanly
+        let mut ping_ticker = tokio::time::interval(Duration::from_secs(20));
+        ping_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ping_ticker.tick().await;
         loop {
             // `biased;` ensures instant revocation and `sync_pong` replies ALWAYS jump ahead
             // of queued broadcast snapshots — eliminating head-of-line RTT spikes over Wi-Fi!
@@ -515,6 +535,14 @@ async fn handle_ws_connection(
                 direct_opt = direct_rx.recv() => {
                     let Some(msg) = direct_opt else { break; };
                     if tokio::time::timeout(send_timeout, sender.send(msg))
+                        .await
+                        .map_or(true, |r| r.is_err())
+                    {
+                        break;
+                    }
+                }
+                _ = ping_ticker.tick() => {
+                    if tokio::time::timeout(send_timeout, sender.send(Message::Ping(Vec::new().into())))
                         .await
                         .map_or(true, |r| r.is_err())
                     {

@@ -1,3 +1,5 @@
+import { flushSync } from "react-dom";
+
 /**
  * Zero-dependency tactile physics, haptics, and radial ink-wave transitions
  * engineered specifically for Canto Mobile PWA Remote (60-120Hz GPU compositor).
@@ -123,7 +125,9 @@ export function runInkWaveTransition(
     const maxRadius = Math.hypot(Math.max(x, vw - x), Math.max(y, vh - y));
 
     const transition = document.startViewTransition(() => {
-      applyUpdate();
+      flushSync(() => {
+        applyUpdate();
+      });
     });
 
     void transition.ready

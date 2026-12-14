@@ -65,7 +65,7 @@ pub fn run() {
         .with_writer(move || log_writer.make_guard())
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info".into()
+                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info,canto_remote_diag=info".into()
             }),
         )
         .init();

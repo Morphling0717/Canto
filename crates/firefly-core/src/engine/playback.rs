@@ -36,6 +36,37 @@ impl FireflyEngine {
         self.play_item_reserved(item, slot).await
     }
 
+    /// Reserve the playback slot synchronously, announce `Loading` immediately, and spawn
+    /// stream/lyric/audio preparation off the caller's request path.
+    pub fn play_item_nowait(self: &Arc<Self>, item: QueueItem) {
+        self.stage_router.lock().notify_manual_internal_action();
+        let slot = {
+            let mut st = self.state.write();
+            if !item.is_album && !item.is_idle {
+                let _ = save_paused_album_if_playing(&mut st);
+            }
+            st.consecutive_play_errors = 0;
+            reserve_play_slot(&mut st, &item)
+        };
+        self.begin_reserved_slot_nowait(item, slot);
+    }
+
+    /// Announce an already-reserved `Loading` slot synchronously and spawn background preparation.
+    pub(crate) fn begin_reserved_slot_nowait(
+        self: &Arc<Self>,
+        item: QueueItem,
+        slot: ReservedPlaySlot,
+    ) {
+        self.audio.stop();
+        self.spectrum.reset_silence();
+        self.persist_queue();
+        self.publish_full_snapshot();
+        let eng = Arc::clone(self);
+        tokio::spawn(async move {
+            let _ = eng.play_item_reserved_inner(item, slot, true).await;
+        });
+    }
+
     /// Automatic cross-source playable audio fallback when a track's primary provider
     /// (commonly QQ/NetEase VIP tracks inside an album or imported playlist) returns no
     /// direct stream URL. Respects the host's enabled `diange.sources` priority order
@@ -161,11 +192,22 @@ impl FireflyEngine {
 
     pub(crate) async fn play_item_reserved(
         self: &Arc<Self>,
-        mut item: QueueItem,
+        item: QueueItem,
         slot: ReservedPlaySlot,
     ) -> Result<()> {
-        self.audio.stop();
-        self.spectrum.reset_silence();
+        self.play_item_reserved_inner(item, slot, false).await
+    }
+
+    async fn play_item_reserved_inner(
+        self: &Arc<Self>,
+        mut item: QueueItem,
+        slot: ReservedPlaySlot,
+        already_announced: bool,
+    ) -> Result<()> {
+        if !already_announced {
+            self.audio.stop();
+            self.spectrum.reset_silence();
+        }
 
         let my_gen = slot.generation;
         let effective_mode = slot.effective_mode;
@@ -174,26 +216,9 @@ impl FireflyEngine {
         let auto_enrich_lyrics = slot.auto_enrich_lyrics;
         let upgrade_lrc_to_karaoke = slot.upgrade_lrc_to_karaoke;
 
-        self.persist_queue();
-        self.publish_full_snapshot();
-
-        // Refresh metadata if missing cover/duration (e.g. from search results)
-        if item.media.duration_secs.is_none() || !item.media.cover.exists() {
-            if let Ok(full) = self.registry.get_media_info(&item.media.meta).await {
-                if !self.is_current_generation(my_gen) {
-                    return Ok(());
-                }
-                item.media = full;
-                let mut st = self.state.write();
-                if st.play_generation == my_gen {
-                    if let Some(np) = st.now_playing.as_mut() {
-                        np.item.media = item.media.clone();
-                        if let Some(d) = item.media.duration_secs {
-                            np.duration_secs = d as f64;
-                        }
-                    }
-                }
-            }
+        if !already_announced {
+            self.persist_queue();
+            self.publish_full_snapshot();
         }
 
         if !self.is_current_generation(my_gen) {
@@ -207,11 +232,88 @@ impl FireflyEngine {
             Quality::K320
         };
 
-        let (urls, fallback_meta) = match self
+        // Bilibili BV videos (both VideoStage and AudioOnly) skip lyric/subtitle lookup & enrichment
+        // so non-music videos never receive mismatched cross-platform song lyrics.
+        let skip_lyrics_for_bv_video =
+            item.media.meta.provider == "bilibili-video" || effective_mode == PlaybackMode::VideoStage;
+
+        // Overlap primary lyric lookup concurrently behind metadata + URL + audio file download!
+        let mut primary_lyrics_task = if skip_lyrics_for_bv_video {
+            None
+        } else {
+            let reg = Arc::clone(&self.registry);
+            let meta_for_lyrics = item.media.meta.clone();
+            Some(tokio::spawn(async move {
+                tokio::time::timeout(
+                    Duration::from_secs(6),
+                    reg.get_media_lyrics(&meta_for_lyrics),
+                )
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                .unwrap_or_default()
+            }))
+        };
+
+        // Run missing metadata enrichment (cover/duration) and stream URL resolution concurrently!
+        let needs_info = item.media.duration_secs.is_none() || !item.media.cover.exists();
+        let meta_for_info = item.media.meta.clone();
+        let meta_for_urls = item.media.meta.clone();
+        let info_fut = async {
+            if needs_info {
+                tokio::time::timeout(
+                    Duration::from_secs(3),
+                    self.registry.get_media_info(&meta_for_info),
+                )
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+            } else {
+                None
+            }
+        };
+        let urls_fut = self
             .registry
-            .get_media_urls(&item.media.meta, quality, prefer_video)
-            .await
-        {
+            .get_media_urls(&meta_for_urls, quality, prefer_video);
+
+        let (info_opt, primary_url_res) = tokio::join!(info_fut, urls_fut);
+
+        if !self.is_current_generation(my_gen) {
+            if let Some(h) = primary_lyrics_task.take() {
+                h.abort();
+            }
+            return Ok(());
+        }
+
+        if let Some(full) = info_opt {
+            let cover_gained = !item.media.cover.exists() && full.cover.exists();
+            item.media = full;
+            let updated_np = {
+                let mut st = self.state.write();
+                if st.play_generation == my_gen {
+                    if let Some(np) = st.now_playing.as_mut() {
+                        np.item.media = item.media.clone();
+                        if let Some(d) = item.media.duration_secs {
+                            np.duration_secs = d as f64;
+                        }
+                        Some(np.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            // Push early NowPlayingChanged when cover art just arrived so mobile/desktop can
+            // render the artwork & extract OKLab colors while the audio file is still downloading!
+            if cover_gained {
+                if let Some(np) = updated_np {
+                    self.events.publish(EngineEvent::NowPlayingChanged(Some(np)));
+                }
+            }
+        }
+
+        let (urls, fallback_meta) = match primary_url_res {
             Ok(u) if !u.is_empty() => (u, None),
             primary_res => {
                 let err_msg = match primary_res {
@@ -232,57 +334,39 @@ impl FireflyEngine {
                         );
                         (fb_urls, Some(fb_meta))
                     } else {
+                        if let Some(h) = primary_lyrics_task.take() {
+                            h.abort();
+                        }
                         if !self.is_current_generation(my_gen) {
                             return Ok(());
                         }
                         return self.handle_play_failure(&item, my_gen, err_msg).await;
                     }
                 } else {
+                    if let Some(h) = primary_lyrics_task.take() {
+                        h.abort();
+                    }
                     return self.handle_play_failure(&item, my_gen, err_msg).await;
                 }
             }
         };
 
         if !self.is_current_generation(my_gen) {
+            if let Some(h) = primary_lyrics_task.take() {
+                h.abort();
+            }
             return Ok(());
         }
 
         let chosen = urls[0].clone();
-        // Bilibili BV videos (both VideoStage and AudioOnly) skip lyric/subtitle lookup & enrichment
-        // so non-music videos never receive mismatched cross-platform song lyrics.
-        let skip_lyrics_for_bv_video =
-            item.media.meta.provider == "bilibili-video" || effective_mode == PlaybackMode::VideoStage;
-        let (lyrics, was_pure_music) = if skip_lyrics_for_bv_video {
-            (Vec::new(), false)
-        } else {
-            let mut raw_lyrics = self
-                .registry
-                .get_media_lyrics(&item.media.meta)
-                .await
-                .unwrap_or_default();
-            if raw_lyrics.is_empty() {
-                if let Some(ref fb_meta) = fallback_meta {
-                    if fb_meta.provider != "bilibili-video" {
-                        raw_lyrics = self
-                            .registry
-                            .get_media_lyrics(fb_meta)
-                            .await
-                            .unwrap_or_default();
-                    }
-                }
-            }
-            let pure = firefly_miaosic::is_pure_music_lyrics(&raw_lyrics);
-            (if pure { Vec::new() } else { raw_lyrics }, pure)
-        };
-
-        if !self.is_current_generation(my_gen) {
-            return Ok(());
-        }
 
         // Record play history
         {
             let mut st = self.state.write();
             if st.play_generation != my_gen {
+                if let Some(h) = primary_lyrics_task.take() {
+                    h.abort();
+                }
                 return Ok(());
             }
             st.history.insert(0, item.clone());
@@ -293,6 +377,10 @@ impl FireflyEngine {
         let _ = self.storage.append_history(&item);
 
         if effective_mode == PlaybackMode::VideoStage && chosen.stream_kind == MediaKind::Video {
+            if let Some(h) = primary_lyrics_task.take() {
+                h.abort();
+            }
+            let (lyrics, was_pure_music) = (Vec::new(), false);
             // Video Stage mode: register ALL video CDN mirrors so OBS / Desktop proxy can fail over seamlessly!
             let video_candidates: Vec<MediaUrl> = urls
                 .into_iter()
@@ -351,11 +439,14 @@ impl FireflyEngine {
             }
             Ok(())
         } else {
-            // AudioOnly mode: try every candidate CDN URL in order until one downloads cleanly!
+            // AudioOnly mode: download audio immediately while `primary_lyrics_task` finishes in parallel!
             let mut prepared: Option<(PathBuf, MediaUrl)> = None;
             let mut last_err = None;
             for candidate in &urls {
                 if !self.is_current_generation(my_gen) {
+                    if let Some(h) = primary_lyrics_task.take() {
+                        h.abort();
+                    }
                     return Ok(());
                 }
                 match self.audio.prepare_audio_file(&item.id, candidate).await {
@@ -371,18 +462,59 @@ impl FireflyEngine {
             }
 
             if !self.is_current_generation(my_gen) {
+                if let Some(h) = primary_lyrics_task.take() {
+                    h.abort();
+                }
                 return Ok(());
             }
 
             let (path, winning_url) = match prepared {
                 Some(pair) => pair,
                 None => {
+                    if let Some(h) = primary_lyrics_task.take() {
+                        h.abort();
+                    }
                     let msg = last_err
                         .map(|e| e.to_string())
                         .unwrap_or_else(|| "音频下载失败".into());
                     return self.handle_play_failure(&item, my_gen, msg).await;
                 }
             };
+
+            // Collect concurrent lyrics (typically already completed during audio download; cap any
+            // straggler wait to 1.2s so slow lyric servers never stall audible playback!).
+            let (lyrics, was_pure_music) = if skip_lyrics_for_bv_video {
+                (Vec::new(), false)
+            } else {
+                let mut raw_lyrics = match primary_lyrics_task.take() {
+                    Some(handle) => tokio::time::timeout(Duration::from_millis(1200), handle)
+                        .await
+                        .ok()
+                        .and_then(|res| res.ok())
+                        .unwrap_or_default(),
+                    None => Vec::new(),
+                };
+                if raw_lyrics.is_empty() {
+                    if let Some(ref fb_meta) = fallback_meta {
+                        if fb_meta.provider != "bilibili-video" {
+                            raw_lyrics = tokio::time::timeout(
+                                Duration::from_millis(1200),
+                                self.registry.get_media_lyrics(fb_meta),
+                            )
+                            .await
+                            .ok()
+                            .and_then(|r| r.ok())
+                            .unwrap_or_default();
+                        }
+                    }
+                }
+                let pure = firefly_miaosic::is_pure_music_lyrics(&raw_lyrics);
+                (if pure { Vec::new() } else { raw_lyrics }, pure)
+            };
+
+            if !self.is_current_generation(my_gen) {
+                return Ok(());
+            }
 
             let token = self.proxy_store.register(winning_url);
             let proxy_url = format!("http://127.0.0.1:{server_port}/proxy/media/{token}");
@@ -575,6 +707,14 @@ impl FireflyEngine {
     pub async fn play_next(self: &Arc<Self>) -> Result<()> {
         self.stage_router.lock().notify_manual_internal_action();
         self.play_next_with_reason(false, false).await
+    }
+
+    /// Non-blocking manual skip for interactive HTTP/Tauri callers.
+    pub fn play_next_nowait(self: &Arc<Self>) {
+        let eng = Arc::clone(self);
+        tokio::spawn(async move {
+            let _ = eng.play_next().await;
+        });
     }
 
     pub(crate) async fn play_next_with_reason(
@@ -1089,18 +1229,39 @@ impl FireflyEngine {
             return;
         }
         let v = volume.clamp(0.0, 1.0);
-        {
+        let cfg = {
             let mut st = self.state.write();
             st.config.volume = v;
             // Dragging volume above 0% while muted automatically unmutes instead of snapping back to 0!
             if v > 0.0 && st.config.muted {
                 st.config.muted = false;
             }
-            let _ = self.storage.save_config(&st.config);
             let actual = if st.config.muted { 0.0 } else { v };
             self.audio.set_volume(actual);
+            st.config.clone()
+        };
+        // Broadcast lightweight `ConfigUpdated` instead of a full ~145KB snapshot on every slider step,
+        // and debounce SQLite persistence off the write-lock hot path so 60-120Hz drags stay silky smooth!
+        self.events.publish(EngineEvent::ConfigUpdated(cfg.clone()));
+        let my_seq = self
+            .volume_save_seq
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .wrapping_add(1);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let seq_arc = Arc::clone(&self.volume_save_seq);
+            let storage = Arc::clone(&self.storage);
+            handle.spawn(async move {
+                tokio::time::sleep(Duration::from_millis(220)).await;
+                if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = storage.save_config(&cfg);
+                    })
+                    .await;
+                }
+            });
+        } else {
+            let _ = self.storage.save_config(&cfg);
         }
-        self.publish_full_snapshot();
     }
 
     pub fn set_muted(&self, muted: bool) {

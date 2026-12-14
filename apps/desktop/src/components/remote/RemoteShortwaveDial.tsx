@@ -14,7 +14,7 @@ interface RemoteShortwaveDialProps {
  * - Horizontal scrollable channel strip with engraved ruler tick marks and a
  *   spring-gliding luminous tuning needle beneath the selected frequency
  */
-export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
+export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.memo(({
   value,
   ecoMode,
   onChange,
@@ -22,6 +22,8 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const [needle, setNeedle] = useState<{ left: number; width: number; ready: boolean }>({
     left: 0,
     width: 0,
@@ -32,7 +34,7 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
     REQUEST_SOURCE_CHANNELS.find((c) => c.id === value) ?? REQUEST_SOURCE_CHANNELS[0];
 
   const measure = () => {
-    const btn = btnRefs.current[value];
+    const btn = btnRefs.current[valueRef.current];
     if (!btn) return;
     setNeedle({
       left: btn.offsetLeft,
@@ -62,7 +64,7 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(track);
     return () => ro.disconnect();
-  }, [value]);
+  }, []);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/88 backdrop-blur-xl">
@@ -129,10 +131,10 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
           })}
         </div>
 
-        {/* Fine Engraved Analog Hash-Marks Strip */}
+        {/* Fine Engraved Analog Hash-Marks Strip (matches station track width cleanly) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none mt-1.5 h-[5px] min-w-[660px] opacity-35"
+          className="pointer-events-none mt-1.5 h-[5px] w-full opacity-35"
           style={{
             backgroundImage:
               "repeating-linear-gradient(90deg, currentColor 0px, currentColor 1px, transparent 1px, transparent 6px)",
@@ -142,4 +144,5 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = ({
       </div>
     </div>
   );
-};
+});
+RemoteShortwaveDial.displayName = "RemoteShortwaveDial";
