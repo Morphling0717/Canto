@@ -27,6 +27,10 @@ import { useRemoteSpectrum } from "../remote/useRemoteSpectrum";
 import { hapticTick, runInkWaveTransition } from "../remote/remotePhysics";
 import { ScreenWakeLockController, type WakeLockMode } from "../remote/wakeLock";
 import { RemoteLivingBackdrop } from "../components/remote/RemoteLivingBackdrop";
+import {
+  RemoteFlightOverlay,
+  type CoverFlightRequest,
+} from "../components/remote/RemoteFlightOverlay";
 import { RemoteStageTab } from "../components/remote/RemoteStageTab";
 import { RemoteSearchTab } from "../components/remote/RemoteSearchTab";
 import { RemoteArchiveTab } from "../components/remote/RemoteArchiveTab";
@@ -89,6 +93,9 @@ export const MobileRemoteApp: React.FC = () => {
   const [manualCode, setManualCode] = useState("");
   const [manualDeviceName, setManualDeviceName] = useState("");
   const [confirmUnpair, setConfirmUnpair] = useState(false);
+  const [flights, setFlights] = useState<CoverFlightRequest[]>([]);
+  const [dockRecoilKey, setDockRecoilKey] = useState(0);
+  const flightSeqRef = useRef(1);
 
   const wakeCtrlRef = useRef<ScreenWakeLockController | null>(null);
   const isConnected = status === "connected";
@@ -235,6 +242,31 @@ export const MobileRemoteApp: React.FC = () => {
     if (ctrl && !ctrl.isDesired()) {
       void ctrl.enable();
     }
+  }, []);
+
+  const launchCoverFlight = useCallback(
+    (
+      originEl: HTMLElement | null,
+      coverUrl: string | null,
+      title: string,
+      kind: "queue" | "play",
+    ) => {
+      if (ecoMode) {
+        setDockRecoilKey((k) => k + 1);
+        return;
+      }
+      const rect = originEl?.getBoundingClientRect();
+      const startX = rect ? rect.left + rect.width / 2 : window.innerWidth * 0.72;
+      const startY = rect ? rect.top + rect.height / 2 : window.innerHeight * 0.48;
+      const id = flightSeqRef.current++;
+      setFlights((prev) => [...prev.slice(-4), { id, coverUrl, title, startX, startY, kind }]);
+    },
+    [ecoMode],
+  );
+
+  const handleFlightComplete = useCallback((id: number) => {
+    setFlights((prev) => prev.filter((f) => f.id !== id));
+    setDockRecoilKey((k) => k + 1);
   }, []);
 
   const handleManualPair = async (e: React.FormEvent) => {
@@ -549,24 +581,30 @@ export const MobileRemoteApp: React.FC = () => {
             {activeTab === "search" && (
               <RemoteSearchTab
                 snapshot={snapshot}
+                ecoMode={ecoMode}
                 remoteFetch={remoteFetch}
                 refreshSnapshot={refreshSnapshot}
+                onLaunchFlight={launchCoverFlight}
                 onToast={pushLocalToast}
               />
             )}
             {activeTab === "archive" && (
               <RemoteArchiveTab
                 snapshot={snapshot}
+                ecoMode={ecoMode}
                 sendCmd={sendCmd}
                 remoteFetch={remoteFetch}
                 refreshSnapshot={refreshSnapshot}
                 patchSnapshot={patchSnapshot}
+                onLaunchFlight={launchCoverFlight}
                 onToast={pushLocalToast}
               />
             )}
             {activeTab === "darkroom" && (
               <RemoteDarkroomTab
                 snapshot={snapshot}
+                spectrumFeed={spectrumFeed}
+                ecoMode={ecoMode}
                 sendCmd={sendCmd}
                 remoteFetch={remoteFetch}
                 refreshSnapshot={refreshSnapshot}
@@ -670,10 +708,12 @@ export const MobileRemoteApp: React.FC = () => {
             ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
           ).map((tab) => {
             const active = activeTab === tab.id;
+            const isStageTarget = tab.id === "stage";
             return (
               <button
                 key={tab.id}
                 type="button"
+                data-remote-dock-target={isStageTarget ? "stage" : undefined}
                 onClick={() => switchTab(tab.id)}
                 className={`relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--canto-accent)]/55 active:scale-95 ${
                   active
@@ -681,7 +721,18 @@ export const MobileRemoteApp: React.FC = () => {
                     : "text-[var(--canto-ink-muted)]"
                 }`}
               >
-                <div className="relative">
+                <div
+                  key={isStageTarget && dockRecoilKey > 0 ? `recoil-${dockRecoilKey}` : tab.id}
+                  className={`relative ${
+                    isStageTarget && dockRecoilKey > 0 && !ecoMode ? "canto-dock-recoil" : ""
+                  }`}
+                >
+                  {isStageTarget && dockRecoilKey > 0 && !ecoMode && (
+                    <span
+                      aria-hidden="true"
+                      className="canto-dock-ripple pointer-events-none absolute -inset-2 rounded-full border border-[var(--canto-accent)]"
+                    />
+                  )}
                   {tab.icon}
                   {tab.badge && tab.badge > 0 ? (
                     <span className="canto-mono absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--canto-accent)] px-1 text-center text-[9px] font-bold text-[var(--canto-text-on-accent)]">
@@ -695,6 +746,13 @@ export const MobileRemoteApp: React.FC = () => {
           })}
         </nav>
       </div>
+
+      {/* Global Cover-to-Dock Parabolic Flight Layer ("抛碟入匣") */}
+      <RemoteFlightOverlay
+        flights={flights}
+        ecoMode={ecoMode}
+        onFlightComplete={handleFlightComplete}
+      />
 
       {/* Fullscreen Wireless Teleprompter Overlay */}
       {teleprompterOpen && snapshot && (

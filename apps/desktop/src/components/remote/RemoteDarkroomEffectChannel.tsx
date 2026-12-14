@@ -12,6 +12,8 @@ import {
   MobileSlider,
   MobileToggle,
 } from "./RemoteDarkroomControls";
+import { EffectArtSignature } from "./RemoteDarkroomPreview";
+import { hapticTick } from "../../remote/remotePhysics";
 
 interface RemoteDarkroomEffectChannelProps {
   effectCfg: EffectWidgetConfig;
@@ -120,38 +122,69 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          {/* 35mm Filmstrip Contact-Sheet Reel for 18 Folia Presets */}
+          <div className="grid grid-cols-2 gap-2.5">
             {filteredPresets.map((preset) => {
               const active = effectCfg.mode === preset.id;
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => onSwitchMode(preset.id, preset.name)}
-                  className={`flex flex-col items-start rounded-2xl border p-2.5 text-left transition active:scale-[0.98] ${
+                  onClick={() => {
+                    hapticTick();
+                    onSwitchMode(preset.id, preset.name);
+                  }}
+                  className={`group flex flex-col overflow-hidden rounded-2xl border text-left transition active:scale-[0.97] ${
                     active
-                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
+                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 shadow-[0_6px_22px_rgba(0,0,0,0.22)]"
                       : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/80"
                   }`}
                 >
-                  <div className="flex w-full items-center justify-between gap-1">
-                    <span className="canto-mono text-[9px] text-[var(--canto-ink-muted)]">
-                      {preset.code} · {preset.tier}
-                    </span>
-                    {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
+                  {/* 35mm Cinema Filmstrip Art Vignette */}
+                  <div
+                    data-canto-keep-dark="true"
+                    className="relative flex h-[54px] w-full flex-col justify-between overflow-hidden border-b border-white/10 bg-[#0c0f17] px-2 py-1"
+                  >
+                    {/* Top Sprocket Perforations */}
+                    <div className="flex items-center justify-between gap-1 opacity-45">
+                      <span className="canto-mono text-[8px] tracking-wider text-white/75">
+                        {preset.code}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[0, 1, 2, 3].map((dot) => (
+                          <span key={dot} className="h-1 w-1.5 rounded-[1px] bg-white/35" />
+                        ))}
+                      </div>
+                      <span className="canto-mono text-[7.5px] text-white/60">{preset.tier}</span>
+                    </div>
+
+                    {/* Bespoke Preset Geometric Signature */}
+                    <div className="h-[34px] w-full">
+                      <EffectArtSignature mode={preset.id} accent={preset.accent} />
+                    </div>
+
+                    {active && (
+                      <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: preset.accent }}
-                    />
-                    <span className="truncate text-[12.5px] font-semibold text-[var(--canto-ink-primary)]">
-                      {preset.name}
-                    </span>
+
+                  {/* Preset Label & Description */}
+                  <div className="p-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: preset.accent }}
+                      />
+                      <span className="truncate text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                        {preset.name}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[var(--canto-ink-muted)]">
+                      {preset.desc}
+                    </p>
                   </div>
-                  <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[var(--canto-ink-muted)]">
-                    {preset.desc}
-                  </p>
                 </button>
               );
             })}

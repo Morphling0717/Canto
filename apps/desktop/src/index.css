@@ -1057,6 +1057,40 @@ html[data-desktop-lyrics="true"] button:focus-visible {
   animation: canto-cue-dot-pulse 0.85s ease-in-out infinite;
 }
 
+@keyframes canto-dock-recoil {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.32, 0.84);
+  }
+  62% {
+    transform: scale(0.92, 1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes canto-dock-ripple {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.canto-dock-recoil {
+  animation: canto-dock-recoil 380ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.canto-dock-ripple {
+  animation: canto-dock-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 html[data-canto-eco="true"] .canto-turntable-spin,
 html[data-canto-eco="true"] .canto-on-air-dot,
 html[data-canto-eco="true"] .canto-glass-sheen,
@@ -1064,6 +1098,8 @@ html[data-canto-eco="true"] .canto-stagger-row,
 html[data-canto-eco="true"] .canto-title-unveil,
 html[data-canto-eco="true"] .canto-tab-enter-right,
 html[data-canto-eco="true"] .canto-tab-enter-left,
-html[data-canto-eco="true"] .canto-cue-dot {
+html[data-canto-eco="true"] .canto-cue-dot,
+html[data-canto-eco="true"] .canto-dock-recoil,
+html[data-canto-eco="true"] .canto-dock-ripple {
   animation: none !important;
 }

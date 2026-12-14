@@ -20,13 +20,23 @@ import {
 import type { PlayOrderMode, QueueItem, SavedPlaylist, StageSnapshot } from "../../types";
 import { formatTime, providerBadge } from "../../types";
 import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
+import { hapticCommit, hapticTick } from "../../remote/remotePhysics";
+import { RemoteCrateShelf } from "./RemoteCrateShelf";
+import { SwipeableTrackRow } from "./SwipeableTrackRow";
 
 interface RemoteArchiveTabProps {
   snapshot: StageSnapshot;
+  ecoMode: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   refreshSnapshot: () => Promise<void>;
   patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
+  onLaunchFlight: (
+    originEl: HTMLElement | null,
+    coverUrl: string | null,
+    title: string,
+    kind: "queue" | "play",
+  ) => void;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
 }
 
@@ -44,10 +54,12 @@ function formatTotalRuntime(totalSecs: number): string {
 
 export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
   snapshot,
+  ecoMode,
   sendCmd,
   remoteFetch,
   refreshSnapshot,
   patchSnapshot,
+  onLaunchFlight,
   onToast,
 }) => {
   const playlists = snapshot.saved_playlists ?? [];
@@ -263,8 +275,19 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
     }
   };
 
-  const handlePlayItem = async (plId: string, item: QueueItem) => {
+  const handlePlayItem = async (
+    plId: string,
+    item: QueueItem,
+    originEl?: HTMLElement | null,
+  ) => {
     setBusyAction(`play:${item.id}`);
+    hapticCommit();
+    onLaunchFlight(
+      originEl ?? null,
+      resolveRemoteCoverUrl(item.media.cover.url) || null,
+      item.media.title,
+      "play",
+    );
     try {
       await remoteFetch("/api/playlists/play_item", {
         method: "POST",
@@ -279,8 +302,15 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
     }
   };
 
-  const handleEnqueueItem = async (item: QueueItem) => {
+  const handleEnqueueItem = async (item: QueueItem, originEl?: HTMLElement | null) => {
     setBusyAction(`enq:${item.id}`);
+    hapticCommit();
+    onLaunchFlight(
+      originEl ?? null,
+      resolveRemoteCoverUrl(item.media.cover.url) || null,
+      item.media.title,
+      "queue",
+    );
     try {
       const mode =
         item.media.media_kind === "video" && snapshot.config.global_video_enabled
@@ -370,42 +400,19 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
         </div>
       </section>
 
-      {/* Box-Set Shelf + Action Buttons */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {orderedPlaylists.map((pl) => {
-          const selected = activePlaylist?.id === pl.id;
-          const isMain = pl.id === snapshot.active_playlist_id;
-          return (
-            <button
-              key={pl.id}
-              type="button"
-              onClick={() => {
-                setSelectedId(pl.id);
-                setRenaming(false);
-                setConfirmDelete(false);
-              }}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
-                selected
-                  ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/15 text-[var(--canto-accent)]"
-                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-secondary)]"
-              }`}
-            >
-              {isMain && <Disc3 className="h-3 w-3 shrink-0" />}
-              <span>{pl.name}</span>
-              <span className="canto-mono text-[10px] opacity-70">{pl.items.length}</span>
-            </button>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={() => setCreatingOpen((v) => !v)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-3 py-1.5 text-[12px] text-[var(--canto-ink-secondary)]"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>新建</span>
-        </button>
-      </div>
+      {/* 3D Perspective Vinyl Box-Set Crate Shelf */}
+      <RemoteCrateShelf
+        playlists={orderedPlaylists}
+        selectedId={activePlaylist?.id ?? ""}
+        activeMainId={snapshot.active_playlist_id}
+        ecoMode={ecoMode}
+        onSelect={(id) => {
+          setSelectedId(id);
+          setRenaming(false);
+          setConfirmDelete(false);
+        }}
+        onToggleCreate={() => setCreatingOpen((v) => !v)}
+      />
 
       {/* Create Box-Set Form */}
       {creatingOpen && (
@@ -557,8 +564,11 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
             <button
               type="button"
               disabled={busyAction === "daily"}
-              onClick={() => void handleSyncNetEaseDaily()}
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium text-rose-200"
+              onClick={() => {
+                hapticTick();
+                void handleSyncNetEaseDaily();
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-400/40 bg-rose-500/12 px-2.5 py-1.5 text-[11px] font-medium text-rose-400 active:scale-95"
             >
               {busyAction === "daily" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -638,70 +648,91 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {filteredTracks.map((item) => {
+          {filteredTracks.map((item, idx) => {
             const cover = resolveRemoteCoverUrl(item.media.cover.url);
             const pBadge = providerBadge(item.media.meta.provider);
             return (
-              <div
+              <SwipeableTrackRow
                 key={item.id}
-                className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-2.5"
+                ecoMode={ecoMode}
+                rightAction={{
+                  label: "立即播",
+                  icon: <Play className="h-4 w-4 fill-current" />,
+                  onTrigger: () => void handlePlayItem(activePlaylist.id, item),
+                }}
+                leftActions={[
+                  {
+                    id: "remove",
+                    label: "移出",
+                    icon: <Trash2 className="h-4 w-4" />,
+                    tone: "danger",
+                    onClick: () => void handleRemoveItem(activePlaylist.id, item),
+                  },
+                ]}
               >
-                <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[var(--canto-surface-2)]">
-                  {cover ? (
-                    <img src={cover} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[var(--canto-ink-muted)]">
-                      <Music2 className="h-4 w-4" />
-                    </div>
-                  )}
-                </div>
+                <div
+                  className={`flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/92 p-2.5 backdrop-blur-md ${
+                    !ecoMode && idx < 10 ? "canto-stagger-row" : ""
+                  }`}
+                  style={!ecoMode && idx < 10 ? ({ "--canto-delay": `${idx * 22}ms` } as React.CSSProperties) : undefined}
+                >
+                  <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-[var(--canto-hairline)]/60 bg-[var(--canto-surface-2)]">
+                    {cover ? (
+                      <img src={cover} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[var(--canto-ink-muted)]">
+                        <Music2 className="h-4 w-4" />
+                      </div>
+                    )}
+                  </div>
 
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
-                    {item.media.title}
-                  </p>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
-                    <span className="truncate">{item.media.artist}</span>
-                    <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
-                      {pBadge.label}
-                    </span>
-                    {item.media.duration_secs ? (
-                      <span className="canto-mono shrink-0 text-[10px]">
-                        {formatTime(item.media.duration_secs)}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
+                      {item.media.title}
+                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
+                      <span className="truncate">{item.media.artist}</span>
+                      <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
+                        {pBadge.label}
                       </span>
-                    ) : null}
+                      {item.media.duration_secs ? (
+                        <span className="canto-mono shrink-0 text-[10px]">
+                          {formatTime(item.media.duration_secs)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={(e) => void handlePlayItem(activePlaylist.id, item, e.currentTarget)}
+                      aria-label="立即播放"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent)]/18 text-[var(--canto-accent)] transition active:scale-90 disabled:opacity-50"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={(e) => void handleEnqueueItem(item, e.currentTarget)}
+                      aria-label="加入待播队列"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveItem(activePlaylist.id, item)}
+                      aria-label="从盒匣移出"
+                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 transition active:scale-90"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void handlePlayItem(activePlaylist.id, item)}
-                    aria-label="立即播放"
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent)]/15 text-[var(--canto-accent)] active:scale-95 disabled:opacity-50"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleEnqueueItem(item)}
-                    aria-label="加入待播队列"
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] active:scale-95 disabled:opacity-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveItem(activePlaylist.id, item)}
-                    aria-label="从盒匣移出"
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 active:scale-95"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
+              </SwipeableTrackRow>
             );
           })}
         </div>

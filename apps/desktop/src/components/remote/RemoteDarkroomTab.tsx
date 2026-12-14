@@ -44,9 +44,14 @@ import {
   MobileToggle,
 } from "./RemoteDarkroomControls";
 import { RemoteDarkroomEffectChannel } from "./RemoteDarkroomEffectChannel";
+import { RemoteDarkroomPreview } from "./RemoteDarkroomPreview";
+import type { RemoteSpectrumFeed } from "../../remote/useRemoteSpectrum";
+import { hapticTick } from "../../remote/remotePhysics";
 
 interface RemoteDarkroomTabProps {
   snapshot: StageSnapshot;
+  spectrumFeed: RemoteSpectrumFeed;
+  ecoMode: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   refreshSnapshot: () => Promise<void>;
@@ -66,6 +71,8 @@ const CHANNELS: { id: DarkroomChannel; code: string; label: string; dot: string 
 
 export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
   snapshot,
+  spectrumFeed,
+  ecoMode,
   sendCmd,
   remoteFetch,
   refreshSnapshot,
@@ -299,13 +306,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
               key={ch.id}
               type="button"
               onClick={() => {
+                hapticTick();
                 setChannel(ch.id);
                 if (ch.id === "spectrum" && bank === "type") setBank("layout");
               }}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition active:scale-95 ${
                 active
                   ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/15 text-[var(--canto-accent)]"
-                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-secondary)]"
+                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 text-[var(--canto-ink-secondary)]"
               }`}
             >
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ch.dot }} />
@@ -316,8 +324,30 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
         })}
       </div>
 
+      {/* Zero-Bloat Collapsible 5-Channel Live Miniature OBS Stage Monitor */}
+      <RemoteDarkroomPreview
+        channel={channel}
+        overlay={overlay}
+        videoCfg={videoCfg}
+        lyricsCfg={lyricsCfg}
+        spectrumCfg={spectrumCfg}
+        effectCfg={effectCfg}
+        activeTitle={
+          snapshot.stage_output && snapshot.stage_output.source !== "internal"
+            ? snapshot.stage_output.title
+            : snapshot.now_playing?.item.media.title ?? ""
+        }
+        activeArtist={
+          snapshot.stage_output && snapshot.stage_output.source !== "internal"
+            ? snapshot.stage_output.artist
+            : snapshot.now_playing?.item.media.artist ?? ""
+        }
+        spectrumFeed={spectrumFeed}
+        ecoMode={ecoMode}
+      />
+
       {/* Main Grading Console Card */}
-      <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
+      <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 p-3.5 backdrop-blur-xl">
         {/* Channel-specific 3-bank switcher for CH-01..CH-04 */}
         {channel !== "effect" && (
           <div

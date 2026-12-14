@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { ACCENT_PRESETS } from "../darkroom/darkroomPresets";
+import { hapticTick } from "../../remote/remotePhysics";
+import { StudioFader } from "./StudioFader";
 
 export const MobileSlider: React.FC<{
   label: string;
@@ -11,19 +13,22 @@ export const MobileSlider: React.FC<{
   value: number;
   onChange: (v: number) => void;
 }> = ({ label, valueText, min, max, step, value, onChange }) => (
-  <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 px-3 py-2">
-    <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+  <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 px-3 pb-2 pt-2">
+    <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
       <span className="text-[var(--canto-ink-secondary)]">{label}</span>
       <span className="canto-mono font-semibold text-[var(--canto-accent)]">{valueText}</span>
     </div>
-    <input
-      type="range"
+    <StudioFader
+      ariaLabel={label}
+      compact
       min={min}
       max={max}
       step={step}
       value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
-      className="h-2 w-full cursor-pointer accent-[var(--canto-accent)]"
+      tickCount={9}
+      detents={[min, min + (max - min) * 0.5, max]}
+      formatValue={() => valueText}
+      onChange={onChange}
     />
   </div>
 );
@@ -36,7 +41,10 @@ export const MobileToggle: React.FC<{
 }> = ({ label, desc, checked, onChange }) => (
   <button
     type="button"
-    onClick={() => onChange(!checked)}
+    onClick={() => {
+      hapticTick();
+      onChange(!checked);
+    }}
     className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.99] ${
       checked
         ? "border-[var(--canto-accent)]/50 bg-[var(--canto-accent)]/10"
@@ -93,7 +101,10 @@ export const MobileColorSwatches: React.FC<{
             <button
               key={hex}
               type="button"
-              onClick={() => onChange(hex)}
+              onClick={() => {
+                hapticTick();
+                onChange(hex);
+              }}
               aria-label={`选择颜色 ${hex}`}
               className={`h-6 w-6 rounded-full border-2 transition ${
                 active ? "scale-110 border-white shadow" : "border-transparent opacity-80"
