@@ -3,7 +3,7 @@ name = "firefly-stage-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "萤幕 FireflyStage — Tauri v2 Desktop App"
+description = "歌匣 · Canto — Tauri v2 Desktop App"
 
 [lib]
 name = "firefly_stage_desktop_lib"

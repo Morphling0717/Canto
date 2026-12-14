@@ -138,7 +138,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
               PlayerCap v4 兼容服务（第三方挂件直连生态）
             </div>
             <div className="text-[11px] text-slate-400">
-              纯 Rust 内置兼容监听（零 Node 依赖），让任意支持 PlayerCap v4 的第三方网页特效 / OBS 挂件直接读取萤幕歌词与频谱
+              纯 Rust 内置兼容监听（零 Node 依赖），让任意支持 PlayerCap v4 的第三方网页特效 / OBS 挂件直接读取歌匣歌词与频谱
             </div>
           </div>
         </div>

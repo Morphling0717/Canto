@@ -242,7 +242,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       const text = await file.text();
       const parsed = JSON.parse(text) as FireflyBackupBundle;
       if (!parsed || typeof parsed !== "object" || !parsed.config) {
-        throw new Error("无效的萤幕备份 JSON 文件");
+        throw new Error("无效的歌匣备份 JSON 文件");
       }
       const msg = await fireflyApi.importBackup(parsed);
       setBackupNotice({ ok: true, msg });
@@ -2245,7 +2245,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-xs text-slate-200">
             <div>
               <div className="font-semibold text-amber-100">全民K歌唱见自动避让（推荐）</div>
-              <div className="text-[11px] text-slate-400">全民K歌开唱瞬间平滑淡出暂停萤幕点歌 BGM，不丢进度</div>
+              <div className="text-[11px] text-slate-400">全民K歌开唱瞬间平滑淡出暂停歌匣点歌 BGM，不丢进度</div>
             </div>
             <input
               type="checkbox"
@@ -2304,7 +2304,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] px-3.5 py-2.5 text-xs text-slate-200">
             <div>
               <div className="font-semibold text-cyan-100">外部播放器开播自动避让 BGM</div>
-              <div className="text-[11px] text-slate-400">Apple Music / QQ / 网易云 / 酷狗 / 汽水 / Spotify 开播时自动淡出暂停萤幕 BGM</div>
+              <div className="text-[11px] text-slate-400">Apple Music / QQ / 网易云 / 酷狗 / 汽水 / Spotify 开播时自动淡出暂停歌匣 BGM</div>
             </div>
             <input
               type="checkbox"
@@ -2318,7 +2318,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
             <div>
               <div className="font-medium text-white">外部播放器停播后自动续播 BGM</div>
-              <div className="text-[11px] text-slate-400">外源暂停、播完或关闭后，经下方防抖宽限平滑淡入续播萤幕 BGM</div>
+              <div className="text-[11px] text-slate-400">外源暂停、播完或关闭后，经下方防抖宽限平滑淡入续播歌匣 BGM</div>
             </div>
             <input
               type="checkbox"

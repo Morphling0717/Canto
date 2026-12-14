@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Package,
@@ -52,8 +52,14 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
   onRefresh,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCardRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pendingApprovalMod, setPendingApprovalMod] = useState<EffectModInfo | null>(null);
+
+  useEffect(() => {
+    if (!pendingApprovalMod) return;
+    pendingCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [pendingApprovalMod?.id]);
 
   const handleFile = (file: File | null | undefined) => {
     if (!file) return;
@@ -112,7 +118,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
             <div className="font-bold text-[var(--canto-ink)]">第三方特效模组（兼容 Folium ZIP）</div>
             <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
               拖入或导入纯前端视觉特效 ZIP（如 52Hz），自动拦截含 Node 系统脚本的包。
-              <span className="font-medium text-amber-500">
+              <span className="font-medium text-amber-300">
                 {" "}
                 特效模组以浏览器 JavaScript 运行，并非安全沙箱
               </span>
@@ -155,87 +161,13 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
 
       {actionMsg && (
         <div
-          className={`rounded-xl border px-3 py-2 text-[11px] ${
+          className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${
             actionMsg.tone === "ok"
-              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-200"
-              : "border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-200"
+              ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
+              : "border-rose-500/35 bg-rose-500/12 text-rose-200"
           }`}
         >
           {actionMsg.text}
-        </div>
-      )}
-
-      {pendingApprovalMod && (
-        <div className="space-y-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[11px]">
-          <div className="flex items-start gap-2">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-            <div className="min-w-0 space-y-1">
-              <div className="font-semibold text-[var(--canto-ink)]">
-                {pendingApprovalMod.needs_reapproval
-                  ? "模组内容已变化，请重新确认信任"
-                  : "首次启用第三方特效模组 · 信任确认"}
-              </div>
-              <p className="leading-relaxed text-[var(--canto-ink-secondary)]">
-                该模组代码将以浏览器端 JavaScript 运行在{" "}
-                <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[10px]">
-                  /effect.html
-                </code>{" "}
-                中，<strong>不是安全沙箱</strong>。请核对以下信息并确认来源可信后再启用：
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2.5 text-[10.5px]">
-            <div className="text-[var(--canto-ink-muted)]">
-              名称：<span className="font-medium text-[var(--canto-ink)]">{pendingApprovalMod.name}</span>
-            </div>
-            <div className="text-[var(--canto-ink-muted)]">
-              模组 ID：<span className="font-mono text-[var(--canto-ink)]">{pendingApprovalMod.id}</span>
-            </div>
-            <div className="text-[var(--canto-ink-muted)]">
-              版本：<span className="font-mono text-[var(--canto-ink)]">v{pendingApprovalMod.version}</span>
-            </div>
-            <div className="text-[var(--canto-ink-muted)]">
-              作者：
-              <span className="text-[var(--canto-ink)]">
-                {pendingApprovalMod.author || "未署名"}
-              </span>
-            </div>
-            <div className="text-[var(--canto-ink-muted)]">
-              入口脚本：
-              <span className="font-mono text-[var(--canto-ink)]">{pendingApprovalMod.client}</span>
-            </div>
-            <div className="text-[var(--canto-ink-muted)]">
-              规模：
-              <span className="text-[var(--canto-ink)]">
-                {pendingApprovalMod.file_count} 文件 · {formatBytes(pendingApprovalMod.total_bytes)}
-              </span>
-            </div>
-            <div className="col-span-2 break-all text-[var(--canto-ink-muted)]">
-              内容 SHA-256：
-              <span className="font-mono text-[10px] text-[var(--canto-ink)]">
-                {pendingApprovalMod.content_sha256 || "未计算"}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPendingApprovalMod(null)}
-              className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={confirmTrustAndEnable}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-400"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              我信任此模组，确认启用
-            </button>
-          </div>
         </div>
       )}
 
@@ -268,12 +200,12 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                         {mod.id}
                       </span>
                       {mod.needs_reapproval ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-600 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
                           <AlertTriangle className="h-2.5 w-2.5" />
                           内容变更·需重审
                         </span>
                       ) : mod.enabled && isApproved ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-600 dark:text-emerald-300">
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-300">
                           <ShieldCheck className="h-2.5 w-2.5" />
                           已信任启用
                         </span>
@@ -326,8 +258,83 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                 </div>
 
                 {errText && (
-                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-600 dark:text-amber-200">
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 text-[10px] text-amber-200">
                     提示：{errText}
+                  </div>
+                )}
+
+                {pendingApprovalMod?.id === mod.id && (
+                  <div
+                    ref={pendingCardRef}
+                    className="space-y-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[11px]"
+                  >
+                    <div className="flex items-start gap-2">
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-semibold text-[var(--canto-ink)]">
+                          {mod.needs_reapproval
+                            ? "模组内容已变化，请重新确认信任"
+                            : "首次启用第三方特效模组 · 信任确认"}
+                        </div>
+                        <p className="leading-relaxed text-[var(--canto-ink-secondary)]">
+                          该模组代码将以浏览器端 JavaScript 运行在{" "}
+                          <code className="rounded bg-[var(--canto-surface)] px-1 py-0.5 font-mono text-[10px]">
+                            /effect.html
+                          </code>{" "}
+                          中，<strong>不是安全沙箱</strong>。请核对以下信息并确认来源可信后再启用：
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2.5 text-[10.5px]">
+                      <div className="text-[var(--canto-ink-muted)]">
+                        名称：<span className="font-medium text-[var(--canto-ink)]">{mod.name}</span>
+                      </div>
+                      <div className="text-[var(--canto-ink-muted)]">
+                        模组 ID：<span className="font-mono text-[var(--canto-ink)]">{mod.id}</span>
+                      </div>
+                      <div className="text-[var(--canto-ink-muted)]">
+                        版本：<span className="font-mono text-[var(--canto-ink)]">v{mod.version}</span>
+                      </div>
+                      <div className="text-[var(--canto-ink-muted)]">
+                        作者：
+                        <span className="text-[var(--canto-ink)]">{mod.author || "未署名"}</span>
+                      </div>
+                      <div className="text-[var(--canto-ink-muted)]">
+                        入口脚本：
+                        <span className="font-mono text-[var(--canto-ink)]">{mod.client}</span>
+                      </div>
+                      <div className="text-[var(--canto-ink-muted)]">
+                        规模：
+                        <span className="text-[var(--canto-ink)]">
+                          {mod.file_count} 文件 · {formatBytes(mod.total_bytes)}
+                        </span>
+                      </div>
+                      <div className="col-span-2 break-all text-[var(--canto-ink-muted)]">
+                        内容 SHA-256：
+                        <span className="font-mono text-[10px] text-[var(--canto-ink)]">
+                          {mod.content_sha256 || "未计算"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPendingApprovalMod(null)}
+                        className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        onClick={confirmTrustAndEnable}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-400"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        我信任此模组，确认启用
+                      </button>
+                    </div>
                   </div>
                 )}
 
