@@ -33,6 +33,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/queue/promote", post(api_promote_queue))
         .route("/api/queue/reorder", post(api_reorder_queue))
         .route("/api/queue/clear", post(api_clear_queue))
+        .route("/api/history", get(api_history))
         .route("/api/album/clear", post(api_clear_album_queue))
         .route(
             "/api/developer/reset_priority",
@@ -277,6 +278,10 @@ async fn api_reorder_queue(
 async fn api_clear_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
     engine.clear_queue();
     StatusCode::NO_CONTENT
+}
+
+async fn api_history(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.history())
 }
 
 async fn api_clear_album_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {

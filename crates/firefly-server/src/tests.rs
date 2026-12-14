@@ -1279,6 +1279,25 @@ async fn remote_promote_queue_emits_lightweight_queue_updated_and_ps_base64_enco
         "expected immediate queue_updated event over /ws/control"
     );
 
+    // 3. Verify Tier 1 `GET /api/history` enforces token auth and returns valid JSON array
+    let http = reqwest::Client::new();
+    let unauth_hist = http
+        .get(format!("http://{addr}/api/history"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth_hist.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    let auth_hist = http
+        .get(format!("http://{addr}/api/history"))
+        .header("X-Canto-Token", &paired.device_token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(auth_hist.status(), reqwest::StatusCode::OK);
+    let hist_json: serde_json::Value = auth_hist.json().await.unwrap();
+    assert!(hist_json.is_array());
+
     server_task.abort();
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }

@@ -1,0 +1,690 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpToLine,
+  Ban,
+  Disc,
+  Film,
+  History,
+  ListMusic,
+  Loader2,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Volume2,
+  Zap,
+} from "lucide-react";
+import type { QueueItem, StageSnapshot } from "../../types";
+import { formatTime, getPriorityBadge, providerBadge } from "../../types";
+import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
+
+interface RemoteStageQueueSubViewProps {
+  snapshot: StageSnapshot;
+  remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
+  refreshSnapshot: () => Promise<void>;
+  patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
+  onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
+}
+
+type QueueSection = "queue" | "album" | "history";
+
+export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = ({
+  snapshot,
+  remoteFetch,
+  refreshSnapshot,
+  patchSnapshot,
+  onToast,
+}) => {
+  const [section, setSection] = useState<QueueSection>("queue");
+  const [confirmClearQueue, setConfirmClearQueue] = useState(false);
+  const [confirmClearAlbum, setConfirmClearAlbum] = useState(false);
+  const [blacklistTarget, setBlacklistTarget] = useState<QueueItem | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [historyItems, setHistoryItems] = useState<QueueItem[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const albumQueue = snapshot.album_queue ?? [];
+  const pausedAlbum = snapshot.paused_album_track ?? null;
+  const nowTrackId = snapshot.now_playing?.item.id ?? "";
+
+  const loadHistory = useCallback(async () => {
+    setLoadingHistory(true);
+    try {
+      const list = await remoteFetch<QueueItem[]>("/api/history");
+      setHistoryItems(Array.isArray(list) ? list : []);
+    } catch (e) {
+      onToast("error", "拉取已唱历史失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [remoteFetch, onToast]);
+
+  useEffect(() => {
+    if (section === "history") {
+      void loadHistory();
+    }
+  }, [section, nowTrackId, loadHistory]);
+
+  const handleToggleMode = async (id: string) => {
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/toggle_mode", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      void refreshSnapshot();
+    } catch (e) {
+      onToast("error", "切换音视频模式失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePromoteQueue = async (id: string, title: string) => {
+    try {
+      navigator.vibrate?.(10);
+    } catch {
+      // ignore
+    }
+    patchSnapshot((prev) => {
+      const idx = prev.queue.findIndex((q) => q.id === id);
+      if (idx <= 0) return prev;
+      const nextQueue = [...prev.queue];
+      const [picked] = nextQueue.splice(idx, 1);
+      nextQueue.unshift({ ...picked, priority: "host" });
+      return { ...prev, queue: nextQueue };
+    });
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/promote", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("success", "已置顶曲目", title);
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "置顶失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReorder = async (from: number, to: number) => {
+    if (to < 0 || to >= snapshot.queue.length || from === to) return;
+    const itemId = snapshot.queue[from]?.id;
+    patchSnapshot((prev) => {
+      if (from < 0 || to < 0 || from >= prev.queue.length || to >= prev.queue.length) return prev;
+      const next = [...prev.queue];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return { ...prev, queue: next };
+    });
+    setBusyId(itemId ?? "reorder");
+    try {
+      await remoteFetch("/api/queue/reorder", {
+        method: "POST",
+        body: JSON.stringify({ from, to }),
+      });
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "调整顺序失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemoveQueue = async (id: string, title: string) => {
+    patchSnapshot((prev) => ({
+      ...prev,
+      queue: prev.queue.filter((q) => q.id !== id),
+    }));
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/remove", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("info", "已移出队列", title);
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "移除失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePlayQueueItem = async (id: string, title: string) => {
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/play_item", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("success", "开始播放", title);
+      void refreshSnapshot();
+    } catch (e) {
+      onToast("error", "播放失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleClearQueue = async () => {
+    setConfirmClearQueue(false);
+    patchSnapshot((prev) => ({ ...prev, queue: [] }));
+    try {
+      await remoteFetch("/api/queue/clear", { method: "POST" });
+      onToast("warning", "已清空待播队列");
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "清空队列失败", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleClearAlbumQueue = async () => {
+    setConfirmClearAlbum(false);
+    patchSnapshot((prev) => ({ ...prev, album_queue: [], paused_album_track: null }));
+    try {
+      await remoteFetch("/api/album/clear", { method: "POST" });
+      onToast("warning", "已清空背景专辑池");
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "清空专辑池失败", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleBlacklistItem = async (item: QueueItem, kind: "title" | "user_uid") => {
+    const value = kind === "user_uid" ? item.requester.uid : item.media.title;
+    if (!value || value === "host" || value === "stage") {
+      onToast("warning", "无法拉黑系统曲目/主播");
+      setBlacklistTarget(null);
+      return;
+    }
+    setBusyId(item.id);
+    try {
+      await remoteFetch("/api/blacklist/add", {
+        method: "POST",
+        body: JSON.stringify({
+          kind,
+          value,
+          exact: kind === "user_uid",
+          reason: "手机遥控台快捷拉黑",
+        }),
+      });
+      await remoteFetch("/api/queue/remove", {
+        method: "POST",
+        body: JSON.stringify({ id: item.id }),
+      });
+      onToast(
+        "warning",
+        kind === "user_uid" ? "已拉黑点歌观众并移出队列" : "已拉黑曲目并移出队列",
+        kind === "user_uid" ? item.requester.name : item.media.title,
+      );
+      setBlacklistTarget(null);
+      void refreshSnapshot();
+    } catch (e) {
+      onToast("error", "拉黑失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRequeueHistory = async (item: QueueItem, playNow: boolean) => {
+    setBusyId(`${item.id}:${playNow ? "now" : "q"}`);
+    try {
+      const mode =
+        item.media.media_kind === "video" && snapshot.config.global_video_enabled
+          ? "video_stage"
+          : "audio_only";
+      await remoteFetch("/api/queue/enqueue", {
+        method: "POST",
+        body: JSON.stringify({
+          media: item.media,
+          mode,
+          play_now: playNow,
+        }),
+      });
+      onToast("success", playNow ? "已再次插播" : "已重新加入待播队列", item.media.title);
+      void refreshSnapshot();
+    } catch (e) {
+      onToast("error", "点歌失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Sub-section bar */}
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-1">
+        {(
+          [
+            { id: "queue", label: `待播 (${snapshot.queue.length})`, icon: <ListMusic className="h-3.5 w-3.5" /> },
+            {
+              id: "album",
+              label: `专辑池 (${albumQueue.length + (pausedAlbum ? 1 : 0)})`,
+              icon: <Disc className="h-3.5 w-3.5" />,
+            },
+            { id: "history", label: "已唱历史", icon: <History className="h-3.5 w-3.5" /> },
+          ] as { id: QueueSection; label: string; icon: React.ReactNode }[]
+        ).map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => {
+              setSection(s.id);
+              setBlacklistTarget(null);
+            }}
+            className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition ${
+              section === s.id
+                ? "bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] shadow-sm"
+                : "text-[var(--canto-ink-muted)]"
+            }`}
+          >
+            {s.icon}
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Blacklist Confirmation Strip */}
+      {blacklistTarget && (
+        <div className="rounded-2xl border border-rose-400/45 bg-rose-500/12 p-3 text-[12px]">
+          <p className="font-semibold text-rose-200">
+            快捷屏蔽：「{blacklistTarget.media.title}」
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleBlacklistItem(blacklistTarget, "title")}
+              className="rounded-lg bg-rose-500 px-3 py-1.5 text-[11px] font-semibold text-white"
+            >
+              拉黑该曲名
+            </button>
+            {blacklistTarget.requester.uid &&
+              blacklistTarget.requester.uid !== "host" &&
+              blacklistTarget.requester.uid !== "stage" && (
+                <button
+                  type="button"
+                  onClick={() => void handleBlacklistItem(blacklistTarget, "user_uid")}
+                  className="rounded-lg border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 text-[11px] font-semibold text-rose-100"
+                >
+                  拉黑观众 ({blacklistTarget.requester.name})
+                </button>
+              )}
+            <button
+              type="button"
+              onClick={() => setBlacklistTarget(null)}
+              className="rounded-lg border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)]"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 1. Pending Queue */}
+      {section === "queue" && (
+        <div className="flex flex-col gap-2">
+          {snapshot.queue.length > 0 && (
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] text-[var(--canto-ink-muted)]">
+                共 {snapshot.queue.length} 首待播 · 支持置顶 / 上下微调 / 拉黑
+              </span>
+              {confirmClearQueue ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearQueue(false)}
+                    className="rounded-lg border border-[var(--canto-hairline)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearQueue()}
+                    className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white"
+                  >
+                    确认清空
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearQueue(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  清空
+                </button>
+              )}
+            </div>
+          )}
+
+          {snapshot.queue.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
+              <ListMusic className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">待播队列为空</p>
+              <p className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
+                可切到「02 点播」搜歌插播，或静候直播间弹幕点播
+              </p>
+            </div>
+          ) : (
+            snapshot.queue.map((item, idx) => {
+              const pBadge = providerBadge(item.media.meta.provider);
+              const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+              const cover = resolveRemoteCoverUrl(item.media.cover.url);
+              const canVideo =
+                item.media.media_kind === "video" ||
+                item.media.meta.provider === "bilibili-video";
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-2.5"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--canto-surface-2)]">
+                      {cover ? (
+                        <img src={cover} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[11px] font-semibold text-[var(--canto-ink-muted)]">
+                          #{idx + 1}
+                        </div>
+                      )}
+                      <span className="canto-mono absolute left-1 top-1 rounded bg-black/75 px-1 text-[9px] text-white">
+                        {idx + 1}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
+                        {item.media.title}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-[var(--canto-ink-muted)]">
+                        <span className="max-w-[110px] truncate">{item.media.artist}</span>
+                        <span className={`rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
+                          {pBadge.label}
+                        </span>
+                        {prio && (
+                          <span className={`rounded border px-1 py-0 text-[9px] ${prio.className}`}>
+                            {prio.shortLabel}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-[10px] text-[var(--canto-ink-muted)]">
+                        点歌：{item.requester.name || "主播"}
+                        {item.media.duration_secs ? ` · ${formatTime(item.media.duration_secs)}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Tactile action bar */}
+                  <div className="flex items-center justify-between gap-1 border-t border-[var(--canto-hairline)]/60 pt-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => void handlePlayQueueItem(item.id, item.media.title)}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)]/15 px-2.5 text-[11px] font-semibold text-[var(--canto-accent)] active:scale-95 disabled:opacity-50"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>立即播</span>
+                      </button>
+                      {canVideo && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleToggleMode(item.id)}
+                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[11px] font-medium active:scale-95 ${
+                            item.playback_mode === "video_stage"
+                              ? "border-sky-400/50 bg-sky-500/20 text-sky-300"
+                              : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-muted)]"
+                          }`}
+                        >
+                          {item.playback_mode === "video_stage" ? (
+                            <>
+                              <Film className="h-3.5 w-3.5" />
+                              <span>视频</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3.5 w-3.5" />
+                              <span>纯音</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {idx > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === item.id}
+                            onClick={() => void handlePromoteQueue(item.id, item.media.title)}
+                            aria-label="置顶"
+                            title="置顶"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] active:scale-95 disabled:opacity-50"
+                          >
+                            <ArrowUpToLine className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === item.id}
+                            onClick={() => void handleReorder(idx, idx - 1)}
+                            aria-label="上移一位"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] active:scale-95 disabled:opacity-50"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                      {idx < snapshot.queue.length - 1 && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleReorder(idx, idx + 1)}
+                          aria-label="下移一位"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] active:scale-95 disabled:opacity-50"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setBlacklistTarget(item)}
+                        aria-label="快捷拉黑"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-amber-300 active:scale-95"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => void handleRemoveQueue(item.id, item.media.title)}
+                        aria-label="移除"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 active:scale-95 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* 2. Background Album Pool */}
+      {section === "album" && (
+        <div className="flex flex-col gap-2">
+          {(pausedAlbum || albumQueue.length > 0) && (
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11px] text-[var(--canto-ink-muted)]">
+                无单曲点播时自动续播专辑背景池
+              </span>
+              {confirmClearAlbum ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAlbum(false)}
+                    className="rounded-lg border border-[var(--canto-hairline)] px-2.5 py-1 text-[11px]"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearAlbumQueue()}
+                    className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white"
+                  >
+                    确认清空
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAlbum(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  清空专辑池
+                </button>
+              )}
+            </div>
+          )}
+
+          {pausedAlbum && (
+            <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3">
+              <div className="mb-1 flex items-center justify-between text-[11px] text-amber-300">
+                <span className="font-semibold">已暂存断点 · 单曲播完恢复</span>
+                <span className="canto-mono">{formatTime(pausedAlbum.position_secs)}</span>
+              </div>
+              <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
+                {pausedAlbum.item.media.title}
+              </p>
+              <p className="truncate text-[11px] text-[var(--canto-ink-secondary)]">
+                {pausedAlbum.item.media.artist}
+                {pausedAlbum.item.album_request_title ? ` · 《${pausedAlbum.item.album_request_title}》` : ""}
+              </p>
+            </div>
+          )}
+
+          {albumQueue.length === 0 && !pausedAlbum ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
+              <Disc className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">背景专辑池为空</p>
+              <p className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
+                舰长/房管/SC 点播专辑后会在此排队，遇普通点歌自动让路
+              </p>
+            </div>
+          ) : (
+            albumQueue.map((item, idx) => (
+              <div
+                key={item.id}
+                className="flex items-center gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-3 py-2.5"
+              >
+                <span className="canto-mono w-6 text-center text-[11px] text-[var(--canto-ink-muted)]">
+                  {idx + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-[var(--canto-ink-primary)]">
+                    {item.media.title}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--canto-ink-muted)]">
+                    {item.media.artist}
+                    {item.album_request_title ? ` · ${item.album_request_title}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 text-[10px] text-[var(--canto-ink-muted)]">
+                  {item.requester.name}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* 3. Played History (On-demand GET /api/history) */}
+      {section === "history" && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] text-[var(--canto-ink-muted)]">
+              最近已唱留声档案（{historyItems.length} 首）
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadHistory()}
+              disabled={loadingHistory}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingHistory ? "animate-spin" : ""}`} />
+              刷新
+            </button>
+          </div>
+
+          {loadingHistory && historyItems.length === 0 ? (
+            <div className="flex items-center justify-center py-12 text-[var(--canto-ink-muted)]">
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--canto-accent)]" />
+            </div>
+          ) : historyItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
+              <History className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无已唱记录</p>
+            </div>
+          ) : (
+            historyItems.map((item, idx) => {
+              const pBadge = providerBadge(item.media.meta.provider);
+              return (
+                <div
+                  key={`${item.id}-${idx}`}
+                  className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-3 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
+                      {item.media.title}
+                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
+                      <span className="truncate">{item.media.artist}</span>
+                      <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
+                        {pBadge.label}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void handleRequeueHistory(item, false)}
+                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 text-[11px] text-[var(--canto-ink-primary)] active:scale-95 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>队列</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId !== null}
+                      onClick={() => void handleRequeueHistory(item, true)}
+                      className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[#090b0e] active:scale-95 disabled:opacity-50"
+                    >
+                      <Zap className="h-3.5 w-3.5 fill-current" />
+                      <span>再唱</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Disc3,
-  ListMusic,
+  Library,
   Loader2,
   LogOut,
   Maximize2,
   Moon,
   QrCode,
   Search,
-  Sparkles,
+  SlidersHorizontal,
   Sun,
   SunDim,
   Wifi,
@@ -18,12 +18,12 @@ import {
 import { useRemoteSession } from "../remote/useRemoteSession";
 import { ScreenWakeLockController, type WakeLockMode } from "../remote/wakeLock";
 import { RemoteStageTab } from "../components/remote/RemoteStageTab";
-import { RemoteQueueTab } from "../components/remote/RemoteQueueTab";
 import { RemoteSearchTab } from "../components/remote/RemoteSearchTab";
-import { RemoteFxTab } from "../components/remote/RemoteFxTab";
+import { RemoteArchiveTab } from "../components/remote/RemoteArchiveTab";
+import { RemoteDarkroomTab } from "../components/remote/RemoteDarkroomTab";
 import { RemoteTeleprompterView } from "../components/remote/RemoteTeleprompterView";
 
-type RemoteTabId = "stage" | "queue" | "search" | "fx";
+type RemoteTabId = "stage" | "search" | "archive" | "darkroom";
 type ThemeMode = "nocturne" | "playbill";
 
 const THEME_STORAGE_KEY = "canto_remote_theme_v1";
@@ -387,30 +387,38 @@ export const MobileRemoteApp: React.FC = () => {
                 serverClockOffsetMs={serverClockOffsetMs}
                 rttMs={rttMs}
                 sendCmd={sendCmd}
-                onOpenTeleprompter={openTeleprompter}
-              />
-            )}
-            {activeTab === "queue" && (
-              <RemoteQueueTab
-                snapshot={snapshot}
                 remoteFetch={remoteFetch}
                 refreshSnapshot={refreshSnapshot}
                 patchSnapshot={patchSnapshot}
                 onToast={pushLocalToast}
+                onOpenTeleprompter={openTeleprompter}
               />
             )}
             {activeTab === "search" && (
               <RemoteSearchTab
                 snapshot={snapshot}
                 remoteFetch={remoteFetch}
+                refreshSnapshot={refreshSnapshot}
                 onToast={pushLocalToast}
               />
             )}
-            {activeTab === "fx" && (
-              <RemoteFxTab
+            {activeTab === "archive" && (
+              <RemoteArchiveTab
                 snapshot={snapshot}
                 sendCmd={sendCmd}
                 remoteFetch={remoteFetch}
+                refreshSnapshot={refreshSnapshot}
+                patchSnapshot={patchSnapshot}
+                onToast={pushLocalToast}
+              />
+            )}
+            {activeTab === "darkroom" && (
+              <RemoteDarkroomTab
+                snapshot={snapshot}
+                sendCmd={sendCmd}
+                remoteFetch={remoteFetch}
+                refreshSnapshot={refreshSnapshot}
+                patchSnapshot={patchSnapshot}
                 onToast={pushLocalToast}
               />
             )}
@@ -418,22 +426,22 @@ export const MobileRemoteApp: React.FC = () => {
         )}
       </main>
 
-      {/* Safe-Area Bottom Navigation Dock */}
+      {/* Safe-Area Bottom Navigation Dock (1:1 aligned with Desktop 01-04) */}
       <nav
         className="grid shrink-0 grid-cols-4 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/95 px-2 pt-1.5 backdrop-blur-xl"
         style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
       >
         {(
           [
-            { id: "stage", label: "舞台", icon: <Disc3 className="h-5 w-5" /> },
             {
-              id: "queue",
-              label: "队列",
-              icon: <ListMusic className="h-5 w-5" />,
+              id: "stage",
+              label: "01 台前",
+              icon: <Disc3 className="h-5 w-5" />,
               badge: snapshot?.queue.length ?? 0,
             },
-            { id: "search", label: "点歌", icon: <Search className="h-5 w-5" /> },
-            { id: "fx", label: "特效", icon: <Sparkles className="h-5 w-5" /> },
+            { id: "search", label: "02 点播", icon: <Search className="h-5 w-5" /> },
+            { id: "archive", label: "03 曲目册", icon: <Library className="h-5 w-5" /> },
+            { id: "darkroom", label: "04 放映室", icon: <SlidersHorizontal className="h-5 w-5" /> },
           ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
         ).map((tab) => {
           const active = activeTab === tab.id;

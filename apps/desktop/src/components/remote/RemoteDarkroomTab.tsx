@@ -1,0 +1,1100 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Check,
+  Film,
+  Layers,
+  Minus,
+  Plus,
+  Sparkles,
+  Subtitles,
+  Waves,
+} from "lucide-react";
+import type {
+  AppConfig,
+  EffectModInfo,
+  EffectWidgetConfig,
+  LyricsWidgetConfig,
+  OverlayConfig,
+  SpectrumWidgetConfig,
+  StageSnapshot,
+  VideoWidgetConfig,
+} from "../../types";
+import {
+  resolveEffectWidget,
+  resolveLyricsWidget,
+  resolveSpectrumWidget,
+  resolveVideoWidget,
+} from "../../types";
+import {
+  BOARD_THEMES,
+  LYRICS_EFFECT_PRESETS,
+  LYRICS_THEMES,
+  SPECTRUM_STYLES,
+  SPECTRUM_THEMES,
+  VIDEO_THEMES,
+  type DarkroomChannel,
+} from "../darkroom/darkroomPresets";
+import {
+  MobileColorSwatches,
+  MobileFontSelect,
+  MobileSlider,
+  MobileToggle,
+} from "./RemoteDarkroomControls";
+import { RemoteDarkroomEffectChannel } from "./RemoteDarkroomEffectChannel";
+
+interface RemoteDarkroomTabProps {
+  snapshot: StageSnapshot;
+  sendCmd: (payload: Record<string, unknown>) => boolean;
+  remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
+  refreshSnapshot: () => Promise<void>;
+  patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
+  onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
+}
+
+type SubBank = "layout" | "color" | "type";
+
+const CHANNELS: { id: DarkroomChannel; code: string; label: string; dot: string }[] = [
+  { id: "board", code: "01", label: "点歌板", dot: "#f5b95f" },
+  { id: "video", code: "02", label: "视频源", dot: "#38bdf8" },
+  { id: "lyrics", code: "03", label: "逐字歌词", dot: "#34d399" },
+  { id: "spectrum", code: "04", label: "音频频谱", dot: "#e879f9" },
+  { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185" },
+];
+
+export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = ({
+  snapshot,
+  sendCmd,
+  remoteFetch,
+  refreshSnapshot,
+  patchSnapshot,
+  onToast,
+}) => {
+  const [channel, setChannel] = useState<DarkroomChannel>("board");
+  const [bank, setBank] = useState<SubBank>("layout");
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
+  const [loadingFonts, setLoadingFonts] = useState(false);
+  const [mods, setMods] = useState<EffectModInfo[]>([]);
+
+  const latestConfigRef = useRef<AppConfig>(snapshot.config);
+  latestConfigRef.current = snapshot.config;
+  const pendingConfigRef = useRef<AppConfig | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+
+  const overlay = snapshot.config.overlay;
+  const videoCfg = useMemo(() => resolveVideoWidget(overlay), [overlay]);
+  const lyricsCfg = useMemo(() => resolveLyricsWidget(overlay), [overlay]);
+  const spectrumCfg = useMemo(() => resolveSpectrumWidget(overlay), [overlay]);
+  const effectCfg = useMemo(() => resolveEffectWidget(overlay), [overlay]);
+
+  const loadFonts = useCallback(async () => {
+    setLoadingFonts(true);
+    try {
+      const res = await fetch("/api/system/fonts", { cache: "no-store" });
+      if (res.ok) {
+        const list = (await res.json()) as string[];
+        if (Array.isArray(list)) setSystemFonts(list);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingFonts(false);
+    }
+  }, []);
+
+  const loadMods = useCallback(async () => {
+    try {
+      const res = await fetch("/api/effects/mods", { cache: "no-store" });
+      if (res.ok) {
+        const list = (await res.json()) as EffectModInfo[];
+        if (Array.isArray(list)) setMods(list);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFonts();
+    void loadMods();
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [loadFonts, loadMods]);
+
+  const flushConfig = useCallback(async () => {
+    const nextCfg = pendingConfigRef.current;
+    if (!nextCfg) return;
+    pendingConfigRef.current = null;
+    try {
+      await remoteFetch("/api/config", {
+        method: "POST",
+        body: JSON.stringify(nextCfg),
+      });
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "同步放映室参数失败", e instanceof Error ? e.message : String(e));
+    }
+  }, [remoteFetch, refreshSnapshot, onToast]);
+
+  const scheduleOverlayUpdate = useCallback(
+    (updater: (cur: OverlayConfig) => OverlayConfig, immediate = false) => {
+      const baseCfg = pendingConfigRef.current ?? latestConfigRef.current;
+      const nextCfg: AppConfig = {
+        ...baseCfg,
+        overlay: updater(baseCfg.overlay),
+      };
+      pendingConfigRef.current = nextCfg;
+      latestConfigRef.current = nextCfg;
+      patchSnapshot((prev) => ({ ...prev, config: nextCfg }));
+
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (immediate) {
+        void flushConfig();
+      } else {
+        debounceTimerRef.current = window.setTimeout(() => {
+          debounceTimerRef.current = null;
+          void flushConfig();
+        }, 180);
+      }
+    },
+    [patchSnapshot, flushConfig],
+  );
+
+  const updateBoard = (patch: Partial<OverlayConfig>, immediate = false) =>
+    scheduleOverlayUpdate((cur) => ({ ...cur, ...patch }), immediate);
+
+  const updateVideo = (patch: Partial<VideoWidgetConfig>, immediate = false) =>
+    scheduleOverlayUpdate(
+      (cur) => ({ ...cur, video: { ...resolveVideoWidget(cur), ...patch } }),
+      immediate,
+    );
+
+  const updateLyrics = (patch: Partial<LyricsWidgetConfig>, immediate = false) =>
+    scheduleOverlayUpdate(
+      (cur) => ({ ...cur, lyrics: { ...resolveLyricsWidget(cur), ...patch } }),
+      immediate,
+    );
+
+  const updateSpectrum = (patch: Partial<SpectrumWidgetConfig>, immediate = false) =>
+    scheduleOverlayUpdate(
+      (cur) => ({ ...cur, spectrum: { ...resolveSpectrumWidget(cur), ...patch } }),
+      immediate,
+    );
+
+  const updateEffect = (patch: Partial<EffectWidgetConfig>, immediate = false) =>
+    scheduleOverlayUpdate(
+      (cur) => ({ ...cur, effect: { ...resolveEffectWidget(cur), ...patch } }),
+      immediate,
+    );
+
+  const adjustHostLyricOffset = async (delta: number) => {
+    const cur = snapshot.config.lyric_offset_ms ?? 0;
+    const next = delta === 0 ? 0 : Math.max(-5000, Math.min(5000, cur + delta));
+    patchSnapshot((prev) => ({
+      ...prev,
+      config: { ...prev.config, lyric_offset_ms: next },
+    }));
+    try {
+      await remoteFetch("/api/config/lyric_offset", {
+        method: "POST",
+        body: JSON.stringify({ offset_ms: next }),
+      });
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "调整全局歌词偏移失败", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const hostOffset = snapshot.config.lyric_offset_ms ?? 0;
+
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-6 pt-3">
+      {/* Quick Switches + Global OBS Lyric Offset */}
+      <section className="flex flex-col gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              sendCmd({
+                cmd: "set_global_video_enabled",
+                enabled: !snapshot.config.global_video_enabled,
+              })
+            }
+            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-[11.5px] font-medium transition active:scale-[0.98] ${
+              snapshot.config.global_video_enabled
+                ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Film className="h-3.5 w-3.5" />
+              全局视频
+            </span>
+            <span className="canto-mono text-[10px]">
+              {snapshot.config.global_video_enabled ? "ON" : "OFF"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              sendCmd({ cmd: "toggle_desktop_lyrics" });
+              onToast("info", "已切换桌面浮窗提词器");
+            }}
+            className="flex items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 py-2 text-[11.5px] font-medium text-[var(--canto-ink-primary)] transition active:scale-[0.98]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Subtitles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+              桌面提词窗
+            </span>
+            <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">显/隐</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 px-3 py-1.5">
+          <span className="text-[11px] text-[var(--canto-ink-secondary)]">全局 OBS 歌词偏移</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void adjustHostLyricOffset(-50)}
+              aria-label="全局歌词偏移减 50 毫秒"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void adjustHostLyricOffset(0)}
+              className="canto-mono min-w-[60px] text-center text-[11px] font-semibold text-[var(--canto-accent)]"
+              title="点击归零"
+            >
+              {hostOffset >= 0 ? `+${hostOffset}ms` : `${hostOffset}ms`}
+            </button>
+            <button
+              type="button"
+              onClick={() => void adjustHostLyricOffset(50)}
+              aria-label="全局歌词偏移加 50 毫秒"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 5 OBS Channel Selector Strip */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+        {CHANNELS.map((ch) => {
+          const active = channel === ch.id;
+          return (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => {
+                setChannel(ch.id);
+                if (ch.id === "spectrum" && bank === "type") setBank("layout");
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
+                active
+                  ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/15 text-[var(--canto-accent)]"
+                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-secondary)]"
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ch.dot }} />
+              <span className="canto-mono text-[10px] opacity-70">{ch.code}</span>
+              <span>{ch.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main Grading Console Card */}
+      <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
+        {/* Channel-specific 3-bank switcher for CH-01..CH-04 */}
+        {channel !== "effect" && (
+          <div
+            className={`mb-3 grid gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1 ${
+              channel === "spectrum" ? "grid-cols-2" : "grid-cols-3"
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setBank("layout")}
+              className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                bank === "layout"
+                  ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                  : "text-[var(--canto-ink-muted)]"
+              }`}
+            >
+              构图内容
+            </button>
+            <button
+              type="button"
+              onClick={() => setBank("color")}
+              className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                bank === "color"
+                  ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                  : "text-[var(--canto-ink-muted)]"
+              }`}
+            >
+              色彩光影
+            </button>
+            {channel !== "spectrum" && (
+              <button
+                type="button"
+                onClick={() => setBank("type")}
+                className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                  bank === "type"
+                    ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                    : "text-[var(--canto-ink-muted)]"
+                }`}
+              >
+                字型细节
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* ================= CH-01: BOARD ================= */}
+        {channel === "board" && bank === "layout" && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              {BOARD_THEMES.map((t) => {
+                const active = (overlay.theme || "firefly") === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      updateBoard({ theme: t.id, accent_color: t.accent }, true);
+                      onToast("success", `点歌板已切换：${t.name}`);
+                    }}
+                    className={`flex flex-col items-start rounded-2xl border p-2.5 text-left transition active:scale-[0.98] ${
+                      active
+                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--canto-ink-primary)]">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: t.accent }} />
+                        {t.name}
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
+              <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">点歌板主标题</label>
+              <input
+                type="text"
+                value={overlay.board_title ?? ""}
+                onChange={(e) => updateBoard({ board_title: e.target.value })}
+                placeholder="歌匣 · CANTO 点歌台"
+                className="h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[12px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
+              />
+            </div>
+
+            <MobileToggle
+              label="板内嵌逐字歌词"
+              checked={overlay.show_lyrics}
+              onChange={(v) => updateBoard({ show_lyrics: v }, true)}
+            />
+            <MobileToggle
+              label="内嵌双语翻译"
+              checked={overlay.show_translation}
+              onChange={(v) => updateBoard({ show_translation: v }, true)}
+            />
+            <MobileToggle
+              label="显示待播队列"
+              checked={overlay.show_queue}
+              onChange={(v) => updateBoard({ show_queue: v }, true)}
+            />
+            <MobileToggle
+              label="显示点歌观众昵称"
+              checked={overlay.show_requester}
+              onChange={(v) => updateBoard({ show_requester: v }, true)}
+            />
+            <MobileToggle
+              label="队列超长自动无缝轮播"
+              checked={overlay.queue_auto_scroll ?? true}
+              onChange={(v) => updateBoard({ queue_auto_scroll: v }, true)}
+            />
+            <MobileSlider
+              label="可见队列条数"
+              valueText={`${overlay.max_visible_queue} 首`}
+              min={1}
+              max={12}
+              step={1}
+              value={overlay.max_visible_queue}
+              onChange={(v) => updateBoard({ max_visible_queue: v })}
+            />
+            <MobileSlider
+              label="卡片宽度"
+              valueText={`${overlay.card_width ?? 420}px`}
+              min={320}
+              max={760}
+              step={10}
+              value={overlay.card_width ?? 420}
+              onChange={(v) => updateBoard({ card_width: v })}
+            />
+            <MobileSlider
+              label="整体缩放"
+              valueText={`${Math.round(overlay.scale * 100)}%`}
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={overlay.scale}
+              onChange={(v) => updateBoard({ scale: v })}
+            />
+
+            <MobileToggle
+              label="顶部/底部滚动公告条"
+              checked={overlay.show_marquee ?? false}
+              onChange={(v) => updateBoard({ show_marquee: v }, true)}
+            />
+            {overlay.show_marquee && (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/50 p-2.5">
+                <input
+                  type="text"
+                  value={overlay.marquee_custom_text ?? ""}
+                  onChange={(e) => updateBoard({ marquee_custom_text: e.target.value })}
+                  placeholder="自定义滚动提示文本（留空自动生成指令提示）"
+                  className="h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[12px] text-[var(--canto-ink-primary)] outline-none"
+                />
+                <MobileSlider
+                  label="滚动周期（越小越快）"
+                  valueText={`${overlay.marquee_speed ?? 24}s`}
+                  min={8}
+                  max={60}
+                  step={2}
+                  value={overlay.marquee_speed ?? 24}
+                  onChange={(v) => updateBoard({ marquee_speed: v })}
+                />
+                <MobileSlider
+                  label="公告字号"
+                  valueText={`${overlay.marquee_font_size ?? 12}px`}
+                  min={10}
+                  max={22}
+                  step={1}
+                  value={overlay.marquee_font_size ?? 12}
+                  onChange={(v) => updateBoard({ marquee_font_size: v })}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {channel === "board" && bank === "color" && (
+          <div className="flex flex-col gap-2.5">
+            <MobileColorSwatches
+              label="点歌板强调色"
+              value={overlay.accent_color}
+              onChange={(c) => updateBoard({ accent_color: c })}
+            />
+            <MobileSlider
+              label="背景不透明度"
+              valueText={`${Math.round(overlay.opacity * 100)}%`}
+              min={0.2}
+              max={1}
+              step={0.02}
+              value={overlay.opacity}
+              onChange={(v) => updateBoard({ opacity: v })}
+            />
+            <MobileSlider
+              label="卡片圆角"
+              valueText={`${overlay.corner_radius}px`}
+              min={0}
+              max={36}
+              step={2}
+              value={overlay.corner_radius}
+              onChange={(v) => updateBoard({ corner_radius: v })}
+            />
+            <MobileToggle
+              label="封面氛围流光底晕"
+              checked={overlay.cover_ambient_glow ?? true}
+              onChange={(v) => updateBoard({ cover_ambient_glow: v }, true)}
+            />
+            <MobileToggle
+              label="启用动效与粒子动画"
+              checked={overlay.enable_animations ?? true}
+              onChange={(v) => updateBoard({ enable_animations: v }, true)}
+            />
+          </div>
+        )}
+
+        {channel === "board" && bank === "type" && (
+          <div className="flex flex-col gap-2.5">
+            <MobileFontSelect
+              label="点歌板字体"
+              value={overlay.font_family ?? ""}
+              fonts={systemFonts}
+              loading={loadingFonts}
+              onRefresh={() => void loadFonts()}
+              onChange={(f) => updateBoard({ font_family: f }, true)}
+            />
+            <MobileSlider
+              label="全局字号缩放"
+              valueText={`${Math.round((overlay.font_scale ?? 1) * 100)}%`}
+              min={0.75}
+              max={1.6}
+              step={0.05}
+              value={overlay.font_scale ?? 1}
+              onChange={(v) => updateBoard({ font_scale: v })}
+            />
+            <MobileSlider
+              label="主标题字号倍率"
+              valueText={`${Math.round((overlay.title_font_scale ?? 1) * 100)}%`}
+              min={0.75}
+              max={1.6}
+              step={0.05}
+              value={overlay.title_font_scale ?? 1}
+              onChange={(v) => updateBoard({ title_font_scale: v })}
+            />
+          </div>
+        )}
+
+        {/* ================= CH-02: VIDEO ================= */}
+        {channel === "video" && bank === "layout" && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              {VIDEO_THEMES.map((t) => {
+                const active = videoCfg.theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => updateVideo({ theme: t.id, accent_color: t.accent }, true)}
+                    className={`flex flex-col items-start rounded-2xl border p-2.5 text-left ${
+                      active
+                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: t.accent }} />
+                        {t.name}
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+            <MobileToggle
+              label="16:9 铺满 OBS 画布"
+              checked={videoCfg.fill_canvas}
+              onChange={(v) => updateVideo({ fill_canvas: v }, true)}
+            />
+            <MobileToggle
+              label="显示顶部歌名 HUD"
+              checked={videoCfg.show_hud}
+              onChange={(v) => updateVideo({ show_hud: v }, true)}
+            />
+            <MobileToggle
+              label="显示点歌观众"
+              checked={videoCfg.show_requester}
+              onChange={(v) => updateVideo({ show_requester: v }, true)}
+            />
+            <MobileToggle
+              label="显示底部细进度条"
+              checked={videoCfg.show_progress}
+              onChange={(v) => updateVideo({ show_progress: v }, true)}
+            />
+            <MobileSlider
+              label="视频源宽度"
+              valueText={`${videoCfg.width}px`}
+              min={480}
+              max={1920}
+              step={20}
+              value={videoCfg.width}
+              onChange={(v) => updateVideo({ width: v })}
+            />
+            <MobileSlider
+              label="缩放比例"
+              valueText={`${Math.round(videoCfg.scale * 100)}%`}
+              min={0.5}
+              max={1.5}
+              step={0.05}
+              value={videoCfg.scale}
+              onChange={(v) => updateVideo({ scale: v })}
+            />
+          </div>
+        )}
+
+        {channel === "video" && bank === "color" && (
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                updateVideo(
+                  {
+                    theme: overlay.theme === "bar" ? "firefly" : overlay.theme,
+                    accent_color: overlay.accent_color,
+                  },
+                  true,
+                )
+              }
+              className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
+            >
+              一键同步点歌板皮肤与配色
+            </button>
+            <MobileColorSwatches
+              label="边框强调色"
+              value={videoCfg.accent_color}
+              onChange={(c) => updateVideo({ accent_color: c })}
+            />
+            <MobileSlider
+              label="不透明度"
+              valueText={`${Math.round(videoCfg.opacity * 100)}%`}
+              min={0.2}
+              max={1}
+              step={0.02}
+              value={videoCfg.opacity}
+              onChange={(v) => updateVideo({ opacity: v })}
+            />
+            <MobileSlider
+              label="圆角"
+              valueText={`${videoCfg.corner_radius}px`}
+              min={0}
+              max={36}
+              step={2}
+              value={videoCfg.corner_radius}
+              onChange={(v) => updateVideo({ corner_radius: v })}
+            />
+            <MobileToggle
+              label="启用边框微动效"
+              checked={videoCfg.enable_animations}
+              onChange={(v) => updateVideo({ enable_animations: v }, true)}
+            />
+          </div>
+        )}
+
+        {channel === "video" && bank === "type" && (
+          <div className="flex flex-col gap-2.5">
+            <MobileFontSelect
+              label="视频 HUD 字体"
+              value={videoCfg.font_family ?? ""}
+              fonts={systemFonts}
+              loading={loadingFonts}
+              onRefresh={() => void loadFonts()}
+              onChange={(f) => updateVideo({ font_family: f }, true)}
+            />
+            <MobileSlider
+              label="HUD 字号倍率"
+              valueText={`${Math.round(videoCfg.font_scale * 100)}%`}
+              min={0.75}
+              max={1.6}
+              step={0.05}
+              value={videoCfg.font_scale}
+              onChange={(v) => updateVideo({ font_scale: v })}
+            />
+          </div>
+        )}
+
+        {/* ================= CH-03: LYRICS ================= */}
+        {channel === "lyrics" && bank === "layout" && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              {LYRICS_THEMES.map((t) => {
+                const active = lyricsCfg.theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => updateLyrics({ theme: t.id, accent_color: t.accent }, true)}
+                    className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left text-[11.5px] ${
+                      active
+                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 font-semibold text-[var(--canto-accent)]"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 text-[var(--canto-ink-primary)]"
+                    }`}
+                  >
+                    <span className="truncate">{t.name}</span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
+              <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                逐字渲染特效风格
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {LYRICS_EFFECT_PRESETS.map((p) => {
+                  const active = (lyricsCfg.effect_style ?? "karaoke_sweep") === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => updateLyrics({ effect_style: p.id }, true)}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                          {p.name}
+                        </div>
+                        <div className="text-[10px] text-[var(--canto-ink-muted)]">{p.desc}</div>
+                      </div>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1">
+              {(
+                [
+                  { id: "left", label: "左对齐", icon: <AlignLeft className="h-3.5 w-3.5" /> },
+                  { id: "center", label: "居中", icon: <AlignCenter className="h-3.5 w-3.5" /> },
+                  { id: "right", label: "右对齐", icon: <AlignRight className="h-3.5 w-3.5" /> },
+                ] as const
+              ).map((al) => (
+                <button
+                  key={al.id}
+                  type="button"
+                  onClick={() => updateLyrics({ align: al.id }, true)}
+                  className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium ${
+                    lyricsCfg.align === al.id
+                      ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                      : "text-[var(--canto-ink-muted)]"
+                  }`}
+                >
+                  {al.icon}
+                  <span>{al.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <MobileToggle
+              label="显示上下句预告"
+              desc="仅控制 OBS 歌词源，不影响提词器"
+              checked={lyricsCfg.show_prev_next}
+              onChange={(v) => updateLyrics({ show_prev_next: v }, true)}
+            />
+            <MobileToggle
+              label="显示中文翻译"
+              checked={lyricsCfg.show_translation}
+              onChange={(v) => updateLyrics({ show_translation: v }, true)}
+            />
+            <MobileToggle
+              label="显示罗马音 / 粤拼"
+              checked={lyricsCfg.show_roma ?? true}
+              onChange={(v) => updateLyrics({ show_roma: v }, true)}
+            />
+            <MobileToggle
+              label="显示日语振假名 (Ruby)"
+              checked={lyricsCfg.show_furigana ?? true}
+              onChange={(v) => updateLyrics({ show_furigana: v }, true)}
+            />
+            <MobileSlider
+              label="歌词条宽度"
+              valueText={`${lyricsCfg.width}px`}
+              min={360}
+              max={1600}
+              step={20}
+              value={lyricsCfg.width}
+              onChange={(v) => updateLyrics({ width: v })}
+            />
+            <MobileSlider
+              label="整体缩放"
+              valueText={`${Math.round(lyricsCfg.scale * 100)}%`}
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={lyricsCfg.scale}
+              onChange={(v) => updateLyrics({ scale: v })}
+            />
+          </div>
+        )}
+
+        {channel === "lyrics" && bank === "color" && (
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => updateLyrics({ accent_color: overlay.accent_color }, true)}
+              className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
+            >
+              一键同步点歌板强调色 ({overlay.accent_color})
+            </button>
+            <MobileColorSwatches
+              label="扫光高亮色"
+              value={lyricsCfg.accent_color}
+              onChange={(c) => updateLyrics({ accent_color: c })}
+            />
+            <MobileColorSwatches
+              label="正文字色"
+              value={lyricsCfg.text_color}
+              onChange={(c) => updateLyrics({ text_color: c })}
+              showPresets={false}
+            />
+            <MobileSlider
+              label="不透明度"
+              valueText={`${Math.round(lyricsCfg.opacity * 100)}%`}
+              min={0.2}
+              max={1}
+              step={0.02}
+              value={lyricsCfg.opacity}
+              onChange={(v) => updateLyrics({ opacity: v })}
+            />
+            <MobileSlider
+              label="底板圆角"
+              valueText={`${lyricsCfg.corner_radius}px`}
+              min={0}
+              max={36}
+              step={2}
+              value={lyricsCfg.corner_radius}
+              onChange={(v) => updateLyrics({ corner_radius: v })}
+            />
+            <MobileToggle
+              label="唱句高亮辉光"
+              checked={lyricsCfg.active_glow ?? true}
+              onChange={(v) => updateLyrics({ active_glow: v }, true)}
+            />
+            <MobileToggle
+              label="启用滚动/过渡动画"
+              checked={lyricsCfg.enable_animations}
+              onChange={(v) => updateLyrics({ enable_animations: v }, true)}
+            />
+          </div>
+        )}
+
+        {channel === "lyrics" && bank === "type" && (
+          <div className="flex flex-col gap-2.5">
+            <MobileFontSelect
+              label="歌词字体"
+              value={lyricsCfg.font_family ?? ""}
+              fonts={systemFonts}
+              loading={loadingFonts}
+              onRefresh={() => void loadFonts()}
+              onChange={(f) => updateLyrics({ font_family: f }, true)}
+            />
+            <MobileSlider
+              label="字号倍率"
+              valueText={`${Math.round(lyricsCfg.font_scale * 100)}%`}
+              min={0.75}
+              max={2.0}
+              step={0.05}
+              value={lyricsCfg.font_scale}
+              onChange={(v) => updateLyrics({ font_scale: v })}
+            />
+            <MobileSlider
+              label="描边粗细"
+              valueText={`${lyricsCfg.stroke_width ?? 2}px`}
+              min={0}
+              max={5}
+              step={0.5}
+              value={lyricsCfg.stroke_width ?? 2}
+              onChange={(v) => updateLyrics({ stroke_width: v })}
+            />
+          </div>
+        )}
+
+        {/* ================= CH-04: SPECTRUM ================= */}
+        {channel === "spectrum" && bank === "layout" && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              {SPECTRUM_STYLES.map((st) => {
+                const active = spectrumCfg.style === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => updateSpectrum({ style: st.id }, true)}
+                    className={`flex flex-col items-start rounded-2xl border p-2.5 text-left ${
+                      active
+                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                        <Waves className="h-3.5 w-3.5" style={{ color: st.accent }} />
+                        {st.name}
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{st.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {SPECTRUM_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => updateSpectrum({ theme: t.id }, true)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-medium ${
+                    spectrumCfg.theme === t.id
+                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/15 text-[var(--canto-accent)]"
+                      : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+                  }`}
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
+
+            <MobileSlider
+              label="频段柱数量"
+              valueText={`${spectrumCfg.bar_count} 段`}
+              min={16}
+              max={64}
+              step={4}
+              value={spectrumCfg.bar_count}
+              onChange={(v) => updateSpectrum({ bar_count: v })}
+            />
+            <MobileSlider
+              label="画布宽度"
+              valueText={`${spectrumCfg.width}px`}
+              min={260}
+              max={1600}
+              step={20}
+              value={spectrumCfg.width}
+              onChange={(v) => updateSpectrum({ width: v })}
+            />
+            <MobileSlider
+              label="画布高度"
+              valueText={`${spectrumCfg.height}px`}
+              min={60}
+              max={420}
+              step={10}
+              value={spectrumCfg.height}
+              onChange={(v) => updateSpectrum({ height: v })}
+            />
+            <MobileSlider
+              label="律动灵敏度"
+              valueText={`${Math.round(spectrumCfg.sensitivity * 100)}%`}
+              min={0.4}
+              max={2.2}
+              step={0.05}
+              value={spectrumCfg.sensitivity}
+              onChange={(v) => updateSpectrum({ sensitivity: v })}
+            />
+            <MobileSlider
+              label="整体缩放"
+              valueText={`${Math.round(spectrumCfg.scale * 100)}%`}
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={spectrumCfg.scale}
+              onChange={(v) => updateSpectrum({ scale: v })}
+            />
+          </div>
+        )}
+
+        {channel === "spectrum" && bank === "color" && (
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1">
+              {[
+                { id: "accent", label: "双色渐变" },
+                { id: "cover_auto", label: "封面取色" },
+                { id: "rainbow", label: "极光彩虹" },
+              ].map((cm) => (
+                <button
+                  key={cm.id}
+                  type="button"
+                  onClick={() => updateSpectrum({ color_mode: cm.id }, true)}
+                  className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                    spectrumCfg.color_mode === cm.id
+                      ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                      : "text-[var(--canto-ink-muted)]"
+                  }`}
+                >
+                  {cm.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => updateSpectrum({ accent_color: overlay.accent_color }, true)}
+              className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
+            >
+              一键同步点歌板强调色 ({overlay.accent_color})
+            </button>
+            <MobileColorSwatches
+              label="主频谱色"
+              value={spectrumCfg.accent_color}
+              onChange={(c) => updateSpectrum({ accent_color: c })}
+            />
+            <MobileColorSwatches
+              label="副渐变色"
+              value={spectrumCfg.secondary_color}
+              onChange={(c) => updateSpectrum({ secondary_color: c })}
+              showPresets={false}
+            />
+            <MobileSlider
+              label="不透明度"
+              valueText={`${Math.round(spectrumCfg.opacity * 100)}%`}
+              min={0.2}
+              max={1}
+              step={0.02}
+              value={spectrumCfg.opacity}
+              onChange={(v) => updateSpectrum({ opacity: v })}
+            />
+            <MobileSlider
+              label="底板圆角"
+              valueText={`${spectrumCfg.corner_radius}px`}
+              min={0}
+              max={36}
+              step={2}
+              value={spectrumCfg.corner_radius}
+              onChange={(v) => updateSpectrum({ corner_radius: v })}
+            />
+            <MobileToggle
+              label="霓虹发光辉光"
+              checked={spectrumCfg.glow}
+              onChange={(v) => updateSpectrum({ glow: v }, true)}
+            />
+          </div>
+        )}
+
+        {/* ================= CH-05: EFFECT PV ================= */}
+        {channel === "effect" && (
+          <RemoteDarkroomEffectChannel
+            effectCfg={effectCfg}
+            boardAccent={overlay.accent_color}
+            mods={mods}
+            systemFonts={systemFonts}
+            loadingFonts={loadingFonts}
+            onRefreshFonts={() => void loadFonts()}
+            onSwitchMode={(mode, label) => {
+              sendCmd({ cmd: "switch_effect_mode", mode });
+              updateEffect({ mode }, true);
+              onToast("success", `特效文字 PV 已切换：${label || mode}`);
+            }}
+            onUpdateEffect={(patch) => updateEffect(patch)}
+          />
+        )}
+      </section>
+
+      <div className="flex items-center justify-center gap-1.5 text-[10px] text-[var(--canto-ink-muted)]">
+        <Layers className="h-3 w-3" />
+        <span>所有调色实时同步至主机与 OBS 独立浏览器源</span>
+        <Sparkles className="h-3 w-3" />
+      </div>
+    </div>
+  );
+};

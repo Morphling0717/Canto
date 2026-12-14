@@ -920,6 +920,11 @@ impl FireflyEngine {
             .publish(EngineEvent::Toast(ToastNotice::new(level, title, detail)));
     }
 
+    /// Lightweight read of played history (avoids cloning the entire `StageSnapshot` for mobile on-demand fetches).
+    pub fn history(&self) -> Vec<crate::model::QueueItem> {
+        self.state.read().history.clone()
+    }
+
     /// Zero-clone, lock-minimal live clock sample for sub-millisecond `/ws/control` `sync_ping` replies.
     /// Returns `(position_secs, duration_secs, is_playing, playback_rate)`.
     pub fn live_clock_sample(&self) -> (f64, f64, bool, f32) {
