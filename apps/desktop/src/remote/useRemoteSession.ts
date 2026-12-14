@@ -87,14 +87,21 @@ export function optimizeCoverCdnUrl(normalizedUrl: string, size = 500): string {
       parsed.searchParams.set("param", `${size}y${size}`);
       return parsed.toString();
     }
-    // QQ Music (`y.qq.com` / `y.gtimg.cn`): swap oversized 500/800px covers to 300px for list thumbs
-    if (
-      size <= 300 &&
-      (host === "y.qq.com" || host.endsWith(".gtimg.cn")) &&
-      /T002R(500x500|800x800)/i.test(parsed.pathname)
-    ) {
-      parsed.pathname = parsed.pathname.replace(/T002R(500x500|800x800)/i, "T002R300x300");
-      return parsed.toString();
+    // QQ Music (`y.qq.com` / `y.gtimg.cn`): route `y.qq.com/music/photo_new/...` to Tencent's static
+    // `y.gtimg.cn` CDN (9x faster, eliminates 4s connect-timeout 502s) and downscale list thumbs to 300px.
+    if (host === "y.qq.com" || host.endsWith(".gtimg.cn")) {
+      let changed = false;
+      if (host === "y.qq.com" && parsed.pathname.startsWith("/music/photo_new/")) {
+        parsed.hostname = "y.gtimg.cn";
+        changed = true;
+      }
+      if (size <= 300 && /T002R(500x500|800x800)/i.test(parsed.pathname)) {
+        parsed.pathname = parsed.pathname.replace(/T002R(500x500|800x800)/i, "T002R300x300");
+        changed = true;
+      }
+      if (changed) {
+        return parsed.toString();
+      }
     }
     // Bilibili (`*.hdslb.com`): supports `@Ww_Hh_1c.webp` suffix when no `@` already present
     if (
@@ -258,7 +265,10 @@ export function useRemoteSession() {
   const burstTimersRef = useRef<number[]>([]);
   const toastTimerRef = useRef<number | null>(null);
   const bestBurstRef = useRef<{ rtt: number; offset: number } | null>(null);
+  const burstRepliesRef = useRef(0);
+  const quickRecalTimerRef = useRef<number | null>(null);
   const calibratedOffsetRef = useRef<number | null>(null);
+  const calibratedRttRef = useRef<number | null>(null);
   const failCountRef = useRef(0);
   const sessionRef = useRef<StoredRemoteSession | null>(session);
   const snapshotRef = useRef<StageSnapshot | null>(snapshot);
@@ -422,6 +432,11 @@ export function useRemoteSession() {
     }
     burstTimersRef.current = [];
     bestBurstRef.current = null;
+    burstRepliesRef.current = 0;
+    if (quickRecalTimerRef.current !== null) {
+      window.clearTimeout(quickRecalTimerRef.current);
+      quickRecalTimerRef.current = null;
+    }
 
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -680,6 +695,10 @@ export function useRemoteSession() {
         window.clearTimeout(t);
       }
       burstTimersRef.current = [];
+      if (quickRecalTimerRef.current !== null) {
+        window.clearTimeout(quickRecalTimerRef.current);
+        quickRecalTimerRef.current = null;
+      }
     };
 
     const probeAlternateHosts = async () => {
@@ -758,21 +777,51 @@ export function useRemoteSession() {
             const d = parsed.data;
             const rtt = Math.max(0, nowMs - d.client_ms);
             const sampleOffset = d.server_ms - (d.client_ms + rtt / 2);
+            burstRepliesRef.current += 1;
             const best = bestBurstRef.current;
 
             if (!best || rtt <= best.rtt) {
               bestBurstRef.current = { rtt, offset: sampleOffset };
-              setRttMs(Math.round(rtt));
+              const shouldDisplayRtt =
+                rtt <= 250 || rttRef.current === null || burstRepliesRef.current >= 3;
+              if (shouldDisplayRtt) {
+                setRttMs(Math.round(rtt));
+              }
 
-              // NTP outlier guard: never let a congested Wi-Fi spike (>250ms) poison clock offset
+              // NTP outlier guard: never let a congested Wi-Fi spike (>250ms) poison clock offset.
+              // If initial calibration was noisy (>150ms) and a clean sample (<=100ms) arrives, snap immediately.
               const prevCal = calibratedOffsetRef.current;
-              if (prevCal === null || rtt <= 250) {
-                const blended =
-                  prevCal === null || Math.abs(sampleOffset - prevCal) > 1500
-                    ? sampleOffset
-                    : prevCal * 0.75 + sampleOffset * 0.25;
+              const prevCalRtt = calibratedRttRef.current;
+              if (prevCal === null) {
+                calibratedOffsetRef.current = sampleOffset;
+                calibratedRttRef.current = rtt;
+                setServerClockOffsetMs(sampleOffset);
+              } else if (rtt <= 250) {
+                const snapClean =
+                  (prevCalRtt !== null && prevCalRtt > 150 && rtt <= 100) ||
+                  Math.abs(sampleOffset - prevCal) > 1500;
+                const blended = snapClean
+                  ? sampleOffset
+                  : prevCal * 0.75 + sampleOffset * 0.25;
                 calibratedOffsetRef.current = blended;
+                calibratedRttRef.current = prevCalRtt === null ? rtt : Math.min(prevCalRtt, rtt);
                 setServerClockOffsetMs(blended);
+              }
+            }
+
+            // If all 3 samples in a burst still saw >180ms congestion (e.g. initial Wi-Fi wake),
+            // schedule one quick 2.5s retry so RTT & clock offset settle without waiting 12s.
+            if (
+              burstRepliesRef.current >= 3 &&
+              bestBurstRef.current &&
+              bestBurstRef.current.rtt > 180
+            ) {
+              setRttMs(Math.round(bestBurstRef.current.rtt));
+              if (quickRecalTimerRef.current === null) {
+                quickRecalTimerRef.current = window.setTimeout(() => {
+                  quickRecalTimerRef.current = null;
+                  triggerSyncBurst();
+                }, 2500);
               }
             }
 

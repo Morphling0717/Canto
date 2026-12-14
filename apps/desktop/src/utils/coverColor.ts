@@ -21,6 +21,9 @@ export function buildImageProxyUrl(rawUrl: string, serverPort = 29580): string {
     if (host.endsWith(".music.126.net") && !parsed.searchParams.has("param")) {
       parsed.searchParams.set("param", "500y500");
       normalized = parsed.toString();
+    } else if (host === "y.qq.com" && parsed.pathname.startsWith("/music/photo_new/")) {
+      parsed.hostname = "y.gtimg.cn";
+      normalized = parsed.toString();
     } else if (
       host.endsWith(".hdslb.com") &&
       !parsed.pathname.includes("@") &&

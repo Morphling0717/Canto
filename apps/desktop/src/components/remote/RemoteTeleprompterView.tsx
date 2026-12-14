@@ -436,6 +436,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
   const elapsedTimeRef = useRef<HTMLSpanElement | null>(null);
   const lastElapsedSecRef = useRef<number>(-1);
   const wordSpanMapRef = useRef<Map<number, HTMLSpanElement>>(new Map());
+  const rtSpanMapRef = useRef<Map<number, HTMLElement>>(new Map());
   const activeUnitsRef = useRef<KaraokeUnit[] | null>(null);
 
   const [activeIdx, setActiveIdx] = useState<number>(() =>
@@ -678,6 +679,15 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
         const active = prog > 0 && prog < 1;
         el.style.backgroundImage = `linear-gradient(90deg, #f5b95f 0%, #fff3c4 ${pct}%, rgba(244,241,234,0.36) ${pct}%, rgba(244,241,234,0.36) 100%)`;
         el.style.transform = active && !eco ? "translate3d(0, -2px, 0) scale(1.03)" : "";
+        const rt = rtSpanMapRef.current.get(i);
+        if (rt) {
+          rt.style.color =
+            prog >= 1
+              ? "rgba(245, 185, 95, 0.92)"
+              : prog > 0
+                ? "rgba(255, 243, 196, 0.96)"
+                : "rgba(244, 241, 234, 0.42)";
+        }
       }
     }
   }, []);
@@ -1136,7 +1146,19 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
               {u.ruby ? (
                 <ruby className="leading-snug">
                   {u.text}
-                  <rt className="text-[0.42em] font-normal text-[#f5b95f]/90">{u.ruby}</rt>
+                  <rt
+                    ref={(node) => {
+                      if (node) {
+                        rtSpanMapRef.current.set(idx, node);
+                      } else {
+                        rtSpanMapRef.current.delete(idx);
+                      }
+                    }}
+                    className="text-[0.42em] font-normal transition-colors duration-100"
+                    style={{ color: "rgba(244, 241, 234, 0.42)" }}
+                  >
+                    {u.ruby}
+                  </rt>
                 </ruby>
               ) : (
                 u.text
