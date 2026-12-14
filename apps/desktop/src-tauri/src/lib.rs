@@ -1,4 +1,5 @@
 mod commands;
+pub mod crash;
 mod single_instance;
 mod smtc;
 
@@ -59,16 +60,32 @@ pub fn run() {
     let single_instance_slot = std::sync::Mutex::new(Some(single_instance_guard));
 
     let logs_dir = FireflyEngine::default_data_dir().join("logs");
+    crash::install(logs_dir.clone(), "desktop");
+    firefly_core::logging::record_breadcrumb(format!(
+        "boot: desktop v{} ({}/{}) pid={}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::process::id()
+    ));
     let log_writer = DailyLogWriter::new(logs_dir, 7);
     tracing_subscriber::fmt()
         .with_ansi(false)
         .with_writer(move || log_writer.make_guard())
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info,canto_remote_diag=info".into()
+                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info,canto_remote_diag=info,firefly_stage_desktop=info".into()
             }),
         )
         .init();
+
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        os = std::env::consts::OS,
+        arch = std::env::consts::ARCH,
+        pid = std::process::id(),
+        "Canto desktop booting with crash blackbox enabled"
+    );
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -78,6 +95,34 @@ pub fn run() {
             });
 
             let snap = engine.snapshot();
+            let audio_devices = firefly_core::player::list_audio_output_devices();
+            let dev_summary: Vec<String> = audio_devices
+                .iter()
+                .map(|d| {
+                    if d.is_default {
+                        format!("[DEFAULT] {}", d.name)
+                    } else {
+                        d.name.clone()
+                    }
+                })
+                .collect();
+            tracing::info!(
+                audio_backend = ?snap.config.audio_backend,
+                configured_device = ?snap.config.audio_output_device,
+                smtc_enabled = snap.config.smtc_enabled,
+                loudness_enabled = snap.config.loudness.enabled,
+                global_video_enabled = snap.config.global_video_enabled,
+                detected_output_devices = ?dev_summary,
+                "Startup audio & playback environment fingerprint"
+            );
+            firefly_core::logging::record_breadcrumb(format!(
+                "env: backend={:?} dev={:?} smtc={} loud={} devices={}",
+                snap.config.audio_backend,
+                snap.config.audio_output_device,
+                snap.config.smtc_enabled,
+                snap.config.loudness.enabled,
+                dev_summary.len()
+            ));
             let dist_dir = locate_overlay_dist_dir(app);
             let server_engine = Arc::clone(&engine);
             let playercap_rt =

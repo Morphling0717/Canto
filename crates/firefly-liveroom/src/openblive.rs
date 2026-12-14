@@ -429,10 +429,12 @@ pub fn spawn_openblive_room_task(
 ) -> tokio::task::JoinHandle<()> {
     let slot_gen = Arc::new(AtomicU64::new(1));
     let shared_room_id = Arc::new(AtomicU64::new(0));
-    spawn_openblive_room_task_with_meta(target, tx, stop_rx, slot_gen, 1, shared_room_id)
+    let rt = tokio::runtime::Handle::current();
+    spawn_openblive_room_task_with_meta(&rt, target, tx, stop_rx, slot_gen, 1, shared_room_id)
 }
 
 pub(crate) fn spawn_openblive_room_task_with_meta(
+    rt_handle: &tokio::runtime::Handle,
     target: OpenBLiveTarget,
     tx: broadcast::Sender<LiveRoomEvent>,
     mut stop_rx: watch::Receiver<bool>,
@@ -440,7 +442,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
     my_gen: u64,
     shared_room_id: Arc<AtomicU64>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .user_agent(OPENBLIVE_UA)

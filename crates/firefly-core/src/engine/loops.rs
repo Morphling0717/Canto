@@ -29,7 +29,7 @@ impl FireflyEngine {
         mut rx: tokio_mpsc::UnboundedReceiver<PlayerBackendEvent>,
     ) {
         let engine = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             while let Some(ev) = rx.recv().await {
                 match ev {
                     PlayerBackendEvent::Started {
@@ -125,7 +125,7 @@ impl FireflyEngine {
                         if let Some(reason) = exceeded_reason {
                             engine.emit_toast("warning", "超长自动切歌", reason);
                             let eng = Arc::clone(&engine);
-                            tokio::spawn(async move {
+                            engine.rt_handle.spawn(async move {
                                 let _ = eng.play_next_with_reason(false, false).await;
                             });
                         } else if let Some(np) = changed {
@@ -171,7 +171,7 @@ impl FireflyEngine {
                             } else {
                                 // Spawn off the event-drain loop so slow network/search never blocks ticks/pause!
                                 let eng = Arc::clone(&engine);
-                                tokio::spawn(async move {
+                                engine.rt_handle.spawn(async move {
                                     let _ = eng.play_next_with_reason(false, true).await;
                                 });
                             }
@@ -220,7 +220,7 @@ impl FireflyEngine {
                             engine.publish_full_snapshot();
                         } else if should_skip && !engine.is_external_ducking_active() {
                             let eng = Arc::clone(&engine);
-                            tokio::spawn(async move {
+                            engine.rt_handle.spawn(async move {
                                 tokio::time::sleep(Duration::from_millis(600)).await;
                                 if eng.is_current_generation(err_gen)
                                     && !eng.is_external_ducking_active()
@@ -242,7 +242,7 @@ impl FireflyEngine {
         mut rx: tokio::sync::broadcast::Receiver<LiveRoomEvent>,
     ) {
         let engine = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(LiveRoomEvent::Danmaku(dm)) => {
@@ -255,7 +255,7 @@ impl FireflyEngine {
                         }
                         engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
                         let eng = Arc::clone(&engine);
-                        tokio::spawn(async move {
+                        engine.rt_handle.spawn(async move {
                             eng.handle_danmaku(dm).await;
                         });
                     }
@@ -345,7 +345,7 @@ impl FireflyEngine {
                         }
                         engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
                         let eng = Arc::clone(&engine);
-                        tokio::spawn(async move {
+                        engine.rt_handle.spawn(async move {
                             eng.handle_danmaku(dm).await;
                         });
                     }
@@ -443,7 +443,7 @@ impl FireflyEngine {
         mut rx: tokio_mpsc::UnboundedReceiver<CaptureEvent>,
     ) {
         let engine = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             let mut hold_ticker = tokio::time::interval(Duration::from_millis(500));
             hold_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut ext_sub_rx = engine.external_spectrum.watch_subscriber_count();
@@ -525,7 +525,7 @@ impl FireflyEngine {
                         let mid = frame.song_mid.clone();
                         let title = frame.title.clone();
                         let artist = frame.artist.clone();
-                        tokio::spawn(async move {
+                        self.rt_handle.spawn(async move {
                             eng.resolve_wesing_song_mid_cover(sid, tkey, mid, title, artist)
                                 .await;
                         });
@@ -541,7 +541,7 @@ impl FireflyEngine {
                         let title = frame.title.clone();
                         let artist = frame.artist.clone();
                         let initial_dur = frame.duration_secs;
-                        tokio::spawn(async move {
+                        self.rt_handle.spawn(async move {
                             // Debounce ~420ms so fast track skipping doesn't spam search APIs and
                             // async timeline / NetEase audio streams finish mounting the new track's
                             // true duration & cover before lyric matching runs!
@@ -1237,7 +1237,7 @@ impl FireflyEngine {
         if let Some(reason) = skip_reason {
             self.emit_toast("warning", "播中超时强切", reason);
             let eng = Arc::clone(self);
-            tokio::spawn(async move {
+            self.rt_handle.spawn(async move {
                 let _ = eng.play_next_with_reason(false, false).await;
             });
         }

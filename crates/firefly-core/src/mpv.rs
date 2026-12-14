@@ -101,6 +101,7 @@ impl MpvIpcPlayer {
         initial_device: Option<String>,
         initial_loudness: LoudnessConfig,
         event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
+        rt_handle: &tokio::runtime::Handle,
     ) -> anyhow::Result<Self> {
         let bin = if mpv_path.trim().is_empty() {
             "mpv".to_string()
@@ -145,7 +146,7 @@ impl MpvIpcPlayer {
         let child_for_task = Arc::clone(&child);
 
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
-        tokio::spawn(async move {
+        rt_handle.spawn(async move {
             mpv_ipc_loop(ipc_addr, cmd_rx, event_tx, child_for_task).await;
         });
 

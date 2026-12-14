@@ -8,6 +8,10 @@ fn main() {
     // accidentally opening a duplicate GUI window!
     #[cfg(target_os = "windows")]
     if std::env::args().any(|a| a == "--audio-helper") {
+        firefly_stage_desktop_lib::crash::install(
+            firefly_core::FireflyEngine::default_data_dir().join("logs"),
+            "audio-helper",
+        );
         if let Some(pid) = firefly_audiocap::parse_audio_helper_args(std::env::args()) {
             std::process::exit(firefly_audiocap::run_audio_helper_stdio(pid));
         } else {

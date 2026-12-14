@@ -249,6 +249,7 @@ pub struct LiveRoomManager {
     tx: broadcast::Sender<LiveRoomEvent>,
     slots: HashMap<String, ActiveRoomHandle>,
     slot_gens: HashMap<String, Arc<AtomicU64>>,
+    rt_handle: Option<tokio::runtime::Handle>,
 }
 
 impl Default for LiveRoomManager {
@@ -264,7 +265,24 @@ impl LiveRoomManager {
             tx,
             slots: HashMap::new(),
             slot_gens: HashMap::new(),
+            rt_handle: tokio::runtime::Handle::try_current().ok(),
         }
+    }
+
+    pub fn new_with_handle(rt_handle: tokio::runtime::Handle) -> Self {
+        let (tx, _) = broadcast::channel(2048);
+        Self {
+            tx,
+            slots: HashMap::new(),
+            slot_gens: HashMap::new(),
+            rt_handle: Some(rt_handle),
+        }
+    }
+
+    fn resolve_rt_handle(&self) -> Option<tokio::runtime::Handle> {
+        self.rt_handle
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok())
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<LiveRoomEvent> {
@@ -301,11 +319,23 @@ impl LiveRoomManager {
             .clone();
         let my_gen = gen_counter.fetch_add(1, Ordering::AcqRel) + 1;
 
+        let Some(rt_handle) = self.resolve_rt_handle() else {
+            tracing::error!(slot_id = %slot_id, "LiveRoomManager::connect_slot called without a Tokio runtime handle");
+            let _ = self.tx.send(LiveRoomEvent::StatusChanged {
+                slot_id,
+                room_id: initial_room_id,
+                state: ConnectionState::Disconnected,
+                message: Some("运行时未就绪，无法连接直播间".into()),
+            });
+            return;
+        };
+
         let handle = match kind {
             RoomConnectionKind::BilibiliDirect {
                 room_id,
                 cookie_override,
             } => bilibili::spawn_bilibili_room_task_with_meta(
+                &rt_handle,
                 bilibili::BilibiliRoomTarget {
                     slot_id: slot_id.clone(),
                     room_id,
@@ -326,6 +356,7 @@ impl LiveRoomManager {
                 app_id,
                 endpoint,
             } => openblive::spawn_openblive_room_task_with_meta(
+                &rt_handle,
                 openblive::OpenBLiveTarget {
                     slot_id: slot_id.clone(),
                     auth_code,
@@ -366,8 +397,8 @@ impl LiveRoomManager {
             let _ = handle.stop_tx.send(true);
             // Allow 2.5s graceful shutdown window for OpenBLive `/v2/app/end` HTTP completion before aborting
             let task = handle.task;
-            if tokio::runtime::Handle::try_current().is_ok() {
-                tokio::spawn(async move {
+            if let Some(rt) = self.resolve_rt_handle() {
+                rt.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(2500)).await;
                     task.abort();
                 });

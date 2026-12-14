@@ -238,6 +238,7 @@ impl SmtcController {
             PlayerStatus::Paused => MediaPlayback::Paused { progress: pos },
             PlayerStatus::Idle | PlayerStatus::Error => MediaPlayback::Stopped,
         };
+        firefly_core::logging::record_breadcrumb(format!("smtc: set_playback({status:?})"));
         let mut ctrl = self.controls.lock();
         let _ = ctrl.set_playback(playback);
     }
@@ -287,6 +288,17 @@ impl SmtcController {
                 } else {
                     np.item.media.album.as_str()
                 };
+                firefly_core::logging::record_breadcrumb(format!(
+                    "smtc: set_metadata(title='{}', has_cover={}, dur={:?})",
+                    np.item.media.title,
+                    cover.is_some(),
+                    dur
+                ));
+                tracing::info!(
+                    title = %np.item.media.title,
+                    has_cover = cover.is_some(),
+                    "SMTC pushing metadata"
+                );
                 let _ = ctrl.set_metadata(MediaMetadata {
                     title: Some(np.item.media.title.as_str()),
                     artist: Some(artist_line.as_str()),
@@ -294,6 +306,7 @@ impl SmtcController {
                     cover_url: cover,
                     duration: dur,
                 });
+                firefly_core::logging::record_breadcrumb("smtc: set_metadata ok");
             }
 
             let pos = safe_duration(np.position_secs).map(MediaPosition);
@@ -304,7 +317,9 @@ impl SmtcController {
                 PlayerStatus::Paused => MediaPlayback::Paused { progress: pos },
                 PlayerStatus::Idle | PlayerStatus::Error => MediaPlayback::Stopped,
             };
+            firefly_core::logging::record_breadcrumb(format!("smtc: sync set_playback({status:?})"));
             let _ = ctrl.set_playback(playback);
+            firefly_core::logging::record_breadcrumb("smtc: sync set_playback ok");
         } else {
             *self.last_track_id.lock() = None;
             let _ = ctrl.set_metadata(MediaMetadata::default());

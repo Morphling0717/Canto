@@ -62,7 +62,7 @@ impl FireflyEngine {
         self.persist_queue();
         self.publish_full_snapshot();
         let eng = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             let _ = eng.play_item_reserved_inner(item, slot, true).await;
         });
     }
@@ -440,6 +440,18 @@ impl FireflyEngine {
             Ok(())
         } else {
             // AudioOnly mode: download audio immediately while `primary_lyrics_task` finishes in parallel!
+            crate::logging::record_breadcrumb(format!(
+                "play: audio_start title='{}' provider='{}' candidates={}",
+                item.media.title,
+                item.media.meta.provider,
+                urls.len()
+            ));
+            tracing::info!(
+                title = %item.media.title,
+                provider = %item.media.meta.provider,
+                candidates = urls.len(),
+                "Starting audio download & playback"
+            );
             let mut prepared: Option<(PathBuf, MediaUrl)> = None;
             let mut last_err = None;
             for candidate in &urls {
@@ -544,6 +556,20 @@ impl FireflyEngine {
                 let fresh_loudness = st.config.loudness.sanitized();
                 let resume_seek = (slot.initial_seek_secs > 0.1)
                     .then(|| Duration::from_secs_f64(slot.initial_seek_secs));
+                let file_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                crate::logging::record_breadcrumb(format!(
+                    "play: dispatch play_file_at id={} bytes={} vol={:.2} loud={} paused={}",
+                    item.id, file_bytes, fresh_vol, fresh_loudness.enabled, start_paused
+                ));
+                tracing::info!(
+                    track_id = %item.id,
+                    title = %item.media.title,
+                    file_bytes,
+                    vol = fresh_vol,
+                    loudness_enabled = fresh_loudness.enabled,
+                    start_paused,
+                    "Dispatching audio file to playback backend"
+                );
                 self.audio.play_file_at(
                     item.id.clone(),
                     path,
@@ -606,7 +632,7 @@ impl FireflyEngine {
         }
 
         let eng = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             let enriched = eng
                 .registry
                 .enrich_media_lyrics(&media, initial_lyrics.clone(), allow_upgrade_lrc)
@@ -712,7 +738,7 @@ impl FireflyEngine {
     /// Non-blocking manual skip for interactive HTTP/Tauri callers.
     pub fn play_next_nowait(self: &Arc<Self>) {
         let eng = Arc::clone(self);
-        tokio::spawn(async move {
+        self.rt_handle.spawn(async move {
             let _ = eng.play_next().await;
         });
     }
@@ -1247,21 +1273,17 @@ impl FireflyEngine {
             .volume_save_seq
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
             .wrapping_add(1);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            let seq_arc = Arc::clone(&self.volume_save_seq);
-            let storage = Arc::clone(&self.storage);
-            handle.spawn(async move {
-                tokio::time::sleep(Duration::from_millis(220)).await;
-                if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let _ = storage.save_config(&cfg);
-                    })
-                    .await;
-                }
-            });
-        } else {
-            let _ = self.storage.save_config(&cfg);
-        }
+        let seq_arc = Arc::clone(&self.volume_save_seq);
+        let storage = Arc::clone(&self.storage);
+        self.rt_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(220)).await;
+            if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = storage.save_config(&cfg);
+                })
+                .await;
+            }
+        });
     }
 
     pub fn set_muted(&self, muted: bool) {

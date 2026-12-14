@@ -107,6 +107,7 @@ struct StageAudioTapSource<S> {
     start_gain: f32,
     elapsed_frames: u64,
     total_frames: u64,
+    first_sample_logged: bool,
 }
 
 impl<S: Source<Item = f32>> StageAudioTapSource<S> {
@@ -134,6 +135,7 @@ impl<S: Source<Item = f32>> StageAudioTapSource<S> {
             start_gain: initial_gain,
             elapsed_frames: 0,
             total_frames: 0,
+            first_sample_logged: false,
         }
     }
 
@@ -248,6 +250,13 @@ impl<S: Source<Item = f32>> Iterator for StageAudioTapSource<S> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
+        if !self.first_sample_logged {
+            self.first_sample_logged = true;
+            crate::logging::record_breadcrumb(format!(
+                "audio-cb: first sample pulled ({}Hz, {}ch)",
+                self.sample_rate, self.channels
+            ));
+        }
         let raw = self.inner.next()?;
         let cur_ch = self.channel_idx;
         if cur_ch == 0 {
@@ -354,10 +363,25 @@ fn open_output_stream(
         tracing::warn!(device = %target_name, "Preferred audio output device not found, falling back to default");
     }
 
+    let host = rodio::cpal::default_host();
+    if let Some(def_dev) = host.default_output_device() {
+        let def_name = def_dev.name().unwrap_or_else(|_| "<unknown>".into());
+        let def_cfg = def_dev
+            .default_output_config()
+            .map(|c| format!("{}Hz/{}ch/{:?}", c.sample_rate().0, c.channels(), c.sample_format()))
+            .unwrap_or_else(|e| format!("cfg_err={e}"));
+        tracing::info!(device = %def_name, config = %def_cfg, "Opening default audio output stream");
+        crate::logging::record_breadcrumb(format!("audio: open default '{def_name}' ({def_cfg})"));
+    }
+
     match OutputStream::try_default() {
-        Ok((s, h)) => (Some(s), Some(h), None),
+        Ok((s, h)) => {
+            crate::logging::record_breadcrumb("audio: default output stream opened ok");
+            (Some(s), Some(h), None)
+        }
         Err(err) => {
             tracing::warn!(%err, "No audio output device available; audio playback disabled");
+            crate::logging::record_breadcrumb(format!("audio: default stream err={err}"));
             (None, None, None)
         }
     }
@@ -677,6 +701,7 @@ struct BackendSelection {
 pub struct AudioController {
     native: NativeAudioPlayer,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
+    rt_handle: tokio::runtime::Handle,
     backend: Mutex<BackendSelection>,
 }
 
@@ -691,6 +716,7 @@ impl AudioController {
         initial_loudness: LoudnessConfig,
         spectrum_hub: Arc<SpectrumHub>,
         event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
+        rt_handle: tokio::runtime::Handle,
     ) -> Self {
         let native = NativeAudioPlayer::spawn(
             cache_dir,
@@ -705,6 +731,7 @@ impl AudioController {
                 initial_device,
                 initial_loudness,
                 event_tx.clone(),
+                &rt_handle,
             ) {
                 Ok(m) => (AudioBackendKind::MpvIpc, Some(m)),
                 Err(err) => {
@@ -719,6 +746,7 @@ impl AudioController {
         Self {
             native,
             event_tx,
+            rt_handle,
             backend: Mutex::new(BackendSelection {
                 kind: effective_kind,
                 mpv: mpv_opt,
@@ -773,6 +801,7 @@ impl AudioController {
                 device,
                 loudness,
                 self.event_tx.clone(),
+                &self.rt_handle,
             ) {
                 Ok(mpv) => {
                     guard.mpv = Some(mpv);
@@ -951,8 +980,22 @@ fn start_sink_on_handle(
     spectrum_hub: &Arc<SpectrumHub>,
     fade_ctrl: &Arc<FadeControl>,
 ) -> std::result::Result<(Sink, Option<f64>), String> {
+    crate::logging::record_breadcrumb(format!(
+        "audio: symphonia_open_start ({})",
+        path.file_name().and_then(|s| s.to_str()).unwrap_or("?")
+    ));
     let source = SymphoniaSource::open(path)?;
+    let sr = source.sample_rate();
+    let ch = source.channels();
     let duration_secs = source.total_duration().map(|d| d.as_secs_f64());
+    tracing::info!(
+        sample_rate = sr,
+        channels = ch,
+        duration_secs = ?duration_secs,
+        start_paused,
+        "Symphonia audio source opened"
+    );
+    crate::logging::record_breadcrumb(format!("audio: symphonia_ok ({sr}Hz/{ch}ch, dur={duration_secs:?})"));
     let new_sink = Sink::try_new(handle).map_err(|e| format!("创建音频播放 Sink 失败: {e}"))?;
     new_sink.set_volume(effective_volume.clamp(0.0, 2.5));
     // Pause BEFORE appending when `start_paused == true` so zero samples leak to the speaker!
@@ -963,6 +1006,7 @@ fn start_sink_on_handle(
         fade_ctrl.snap(1.0);
     }
     let tapped = StageAudioTapSource::new(source, Arc::clone(spectrum_hub), Arc::clone(fade_ctrl));
+    crate::logging::record_breadcrumb("audio: sink_append_start");
     new_sink.append(tapped);
     if let Some(pos) = seek_to {
         let _ = new_sink.try_seek(pos);
@@ -970,6 +1014,7 @@ fn start_sink_on_handle(
     if !start_paused {
         new_sink.play();
     }
+    crate::logging::record_breadcrumb("audio: sink_play_ok");
     Ok((new_sink, duration_secs))
 }
 
@@ -1103,7 +1148,8 @@ fn audio_thread_loop(
 
                 // Measure EBU R128 integrated loudness before playback (streaming up to 90s; panic-safe)
                 let analysis = if loud_cfg.enabled {
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    crate::logging::record_breadcrumb(format!("audio: loudness_start tid={track_id}"));
+                    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         loudness::analyze_audio_file(
                             &path,
                             loud_cfg.target_lufs,
@@ -1113,7 +1159,12 @@ fn audio_thread_loop(
                         )
                     }))
                     .ok()
-                    .flatten()
+                    .flatten();
+                    crate::logging::record_breadcrumb(format!(
+                        "audio: loudness_done tid={track_id} ok={}",
+                        res.is_some()
+                    ));
+                    res
                 } else {
                     None
                 };

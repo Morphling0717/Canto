@@ -220,6 +220,7 @@ pub struct FireflyEngine {
     pub(crate) shutdown_done: AtomicBool,
     pub(crate) volume_save_seq: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) data_dir: PathBuf,
+    pub(crate) rt_handle: tokio::runtime::Handle,
     pub(crate) updater: Arc<updater::UpdateManager>,
     pub(crate) storage: Arc<Storage>,
     pub(crate) audio: Arc<AudioController>,
@@ -247,6 +248,7 @@ impl FireflyEngine {
     }
 
     fn new_inner(data_dir: Option<PathBuf>, start_capture: bool) -> Result<Arc<Self>> {
+        let rt_handle = tokio::runtime::Handle::current();
         let base_dir = data_dir.unwrap_or_else(Self::default_data_dir);
         std::fs::create_dir_all(&base_dir)?;
 
@@ -304,6 +306,7 @@ impl FireflyEngine {
             config.loudness,
             Arc::clone(&spectrum),
             audio_ev_tx,
+            rt_handle.clone(),
         ));
 
         let mut initial_room_statuses = HashMap::new();
@@ -321,7 +324,7 @@ impl FireflyEngine {
             );
         }
 
-        let liveroom = LiveRoomManager::new();
+        let liveroom = LiveRoomManager::new_with_handle(rt_handle.clone());
         let liveroom_rx = liveroom.subscribe();
 
         let initial_capture_settings = CaptureRuntimeSettings {
@@ -362,6 +365,7 @@ impl FireflyEngine {
             shutdown_done: AtomicBool::new(false),
             volume_save_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             data_dir: base_dir,
+            rt_handle,
             updater,
             storage,
             audio,
@@ -435,7 +439,7 @@ impl FireflyEngine {
         // Background cleanup of stale downloaded installers from previous upgrades
         {
             let upd = Arc::clone(&engine.updater);
-            tokio::task::spawn_blocking(move || {
+            engine.rt_handle.spawn_blocking(move || {
                 let removed = upd.cleanup_stale_installers();
                 if !removed.is_empty() {
                     tracing::info!("Cleaned stale update files: {:?}", removed);
@@ -446,7 +450,7 @@ impl FireflyEngine {
         // Background non-blocking China-mirror-first signed update check
         if auto_updates {
             let eng = Arc::clone(&engine);
-            tokio::spawn(async move {
+            engine.rt_handle.spawn(async move {
                 tokio::time::sleep(Duration::from_secs(3)).await;
                 let res = eng.check_for_updates().await;
                 if res.has_update {
@@ -462,7 +466,7 @@ impl FireflyEngine {
         // Background auto-sync for NetEase Daily Recommend playlist (startup + hourly daily check)
         {
             let eng = Arc::clone(&engine);
-            tokio::spawn(async move {
+            engine.rt_handle.spawn(async move {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 let _ = eng.sync_netease_daily_recommend(false).await;
                 let mut ticker = tokio::time::interval_at(

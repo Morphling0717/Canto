@@ -1780,3 +1780,87 @@ use std::time::Duration;
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn sync_engine_commands_from_non_tokio_os_thread_never_panic() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_non_tokio_sync_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).expect("init engine");
+
+        let mk_media = |id: &str, title: &str| MediaInfo {
+            title: title.into(),
+            artist: "测试歌手".into(),
+            artists: vec!["测试歌手".into()],
+            album: String::new(),
+            cover: Picture::default(),
+            duration_secs: Some(180),
+            media_kind: MediaKind::Audio,
+            meta: MediaMeta::new("local", id),
+        };
+
+        // Seed a queue item and a playlist item so play_queue_item_nowait / play_playlist_item_nowait
+        // exercise the full sync-spawn path on an OS thread without a Tokio runtime (like Tauri's main thread).
+        let queued = engine.enqueue_manual_nowait(
+            mk_media("non-tokio-q1", "队列同步播放测试"),
+            PlaybackMode::AudioOnly,
+            false,
+        );
+        let pl = engine.create_playlist("同步线程歌单".into());
+        engine.add_media_to_playlist(Some(&pl.id), mk_media("non-tokio-p1", "歌单同步播放测试"));
+        let pl_item_id = engine
+            .snapshot()
+            .saved_playlists
+            .iter()
+            .find(|p| p.id == pl.id)
+            .and_then(|p| p.items.first())
+            .map(|i| i.id.clone())
+            .expect("playlist item");
+
+        let eng_for_thread = Arc::clone(&engine);
+        let queued_id = queued.id.clone();
+        let pl_id = pl.id.clone();
+
+        // Spawn a raw OS thread with NO Tokio runtime entered — mirrors Tauri sync #[tauri::command] on Windows main thread.
+        std::thread::spawn(move || {
+            assert!(
+                tokio::runtime::Handle::try_current().is_err(),
+                "test thread must NOT have an ambient Tokio runtime"
+            );
+
+            // 1. play_next_nowait (the exact crash site at playback.rs:741)
+            eng_for_thread.play_next_nowait();
+
+            // 2. enqueue_manual_nowait(play_now = true)
+            let _ = eng_for_thread.enqueue_manual_nowait(
+                mk_media("non-tokio-now", "立即播放测试"),
+                PlaybackMode::AudioOnly,
+                true,
+            );
+
+            // 3. play_queue_item_nowait
+            let _ = eng_for_thread.play_queue_item_nowait(&queued_id);
+
+            // 4. play_playlist_item_nowait
+            eng_for_thread
+                .play_playlist_item_nowait(&pl_id, &pl_item_id)
+                .expect("play_playlist_item_nowait on non-tokio thread");
+
+            // 5. set_volume (debounced background save via stored rt_handle)
+            eng_for_thread.set_volume(0.63);
+
+            // 6. connect_room / disconnect_room (LiveRoomManager uses stored rt_handle)
+            eng_for_thread.connect_room(123456, None);
+            eng_for_thread.disconnect_room();
+        })
+        .join()
+        .expect("sync engine commands on a non-Tokio OS thread must NEVER panic");
+
+        // Let debounced tasks settle briefly and verify volume updated cleanly
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!((engine.snapshot().config.volume - 0.63).abs() < 0.001);
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }

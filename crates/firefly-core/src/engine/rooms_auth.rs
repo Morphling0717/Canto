@@ -167,7 +167,7 @@ impl FireflyEngine {
                 self.refresh_bilibili_direct_rooms();
             } else if session.provider == "netease" {
                 let eng = Arc::clone(self);
-                tokio::spawn(async move {
+                self.rt_handle.spawn(async move {
                     let _ = eng.sync_netease_daily_recommend(true).await;
                 });
             }
@@ -191,7 +191,7 @@ impl FireflyEngine {
             self.refresh_bilibili_direct_rooms();
         } else if provider == "netease" {
             let eng = Arc::clone(self);
-            tokio::spawn(async move {
+            self.rt_handle.spawn(async move {
                 let _ = eng.sync_netease_daily_recommend(true).await;
             });
         }

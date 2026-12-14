@@ -1,10 +1,51 @@
 use chrono::Local;
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
+
+const MAX_BREADCRUMBS: usize = 64;
+
+fn breadcrumb_ring() -> &'static Mutex<VecDeque<String>> {
+    static RING: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+    RING.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_BREADCRUMBS)))
+}
+
+/// Record a lightweight timestamped diagnostic breadcrumb into the in-memory ring buffer.
+/// Safe to call from playback, audio, and SMTC hot paths; captured automatically on Panic/SEH crash.
+pub fn record_breadcrumb(msg: impl AsRef<str>) {
+    let ts = Local::now().format("%H:%M:%S%.3f");
+    let line = format!("[{ts}] {}", msg.as_ref());
+    if let Some(mut ring) = breadcrumb_ring().try_lock() {
+        if ring.len() >= MAX_BREADCRUMBS {
+            ring.pop_front();
+        }
+        ring.push_back(line);
+    }
+}
+
+/// Non-blocking snapshot of recent breadcrumbs (uses `try_lock` so an SEH crash handler never deadlocks).
+pub fn snapshot_breadcrumbs() -> String {
+    match breadcrumb_ring().try_lock() {
+        Some(ring) if !ring.is_empty() => ring.iter().cloned().collect::<Vec<_>>().join("\n"),
+        Some(_) => "(no breadcrumbs recorded)".to_string(),
+        None => "(breadcrumb ring locked by crashing thread)".to_string(),
+    }
+}
+
+/// Synchronously append a crash summary line into today's `firefly-YYYY-MM-DD.log` and flush to disk.
+pub fn append_crash_banner(logs_dir: &Path, summary: &str) {
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    if let Some(mut f) = open_log_file(logs_dir, &today) {
+        let ts = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+        let _ = writeln!(f, "\n========== CANTO CRASH BLACKBOX [{ts}] ==========\n{summary}\n==================================================");
+        let _ = f.flush();
+        let _ = f.sync_all();
+    }
+}
 
 /// Daily rolling file writer that tees log output to both stderr and
 /// `{logs_dir}/firefly-YYYY-MM-DD.log`, automatically pruning logs older than `retain_days`.
@@ -104,7 +145,9 @@ pub fn prune_old_logs(dir: &Path, retain_days: u64) {
     for entry in entries.flatten() {
         let path = entry.path();
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if !name.starts_with("firefly-") || !name.ends_with(".log") {
+        let is_managed = (name.starts_with("firefly-") && name.ends_with(".log"))
+            || (name.starts_with("crash-") && (name.ends_with(".log") || name.ends_with(".dmp")));
+        if !is_managed {
             continue;
         }
         if let Ok(meta) = entry.metadata() {
@@ -152,6 +195,16 @@ mod tests {
         let log_path = dir.join(format!("firefly-{today}.log"));
         let content = fs::read_to_string(&log_path).expect("read dated log file");
         assert!(content.contains("hello firefly log"));
+
+        record_breadcrumb("test: step 1");
+        record_breadcrumb("test: step 2");
+        let snap = snapshot_breadcrumbs();
+        assert!(snap.contains("test: step 1"));
+        assert!(snap.contains("test: step 2"));
+
+        append_crash_banner(&dir, "TEST CRASH BANNER");
+        let updated = fs::read_to_string(&log_path).expect("read crash banner");
+        assert!(updated.contains("TEST CRASH BANNER"));
 
         let _ = fs::remove_dir_all(&dir);
     }
