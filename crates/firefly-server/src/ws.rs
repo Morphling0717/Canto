@@ -100,6 +100,16 @@ enum WsControlCommand {
 pub struct SpectrumQuery {
     #[serde(default)]
     pub source: Option<String>,
+    /// Optional server-side frame decimation (`10..=60` fps) for mobile Wi-Fi clients.
+    #[serde(default)]
+    pub fps: Option<u8>,
+}
+
+pub(crate) fn parse_spectrum_min_interval(fps: Option<u8>) -> Option<Duration> {
+    fps.map(|raw| {
+        let clamped = u64::from(raw.clamp(10, 60));
+        Duration::from_millis((1000 / clamped).max(16))
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,13 +169,15 @@ pub async fn ws_spectrum_handler(
     State(engine): State<Arc<FireflyEngine>>,
 ) -> impl IntoResponse {
     let filter = parse_spectrum_source(q.source.as_deref());
-    ws.on_upgrade(move |socket| handle_ws_spectrum(socket, engine, filter))
+    let min_interval = parse_spectrum_min_interval(q.fps);
+    ws.on_upgrade(move |socket| handle_ws_spectrum(socket, engine, filter, min_interval))
 }
 
 async fn handle_ws_spectrum(
     socket: WebSocket,
     engine: Arc<FireflyEngine>,
     filter: SpectrumSourceFilter,
+    min_interval: Option<Duration>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
     let send_timeout = Duration::from_secs(5);
@@ -222,6 +234,8 @@ async fn handle_ws_spectrum(
         .as_ref()
         .map(|s| s.latest())
         .unwrap_or_else(|| firefly_audiocap::SpectrumFrame::silence(now_ms()));
+    let mut last_active = init_frame.active;
+    let mut last_sent = std::time::Instant::now();
     if let Ok(json) = serde_json::to_string(&init_frame) {
         if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
             .await
@@ -245,6 +259,13 @@ async fn handle_ws_spectrum(
                 }
             } => {
                 let Some(frame) = frame_opt else { break; };
+                if let Some(gap) = min_interval {
+                    if frame.active == last_active && last_sent.elapsed() < gap {
+                        continue;
+                    }
+                }
+                last_sent = std::time::Instant::now();
+                last_active = frame.active;
                 if let Ok(json) = serde_json::to_string(&frame) {
                     if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
                         .await
@@ -291,6 +312,8 @@ async fn handle_ws_spectrum(
                         .unwrap_or_else(|| {
                             firefly_audiocap::SpectrumFrame::silence(now_ms())
                         });
+                    last_sent = std::time::Instant::now();
+                    last_active = next_frame.active;
                     if let Ok(json) = serde_json::to_string(&next_frame) {
                         if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
                             .await

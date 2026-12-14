@@ -1301,3 +1301,23 @@ async fn remote_promote_queue_emits_lightweight_queue_updated_and_ps_base64_enco
     server_task.abort();
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn spectrum_fps_query_decimation_clamps_bounds() {
+    use crate::ws::parse_spectrum_min_interval;
+    use std::time::Duration;
+
+    assert_eq!(parse_spectrum_min_interval(None), None);
+    assert_eq!(
+        parse_spectrum_min_interval(Some(0)),
+        Some(Duration::from_millis(100))
+    );
+    assert_eq!(
+        parse_spectrum_min_interval(Some(24)),
+        Some(Duration::from_millis(41))
+    );
+    assert_eq!(
+        parse_spectrum_min_interval(Some(120)),
+        Some(Duration::from_millis(16))
+    );
+}

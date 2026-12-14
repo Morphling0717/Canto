@@ -19,9 +19,11 @@ import {
 import type { QueueItem, StageSnapshot } from "../../types";
 import { formatTime, getPriorityBadge, providerBadge } from "../../types";
 import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
+import { SwipeableTrackRow, type SwipeAction } from "./SwipeableTrackRow";
 
 interface RemoteStageQueueSubViewProps {
   snapshot: StageSnapshot;
+  ecoMode: boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   refreshSnapshot: () => Promise<void>;
   patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
@@ -32,6 +34,7 @@ type QueueSection = "queue" | "album" | "history";
 
 export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = ({
   snapshot,
+  ecoMode,
   remoteFetch,
   refreshSnapshot,
   patchSnapshot,
@@ -336,7 +339,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
           {snapshot.queue.length > 0 && (
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] text-[var(--canto-ink-muted)]">
-                共 {snapshot.queue.length} 首待播 · 支持置顶 / 上下微调 / 拉黑
+                共 {snapshot.queue.length} 首待播 · 右滑置顶 / 左滑拉黑移除
               </span>
               {confirmClearQueue ? (
                 <div className="flex items-center gap-1.5">
@@ -384,12 +387,60 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
               const canVideo =
                 item.media.media_kind === "video" ||
                 item.media.meta.provider === "bilibili-video";
+
+              const leftActions: SwipeAction[] = [
+                ...(canVideo
+                  ? [
+                      {
+                        id: "mode",
+                        label: item.playback_mode === "video_stage" ? "切纯音" : "切视频",
+                        icon:
+                          item.playback_mode === "video_stage" ? (
+                            <Volume2 className="h-4 w-4" />
+                          ) : (
+                            <Film className="h-4 w-4" />
+                          ),
+                        tone: "sky" as const,
+                        onClick: () => void handleToggleMode(item.id),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "ban",
+                  label: "拉黑",
+                  icon: <Ban className="h-4 w-4" />,
+                  tone: "default",
+                  onClick: () => setBlacklistTarget(item),
+                },
+                {
+                  id: "remove",
+                  label: "移除",
+                  icon: <Trash2 className="h-4 w-4" />,
+                  tone: "danger",
+                  onClick: () => void handleRemoveQueue(item.id, item.media.title),
+                },
+              ];
+
               return (
-                <div
+                <SwipeableTrackRow
                   key={item.id}
-                  className="flex flex-col gap-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-2.5"
+                  ecoMode={ecoMode}
+                  rightAction={
+                    idx > 0
+                      ? {
+                          label: "置顶",
+                          icon: <ArrowUpToLine className="h-4 w-4" />,
+                          onTrigger: () => void handlePromoteQueue(item.id, item.media.title),
+                        }
+                      : {
+                          label: "立即播",
+                          icon: <Play className="h-4 w-4 fill-current" />,
+                          onTrigger: () => void handlePlayQueueItem(item.id, item.media.title),
+                        }
+                  }
+                  leftActions={leftActions}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/92 p-2.5 backdrop-blur-md">
                     <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[var(--canto-surface-2)]">
                       {cover ? (
                         <img src={cover} alt="" className="h-full w-full object-cover" />
@@ -407,8 +458,8 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                       <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
                         {item.media.title}
                       </p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-[var(--canto-ink-muted)]">
-                        <span className="max-w-[110px] truncate">{item.media.artist}</span>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--canto-ink-muted)]">
+                        <span className="max-w-[100px] truncate">{item.media.artist}</span>
                         <span className={`rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
                           {pBadge.label}
                         </span>
@@ -417,75 +468,58 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                             {prio.shortLabel}
                           </span>
                         )}
+                        {canVideo && (
+                          <span
+                            className={`rounded border px-1 py-0 text-[9px] ${
+                              item.playback_mode === "video_stage"
+                                ? "border-sky-400/45 bg-sky-500/15 text-sky-300"
+                                : "border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
+                            }`}
+                          >
+                            {item.playback_mode === "video_stage" ? "影" : "音"}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-[10px] text-[var(--canto-ink-muted)]">
                         点歌：{item.requester.name || "主播"}
                         {item.media.duration_secs ? ` · ${formatTime(item.media.duration_secs)}` : ""}
                       </p>
                     </div>
-                  </div>
 
-                  {/* Tactile action bar */}
-                  <div className="flex items-center justify-between gap-1 border-t border-[var(--canto-hairline)]/60 pt-2">
-                    <div className="flex items-center gap-1">
+                    {/* Streamlined 1-Tap Quick Controls (swipe left/right for full power actions) */}
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         disabled={busyId === item.id}
                         onClick={() => void handlePlayQueueItem(item.id, item.media.title)}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)]/15 px-2.5 text-[11px] font-semibold text-[var(--canto-accent)] active:scale-95 disabled:opacity-50"
+                        aria-label="立即播放"
+                        title="立即播放"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent)]/18 text-[var(--canto-accent)] transition active:scale-90 disabled:opacity-50"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>立即播</span>
                       </button>
-                      {canVideo && (
+                      {idx > 0 && (
                         <button
                           type="button"
                           disabled={busyId === item.id}
-                          onClick={() => void handleToggleMode(item.id)}
-                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2 text-[11px] font-medium active:scale-95 ${
-                            item.playback_mode === "video_stage"
-                              ? "border-sky-400/50 bg-sky-500/20 text-sky-300"
-                              : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-muted)]"
-                          }`}
+                          onClick={() => void handlePromoteQueue(item.id, item.media.title)}
+                          aria-label="置顶"
+                          title="置顶"
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-50"
                         >
-                          {item.playback_mode === "video_stage" ? (
-                            <>
-                              <Film className="h-3.5 w-3.5" />
-                              <span>视频</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="h-3.5 w-3.5" />
-                              <span>纯音</span>
-                            </>
-                          )}
+                          <ArrowUpToLine className="h-3.5 w-3.5" />
                         </button>
                       )}
-                    </div>
-
-                    <div className="flex items-center gap-1">
                       {idx > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => void handlePromoteQueue(item.id, item.media.title)}
-                            aria-label="置顶"
-                            title="置顶"
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] active:scale-95 disabled:opacity-50"
-                          >
-                            <ArrowUpToLine className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => void handleReorder(idx, idx - 1)}
-                            aria-label="上移一位"
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] active:scale-95 disabled:opacity-50"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleReorder(idx, idx - 1)}
+                          aria-label="上移一位"
+                          className="flex h-8 w-7 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
                       )}
                       {idx < snapshot.queue.length - 1 && (
                         <button
@@ -493,31 +527,14 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                           disabled={busyId === item.id}
                           onClick={() => void handleReorder(idx, idx + 1)}
                           aria-label="下移一位"
-                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] active:scale-95 disabled:opacity-50"
+                          className="flex h-8 w-7 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-90 disabled:opacity-50"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setBlacklistTarget(item)}
-                        aria-label="快捷拉黑"
-                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-amber-300 active:scale-95"
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === item.id}
-                        onClick={() => void handleRemoveQueue(item.id, item.media.title)}
-                        aria-label="移除"
-                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 active:scale-95 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
                   </div>
-                </div>
+                </SwipeableTrackRow>
               );
             })
           )}
@@ -644,42 +661,54 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
             historyItems.map((item, idx) => {
               const pBadge = providerBadge(item.media.meta.provider);
               return (
-                <div
+                <SwipeableTrackRow
                   key={`${item.id}-${idx}`}
-                  className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-3 py-2.5"
+                  ecoMode={ecoMode}
+                  rightAction={{
+                    label: "再唱",
+                    icon: <Zap className="h-4 w-4 fill-current" />,
+                    onTrigger: () => void handleRequeueHistory(item, true),
+                  }}
                 >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
-                      {item.media.title}
-                    </p>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
-                      <span className="truncate">{item.media.artist}</span>
-                      <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
-                        {pBadge.label}
-                      </span>
+                  <div
+                    className={`flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/92 px-3 py-2.5 backdrop-blur-md ${
+                      !ecoMode && idx < 10 ? "canto-stagger-row" : ""
+                    }`}
+                    style={!ecoMode && idx < 10 ? ({ "--canto-delay": `${idx * 24}ms` } as React.CSSProperties) : undefined}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
+                        {item.media.title}
+                      </p>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
+                        <span className="truncate">{item.media.artist}</span>
+                        <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${pBadge.color}`}>
+                          {pBadge.label}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => void handleRequeueHistory(item, false)}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 text-[11px] text-[var(--canto-ink-primary)] transition active:scale-95 disabled:opacity-50"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>队列</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId !== null}
+                        onClick={() => void handleRequeueHistory(item, true)}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[#090b0e] transition active:scale-95 disabled:opacity-50"
+                      >
+                        <Zap className="h-3.5 w-3.5 fill-current" />
+                        <span>再唱</span>
+                      </button>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={() => void handleRequeueHistory(item, false)}
-                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 text-[11px] text-[var(--canto-ink-primary)] active:scale-95 disabled:opacity-50"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>队列</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={() => void handleRequeueHistory(item, true)}
-                      className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[#090b0e] active:scale-95 disabled:opacity-50"
-                    >
-                      <Zap className="h-3.5 w-3.5 fill-current" />
-                      <span>再唱</span>
-                    </button>
-                  </div>
-                </div>
+                </SwipeableTrackRow>
               );
             })
           )}

@@ -14,6 +14,7 @@ import { getGuardBadge } from "../../types";
 interface RemoteStagePatchbaySubViewProps {
   mode: "teletype" | "patchbay";
   snapshot: StageSnapshot;
+  ecoMode: boolean;
   sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
   refreshSnapshot: () => Promise<void>;
@@ -29,6 +30,7 @@ function formatClock(tsMs: number): string {
 export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProps> = ({
   mode,
   snapshot,
+  ecoMode,
   sendCmd,
   remoteFetch,
   refreshSnapshot,
@@ -153,12 +155,18 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
             return (
               <div
                 key={`${msg.timestamp_ms}-${msg.user.uid}-${i}`}
-                className={`rounded-2xl border px-3 py-2.5 ${
+                className={`relative overflow-hidden rounded-2xl border px-3 py-2.5 backdrop-blur-md ${
+                  !ecoMode && i < 8 ? "canto-stagger-row" : ""
+                } ${
                   isSc
-                    ? "border-amber-400/45 bg-amber-500/12"
-                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]"
+                    ? "border-amber-400/50 bg-amber-500/14 shadow-[0_6px_22px_rgba(245,185,95,0.12)]"
+                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90"
                 }`}
+                style={!ecoMode && i < 8 ? ({ "--canto-delay": `${i * 22}ms` } as React.CSSProperties) : undefined}
               >
+                {isSc && !ecoMode && (
+                  <div className="canto-glass-sheen pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-amber-200/20 to-transparent" />
+                )}
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     {guard && (
@@ -212,9 +220,10 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
   return (
     <div className="flex flex-col gap-3">
       {/* Audio Output Device Bus */}
-      <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
+      <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 p-3.5 backdrop-blur-xl">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
             <Headphones className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
             <span>主机独立音频输出总线</span>
           </div>

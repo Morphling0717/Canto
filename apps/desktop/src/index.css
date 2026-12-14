@@ -1010,3 +1010,60 @@ html[data-desktop-lyrics="true"] button:focus-visible {
 .canto-cursor-blink {
   animation: canto-cursor-blink 1.05s steps(1, end) infinite;
 }
+
+/* Mobile Pocket Console v2.0 GPU Motion Keyframes & Eco Guard */
+@keyframes canto-tab-enter-right {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canto-tab-enter-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canto-cue-dot-pulse {
+  0%, 100% {
+    transform: scale(1.06);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.3);
+    opacity: 1;
+  }
+}
+
+.canto-tab-enter-right {
+  animation: canto-tab-enter-right 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.canto-tab-enter-left {
+  animation: canto-tab-enter-left 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.canto-cue-dot {
+  animation: canto-cue-dot-pulse 0.85s ease-in-out infinite;
+}
+
+html[data-canto-eco="true"] .canto-turntable-spin,
+html[data-canto-eco="true"] .canto-on-air-dot,
+html[data-canto-eco="true"] .canto-glass-sheen,
+html[data-canto-eco="true"] .canto-stagger-row,
+html[data-canto-eco="true"] .canto-title-unveil,
+html[data-canto-eco="true"] .canto-tab-enter-right,
+html[data-canto-eco="true"] .canto-tab-enter-left,
+html[data-canto-eco="true"] .canto-cue-dot {
+  animation: none !important;
+}

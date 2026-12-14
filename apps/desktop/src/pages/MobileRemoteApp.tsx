@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Disc3,
+  Leaf,
   Library,
   Lightbulb,
   LightbulbOff,
@@ -9,16 +10,23 @@ import {
   LogOut,
   Maximize2,
   Moon,
+  Pause,
+  Play,
   QrCode,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import { applyStagePaletteToDocument } from "../theme/stageTheme";
-import { useRemoteSession } from "../remote/useRemoteSession";
+import { extractCoverPalette } from "../utils/coverColor";
+import { resolveRemoteCoverUrl, useRemoteSession } from "../remote/useRemoteSession";
+import { useRemoteSpectrum } from "../remote/useRemoteSpectrum";
+import { hapticTick, runInkWaveTransition } from "../remote/remotePhysics";
 import { ScreenWakeLockController, type WakeLockMode } from "../remote/wakeLock";
+import { RemoteLivingBackdrop } from "../components/remote/RemoteLivingBackdrop";
 import { RemoteStageTab } from "../components/remote/RemoteStageTab";
 import { RemoteSearchTab } from "../components/remote/RemoteSearchTab";
 import { RemoteArchiveTab } from "../components/remote/RemoteArchiveTab";
@@ -29,6 +37,8 @@ type RemoteTabId = "stage" | "search" | "archive" | "darkroom";
 type ThemeMode = "nocturne" | "playbill";
 
 const THEME_STORAGE_KEY = "canto_remote_theme_v1";
+const ECO_STORAGE_KEY = "canto_remote_eco_mode_v1";
+const TAB_ORDER: RemoteTabId[] = ["stage", "search", "archive", "darkroom"];
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -37,6 +47,14 @@ function loadInitialTheme(): ThemeMode {
       : "nocturne";
   } catch {
     return "nocturne";
+  }
+}
+
+function loadInitialEcoMode(): boolean {
+  try {
+    return window.localStorage.getItem(ECO_STORAGE_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -61,7 +79,10 @@ export const MobileRemoteApp: React.FC = () => {
   } = useRemoteSession();
 
   const [activeTab, setActiveTab] = useState<RemoteTabId>("stage");
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
+  const [ecoMode, setEcoMode] = useState<boolean>(loadInitialEcoMode);
+  const [coverPrimaryHex, setCoverPrimaryHex] = useState<string | null>(null);
   const [teleprompterOpen, setTeleprompterOpen] = useState(false);
   const [wakeLockMode, setWakeLockMode] = useState<WakeLockMode>("off");
   const [isCompactLandscape, setIsCompactLandscape] = useState(false);
@@ -70,6 +91,26 @@ export const MobileRemoteApp: React.FC = () => {
   const [confirmUnpair, setConfirmUnpair] = useState(false);
 
   const wakeCtrlRef = useRef<ScreenWakeLockController | null>(null);
+  const isConnected = status === "connected";
+
+  // Foreground-only 24fps Rust `/ws/spectrum` feed (0 React re-renders, off in Eco mode)
+  const spectrumFeed = useRemoteSpectrum(!ecoMode && isConnected);
+
+  // Resolve currently playing stage metadata for living OKLab lighting & mini tape strip
+  const stageOut = snapshot?.stage_output ?? null;
+  const np = snapshot?.now_playing ?? null;
+  const isExternalActive = Boolean(stageOut && stageOut.source !== "internal");
+  const activeCoverRaw = isExternalActive ? stageOut?.cover_url : np?.item.media.cover.url;
+  const activeCoverUrl = resolveRemoteCoverUrl(activeCoverRaw);
+  const activePlaying = isExternalActive
+    ? stageOut?.status === "playing"
+    : snapshot?.status === "playing";
+  const activeTitle = isExternalActive
+    ? stageOut?.title || ""
+    : np?.item.media.title || "";
+  const activeLyricSnippet = isExternalActive
+    ? stageOut?.lyric_now?.now?.text || ""
+    : np?.lyric_now?.now?.text || "";
 
   useEffect(() => {
     const ctrl = new ScreenWakeLockController((mode) => setWakeLockMode(mode));
@@ -80,10 +121,35 @@ export const MobileRemoteApp: React.FC = () => {
     };
   }, []);
 
+  // Extract live OKLab chroma from album artwork whenever track changes (skipped in Eco mode)
   useEffect(() => {
-    const palette = applyStagePaletteToDocument(theme, "signature");
+    if (ecoMode || !activeCoverRaw) {
+      setCoverPrimaryHex(null);
+      return;
+    }
+    let cancelled = false;
+    void extractCoverPalette(activeCoverRaw).then((pal) => {
+      if (!cancelled) {
+        setCoverPrimaryHex(pal?.primary ?? null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCoverRaw, ecoMode]);
+
+  // Apply unified Canto Nocturne / Playbill + OKLab Cover palette to document root
+  useEffect(() => {
+    document.documentElement.dataset.cantoEco = ecoMode ? "true" : "false";
+    const accentMode = !ecoMode && coverPrimaryHex ? "cover" : "signature";
+    const palette = applyStagePaletteToDocument(
+      theme,
+      accentMode,
+      !ecoMode ? coverPrimaryHex : null,
+    );
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      window.localStorage.setItem(ECO_STORAGE_KEY, ecoMode ? "1" : "0");
     } catch {
       // ignore
     }
@@ -91,7 +157,7 @@ export const MobileRemoteApp: React.FC = () => {
     if (meta) {
       meta.setAttribute("content", palette.bg);
     }
-  }, [theme]);
+  }, [theme, ecoMode, coverPrimaryHex]);
 
   useEffect(() => {
     const checkOrientation = () => {
@@ -106,9 +172,46 @@ export const MobileRemoteApp: React.FC = () => {
     };
   }, []);
 
+  const switchTab = useCallback(
+    (next: RemoteTabId) => {
+      if (next === activeTab) return;
+      hapticTick();
+      const prevIdx = TAB_ORDER.indexOf(activeTab);
+      const nextIdx = TAB_ORDER.indexOf(next);
+      setTabDirection(nextIdx >= prevIdx ? 1 : -1);
+      setActiveTab(next);
+    },
+    [activeTab],
+  );
+
+  const toggleEcoMode = useCallback(() => {
+    hapticTick();
+    setEcoMode((prev) => {
+      const next = !prev;
+      pushLocalToast(
+        "info",
+        next ? "省电静默档已开启" : "完整动态与实时频谱已开启",
+        next ? "已关闭背景光晕并断开实时频谱流" : "恢复 OKLab 活体光晕与 24fps 立体声 VU 频谱",
+      );
+      return next;
+    });
+  }, [pushLocalToast]);
+
+  const handleToggleTheme = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      hapticTick();
+      const next: ThemeMode = theme === "nocturne" ? "playbill" : "nocturne";
+      runInkWaveTransition(e.clientX, e.clientY, ecoMode, () => {
+        setTheme(next);
+      });
+    },
+    [theme, ecoMode],
+  );
+
   const toggleWakeLock = useCallback(async () => {
     const ctrl = wakeCtrlRef.current;
     if (!ctrl) return;
+    hapticTick();
     if (ctrl.isDesired()) {
       await ctrl.disable();
       pushLocalToast("info", "已关闭屏幕常亮");
@@ -143,6 +246,8 @@ export const MobileRemoteApp: React.FC = () => {
     }
   };
 
+  const activeTabIndex = useMemo(() => Math.max(0, TAB_ORDER.indexOf(activeTab)), [activeTab]);
+
   // Unpaired / Pairing / Revoked Screen
   if (!session || status === "unpaired" || status === "revoked") {
     return (
@@ -162,7 +267,7 @@ export const MobileRemoteApp: React.FC = () => {
             />
             <h1 className="mt-3 text-[20px] font-bold tracking-tight">歌匣 · Canto 遥控台</h1>
             <p className="mt-1 text-[12px] text-[var(--canto-ink-muted)]">
-              局域网无线导播台 &amp; 低延迟无线提词器
+              局域网无线导播仪 &amp; 低延迟无线提词器
             </p>
           </div>
 
@@ -231,7 +336,7 @@ export const MobileRemoteApp: React.FC = () => {
           <div className="mt-5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-3 text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
             <p className="font-medium text-[var(--canto-ink-secondary)]">如何重新扫码配对？</p>
             <p className="mt-1">
-              在电脑端 歌匣 · Canto 右上角点击「遥控」，用手机相机扫描二维码即可一步配对，后续重启自动免扫码重连。
+              在电脑端 歌匣 · Canto 右上角点击「遥控」打开二维码，使用手机相机或浏览器扫码即可免输密码自动配对。
             </p>
           </div>
         </div>
@@ -239,18 +344,31 @@ export const MobileRemoteApp: React.FC = () => {
     );
   }
 
-  const isConnected = status === "connected";
   const wakeActive = wakeLockMode === "native" || wakeLockMode === "canvas_stream";
+  const showMiniTapeStrip = Boolean(snapshot && activeTab !== "stage" && activeTitle);
 
   return (
-    <div className="canto-deck relative flex h-[100dvh] flex-col overflow-hidden bg-[var(--canto-bg)] text-[var(--canto-ink-primary)]">
-      {/* Transient Toast Pill */}
+    <div
+      className={`canto-deck relative flex h-[100dvh] flex-col overflow-hidden bg-[var(--canto-bg)] text-[var(--canto-ink-primary)] ${
+        ecoMode ? "" : "canto-grain"
+      }`}
+    >
+      {/* Living OKLab + Rust Bass-Reactive Stage Backdrop */}
+      <RemoteLivingBackdrop
+        coverUrl={activeCoverUrl}
+        theme={theme}
+        isPlaying={Boolean(activePlaying)}
+        ecoMode={ecoMode}
+        spectrumFeed={spectrumFeed}
+      />
+
+      {/* Top Toast Banner */}
       {toast && (
         <div
-          className="pointer-events-none fixed left-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2"
-          style={{ top: "calc(env(safe-area-inset-top) + 3.6rem)" }}
+          className="pointer-events-none fixed left-1/2 top-16 z-40 w-[min(92vw,360px)] -translate-x-1/2 animate-toast-in"
+          role="status"
         >
-          <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/95 px-3.5 py-2.5 text-center shadow-xl backdrop-blur-xl">
+          <div className="rounded-2xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface-1)]/92 px-3.5 py-2.5 text-center shadow-2xl backdrop-blur-2xl">
             <p className="text-[12px] font-semibold text-[var(--canto-ink-primary)]">
               {toast.title}
             </p>
@@ -263,21 +381,21 @@ export const MobileRemoteApp: React.FC = () => {
         </div>
       )}
 
-      {/* Compact Safe-Area Header */}
+      {/* Compact Safe-Area Translucent Header */}
       <header
-        className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 px-4 pb-2.5 backdrop-blur-xl"
+        className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/80 px-3.5 pb-2.5 backdrop-blur-2xl"
         style={{ paddingTop: "max(0.65rem, env(safe-area-inset-top))" }}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <img src="/canto-mark.svg" alt="" className="h-7 w-7 shrink-0 rounded-lg" />
+          <img src="/canto-mark.svg" alt="" className="h-7 w-7 shrink-0 rounded-lg shadow-sm" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[13px] font-bold tracking-tight">歌匣遥控</span>
               <span
                 className={`canto-mono inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-medium ${
                   isConnected
-                    ? "bg-emerald-500/15 text-emerald-400"
-                    : "bg-amber-500/15 text-amber-300"
+                    ? "bg-emerald-500/15 text-emerald-500"
+                    : "bg-amber-500/15 text-amber-400"
                 }`}
               >
                 {isConnected ? (
@@ -296,41 +414,60 @@ export const MobileRemoteApp: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Eco / Full Kinetic Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleEcoMode}
+            aria-label={ecoMode ? "关闭省电静默档" : "开启省电静默档"}
+            title={ecoMode ? "省电静默档（已关光晕与频谱）" : "完整动态与实时频谱"}
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 ${
+              ecoMode
+                ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-400"
+                : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-accent)]"
+            }`}
+          >
+            {ecoMode ? <Leaf className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+          </button>
+
+          {/* Screen WakeLock Toggle */}
           <button
             type="button"
             onClick={() => void toggleWakeLock()}
             aria-label="切换屏幕常亮"
             title={wakeActive ? "屏幕常亮已开启" : "开启屏幕常亮"}
-            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 ${
               wakeActive
-                ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
-                : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+                ? "border-amber-400/50 bg-amber-500/15 text-amber-400"
+                : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-ink-secondary)]"
             }`}
           >
-            {wakeActive ? <Lightbulb className="h-4 w-4" /> : <LightbulbOff className="h-4 w-4" />}
+            {wakeActive ? <Lightbulb className="h-3.5 w-3.5" /> : <LightbulbOff className="h-3.5 w-3.5" />}
           </button>
 
+          {/* Fullscreen Wireless Teleprompter Pill */}
           <button
             type="button"
             onClick={openTeleprompter}
             aria-label="打开全屏无线提词台"
             title="无线提词台"
-            className="flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/12 px-2.5 text-[11px] font-semibold text-[var(--canto-accent)] transition active:scale-95"
+            className="flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/14 px-2.5 text-[11px] font-semibold text-[var(--canto-accent)] transition active:scale-95"
           >
             <Maximize2 className="h-3.5 w-3.5" />
             <span>提词</span>
           </button>
 
+          {/* Radial Ink-Wave Light/Dark Theme Toggle */}
           <button
             type="button"
-            onClick={() => setTheme((t) => (t === "nocturne" ? "playbill" : "nocturne"))}
+            onClick={handleToggleTheme}
             aria-label="切换明暗主题"
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-ink-secondary)] transition active:scale-90"
           >
-            {theme === "nocturne" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {theme === "nocturne" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
 
+          {/* Unpair */}
           {confirmUnpair ? (
             <button
               type="button"
@@ -351,7 +488,7 @@ export const MobileRemoteApp: React.FC = () => {
               }}
               aria-label="解除配对"
               title="解除本机配对"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-muted)]"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-ink-muted)] transition active:scale-90"
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
@@ -364,7 +501,7 @@ export const MobileRemoteApp: React.FC = () => {
         <button
           type="button"
           onClick={openTeleprompter}
-          className="flex shrink-0 items-center justify-center gap-2 border-b border-[var(--canto-accent)]/30 bg-[var(--canto-accent)]/15 px-4 py-2 text-[12px] font-semibold text-[var(--canto-accent)]"
+          className="relative z-20 flex shrink-0 items-center justify-center gap-2 border-b border-[var(--canto-accent)]/30 bg-[var(--canto-accent)]/15 px-4 py-2 text-[12px] font-semibold text-[var(--canto-accent)]"
         >
           <Maximize2 className="h-3.5 w-3.5" />
           <span>检测到横屏姿态 · 点击一键展开无线提词台</span>
@@ -372,7 +509,7 @@ export const MobileRemoteApp: React.FC = () => {
       )}
 
       {/* Main Scrollable Viewport */}
-      <main className="flex-1 overflow-y-auto overscroll-contain">
+      <main className="relative z-10 flex-1 overflow-y-auto overscroll-contain">
         {!snapshot ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center text-[var(--canto-ink-muted)]">
             <Loader2 className="mb-3 h-7 w-7 animate-spin text-[var(--canto-accent)]" />
@@ -382,12 +519,25 @@ export const MobileRemoteApp: React.FC = () => {
             <p className="mt-1 text-[11px]">请确保手机与电脑处于同一局域网 Wi-Fi</p>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-xl">
+          <div
+            key={activeTab}
+            className={`mx-auto w-full max-w-xl ${
+              activeTab === "stage" ? "" : showMiniTapeStrip ? "pb-40" : "pb-28"
+            } ${
+              ecoMode
+                ? ""
+                : tabDirection > 0
+                  ? "canto-tab-enter-right"
+                  : "canto-tab-enter-left"
+            }`}
+          >
             {activeTab === "stage" && (
               <RemoteStageTab
                 snapshot={snapshot}
                 serverClockOffsetMs={serverClockOffsetMs}
                 rttMs={rttMs}
+                spectrumFeed={spectrumFeed}
+                ecoMode={ecoMode}
                 sendCmd={sendCmd}
                 remoteFetch={remoteFetch}
                 refreshSnapshot={refreshSnapshot}
@@ -428,47 +578,123 @@ export const MobileRemoteApp: React.FC = () => {
         )}
       </main>
 
-      {/* Safe-Area Bottom Navigation Dock (1:1 aligned with Desktop 01-04) */}
-      <nav
-        className="grid shrink-0 grid-cols-4 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/95 px-2 pt-1.5 backdrop-blur-xl"
-        style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+      {/* Floating Frosted Glass Instrument Dock + Global Mini Tape Strip */}
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 px-3"
+        style={{ paddingBottom: "max(0.65rem, env(safe-area-inset-bottom))" }}
       >
-        {(
-          [
-            {
-              id: "stage",
-              label: "01 台前",
-              icon: <Disc3 className="h-5 w-5" />,
-              badge: snapshot?.queue.length ?? 0,
-            },
-            { id: "search", label: "02 点播", icon: <Search className="h-5 w-5" /> },
-            { id: "archive", label: "03 曲目册", icon: <Library className="h-5 w-5" /> },
-            { id: "darkroom", label: "04 放映室", icon: <SlidersHorizontal className="h-5 w-5" /> },
-          ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
-        ).map((tab) => {
-          const active = activeTab === tab.id;
-          return (
+        {/* Global Persistent Mini Now-Playing Tape Strip (visible on 02 / 03 / 04) */}
+        {showMiniTapeStrip && (
+          <div className="pointer-events-auto flex w-full max-w-xl items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface-1)]/88 px-2.5 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.34)] backdrop-blur-2xl">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 transition ${
-                active ? "text-[var(--canto-accent)]" : "text-[var(--canto-ink-muted)]"
-              }`}
+              onClick={() => switchTab("stage")}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
             >
-              <div className="relative">
-                {tab.icon}
-                {tab.badge && tab.badge > 0 ? (
-                  <span className="canto-mono absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--canto-accent)] px-1 text-center text-[9px] font-bold text-[#090b0e]">
-                    {tab.badge > 99 ? "99+" : tab.badge}
-                  </span>
-                ) : null}
+              <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full border border-[var(--canto-accent)]/60 bg-[var(--canto-surface-2)]">
+                {activeCoverUrl ? (
+                  <img
+                    src={activeCoverUrl}
+                    alt=""
+                    className={`h-full w-full object-cover ${
+                      activePlaying && !ecoMode ? "canto-turntable-spin" : ""
+                    }`}
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[var(--canto-accent)]">
+                    <Disc3 className={`h-4 w-4 ${activePlaying && !ecoMode ? "canto-turntable-spin" : ""}`} />
+                  </div>
+                )}
               </div>
-              <span className="text-[10px] font-medium">{tab.label}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12px] font-semibold leading-tight text-[var(--canto-ink-primary)]">
+                  {activeTitle}
+                </p>
+                <p className="truncate text-[10px] text-[var(--canto-ink-muted)]">
+                  {activeLyricSnippet || (activePlaying ? "演出进行中 · 轻点回到台前" : "已暂停")}
+                </p>
+              </div>
             </button>
-          );
-        })}
-      </nav>
+
+            <button
+              type="button"
+              onClick={() => {
+                hapticTick();
+                sendCmd({ cmd: "toggle_pause" });
+              }}
+              aria-label={snapshot?.status === "playing" ? "暂停" : "播放"}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--canto-accent)] text-[#090b0e] transition active:scale-90"
+            >
+              {snapshot?.status === "playing" ? (
+                <Pause className="h-3.5 w-3.5 fill-current" />
+              ) : (
+                <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={openTeleprompter}
+              aria-label="展开提词台"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-accent)] transition active:scale-90"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Floating Frosted Glass 4-Tab Instrument Dock with Elastic Brass Pill Indicator */}
+        <nav className="pointer-events-auto relative grid w-full max-w-xl grid-cols-4 rounded-[24px] border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface-1)]/88 p-1.5 shadow-[0_18px_46px_rgba(0,0,0,0.40)] backdrop-blur-2xl">
+          {/* Elastic Sliding Brass Indicator Pill */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/4)] rounded-[18px] border border-[var(--canto-accent)]/35 bg-[var(--canto-accent)]/14 shadow-inner"
+            style={{
+              transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
+              transition: ecoMode
+                ? "none"
+                : "transform 340ms cubic-bezier(0.22, 1.18, 0.36, 1)",
+            }}
+          />
+
+          {(
+            [
+              {
+                id: "stage",
+                label: "01 台前",
+                icon: <Disc3 className="h-4.5 w-4.5" />,
+                badge: snapshot?.queue.length ?? 0,
+              },
+              { id: "search", label: "02 点播", icon: <Search className="h-4.5 w-4.5" /> },
+              { id: "archive", label: "03 曲目册", icon: <Library className="h-4.5 w-4.5" /> },
+              { id: "darkroom", label: "04 放映室", icon: <SlidersHorizontal className="h-4.5 w-4.5" /> },
+            ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className={`relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 transition-all duration-200 active:scale-95 ${
+                  active
+                    ? "text-[var(--canto-accent)]"
+                    : "text-[var(--canto-ink-muted)]"
+                }`}
+              >
+                <div className="relative">
+                  {tab.icon}
+                  {tab.badge && tab.badge > 0 ? (
+                    <span className="canto-mono absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--canto-accent)] px-1 text-center text-[9px] font-bold text-[#090b0e]">
+                      {tab.badge > 99 ? "99+" : tab.badge}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="text-[10px] font-semibold tracking-tight">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* Fullscreen Wireless Teleprompter Overlay */}
       {teleprompterOpen && snapshot && (
@@ -477,6 +703,8 @@ export const MobileRemoteApp: React.FC = () => {
           serverClockOffsetMs={serverClockOffsetMs}
           rttMs={rttMs}
           wakeLockMode={wakeLockMode}
+          spectrumFeed={spectrumFeed}
+          ecoMode={ecoMode}
           onToggleWakeLock={() => void toggleWakeLock()}
           onTriggerSync={triggerSyncBurst}
           sendCmd={sendCmd}
