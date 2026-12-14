@@ -582,3 +582,13 @@
 3. **全链路性能、时钟同步、OKLab 与荣耀 Win 真机 3 轮闭环优化（`1196b4c`, `91510e6`）**：
    - 后端新增 `enqueue_manual_nowait` / 并行媒体与歌词预取、轻量化 `set_volume`、`/proxy/image` 单飞去重 + `Vary: Origin`、`/api/snapshot?slim=1` 与 `/api/remote/diag`；前端引入零整树重渲染 `RemoteClockFeed`、NTP `sync_pong` 抖动过滤与 2.5s 快速重校、抗缓存污染 `fetch -> Blob -> createImageBitmap` OKLab 提取、4 Tab Keep-Alive 与 `visualViewport` 软键盘适配。
    - 通过 USB ADB + Chrome DevTools Protocol 直连荣耀 Win（`AAP-AN00`，Android 16）真机完成 3 轮实测闭环，将搜索后点歌耗时从 `1338ms` 优化至 **`27ms`**（CDN 缩略图 + QQ 封面切 `y.gtimg.cn` 提速 9×），全程 `6–8ms` RTT、0 报错、0 溢出，正式封版 **`v1.1.0`**。
+
+---
+
+## 2026-12-15 — v1.1.1 桌面端播放闪退紧急修复 & 崩溃黑匣子加固
+
+1. **崩溃黑匣子全链路落地（`crash.rs` + `logging.rs` + 外部 PDB）**：
+   - 新增桌面端/音频助手全局 `std::panic::set_hook` 与 Windows SEH `SetUnhandledExceptionFilter`（含 `dbghelp.dll` MiniDump 与毫秒+序号防二次覆盖命名），叠加 64 条非阻塞音频/SMTC/播控面包屑环形缓冲与启动音频设备指纹；Release Profile 启用 `debug = "line-tables-only"` 产出外部 `.pdb` 符号文件而不膨胀安装包体积。
+2. **根因定位与全量非 Tokio 线程同步调度修复**：
+   - 黑匣子实机捕获桌面端主线程同步 `#[tauri::command]` 调用 `play_next_nowait` 触发 `there is no reactor running` panic 进而跨 WebView2 回调触发 `0xc0000409`（`BEX64`）闪退；
+   - 在 `FireflyEngine`、`AudioController` 与 `LiveRoomManager` 统一持有 `tokio::runtime::Handle`，根除所有同步命令（点歌/切歌/队列歌单播放/音量后台防抖/连直播间/切换 mpv/超时强切）依赖线程局部 Tokio 上下文的隐患；补齐纯 OS 线程回归测试 `sync_engine_commands_from_non_tokio_os_thread_never_panic`，封版 **`v1.1.1`**。

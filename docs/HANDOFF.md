@@ -1,6 +1,6 @@
 # 歌匣 · Canto（原 萤幕 FireflyStage）项目交接与维护手册（HANDOFF）
 
-> 本文档面向 **项目维护者** 与 **后续接手开发的开发者 / AI 助手**，全面对齐截至 **`v1.1.0`** 的真实代码架构、纯矢量品牌资产、双通道更新迁移、运行路径、验证门禁与工程红线。  
+> 本文档面向 **项目维护者** 与 **后续接手开发的开发者 / AI 助手**，全面对齐截至 **`v1.1.1`** 的真实代码架构、纯矢量品牌资产、双通道更新迁移、运行路径、验证门禁与工程红线。  
 > 建议新开协作会话时，先阅读本文件与 [DEVLOG.md](./DEVLOG.md)。
 
 ---
@@ -9,7 +9,7 @@
 
 - **项目名称**：歌匣 · Canto（原名 萤幕 FireflyStage）
 - **Git 仓库**：https://github.com/Morphling0717/Canto（旧地址 `Morphling0717/FireflyStage` 由 GitHub 永久 301 重定向）
-- **主分支与最新正式版**：`main` · **`v1.1.0`**（Tag `v1.1.0`）
+- **主分支与最新正式版**：`main` · **`v1.1.1`**（Tag `v1.1.1`）
 - **开源协议**：`v0.5.0` 起采用 **GNU AGPL-3.0**（历史 `v0.4.0` 及更早版本保持发布当时的 MIT License）
 - **核心架构规模**：
   - **6 个纯 Rust Workspace Crates + 1 个 Tauri v2 桌面壳**（100% 纯 Rust，零 Node / 零 Electron / 零 Sidecar 二进制）
@@ -27,7 +27,7 @@
 
 ```text
 FireflyStage/
-├── Cargo.toml                                # Workspace 根配置（v1.1.0, Rust 2021, AGPL-3.0-only）
+├── Cargo.toml                                # Workspace 根配置（v1.1.1, Rust 2021, AGPL-3.0-only）
 ├── .github/workflows/release.yml             # CI：Ubuntu rust-tests -> Windows NSIS/MSI 打包 -> GitHub Release -> 中国镜像同步
 ├── scripts/
 │   ├── verify-effect-bundle-isolation.mjs    # 硬守卫：确保 index/overlay/desktop-lyrics 绝不引入 Pixi/Three/Motion

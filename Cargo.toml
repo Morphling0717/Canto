@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 license = "AGPL-3.0-only"
 authors = ["Morphling0717"]
@@ -83,5 +83,6 @@ firefly-server = { path = "crates/firefly-server" }
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = true
+debug = "line-tables-only"
+strip = "none"
 opt-level = "s"
