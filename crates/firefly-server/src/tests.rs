@@ -1153,3 +1153,132 @@ async fn remote_connect_ua_routing_and_apk_download_scaffold() {
     server_task.abort();
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[tokio::test]
+async fn remote_promote_queue_emits_lightweight_queue_updated_and_ps_base64_encodes_utf16le() {
+    use base64::Engine;
+    use firefly_miaosic::{MediaInfo, MediaKind, MediaMeta, Picture};
+
+    // 1. Verify UTF-16LE Base64 encoding for Windows Firewall `-EncodedCommand`
+    let sample = "netsh advfirewall firewall add rule name=\"Canto LAN Remote\"";
+    let b64 = crate::remote::encode_ps_utf16le_base64(sample);
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(&b64)
+        .expect("valid base64");
+    assert_eq!(raw.len() % 2, 0);
+    let u16s: Vec<u16> = raw
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    assert_eq!(String::from_utf16(&u16s).unwrap(), sample);
+
+    // 2. Verify `/ws/control` `promote_queue` immediately delivers `queue_updated` with promoted item first
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "firefly-remote-promote-test-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let engine = FireflyEngine::new_without_capture(Some(tmp_dir.clone())).unwrap();
+    let mut cfg = engine.snapshot().config;
+    cfg.diange.auto_play_mode = firefly_core::config::AutoPlayMode::ManualAll;
+    engine.update_config(cfg).unwrap();
+
+    let mk_media = |id: &str, title: &str| MediaInfo {
+        title: title.to_string(),
+        artist: "Tester".to_string(),
+        artists: vec!["Tester".to_string()],
+        album: String::new(),
+        cover: Picture::default(),
+        duration_secs: Some(180),
+        media_kind: MediaKind::Audio,
+        meta: MediaMeta {
+            provider: "local".to_string(),
+            identifier: id.to_string(),
+        },
+    };
+    let q1 = engine
+        .enqueue_manual(
+            mk_media("id-1", "First Song"),
+            firefly_core::model::PlaybackMode::AudioOnly,
+            false,
+        )
+        .await
+        .unwrap();
+    let q2 = engine
+        .enqueue_manual(
+            mk_media("id-2", "Second Song"),
+            firefly_core::model::PlaybackMode::AudioOnly,
+            false,
+        )
+        .await
+        .unwrap();
+
+    let hub = crate::remote::RemoteHub::new(tmp_dir.clone(), 29580, true);
+    let playercap_rt = crate::playercap::PlayerCapRuntime::new(Arc::clone(&engine));
+    let auth = ServerAuthState::generate().with_remote_hub(Arc::clone(&hub));
+    let app = build_router_with_auth(Arc::clone(&engine), None, playercap_rt, auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    let pair_info = hub.pairing_info(true, addr.port());
+    let paired = hub
+        .exchange_pairing_ticket(&pair_info.pair_code, Some("Android"), Some("android"), None)
+        .unwrap();
+
+    let ws_url = format!("ws://{addr}/ws/control?token={}", paired.device_token);
+    let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+
+    // Consume initial snapshot
+    let first_msg = tokio::time::timeout(std::time::Duration::from_secs(3), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let first_json: serde_json::Value =
+        serde_json::from_str(&first_msg.into_text().unwrap()).unwrap();
+    assert_eq!(first_json["event"], "snapshot");
+    assert_eq!(first_json["data"]["queue"][0]["id"], q1.id);
+    assert_eq!(first_json["data"]["queue"][1]["id"], q2.id);
+
+    // Send WS `promote_queue` for the second song
+    ws.send(tokio_tungstenite::tungstenite::Message::Text(
+        serde_json::json!({ "cmd": "promote_queue", "id": q2.id })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+
+    // Must immediately receive lightweight `queue_updated` with q2 promoted to index 0!
+    let mut got_queue_updated = false;
+    for _ in 0..4 {
+        let msg = tokio::time::timeout(std::time::Duration::from_secs(3), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let val: serde_json::Value = serde_json::from_str(&msg.into_text().unwrap()).unwrap();
+        if val["event"] == "queue_updated" {
+            assert_eq!(val["data"][0]["id"], q2.id);
+            assert_eq!(val["data"][0]["priority"], "host");
+            assert_eq!(val["data"][1]["id"], q1.id);
+            got_queue_updated = true;
+            break;
+        }
+    }
+    assert!(
+        got_queue_updated,
+        "expected immediate queue_updated event over /ws/control"
+    );
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

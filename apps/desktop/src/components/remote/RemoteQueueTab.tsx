@@ -17,8 +17,9 @@ import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
 
 interface RemoteQueueTabProps {
   snapshot: StageSnapshot;
-  sendCmd: (payload: Record<string, unknown>) => boolean;
   remoteFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
+  refreshSnapshot: () => Promise<void>;
+  patchSnapshot: (updater: (prev: StageSnapshot) => StageSnapshot) => void;
   onToast: (level: "info" | "success" | "warning" | "error", title: string, detail?: string) => void;
 }
 
@@ -32,8 +33,9 @@ function formatClock(tsMs: number): string {
 
 export const RemoteQueueTab: React.FC<RemoteQueueTabProps> = ({
   snapshot,
-  sendCmd,
   remoteFetch,
+  refreshSnapshot,
+  patchSnapshot,
   onToast,
 }) => {
   const [subTab, setSubTab] = useState<QueueSubTab>("queue");
@@ -66,10 +68,104 @@ export const RemoteQueueTab: React.FC<RemoteQueueTabProps> = ({
         method: "POST",
         body: JSON.stringify({ id }),
       });
+      void refreshSnapshot();
     } catch (e) {
       onToast("error", "切换音视频模式失败", e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handlePromoteQueue = async (id: string, title: string) => {
+    try {
+      navigator.vibrate?.(10);
+    } catch {
+      // ignore unsupported browsers
+    }
+    patchSnapshot((prev) => {
+      const idx = prev.queue.findIndex((q) => q.id === id);
+      if (idx <= 0) return prev;
+      const nextQueue = [...prev.queue];
+      const [picked] = nextQueue.splice(idx, 1);
+      nextQueue.unshift({ ...picked, priority: "host" });
+      return { ...prev, queue: nextQueue };
+    });
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/promote", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("success", "已置顶曲目", title);
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "置顶失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemoveQueue = async (id: string, title: string) => {
+    patchSnapshot((prev) => ({
+      ...prev,
+      queue: prev.queue.filter((q) => q.id !== id),
+    }));
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/remove", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("info", "已移出队列", title);
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "移除失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePlayQueueItem = async (id: string, title: string) => {
+    setBusyId(id);
+    try {
+      await remoteFetch("/api/queue/play_item", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      });
+      onToast("success", "开始播放", title);
+      void refreshSnapshot();
+    } catch (e) {
+      onToast("error", "播放失败", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleClearQueue = async () => {
+    setConfirmClearQueue(false);
+    patchSnapshot((prev) => ({ ...prev, queue: [] }));
+    try {
+      await remoteFetch("/api/queue/clear", { method: "POST" });
+      onToast("warning", "已清空待播队列");
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "清空队列失败", e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleClearAlbumQueue = async () => {
+    setConfirmClearAlbum(false);
+    patchSnapshot((prev) => ({ ...prev, album_queue: [], paused_album_track: null }));
+    try {
+      await remoteFetch("/api/album/clear", { method: "POST" });
+      onToast("warning", "已清空背景专辑池");
+      void refreshSnapshot();
+    } catch (e) {
+      void refreshSnapshot();
+      onToast("error", "清空专辑池失败", e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -152,11 +248,7 @@ export const RemoteQueueTab: React.FC<RemoteQueueTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      sendCmd({ cmd: "clear_queue" });
-                      setConfirmClearQueue(false);
-                      onToast("warning", "已清空待播队列");
-                    }}
+                    onClick={() => void handleClearQueue()}
                     className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white"
                   >
                     确认清空
@@ -254,27 +346,30 @@ export const RemoteQueueTab: React.FC<RemoteQueueTabProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => sendCmd({ cmd: "play_queue_item", id: item.id })}
+                      disabled={busyId === item.id}
+                      onClick={() => void handlePlayQueueItem(item.id, item.media.title)}
                       aria-label="立即播放"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--canto-accent)]/15 text-[var(--canto-accent)] transition active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--canto-accent)]/15 text-[var(--canto-accent)] transition active:scale-95 disabled:opacity-50"
                     >
                       <Play className="h-4 w-4 fill-current" />
                     </button>
                     {idx > 0 && (
                       <button
                         type="button"
-                        onClick={() => sendCmd({ cmd: "promote_queue", id: item.id })}
+                        disabled={busyId === item.id}
+                        onClick={() => void handlePromoteQueue(item.id, item.media.title)}
                         aria-label="置顶"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-95"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] transition active:scale-95 disabled:opacity-50"
                       >
                         <ArrowUpToLine className="h-4 w-4" />
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => sendCmd({ cmd: "remove_queue", id: item.id })}
+                      disabled={busyId === item.id}
+                      onClick={() => void handleRemoveQueue(item.id, item.media.title)}
                       aria-label="移除"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 transition active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400 transition active:scale-95 disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -305,11 +400,7 @@ export const RemoteQueueTab: React.FC<RemoteQueueTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      sendCmd({ cmd: "clear_album_queue" });
-                      setConfirmClearAlbum(false);
-                      onToast("warning", "已清空背景专辑池");
-                    }}
+                    onClick={() => void handleClearAlbumQueue()}
                     className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-semibold text-white"
                   >
                     确认清空

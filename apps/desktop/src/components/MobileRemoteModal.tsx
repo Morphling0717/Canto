@@ -80,6 +80,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
   const [preferMdns, setPreferMdns] = useState(false);
   const [refreshingQr, setRefreshingQr] = useState(false);
   const [repairingFw, setRepairingFw] = useState(false);
+  const [fwFeedback, setFwFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [switchingIp, setSwitchingIp] = useState(false);
   const [enablingLan, setEnablingLan] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -204,12 +205,16 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
   const handleRepairFirewall = async () => {
     if (repairingFw || !inTauri) return;
     setRepairingFw(true);
+    setFwFeedback(null);
     try {
       const msg = await fireflyApi.repairWindowsFirewall();
+      setFwFeedback({ ok: true, text: msg });
       onToast?.("success", "防火墙规则已更新", msg);
       await fetchPairingInfo(true);
     } catch (e) {
-      onToast?.("warning", "未能完成防火墙放行", String(e));
+      const errText = String(e);
+      setFwFeedback({ ok: false, text: errText });
+      onToast?.("warning", "未能完成防火墙放行", errText);
     } finally {
       setRepairingFw(false);
     }
@@ -544,10 +549,21 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                         className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--canto-cta-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
                       >
                         {repairingFw && <Loader2 className="h-3 w-3 animate-spin" />}
-                        一键放行
+                        {repairingFw ? "授权中..." : "一键放行"}
                       </button>
                     )}
                   </div>
+                  {fwFeedback && (
+                    <div
+                      className={`mt-2 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${
+                        fwFeedback.ok
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                          : "border-amber-500/35 bg-amber-500/10 text-amber-200"
+                      }`}
+                    >
+                      {fwFeedback.text}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -627,10 +627,10 @@ export const App: React.FC = () => {
             onToast={pushLocalToast}
           />
 
-          {/* Floating Frosted Toast Stack (shifts left automatically when Backstage Pass Drawer is open) */}
+          {/* Floating Frosted Toast Stack (above modals, shifts left when Backstage Pass Drawer is open) */}
           {toasts.length > 0 && (
             <div
-              className={`pointer-events-none fixed bottom-20 z-[80] flex w-80 max-w-[calc(100vw-2.5rem)] flex-col gap-2 transition-[right] duration-300 ease-out ${
+              className={`pointer-events-none fixed bottom-20 z-[110] flex w-80 max-w-[calc(100vw-2.5rem)] flex-col gap-2 transition-[right] duration-300 ease-out ${
                 drawerOpen ? "right-[426px]" : "right-5"
               }`}
             >

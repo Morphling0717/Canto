@@ -51,6 +51,8 @@ export const MobileRemoteApp: React.FC = () => {
     lastSyncSample,
     sendCmd,
     remoteFetch,
+    refreshSnapshot,
+    patchSnapshot,
     pairWithCode,
     disconnectAndUnpair,
     triggerSyncBurst,
@@ -392,8 +394,9 @@ export const MobileRemoteApp: React.FC = () => {
             {activeTab === "queue" && (
               <RemoteQueueTab
                 snapshot={snapshot}
-                sendCmd={sendCmd}
                 remoteFetch={remoteFetch}
+                refreshSnapshot={refreshSnapshot}
+                patchSnapshot={patchSnapshot}
                 onToast={pushLocalToast}
               />
             )}

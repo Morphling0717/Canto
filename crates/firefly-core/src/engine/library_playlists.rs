@@ -3,6 +3,7 @@
 
 use super::{reserve_play_slot, save_paused_album_if_playing};
 use crate::config::{AutoPlayMode, PlayOrderMode};
+use crate::event::EngineEvent;
 use crate::model::{
     BlacklistEntry, BlacklistKind, PlaybackMode, PlayerStatus, QueueItem, RequestPriority,
     SavedPlaylist,
@@ -549,37 +550,43 @@ impl FireflyEngine {
     }
 
     pub fn remove_queue_item(&self, item_id: &str) {
-        {
+        let updated_queue = {
             let mut st = self.state.write();
             st.queue.retain(|q| q.id != item_id);
-        }
+            st.queue.clone()
+        };
+        self.events.publish(EngineEvent::QueueUpdated(updated_queue));
         self.persist_queue();
         self.publish_full_snapshot();
         self.reconcile_stage_router(false);
     }
 
     pub fn promote_queue_item(&self, item_id: &str) {
-        {
+        let updated_queue = {
             let mut st = self.state.write();
             if let Some(idx) = st.queue.iter().position(|q| q.id == item_id) {
                 let mut item = st.queue.remove(idx);
                 item.priority = RequestPriority::Host;
                 st.queue.insert(0, item);
             }
-        }
+            st.queue.clone()
+        };
+        self.events.publish(EngineEvent::QueueUpdated(updated_queue));
         self.persist_queue();
         self.publish_full_snapshot();
         self.reconcile_stage_router(false);
     }
 
     pub fn reorder_queue(&self, from: usize, to: usize) {
-        {
+        let updated_queue = {
             let mut st = self.state.write();
             if from < st.queue.len() && to < st.queue.len() && from != to {
                 let item = st.queue.remove(from);
                 st.queue.insert(to, item);
             }
-        }
+            st.queue.clone()
+        };
+        self.events.publish(EngineEvent::QueueUpdated(updated_queue));
         self.persist_queue();
         self.publish_full_snapshot();
         self.reconcile_stage_router(false);
@@ -589,6 +596,7 @@ impl FireflyEngine {
         {
             self.state.write().queue.clear();
         }
+        self.events.publish(EngineEvent::QueueUpdated(Vec::new()));
         self.persist_queue();
         self.publish_full_snapshot();
         self.reconcile_stage_router(false);

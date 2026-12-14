@@ -167,6 +167,23 @@ export function useRemoteSession() {
     );
   }, []);
 
+  const refreshSnapshot = useCallback(async () => {
+    try {
+      const res = await fetch("/api/snapshot", { cache: "no-store" });
+      if (!res.ok) return;
+      const fresh = (await res.json()) as StageSnapshot;
+      if (!unmountedRef.current) {
+        setSnapshot(fresh);
+      }
+    } catch {
+      // ignore transient network errors; WS reconnect will resync
+    }
+  }, []);
+
+  const patchSnapshot = useCallback((updater: (prev: StageSnapshot) => StageSnapshot) => {
+    setSnapshot((prev) => (prev ? updater(prev) : prev));
+  }, []);
+
   const sendCmd = useCallback((payload: Record<string, unknown>): boolean => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -496,6 +513,7 @@ export function useRemoteSession() {
         connect();
       } else if (cur.readyState === WebSocket.OPEN) {
         triggerSyncBurst();
+        void refreshSnapshot();
       }
     };
 
@@ -519,7 +537,7 @@ export function useRemoteSession() {
         wsRef.current = null;
       }
     };
-  }, [session, clearSessionRevoked, triggerSyncBurst]);
+  }, [session, clearSessionRevoked, triggerSyncBurst, refreshSnapshot]);
 
   return {
     session,
@@ -533,6 +551,8 @@ export function useRemoteSession() {
     lastSyncSample,
     sendCmd,
     remoteFetch,
+    refreshSnapshot,
+    patchSnapshot,
     pairWithCode,
     disconnectAndUnpair,
     triggerSyncBurst,

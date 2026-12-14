@@ -888,6 +888,18 @@ pub fn check_windows_firewall_rule(_port: u16) -> Option<bool> {
     None
 }
 
+/// Encode a PowerShell script into UTF-16LE Base64 for `-EncodedCommand`
+/// (eliminates all nested quote / space / locale escaping issues under `Start-Process -Verb RunAs`).
+#[cfg(any(windows, test))]
+pub(crate) fn encode_ps_utf16le_base64(script: &str) -> String {
+    use base64::Engine;
+    let utf16_bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    base64::engine::general_purpose::STANDARD.encode(utf16_bytes)
+}
+
 /// Request UAC elevation to add Windows Defender Firewall Private-network inbound allow rules
 /// for Canto's HTTP/WS server port and UDP LAN discovery port.
 #[cfg(windows)]
@@ -895,13 +907,18 @@ pub fn repair_windows_firewall_rule(port: u16) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = format!(
-        "netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}' 2>$null; \
-         netsh advfirewall firewall add rule name='{FIREWALL_RULE_NAME}' dir=in action=allow protocol=TCP localport={port} profile=private; \
-         netsh advfirewall firewall add rule name='{FIREWALL_RULE_NAME}' dir=in action=allow protocol=UDP localport={REMOTE_UDP_DISCOVERY_PORT} profile=private"
+        "netsh advfirewall firewall delete rule name=\"{FIREWALL_RULE_NAME}\" | Out-Null; \
+         netsh advfirewall firewall add rule name=\"{FIREWALL_RULE_NAME}\" dir=in action=allow protocol=TCP localport={port} profile=private | Out-Null; \
+         $e1 = $LASTEXITCODE; \
+         netsh advfirewall firewall add rule name=\"{FIREWALL_RULE_NAME}\" dir=in action=allow protocol=UDP localport={REMOTE_UDP_DISCOVERY_PORT} profile=private | Out-Null; \
+         $e2 = $LASTEXITCODE; \
+         if ($e1 -ne 0 -or $e2 -ne 0) {{ exit 1 }} else {{ exit 0 }}"
     );
+    let encoded = encode_ps_utf16le_base64(&script);
     let ps_cmd = format!(
-        "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command',\"{}\"",
-        script.replace('"', "`\"")
+        "$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','{encoded}'; \
+         if ($null -eq $p) {{ exit 1 }}; \
+         exit $p.ExitCode"
     );
     let status = std::process::Command::new("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
@@ -912,7 +929,9 @@ pub fn repair_windows_firewall_rule(port: u16) -> Result<String, String> {
         return Err("防火墙放行被取消或未完成，请在弹出的 UAC 窗口中点击「是」".to_string());
     }
     if check_windows_firewall_rule(port) == Some(true) {
-        Ok(format!("已放行 Windows 专用网络防火墙 TCP :{port} 与 UDP :{REMOTE_UDP_DISCOVERY_PORT}"))
+        Ok(format!(
+            "已放行 Windows 专用网络防火墙 TCP :{port} 与 UDP :{REMOTE_UDP_DISCOVERY_PORT}"
+        ))
     } else {
         Err("已执行放行命令，但未检测到生效规则（可能被第三方安全软件拦截）".to_string())
     }
