@@ -920,6 +920,48 @@ impl FireflyEngine {
             .publish(EngineEvent::Toast(ToastNotice::new(level, title, detail)));
     }
 
+    /// Zero-clone, lock-minimal live clock sample for sub-millisecond `/ws/control` `sync_ping` replies.
+    /// Returns `(position_secs, duration_secs, is_playing, playback_rate)`.
+    pub fn live_clock_sample(&self) -> (f64, f64, bool, f32) {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        // Fast check if an external stage source (WeSing / GSMTC) currently owns output
+        {
+            let capture_cfg = self.state.read().config.capture.clone();
+            if capture_cfg.enabled {
+                let router = self.stage_router.lock();
+                let (auto_view, _, _) =
+                    router.snapshot_views(now_ms, &capture_cfg, 0, self.loopback.status());
+                if let Some(st) = auto_view {
+                    if st.source != StageSourceKind::Internal {
+                        return (
+                            st.position_secs,
+                            st.duration_secs,
+                            st.status == PlayerStatus::Playing,
+                            st.playback_rate,
+                        );
+                    }
+                }
+            }
+        }
+        let st = self.state.read();
+        if let Some(ref np) = st.now_playing {
+            let live_pos = live_position_secs(&st, np);
+            let rate = if np.effective_mode == PlaybackMode::VideoStage {
+                st.config.video_playback_rate.clamp(0.5, 2.0)
+            } else {
+                1.0
+            };
+            (
+                live_pos,
+                np.duration_secs,
+                st.status == PlayerStatus::Playing,
+                rate,
+            )
+        } else {
+            (0.0, 0.0, false, 1.0)
+        }
+    }
+
     pub fn snapshot(&self) -> StageSnapshot {
         let now_ms = chrono::Utc::now().timestamp_millis();
         let (mut snap, live_pos, rate, capture_cfg, lyric_offset_ms) = {

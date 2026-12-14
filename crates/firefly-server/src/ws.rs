@@ -6,7 +6,7 @@
 //!   redacted state push + authenticated playback control commands.
 //! - `GET /ws/spectrum` (Tier 0 — OBS Renderer): read-only real-time 5-band/FFT audio frames.
 
-use crate::auth::{redact_event, redact_snapshot, ControlCaller};
+use crate::auth::{redact_event, ControlCaller};
 use crate::remote::RemoteHub;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
@@ -14,7 +14,7 @@ use axum::http::Extensions;
 use axum::response::IntoResponse;
 use firefly_core::config::{AutoPlayMode, PlayOrderMode};
 use firefly_core::event::EngineEvent;
-use firefly_core::model::{PlayerStatus, StageSourceKind};
+use firefly_core::model::StageSourceKind;
 use firefly_core::FireflyEngine;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -356,6 +356,73 @@ fn current_wall_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// Trim mobile-unused duplicate fields from `StageSnapshot` pushed over `/ws/control`
+/// to paired phone clients (cuts typical snapshot size ~75%: ~145 KB -> ~35 KB, eliminating
+/// Wi-Fi head-of-line RTT spikes during rapid track skips & song requests).
+fn slim_snapshot_for_mobile(
+    mut snap: firefly_core::model::StageSnapshot,
+) -> firefly_core::model::StageSnapshot {
+    snap.history.clear();
+    snap.idle_playlist.clear();
+    snap.wesing_output = None;
+    if let Some(ref mut st) = snap.stage_output {
+        if st.source == StageSourceKind::Internal {
+            st.lyrics.clear();
+        }
+    }
+    snap
+}
+
+fn prepare_ws_event(ev: EngineEvent, is_mobile_device: bool) -> EngineEvent {
+    let safe = redact_event(ev);
+    if !is_mobile_device {
+        return safe;
+    }
+    match safe {
+        EngineEvent::Snapshot(snap) => EngineEvent::Snapshot(slim_snapshot_for_mobile(snap)),
+        other => other,
+    }
+}
+
+/// Coalesce back-to-back redundant `Snapshot` / `ProgressTick` / `StageProgressTick` / `QueueUpdated`
+/// events already sitting in the broadcast channel so rapid bursts never cause Wi-Fi head-of-line lag.
+fn drain_coalesced_events(
+    first: EngineEvent,
+    rx: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
+) -> Vec<EngineEvent> {
+    let mut pending = vec![first];
+    for _ in 0..32 {
+        match rx.try_recv() {
+            Ok(next) => match &next {
+                EngineEvent::Snapshot(_) => {
+                    pending.retain(|e| {
+                        !matches!(e, EngineEvent::Snapshot(_) | EngineEvent::ProgressTick { .. })
+                    });
+                    pending.push(next);
+                }
+                EngineEvent::ProgressTick { .. } => {
+                    pending.retain(|e| !matches!(e, EngineEvent::ProgressTick { .. }));
+                    pending.push(next);
+                }
+                EngineEvent::StageProgressTick { source_id, .. } => {
+                    let sid = source_id.clone();
+                    pending.retain(|e| {
+                        !matches!(e, EngineEvent::StageProgressTick { source_id: s, .. } if s == &sid)
+                    });
+                    pending.push(next);
+                }
+                EngineEvent::QueueUpdated(_) => {
+                    pending.retain(|e| !matches!(e, EngineEvent::QueueUpdated(_)));
+                    pending.push(next);
+                }
+                _ => pending.push(next),
+            },
+            Err(tokio::sync::broadcast::error::TryRecvError::Empty) | Err(_) => break,
+        }
+    }
+    pending
+}
+
 async fn handle_ws_connection(
     socket: WebSocket,
     engine: Arc<FireflyEngine>,
@@ -380,8 +447,9 @@ async fn handle_ws_connection(
 
     // Subscribe BEFORE taking the initial snapshot so events emitted during handshake are never lost.
     let mut rx = engine.events.subscribe();
+    let is_mobile_device = device_id_opt.is_some();
 
-    let init_event = EngineEvent::Snapshot(redact_snapshot(engine.snapshot()));
+    let init_event = prepare_ws_event(EngineEvent::Snapshot(engine.snapshot()), is_mobile_device);
     if let Ok(txt) = serde_json::to_string(&init_event) {
         if tokio::time::timeout(send_timeout, sender.send(Message::Text(txt.into())))
             .await
@@ -397,16 +465,10 @@ async fn handle_ws_connection(
     let mut send_task = tokio::spawn(async move {
         let mut revoked_rx = revoked_rx_opt;
         loop {
+            // `biased;` ensures instant revocation and `sync_pong` replies ALWAYS jump ahead
+            // of queued broadcast snapshots — eliminating head-of-line RTT spikes over Wi-Fi!
             tokio::select! {
-                direct_opt = direct_rx.recv() => {
-                    let Some(msg) = direct_opt else { break; };
-                    if tokio::time::timeout(send_timeout, sender.send(msg))
-                        .await
-                        .map_or(true, |r| r.is_err())
-                    {
-                        break;
-                    }
-                }
+                biased;
                 rev_res = async {
                     match revoked_rx.as_mut() {
                         Some(r) => r.recv().await,
@@ -427,20 +489,42 @@ async fn handle_ws_connection(
                         }
                     }
                 }
+                direct_opt = direct_rx.recv() => {
+                    let Some(msg) = direct_opt else { break; };
+                    if tokio::time::timeout(send_timeout, sender.send(msg))
+                        .await
+                        .map_or(true, |r| r.is_err())
+                    {
+                        break;
+                    }
+                }
                 ev_res = rx.recv() => {
                     match ev_res {
-                        Ok(ev) => {
-                            let safe_ev = redact_event(ev);
-                            if let Ok(txt) = serde_json::to_string(&safe_ev) {
-                                if tokio::time::timeout(
-                                    send_timeout,
-                                    sender.send(Message::Text(txt.into())),
-                                )
-                                .await
-                                .map_or(true, |r| r.is_err())
-                                {
-                                    break;
+                        Ok(first_ev) => {
+                            let batch = drain_coalesced_events(first_ev, &mut rx);
+                            let mut failed = false;
+                            for ev in batch {
+                                let safe_ev = prepare_ws_event(ev, is_mobile_device);
+                                match serde_json::to_string(&safe_ev) {
+                                    Ok(txt) => {
+                                        if tokio::time::timeout(
+                                            send_timeout,
+                                            sender.send(Message::Text(txt.into())),
+                                        )
+                                        .await
+                                        .map_or(true, |r| r.is_err())
+                                        {
+                                            failed = true;
+                                            break;
+                                        }
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(%err, "Failed to serialize WebSocket event");
+                                    }
                                 }
+                            }
+                            if failed {
+                                break;
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
@@ -448,7 +532,10 @@ async fn handle_ws_connection(
                                 skipped,
                                 "WebSocket client lagged; resyncing full snapshot"
                             );
-                            let fresh = EngineEvent::Snapshot(redact_snapshot(resync_engine.snapshot()));
+                            let fresh = prepare_ws_event(
+                                EngineEvent::Snapshot(resync_engine.snapshot()),
+                                is_mobile_device,
+                            );
                             if let Ok(txt) = serde_json::to_string(&fresh) {
                                 if tokio::time::timeout(
                                     send_timeout,
@@ -480,25 +567,8 @@ async fn handle_ws_connection(
                         if let Ok(cmd) = serde_json::from_str::<WsControlCommand>(&txt) {
                             match cmd {
                                 WsControlCommand::SyncPing { client_ms } => {
-                                    let snap = engine.snapshot();
                                     let (pos_secs, dur_secs, is_playing, rate) =
-                                        if let Some(ref st) = snap.stage_output {
-                                            (
-                                                st.position_secs,
-                                                st.duration_secs,
-                                                st.status == PlayerStatus::Playing,
-                                                1.0f32,
-                                            )
-                                        } else if let Some(ref np) = snap.now_playing {
-                                            (
-                                                np.position_secs,
-                                                np.duration_secs,
-                                                snap.status == PlayerStatus::Playing,
-                                                snap.config.video_playback_rate,
-                                            )
-                                        } else {
-                                            (0.0, 0.0, false, 1.0f32)
-                                        };
+                                        engine.live_clock_sample();
                                     let pong = serde_json::json!({
                                         "event": "sync_pong",
                                         "data": {

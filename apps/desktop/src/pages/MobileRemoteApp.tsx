@@ -48,7 +48,6 @@ export const MobileRemoteApp: React.FC = () => {
     toast,
     rttMs,
     serverClockOffsetMs,
-    lastSyncSample,
     sendCmd,
     remoteFetch,
     refreshSnapshot,
@@ -467,7 +466,6 @@ export const MobileRemoteApp: React.FC = () => {
           snapshot={snapshot}
           serverClockOffsetMs={serverClockOffsetMs}
           rttMs={rttMs}
-          lastSyncSample={lastSyncSample}
           wakeLockMode={wakeLockMode}
           onToggleWakeLock={() => void toggleWakeLock()}
           onTriggerSync={triggerSyncBurst}

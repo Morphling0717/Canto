@@ -18,7 +18,6 @@ import {
   createSyncClockState,
   ingestClockTick,
 } from "../../utils/lyricSyncClock";
-import type { SyncClockSample } from "../../remote/useRemoteSession";
 import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
 import type { WakeLockMode } from "../../remote/wakeLock";
 
@@ -26,7 +25,6 @@ interface RemoteTeleprompterViewProps {
   snapshot: StageSnapshot;
   serverClockOffsetMs: number;
   rttMs: number | null;
-  lastSyncSample: SyncClockSample | null;
   wakeLockMode: WakeLockMode;
   onToggleWakeLock: () => void;
   onTriggerSync: () => void;
@@ -116,7 +114,6 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
   snapshot,
   serverClockOffsetMs,
   rttMs,
-  lastSyncSample,
   wakeLockMode,
   onToggleWakeLock,
   onTriggerSync,
@@ -189,27 +186,6 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = ({
     playbackRate,
     serverClockOffsetMs,
   ]);
-
-  // Reinforce clock directly when a fresh low-RTT sync_pong arrives
-  useEffect(() => {
-    if (!lastSyncSample || !trackKey) return;
-    const p = lastSyncSample.pong;
-    if (p.duration_secs <= 0 && p.position_secs <= 0) return;
-    const anchored = ingestClockTick(
-      clockRef.current,
-      {
-        trackKey,
-        positionSecs: p.position_secs,
-        positionAtMs: p.server_ms,
-        durationSecs: p.duration_secs > 0 ? p.duration_secs : durationSecs,
-        playing: p.playing,
-        rate: p.rate || playbackRate,
-      },
-      performance.now(),
-      Date.now() + lastSyncSample.serverClockOffsetMs,
-    );
-    setClockPos(anchored);
-  }, [lastSyncSample, trackKey, durationSecs, playbackRate]);
 
   useEffect(() => {
     if (!isPlaying) return;

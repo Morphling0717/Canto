@@ -56,13 +56,16 @@ export function applyEngineEvent(
     }
     case "progress_tick": {
       if (!prev || !prev.now_playing) return prev;
-      // Preserve `loading` status when backend sends `is_paused: true` during initial load
+      // Preserve `loading` status when backend sends `is_paused: true` during initial load,
+      // but promote to `playing` once unpaused audio position actively advances past 0.05s.
       const nextStatus: PlayerStatus =
         ev.data.is_paused === true
           ? prev.status === "loading"
             ? "loading"
             : "paused"
-          : ev.data.is_paused === false && prev.status === "paused"
+          : ev.data.is_paused === false &&
+              (prev.status === "paused" ||
+                (prev.status === "loading" && ev.data.position_secs > 0.05))
           ? "playing"
           : prev.status;
       const nextPosAt = ev.data.server_ts_ms ?? prev.now_playing.position_at_ms;
@@ -178,7 +181,7 @@ export function applyEngineEvent(
               ? "loading"
               : "paused"
             : ev.data.is_paused === false
-            ? v.status === "loading"
+            ? v.status === "loading" && ev.data.position_secs <= 0.05
               ? "loading"
               : "playing"
             : v.status;

@@ -37,13 +37,6 @@ export interface SyncPongData {
   rate: number;
 }
 
-export interface SyncClockSample {
-  rttMs: number;
-  serverClockOffsetMs: number;
-  pong: SyncPongData;
-  receivedAtPerf: number;
-}
-
 export function resolveRemoteCoverUrl(rawUrl?: string | null): string {
   const trimmed = (rawUrl || "").trim();
   if (!trimmed) return "";
@@ -121,7 +114,6 @@ export function useRemoteSession() {
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [rttMs, setRttMs] = useState<number | null>(null);
   const [serverClockOffsetMs, setServerClockOffsetMs] = useState<number>(0);
-  const [lastSyncSample, setLastSyncSample] = useState<SyncClockSample | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -129,6 +121,7 @@ export function useRemoteSession() {
   const burstTimersRef = useRef<number[]>([]);
   const toastTimerRef = useRef<number | null>(null);
   const bestBurstRef = useRef<{ rtt: number; offset: number } | null>(null);
+  const calibratedOffsetRef = useRef<number | null>(null);
   const failCountRef = useRef(0);
   const sessionRef = useRef<StoredRemoteSession | null>(session);
   const unmountedRef = useRef(false);
@@ -443,18 +436,25 @@ export function useRemoteSession() {
             const nowMs = Date.now();
             const d = parsed.data;
             const rtt = Math.max(0, nowMs - d.client_ms);
-            const offset = d.server_ms - (d.client_ms + rtt / 2);
+            const sampleOffset = d.server_ms - (d.client_ms + rtt / 2);
             const best = bestBurstRef.current;
+
+            // Keep the lowest-RTT sample within each 3-ping burst
             if (!best || rtt <= best.rtt) {
-              bestBurstRef.current = { rtt, offset };
+              bestBurstRef.current = { rtt, offset: sampleOffset };
               setRttMs(Math.round(rtt));
-              setServerClockOffsetMs(offset);
-              setLastSyncSample({
-                rttMs: rtt,
-                serverClockOffsetMs: offset,
-                pong: d,
-                receivedAtPerf: performance.now(),
-              });
+
+              // NTP outlier guard: once we have a low-RTT calibration, NEVER let a congested
+              // Wi-Fi spike (>250ms) poison the teleprompter wall-clock offset!
+              const prevCal = calibratedOffsetRef.current;
+              if (prevCal === null || rtt <= 250) {
+                const blended =
+                  prevCal === null || Math.abs(sampleOffset - prevCal) > 1500
+                    ? sampleOffset
+                    : prevCal * 0.75 + sampleOffset * 0.25;
+                calibratedOffsetRef.current = blended;
+                setServerClockOffsetMs(blended);
+              }
             }
             return;
           }
@@ -548,7 +548,6 @@ export function useRemoteSession() {
     toast,
     rttMs,
     serverClockOffsetMs,
-    lastSyncSample,
     sendCmd,
     remoteFetch,
     refreshSnapshot,
