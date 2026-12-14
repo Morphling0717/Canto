@@ -40,22 +40,25 @@ impl LocalProvider {
     /// so untrusted input can NEVER trigger outbound SMB / NTLMv2 authentication or hang worker threads.
     fn is_forbidden_network_path(raw: &str) -> bool {
         let s = raw.trim();
-        if s.starts_with(r"\\") || s.starts_with("//") {
-            return true;
-        }
+        let has_unc_prefix = s.starts_with(r"\\") || s.starts_with("//");
         #[cfg(windows)]
         {
+            if has_unc_prefix {
+                return true;
+            }
             use std::path::{Component, Prefix};
             if let Some(Component::Prefix(p)) = Path::new(s).components().next() {
-                if matches!(
+                return matches!(
                     p.kind(),
                     Prefix::UNC(_, _) | Prefix::VerbatimUNC(_, _) | Prefix::DeviceNS(_)
-                ) {
-                    return true;
-                }
+                );
             }
+            false
         }
-        false
+        #[cfg(not(windows))]
+        {
+            has_unc_prefix
+        }
     }
 
     /// Validate that `raw` is a safe local path strictly inside at least one configured `self.dirs`.

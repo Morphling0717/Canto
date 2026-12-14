@@ -112,8 +112,8 @@ pub fn read_pcm_frame<R: Read>(reader: &mut R) -> io::Result<Option<(u32, u16, V
     let mut payload = vec![0u8; num_samples * 4];
     reader.read_exact(&mut payload)?;
     let mut samples = Vec::with_capacity(num_samples);
-    for c in payload.chunks_exact(4) {
-        samples.push(f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+    for c in payload.as_chunks::<4>().0 {
+        samples.push(f32::from_le_bytes(*c));
     }
     Ok(Some((sample_rate, channels, samples)))
 }

@@ -896,8 +896,8 @@ mod imp {
         }
         let ptr_bytes = pm.read_bytes(first, count * 4)?;
         let mut lines = Vec::with_capacity(count);
-        for chunk in ptr_bytes.chunks_exact(4) {
-            let entry_ptr = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
+        for chunk in ptr_bytes.as_chunks::<4>().0 {
+            let entry_ptr = u32::from_le_bytes(*chunk) as usize;
             if entry_ptr < 0x10000 {
                 continue;
             }
@@ -937,8 +937,8 @@ mod imp {
                 let w_count = ((w_last - w_first) / 4).min(256);
                 if w_count > 0 {
                     if let Some(w_ptrs) = pm.read_bytes(w_first, w_count * 4) {
-                        for wc in w_ptrs.chunks_exact(4) {
-                            let wp = u32::from_le_bytes([wc[0], wc[1], wc[2], wc[3]]) as usize;
+                        for wc in w_ptrs.as_chunks::<4>().0 {
+                            let wp = u32::from_le_bytes(*wc) as usize;
                             if wp < 0x10000 {
                                 continue;
                             }

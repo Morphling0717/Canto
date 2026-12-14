@@ -463,8 +463,10 @@ impl ProcessMemory {
                 {
                     let raw = self.read_bytes(data_ptr, (n_data_len as usize) * 2)?;
                     let units: Vec<u16> = raw
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes(*c))
                         .take_while(|&u| u != 0)
                         .collect();
                     return Some(String::from_utf16_lossy(&units));
@@ -493,8 +495,8 @@ impl ProcessMemory {
             };
             any_bytes_read = true;
             let mut hit_nul = false;
-            for c in raw.chunks_exact(2) {
-                let u = u16::from_le_bytes([c[0], c[1]]);
+            for c in raw.as_chunks::<2>().0 {
+                let u = u16::from_le_bytes(*c);
                 if u == 0 {
                     hit_nul = true;
                     break;

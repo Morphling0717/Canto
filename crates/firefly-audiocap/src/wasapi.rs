@@ -376,8 +376,10 @@ fn run_capture_inner(target_pid: u32) -> i32 {
                         unsafe { std::slice::from_raw_parts(data_ptr, sample_count * 4) };
                     scratch.extend(
                         raw_bytes
-                            .chunks_exact(4)
-                            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])),
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|c| f32::from_le_bytes(*c)),
                     );
                 }
             }

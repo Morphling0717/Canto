@@ -288,7 +288,7 @@ impl NeteaseProvider {
 
     fn cookie_header(&self) -> String {
         let s = self.session.read();
-        let mut parts = vec![format!("os=pc"), format!("appver=2.9.7")];
+        let mut parts = vec!["os=pc".to_string(), "appver=2.9.7".to_string()];
         if !s.device_id.is_empty() {
             parts.push(format!("deviceId={}", s.device_id));
         }

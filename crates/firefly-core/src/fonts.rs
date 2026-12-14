@@ -65,8 +65,10 @@ fn extract_opentype_family_names(path: &Path) -> Vec<String> {
         if file.read_exact(&mut buf).is_err() {
             return Vec::new();
         }
-        buf.chunks_exact(4)
-            .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]) as u64)
+        buf.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_be_bytes(*c) as u64)
             .collect()
     } else if &magic[0..4] == b"\x00\x01\x00\x00"
         || &magic[0..4] == b"OTTO"
@@ -92,7 +94,7 @@ fn extract_opentype_family_names(path: &Path) -> Vec<String> {
             continue;
         }
         let mut name_table: Option<(u64, usize)> = None;
-        for rec in dir.chunks_exact(16) {
+        for rec in dir.as_chunks::<16>().0 {
             if &rec[0..4] == b"name" {
                 let off = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as u64;
                 let len = u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
@@ -136,12 +138,14 @@ fn extract_opentype_family_names(path: &Path) -> Vec<String> {
             }
             let slice = &table[start..end];
             let decoded = if platform_id == 3 || platform_id == 0 {
-                if slice.len() % 2 != 0 {
+                if !slice.len().is_multiple_of(2) {
                     continue;
                 }
                 let u16s: Vec<u16> = slice
-                    .chunks_exact(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
                     .collect();
                 String::from_utf16_lossy(&u16s)
             } else if platform_id == 1 && encoding_id == 0 && slice.is_ascii() {
@@ -302,8 +306,10 @@ fn enumerate_registry_fonts() -> Vec<(String, String)> {
                 .to_string();
             let u16_count = (data_len as usize) / 2;
             let u16_data: Vec<u16> = data_buf[..u16_count * 2]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
                 .take_while(|&c| c != 0)
                 .collect();
             let val_path = String::from_utf16_lossy(&u16_data).trim().to_string();
