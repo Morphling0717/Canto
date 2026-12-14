@@ -67,7 +67,16 @@ FireflyStage/
 │   │       └── lib.rs                        # LiveRoomManager & 9 身份离线模拟弹幕注入
 │   ├── firefly-core/                         # 核心业务引擎
 │   │   └── src/
-│   │       ├── lib.rs                        # FireflyEngine 总编排、并发搜歌、双模式切流、防竞态 play_generation
+│   │       ├── lib.rs                        # FireflyEngine 结构体定义、EngineState、媒体/封面缓存与启动引导（~515 行）
+│   │       ├── engine/                       # 按稳定业务边界拆分的 FireflyEngine 实现模块
+│   │       │   ├── mod.rs                    # 共享状态辅助（槽位预留、实时进度推演、歌词对齐、房间聚合）
+│   │       │   ├── loops.rs                  # 音频/直播间/外部抓歌后台事件循环、StageRouter 协调与快照持久化
+│   │       │   ├── danmaku.rs                # 弹幕规则路由（点歌/点专辑/点视频/SC/切歌/音量/优先度）与模拟弹幕
+│   │       │   ├── playback.rs               # 播放状态机、跨源回退、专辑断点暂停续播、倍速/画质/视频同步
+│   │       │   ├── library_playlists.rs      # 搜歌、队列操作、自建歌单、网易云日推、本地扫描与黑名单
+│   │       │   ├── rooms_auth.rs             # 多房槽位连接与各平台扫码/Cookie 鉴权
+│   │       │   ├── config_system.rs          # 配置热更新、备份恢复、OBS/mpv/音频设备/更新器/特效模组代理
+│   │       │   └── tests.rs                  # 核心引擎全量异步集成单元测试
 │   │       ├── stage_router.rs               # 对称式多源路由器（点歌机 / 全民K歌 / 外部播放器）与自动避让续播
 │   │       ├── player.rs / decoder.rs        # rodio + symphonia 独立音频线程、余弦暂停淡出、声卡热切换
 │   │       ├── loudness.rs / mpv.rs          # EBU R128 响度均衡 + 可选外部 mpv IPC 后端
@@ -75,15 +84,19 @@ FireflyStage/
 │   │       ├── storage.rs / logging.rs       # SQLite (WAL + busy_timeout) 持久化、备份脱敏恢复与 7 天滚动日志
 │   │       ├── obs.rs                        # 本机 OBS 探测 + OBS WS v5 五源一键注入（含 60fps 与透明 CSS）
 │   │       ├── fonts.rs                      # 纯 Rust OpenType `name` 表解析、注册表字体索引与白名单系统字体直供
-│   │       ├── effect_mods.rs                # 安全 ZIP 特效模组解压校验（防 Zip Slip、禁 Node main 脚本）
+│   │       ├── effect_mods.rs                # ZIP 特效模组校验（防 Zip Slip、禁 Node main、SHA-256 信任绑定与变更撤权）
 │   │       ├── updater.rs                    # 中国高速镜像优先 + Ed25519/SHA-256 双验签 + GitHub 回退自动更新
 │   │       ├── event.rs                      # tokio::sync::broadcast 强类型事件总线
 │   │       └── plugins/                      # diange.rs / qiege.rs / yinliang.rs / textinfo.rs
-│   └── firefly-server/                       # Axum HTTP + WS + 代理 + PlayerCap v4 兼容服务
+│   └── firefly-server/                       # Axum HTTP + WS + 代理 + PlayerCap v4 兼容服务（三层权限架构）
 │       └── src/
-│           ├── lib.rs                        # 主服务（29580）：/ws、/ws/spectrum、/api/*、/api/fonts/*、/effects/*、四 HTML 入口
+│           ├── lib.rs                        # 服务启动入口（29580）、运行时端口与本地唤醒令牌落盘
+│           ├── auth.rs                       # 会话控制令牌、常量时间校验、CORS/回环守卫、HTTP 快照脱敏与配置净化
+│           ├── ws.rs                         # 物理拆路：/ws（OBS 只读事件+视频回执）、/ws/control（鉴权播控）、/ws/spectrum
+│           ├── routes/                       # 三层路由：obs_readonly.rs (Tier 0) / control.rs (Tier 1) / local_ipc.rs (Tier 2)
 │           ├── proxy.rs                      # /proxy/media/{token} (Range 206) 与 /proxy/image (SSRF + 栅格魔数校验)
-│           └── playercap.rs                  # 独立纯 Rust PlayerCap v4 兼容服务（按需启用，默认 127.0.0.1:8765，含 WATV v1 /audio-ws）
+│           ├── playercap.rs                  # 独立纯 Rust PlayerCap v4 兼容服务（按需启用，默认 127.0.0.1:8765，含 WATV v1 /audio-ws）
+│           └── tests.rs                      # 服务端安全边界、WS 分路、压力并发、字体与模组授权测试
 └── apps/desktop/                             # Tauri v2 + React 19 + Tailwind v4 + Vite 6.4
     ├── index.html / overlay.html / desktop-lyrics.html / effect.html
     ├── vite.config.ts                        # 四入口独立分包配置，开发代理 1420 -> 29580
