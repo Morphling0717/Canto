@@ -568,3 +568,17 @@
 3. **CI Clippy 门禁与 `firefly-core/src/lib.rs` 纯结构拆分（`dfe5956`）**：
    - 在 `.github/workflows/release.yml` 接入 `cargo clippy --all-targets -- -D warnings` 门禁并清零 6 个核心 crate 全部存量警告；
    - 将 7,406 行 `firefly-core/src/lib.rs` 零逻辑改动拆分为 `lib.rs`（500 行）+ `engine/{mod,loops,danmaku,playback,library_playlists,rooms_auth,config_system,tests}.rs`；全量 Clippy 0 警告、140/140 单元测试、全功能 `/computer-use` 地毯式验收通过后正式封版 **`v1.0.1`**。
+
+---
+
+## 2026-12-14 — v1.1.0 手机无线遥控台 & 无线提词台（掌上导播仪 + 真机全链路优化）
+
+1. **局域网零安装扫码配对与设备安全治理（`b30e1a5`, `8a53bc7`, `51cced0`）**：
+   - `firefly-server/src/remote.rs` 实现物理网卡枚举（过滤 Clash / Tailscale / WSL / VPN 虚拟网卡）、纯 Rust mDNS（`canto.local`）、UDP `:29581` 发现、5 分钟一次性配对码与 IP 防爆破限流、持久化 `{data_dir}/remote_devices.json`（SHA-256 摘要落盘）、主机踢出 `Close(4001)` 毫秒级吊销，以及 Windows Private 防火墙检测与 UAC 一键放行（同时集成进 NSIS 安装/卸载钩子）。
+   - 新增第 5 个物理隔离前端入口 `remote.html`（零引入 PixiJS/Three/Shader/Motion，通过 `verify-effect-bundle-isolation.mjs` 守卫）与桌面顶栏「遥控」扫码弹窗 `MobileRemoteModal`。
+2. **01～04 全功能对齐 + M1/M2 掌上导播仪与无线提词台（`702e77b` ~ `27e8b63`）**：
+   - 完整落地手机端 **01 台前 / 02 点播 / 03 曲目册 / 04 放映室**（含按需 `GET /api/history`、`/ws/spectrum?fps=24` 移动端轻量频谱、OKLab 封面活体光影、Nocturne/Playbill 双主题墨波切换、OLED 立体声 VU 与 22 段示波器、`StudioFader` 雕刻推子、`SwipeableTrackRow` 左右滑队列、FM 短波选曲拨盘与抛碟入匣动效、3D 唱片盒匣架、5 路暗房微缩监视器与 35mm 胶片预设卷）。
+   - 全屏无线提词台支持直接 DOM Ref 驱动 60–120fps 逐字卡拉 OK 扫光、日文 `<ruby>` 振假名同步点亮、罗马音与中文译文、>4s 间奏 3-2-1 倒数、OLED 纯黑模式、分光镜水平镜像、双指捏合缩放、横滑本机毫秒偏移微调与原生/Canvas 双层防息屏。
+3. **全链路性能、时钟同步、OKLab 与荣耀 Win 真机 3 轮闭环优化（`1196b4c`, `91510e6`）**：
+   - 后端新增 `enqueue_manual_nowait` / 并行媒体与歌词预取、轻量化 `set_volume`、`/proxy/image` 单飞去重 + `Vary: Origin`、`/api/snapshot?slim=1` 与 `/api/remote/diag`；前端引入零整树重渲染 `RemoteClockFeed`、NTP `sync_pong` 抖动过滤与 2.5s 快速重校、抗缓存污染 `fetch -> Blob -> createImageBitmap` OKLab 提取、4 Tab Keep-Alive 与 `visualViewport` 软键盘适配。
+   - 通过 USB ADB + Chrome DevTools Protocol 直连荣耀 Win（`AAP-AN00`，Android 16）真机完成 3 轮实测闭环，将搜索后点歌耗时从 `1338ms` 优化至 **`27ms`**（CDN 缩略图 + QQ 封面切 `y.gtimg.cn` 提速 9×），全程 `6–8ms` RTT、0 报错、0 溢出，正式封版 **`v1.1.0`**。
