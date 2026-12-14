@@ -701,7 +701,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = (
                         type="button"
                         disabled={busyId !== null}
                         onClick={() => void handleRequeueHistory(item, true)}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[#090b0e] transition active:scale-95 disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-95 disabled:opacity-50"
                       >
                         <Zap className="h-3.5 w-3.5 fill-current" />
                         <span>再唱</span>

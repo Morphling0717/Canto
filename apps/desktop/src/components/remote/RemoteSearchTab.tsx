@@ -227,7 +227,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
         <button
           type="submit"
           disabled={searching || importing || !query.trim()}
-          className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-2xl bg-[var(--canto-accent)] px-4 text-[13px] font-semibold text-[#090b0e] transition active:scale-95 disabled:opacity-45"
+          className="flex h-11 shrink-0 items-center justify-center gap-1 rounded-2xl bg-[var(--canto-accent)] px-4 text-[13px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-95 disabled:opacity-45"
         >
           {searching || importing ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -348,7 +348,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
               type="button"
               disabled={importing || !importUri.trim()}
               onClick={() => void doImportPlaylist(importUri, false)}
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[#090b0e] disabled:opacity-45"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
             >
               {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "开始灌录"}
             </button>
@@ -460,7 +460,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = ({
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() => void enqueueItem(media, true, "audio_only")}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[#090b0e] active:scale-95 disabled:opacity-50"
+                        className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)] active:scale-95 disabled:opacity-50"
                       >
                         <Zap className="h-3.5 w-3.5 fill-current" />
                         <span>插播</span>

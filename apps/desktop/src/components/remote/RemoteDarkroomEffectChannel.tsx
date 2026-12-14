@@ -237,7 +237,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
               <button
                 type="button"
                 onClick={applyCustomCanvas}
-                className="h-8 shrink-0 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[#090b0e]"
+                className="h-8 shrink-0 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)]"
               >
                 应用
               </button>
@@ -404,7 +404,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                   onClick={() => onUpdateEffect({ subtitle_content_mode: opt.id })}
                   className={`rounded-lg py-1.5 text-[11px] font-medium ${
                     effectCfg.subtitle_content_mode === opt.id
-                      ? "bg-[var(--canto-accent)] text-[#090b0e]"
+                      ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
                       : "border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-secondary)]"
                   }`}
                 >

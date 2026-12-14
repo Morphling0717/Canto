@@ -267,7 +267,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
               }}
               className={`flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
                 active
-                  ? "bg-[var(--canto-accent)] text-[#090b0e] shadow-sm"
+                  ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-sm"
                   : "text-[var(--canto-ink-secondary)]"
               }`}
             >
@@ -485,7 +485,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = ({
                   sendCmd({ cmd: "toggle_pause" });
                 }}
                 aria-label={snapshot.status === "playing" ? "暂停" : "播放"}
-                className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[#090b0e] shadow-[0_10px_28px_rgba(223,176,91,0.38)] transition-transform duration-150 active:scale-90"
+                className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-[0_10px_28px_rgba(223,176,91,0.38)] transition-transform duration-150 focus:outline-none active:scale-90"
               >
                 {snapshot.status === "playing" ? (
                   <Pause className="h-7 w-7 fill-current" />

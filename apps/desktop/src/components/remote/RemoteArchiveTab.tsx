@@ -424,7 +424,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
           <button
             type="submit"
             disabled={busyAction === "create" || !newName.trim()}
-            className="h-9 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[#090b0e] disabled:opacity-45"
+            className="h-9 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
           >
             创建
           </button>
@@ -456,7 +456,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCommitRename()}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--canto-accent)] text-[#090b0e]"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
                 >
                   <Check className="h-4 w-4" />
                 </button>
@@ -529,7 +529,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
                 type="button"
                 disabled={busyAction !== null}
                 onClick={() => void handleActivate(activePlaylist)}
-                className="inline-flex items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 py-1.5 text-[11px] font-semibold text-[#090b0e] active:scale-95 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--canto-text-on-accent)] active:scale-95 disabled:opacity-50"
               >
                 <Disc3 className="h-3.5 w-3.5" />
                 <span>设为主垫场槽</span>
@@ -595,7 +595,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = ({
                 <button
                   type="submit"
                   disabled={busyAction === "import" || !importUri.trim()}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[#090b0e] disabled:opacity-45"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
                 >
                   {busyAction === "import" ? <Loader2 className="h-3 w-3 animate-spin" /> : "开始导入"}
                 </button>

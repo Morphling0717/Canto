@@ -33,7 +33,7 @@ const ACTION_BTN_WIDTH = 56;
 
 const TONE_CLASS: Record<NonNullable<SwipeAction["tone"]>, string> = {
   default: "bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)]",
-  accent: "bg-[var(--canto-accent)] text-[#090b0e]",
+  accent: "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]",
   sky: "bg-sky-500/85 text-white",
   danger: "bg-rose-500 text-white",
 };
@@ -246,7 +246,7 @@ export const SwipeableTrackRow: React.FC<SwipeableTrackRowProps> = ({
         <div
           className={`pointer-events-none absolute inset-y-0 left-0 flex w-28 items-center justify-start gap-1.5 pl-4 transition-colors duration-150 ${
             rightArmed
-              ? "bg-[var(--canto-accent)] text-[#090b0e]"
+              ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
               : "bg-[var(--canto-accent)]/25 text-[var(--canto-accent)]"
           }`}
         >

@@ -325,7 +325,7 @@ export const MobileRemoteApp: React.FC = () => {
               <button
                 type="submit"
                 disabled={!manualCode.trim()}
-                className="mt-1 flex h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--canto-accent)] text-[14px] font-semibold text-[#090b0e] transition active:scale-[0.98] disabled:opacity-45"
+                className="mt-1 flex h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--canto-accent)] text-[14px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-[0.98] disabled:opacity-45"
               >
                 <QrCode className="h-4 w-4" />
                 <span>配对接入剧场</span>
@@ -421,7 +421,7 @@ export const MobileRemoteApp: React.FC = () => {
             onClick={toggleEcoMode}
             aria-label={ecoMode ? "关闭省电静默档" : "开启省电静默档"}
             title={ecoMode ? "省电静默档（已关光晕与频谱）" : "完整动态与实时频谱"}
-            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 ${
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--canto-accent)]/55 active:scale-90 ${
               ecoMode
                 ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-400"
                 : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-accent)]"
@@ -436,7 +436,7 @@ export const MobileRemoteApp: React.FC = () => {
             onClick={() => void toggleWakeLock()}
             aria-label="切换屏幕常亮"
             title={wakeActive ? "屏幕常亮已开启" : "开启屏幕常亮"}
-            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition active:scale-90 ${
+            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--canto-accent)]/55 active:scale-90 ${
               wakeActive
                 ? "border-amber-400/50 bg-amber-500/15 text-amber-400"
                 : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 text-[var(--canto-ink-secondary)]"
@@ -623,7 +623,7 @@ export const MobileRemoteApp: React.FC = () => {
                 sendCmd({ cmd: "toggle_pause" });
               }}
               aria-label={snapshot?.status === "playing" ? "暂停" : "播放"}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--canto-accent)] text-[#090b0e] transition active:scale-90"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] transition focus:outline-none active:scale-90"
             >
               {snapshot?.status === "playing" ? (
                 <Pause className="h-3.5 w-3.5 fill-current" />
@@ -675,7 +675,7 @@ export const MobileRemoteApp: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => switchTab(tab.id)}
-                className={`relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 transition-all duration-200 active:scale-95 ${
+                className={`relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] py-1.5 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--canto-accent)]/55 active:scale-95 ${
                   active
                     ? "text-[var(--canto-accent)]"
                     : "text-[var(--canto-ink-muted)]"
@@ -684,7 +684,7 @@ export const MobileRemoteApp: React.FC = () => {
                 <div className="relative">
                   {tab.icon}
                   {tab.badge && tab.badge > 0 ? (
-                    <span className="canto-mono absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--canto-accent)] px-1 text-center text-[9px] font-bold text-[#090b0e]">
+                    <span className="canto-mono absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--canto-accent)] px-1 text-center text-[9px] font-bold text-[var(--canto-text-on-accent)]">
                       {tab.badge > 99 ? "99+" : tab.badge}
                     </span>
                   ) : null}
