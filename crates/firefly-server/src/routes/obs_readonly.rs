@@ -1,0 +1,260 @@
+//! Tier 0 — OBS Renderer & Dual-PC LAN Read-Only Surface.
+//!
+//! Strictly read-only endpoints required for single-PC and dual-PC OBS Browser Sources,
+//! desktop floating lyrics, custom system fonts, anti-hotlink media/cover proxies, and
+//! approved third-party visualizer assets.
+
+use crate::auth::redact_snapshot;
+use crate::playercap::PlayerCapRuntime;
+use crate::{proxy, ws};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{Html, IntoResponse, Json};
+use axum::routing::get;
+use axum::Router;
+use firefly_core::FireflyEngine;
+use serde::Deserialize;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tower_http::services::ServeDir;
+
+pub fn router(
+    static_dist_dir: Option<PathBuf>,
+    playercap_rt: Arc<PlayerCapRuntime>,
+) -> Router<Arc<FireflyEngine>> {
+    let mut r = Router::new()
+        .route("/ws", get(ws::ws_readonly_handler))
+        .route("/ws/spectrum", get(ws::ws_spectrum_handler))
+        .route("/proxy/media/{token}", get(proxy::proxy_media_handler))
+        .route("/proxy/image", get(proxy::proxy_image_handler))
+        .route("/api/capture/cover/{token}", get(api_capture_cover))
+        .route("/api/snapshot", get(api_snapshot))
+        .route("/api/system/fonts", get(api_system_fonts))
+        .route("/api/fonts/aliases", get(api_font_aliases))
+        .route("/api/fonts/face", get(api_font_face))
+        .route(
+            "/api/playercap/status",
+            get({
+                let pc_rt = Arc::clone(&playercap_rt);
+                move || {
+                    let rt = Arc::clone(&pc_rt);
+                    async move { Json(rt.status()) }
+                }
+            }),
+        )
+        .route("/api/effects/mods", get(api_list_effect_mods))
+        .route("/effects/{mod_id}/{*path}", get(api_serve_effect_mod_asset))
+        .route("/overlay", get(serve_overlay_fallback))
+        .route("/effect", get(serve_effect_fallback));
+
+    if let Some(dir) = static_dist_dir {
+        if dir.is_dir() {
+            let overlay_html = dir.join("overlay.html");
+            let effect_html = dir.join("effect.html");
+            let serve_dir = ServeDir::new(dir).append_index_html_on_directories(true);
+            r = r
+                .route(
+                    "/overlay.html",
+                    get(move || async move {
+                        match tokio::fs::read_to_string(&overlay_html).await {
+                            Ok(html) => (
+                                [(
+                                    header::CACHE_CONTROL,
+                                    "no-store, no-cache, must-revalidate",
+                                )],
+                                Html(html),
+                            )
+                                .into_response(),
+                            Err(_) => {
+                                (StatusCode::NOT_FOUND, "overlay.html not built").into_response()
+                            }
+                        }
+                    }),
+                )
+                .route(
+                    "/effect.html",
+                    get(move || async move {
+                        match tokio::fs::read_to_string(&effect_html).await {
+                            Ok(html) => (
+                                [(
+                                    header::CACHE_CONTROL,
+                                    "no-store, no-cache, must-revalidate",
+                                )],
+                                Html(html),
+                            )
+                                .into_response(),
+                            Err(_) => {
+                                (StatusCode::NOT_FOUND, "effect.html not built").into_response()
+                            }
+                        }
+                    }),
+                )
+                .fallback_service(serve_dir);
+        }
+    }
+
+    r
+}
+
+async fn api_snapshot(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(redact_snapshot(engine.snapshot()))
+}
+
+async fn api_capture_cover(
+    Path(token): Path<String>,
+    State(engine): State<Arc<FireflyEngine>>,
+) -> impl IntoResponse {
+    if let Some((_stored_mime, bytes)) = engine.capture_covers.get(&token) {
+        let Some(sniffed_mime) = firefly_core::sniff_raster_image_mime(&bytes) else {
+            return (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "unsupported non-raster cover image",
+            )
+                .into_response();
+        };
+        (
+            [
+                (header::CONTENT_TYPE, sniffed_mime.to_string()),
+                (header::CACHE_CONTROL, "public, max-age=300".to_string()),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+                (header::CONTENT_SECURITY_POLICY, "sandbox".to_string()),
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".to_string()),
+            ],
+            bytes,
+        )
+            .into_response()
+    } else {
+        (StatusCode::NOT_FOUND, "capture cover not found").into_response()
+    }
+}
+
+async fn api_system_fonts(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.list_system_fonts())
+}
+
+#[derive(Deserialize)]
+struct FontFamilyQuery {
+    family: String,
+}
+
+async fn api_font_aliases(Query(q): Query<FontFamilyQuery>) -> impl IntoResponse {
+    let family = q.family;
+    let info = tokio::task::spawn_blocking(move || firefly_core::fonts::resolve_font_info(&family))
+        .await
+        .unwrap_or_else(|_| firefly_core::fonts::FontResolutionInfo {
+            family: String::new(),
+            aliases: Vec::new(),
+            has_file: false,
+        });
+    (
+        StatusCode::OK,
+        [(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        )],
+        Json(info),
+    )
+}
+
+async fn api_font_face(Query(q): Query<FontFamilyQuery>) -> impl IntoResponse {
+    let family = q.family;
+    let resolved =
+        tokio::task::spawn_blocking(move || firefly_core::fonts::resolve_system_font_file(&family))
+            .await
+            .ok()
+            .flatten();
+    let Some(font) = resolved else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(bytes) = tokio::fs::read(&font.path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(font.content_type)),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=86400"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            (
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                HeaderValue::from_static("*"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn api_list_effect_mods(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.list_effect_mods())
+}
+
+async fn api_serve_effect_mod_asset(
+    State(engine): State<Arc<FireflyEngine>>,
+    Path((mod_id, rel_path)): Path<(String, String)>,
+) -> impl IntoResponse {
+    let Ok((file_path, mime)) = engine.resolve_effect_mod_file(&mod_id, &rel_path) else {
+        return (StatusCode::NOT_FOUND, "Effect mod asset not found").into_response();
+    };
+    match tokio::fs::read(&file_path).await {
+        Ok(bytes) => {
+            let mut resp = (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CACHE_CONTROL, "no-store, no-cache, must-revalidate"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                ],
+                bytes,
+            )
+                .into_response();
+            if mime.starts_with("image/svg+xml") {
+                resp.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static("sandbox"),
+                );
+            }
+            resp
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "Effect mod asset unreadable").into_response(),
+    }
+}
+
+async fn serve_overlay_fallback() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="refresh" content="0; url=/overlay.html" />
+  <title>Canto OBS Overlay</title>
+</head>
+<body style="background:transparent;color:#f5b95f;font-family:sans-serif;padding:16px;">
+  正在跳转到 歌匣 · Canto OBS 叠加层...
+</body>
+</html>"#,
+    )
+}
+
+async fn serve_effect_fallback() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="refresh" content="0; url=/effect.html" />
+  <title>Canto Effect Lyrics</title>
+</head>
+<body style="background:transparent;color:#f5b95f;font-family:sans-serif;padding:16px;">
+  正在跳转到 歌匣 · Canto 特效字幕源...
+</body>
+</html>"#,
+    )
+}

@@ -307,7 +307,7 @@ fn kuwo_des_crypt(src: &[u8], decrypt: bool) -> Vec<u8> {
     let subkeys = kuwo_des_subkeys(key_u64, decrypt);
 
     let full_blocks = src.len() / 8;
-    let total_blocks = if decrypt && src.len() % 8 == 0 {
+    let total_blocks = if decrypt && src.len().is_multiple_of(8) {
         full_blocks
     } else {
         full_blocks + 1
@@ -449,7 +449,7 @@ fn parse_kuwo_lrclist(arr: &[serde_json::Value]) -> Vec<Lyrics> {
     // Supports both even-length and odd-length lists (trailing untranslated final line).
     let pair_count = entries.len() / 2;
     let is_interleaved_bilingual = if entries.len() >= 4 {
-        let checks = pair_count.saturating_sub(if entries.len() % 2 == 0 { 1 } else { 0 });
+        let checks = pair_count.saturating_sub(if entries.len().is_multiple_of(2) { 1 } else { 0 });
         let mut matched = 0usize;
         for k in 0..checks {
             if (entries[2 * k + 1].0 - entries[2 * k + 2].0).abs() < 0.05 {
@@ -462,7 +462,7 @@ fn parse_kuwo_lrclist(arr: &[serde_json::Value]) -> Vec<Lyrics> {
     };
 
     if is_interleaved_bilingual {
-        let mut primary_lines = Vec::with_capacity((entries.len() + 1) / 2);
+        let mut primary_lines = Vec::with_capacity(entries.len().div_ceil(2));
         let mut trans_lines = Vec::new();
         for k in 0..pair_count {
             let (orig_time, ref orig_text) = entries[2 * k];
@@ -572,8 +572,10 @@ impl KuwoProvider {
     async fn complete_kuwo_callback(&self, start_url: &str, login_kind: &str) -> Result<QrLoginPollResult> {
         let mut current_url = start_url.to_string();
         let mut jar: HashMap<String, String> = HashMap::new();
-        let mut next_cred = KuwoCredential::default();
-        next_cred.logintype = login_kind.to_string();
+        let mut next_cred = KuwoCredential {
+            logintype: login_kind.to_string(),
+            ..Default::default()
+        };
 
         for _ in 0..8 {
             let cookie_hdr: String = jar

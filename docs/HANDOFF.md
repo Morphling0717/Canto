@@ -14,7 +14,7 @@
 - **核心架构规模**：
   - **6 个纯 Rust Workspace Crates + 1 个 Tauri v2 桌面壳**（100% 纯 Rust，零 Node / 零 Electron / 零 Sidecar 二进制）
   - **80 个 Tauri IPC 命令**（`apps/desktop/src-tauri/src/commands.rs`，含 `clear_album_queue` / `reset_developer_priority` / `resync_video_now`），前后端经 `bridge.ts` 自动适配 Tauri IPC 与局域网 HTTP+WS 双模通信
-  - **4 个物理隔离的前端构建入口**：`index.html`（歌匣剧场主控台）、`overlay.html`（OBS 4 路轻量源 + 6 套独立点歌板）、`desktop-lyrics.html`（独立动效穿透提词窗）、`effect.html`（18 套文字 PV 特效字幕源 + 第三方 Folium/PixiJS 8 沙盒模组宿主）
+  - **4 个物理隔离的前端构建入口**：`index.html`（歌匣剧场主控台）、`overlay.html`（OBS 4 路轻量源 + 6 套独立点歌板）、`desktop-lyrics.html`（独立动效穿透提词窗）、`effect.html`（18 套文字 PV 特效字幕源 + 第三方 Folium/PixiJS 8 模组宿主）
   - **品牌与升级体系**：`brand/*.svg`（B2 声匣出碟纯黑 `#000` / 纯白 `#FFF` / 信号红 `#E62E26`）+ `scripts/generate-brand-icons.py` 一键派生 7 层 `icon.ico`；`tauri.conf.json` `productName = "Canto"` 配合 `nsis/hooks.nsh` 静默清理旧 `FireflyStage` 程序并 100% 保留 `%LOCALAPPDATA%\io.github.Morphling0717.FireflyStage` 数据；中国镜像同步发布新版 `canto-latest.json` 与 v0.5.x 桥接 `latest.json`
   - **Release 更新日志红线**：所有 GitHub Release 说明面向普通主播用户撰写，沿用 `README.md` 的简洁直观口吻，不堆砌底层代码/技术类名，也**不写**仅面向开发者本人的调试功能更新（软件内规则页与安装协议已履行透明告知义务）。
   - **自动化基线**：`139` 项离线 Rust 单元测试（含跨语言 Node→Rust 双清单 Ed25519 验签）+ `tsc && vite build` + `/effect.html` 物理隔离守卫全部通过；GitHub Actions 自动构建 `Canto_*_x64-setup.exe`/`.msi` 并同步双通道至 `firefly.uliuli.cn`
@@ -139,19 +139,22 @@ FireflyStage/
   - `firefly.db`：SQLite 数据库（WAL 模式，存放配置、队列、歌单、黑名单、历史、登录 Cookie）
   - `cache/`：远程音频解码缓存
   - `logs/`：按天滚动日志 `firefly-YYYY-MM-DD.log`（自动保留最近 7 天）
-  - `effect_mods/`：已导入的第三方 Folium / PixiJS 8 视觉模组沙盒目录
+  - `effects/`：已导入的第三方 Folium 视觉特效模组目录及 `registry.json`（含内容 SHA-256 与用户显式授权哈希）
+  - `runtime_port` & `runtime_focus_token`：运行期绑定端口与本机单实例唤醒令牌（不对外暴露）
 
-### 4.2 主服务端口（默认 `29580`）
-- **OBS 4 路轻量挂件**：`http://127.0.0.1:29580/overlay.html?widget={board|video|lyrics|spectrum}`（均带 `Cache-Control: no-store`，可选 `&source=auto|internal|wesing`）
-- **OBS 第 5 独立特效字幕源**：`http://127.0.0.1:29580/effect.html`（18 套文字 PV + 5 套动态背景 + 第三方模组宿主）
-- **桌面独立提词窗**：Tauri 独立无边框置顶窗口加载 `desktop-lyrics.html`（完全解耦 OBS 歌词上下句设置）
-- **实时通道**：`/ws`（状态快照与增量事件）、`/ws/spectrum`（Drop-Oldest 32 频段 + 5 感知频段 + 节拍通量）
-- **媒体与资源安全端点**：
-  - `/proxy/media/{token}`：防盗链流媒体代理（Range 206，64 槽环形淘汰）
-  - `/proxy/image`：封面图片代理（SSRF 校验 + 禁 SVG + 栅格魔数校验）
-  - `/api/fonts/aliases` & `/api/fonts/face`：只读跨域系统字体族名别名与字体文件直供（严格白名单限定 Windows 系统字体目录，支撑双机局域网 OBS 字体 1:1 一致）
-  - `/effects/{mod_id}/{*path}`：第三方模组静态 ESM 托管（防穿越 + `no-store` + `nosniff`）
-- **局域网手机/副屏控台**：开启 `allow_lan_remote` 后访问 `http://<局域网IP>:29580/`（敏感路径与本地目录操作仍严格受回环守卫保护）
+### 4.2 主服务端口（默认 `29580`，三层权限隔离）
+`allow_lan_remote` 默认值为 `true`（监听 `0.0.0.0:29580`），以便**双机推流（游戏机跑歌匣、推流机跑 OBS）**开箱即用；服务端按严格三层权限边界划分：
+- **Tier 0 · OBS 只读渲染面（`routes/obs_readonly.rs`，无令牌要求，支持单/双机 OBS）**：
+  - 4 路轻量挂件：`http://<主机IP>:29580/overlay.html?widget={board|video|lyrics|spectrum}`（`Cache-Control: no-store`，可选 `&source=auto|internal|wesing`）
+  - 第 5 独立特效字幕源：`http://<主机IP>:29580/effect.html`（18 套文字 PV + 5 套动态背景 + 已授权第三方模组宿主）
+  - 桌面独立提词窗：Tauri 无边框置顶窗口加载 `desktop-lyrics.html`（完全解耦 OBS 歌词上下句设置）
+  - 只读实时通道：`/ws`（脱敏状态快照与事件推送 + 仅限当前视频曲目的进度/结束回执，代码层完全不接受通用播控命令）、`/ws/spectrum`（32 频段 + 5 感知频段 + 节拍通量）
+  - 脱敏快照与媒体/字体代理：`/api/snapshot`（自动脱敏密文并清空本机绝对路径与房间配置）、`/proxy/media/{token}`（防盗链 Range 206）、`/proxy/image`（SSRF + 栅格魔数校验）、`/api/fonts/{aliases,face}`（Windows 系统字体目录白名单）、`/effects/{mod_id}/{*path}`（仅放行已授权启用且通过防穿越校验的模组资源）
+- **Tier 1 · 会话令牌播控面（`routes/control.rs` + `/ws/control`）**：
+  - 整组挂接 `require_control_token` 中间件（`X-Canto-Token` / `Authorization: Bearer` / `?token=`），供未来配对遥控端使用；且 HTTP 路径上的 `/api/config` 与 `/api/system/restore` 永远禁止修改 `mpv_path`、本地目录、OBS/房间凭据、端口与开发者调试等系统级敏感字段。
+- **Tier 2 · 本机专属管理与单实例唤醒**：
+  - 模拟弹幕注入、Cookie/扫码登录、房间增删连断、OBS WebSocket 注入、mpv 探测、更新下载、打开本地目录、特效模组导入/启停/删除全部**仅限桌面端 Tauri IPC**，不注册 HTTP 路由。
+  - `POST /api/system/focus_window`（`routes/local_ipc.rs`）同时校验 Loopback 与 `{data_dir}/runtime_focus_token` 令牌。
 
 ### 4.3 PlayerCap v4 兼容服务（按需启用，默认 `127.0.0.1:8765`）
 - 实现 `/health-check`、`/service-status`、`/status`、`/song_info`、`/all_lyrics`、`/lyric`、`/ws`、`/sse`、`/{player}/*` 及 `WATV` v1 二进制 `/audio-ws`（48B 头 + 512 × `f32` 线性频段），支持热启停与 `allow_lan` 无冲突热重绑。
@@ -170,8 +173,8 @@ FireflyStage/
 # 1. 运行全量 Rust 单元测试（当前基线：125 passed, 0 failed）
 cargo test --workspace --exclude firefly-stage-desktop
 
-# 2. 运行 Rust Clippy 正确性与可疑项零容忍门禁
-cargo clippy --workspace --all-targets -- -A clippy::style -A clippy::complexity -A clippy::perf -D clippy::correctness -D clippy::suspicious
+# 2. 运行与 CI 一致的 Rust Clippy 零警告门禁
+cargo clippy -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server --all-targets -- -D warnings
 
 # 3. 前端类型检查、生产构建与物理隔离守卫
 cd apps\desktop

@@ -547,6 +547,9 @@ export interface EffectModInfo {
   file_count: number;
   total_bytes: number;
   folium_api: number;
+  content_sha256?: string;
+  approved_sha256?: string | null;
+  needs_reapproval?: boolean;
   error?: string | null;
 }
 

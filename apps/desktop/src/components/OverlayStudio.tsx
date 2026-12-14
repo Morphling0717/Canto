@@ -590,7 +590,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       const info = await fireflyApi.importEffectModZip(file);
       setModActionMsg({
         tone: "ok",
-        text: `已导入模组「${info.name}」v${info.version}（${info.file_count} 个文件），正在热加载`,
+        text: info.enabled
+          ? `已重新导入模组「${info.name}」v${info.version}（内容未变，保持启用）`
+          : info.needs_reapproval
+          ? `已更新模组「${info.name}」v${info.version}，检测到内容变化已自动停用，请在列表中核对后重新启用`
+          : `已导入模组「${info.name}」v${info.version}（${info.file_count} 个文件，默认停用），请在列表中确认信任后启用`,
       });
       await loadEffectMods(true);
     } catch (e) {
@@ -600,16 +604,20 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
     }
   };
 
-  const handleToggleEffectMod = async (id: string, enabled: boolean) => {
+  const handleToggleEffectMod = async (
+    id: string,
+    enabled: boolean,
+    expectedSha256?: string | null,
+  ) => {
     setModActionMsg(null);
     try {
-      const info = await fireflyApi.toggleEffectMod(id, enabled);
+      const info = await fireflyApi.toggleEffectMod(id, enabled, expectedSha256);
       if (!enabled && effectCfg.mode.startsWith(`mod:${id}:`)) {
         updateEffect({ mode: "fume" });
       }
       setModActionMsg({
         tone: "ok",
-        text: enabled ? `已启用模组「${info.name}」` : `已停用模组「${info.name}」`,
+        text: enabled ? `已信任并启用模组「${info.name}」` : `已停用模组「${info.name}」`,
       });
       await loadEffectMods(true);
     } catch (e) {
@@ -1210,7 +1218,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                 importingMod={importingMod}
                 modActionMsg={modActionMsg}
                 onImportEffectMod={(file) => void handleImportEffectMod(file)}
-                onToggleEffectMod={(id, enabled) => void handleToggleEffectMod(id, enabled)}
+                onToggleEffectMod={(id, enabled, expectedSha256) =>
+                  void handleToggleEffectMod(id, enabled, expectedSha256)
+                }
                 onDeleteEffectMod={(id) => void handleDeleteEffectMod(id)}
                 onRefreshMods={() => void loadEffectMods(true)}
                 onUpdatePlayerCapConfig={handleUpdatePlayerCap}

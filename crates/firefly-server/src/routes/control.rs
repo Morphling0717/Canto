@@ -1,0 +1,670 @@
+//! Tier 1 — Session-Token Authenticated Remote Control Surface.
+//!
+//! Mounted behind `auth::require_control_token` middleware so unauthenticated LAN peers and
+//! same-origin `/effect.html` third-party mods receive `401 Unauthorized` before any handler runs.
+//!
+//! High-privilege host operations (`mock_danmaku`, `probe_mpv`, provider Cookie/QR auth,
+//! room management, OBS WebSocket injection, updater downloads, OS directory openers, and
+//! effect mod import/toggle/delete) are intentionally NOT exposed over HTTP at all and live
+//! exclusively behind native Tauri IPC.
+
+use crate::auth::{redact_config_for_http, sanitize_http_config};
+use crate::ws;
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Json};
+use axum::routing::{get, post};
+use axum::Router;
+use firefly_core::config::{AppConfig, AutoPlayMode, PlayOrderMode};
+use firefly_core::model::{BlacklistKind, FireflyBackupBundle, PlaybackMode};
+use firefly_core::FireflyEngine;
+use firefly_miaosic::MediaInfo;
+use serde::Deserialize;
+use std::sync::Arc;
+
+pub fn router() -> Router<Arc<FireflyEngine>> {
+    Router::new()
+        .route("/ws/control", get(ws::ws_control_handler))
+        .route("/api/search", get(api_search))
+        .route("/api/queue/enqueue", post(api_enqueue))
+        .route("/api/queue/remove", post(api_remove_queue))
+        .route("/api/queue/promote", post(api_promote_queue))
+        .route("/api/queue/reorder", post(api_reorder_queue))
+        .route("/api/queue/clear", post(api_clear_queue))
+        .route("/api/album/clear", post(api_clear_album_queue))
+        .route(
+            "/api/developer/reset_priority",
+            post(api_reset_developer_priority),
+        )
+        .route("/api/player/video_resync", post(api_resync_video_now))
+        .route("/api/queue/toggle_mode", post(api_toggle_item_mode))
+        .route("/api/queue/play_item", post(api_play_queue_item))
+        .route("/api/idle/import", post(api_import_idle))
+        .route("/api/idle/remove", post(api_remove_idle))
+        .route("/api/idle/clear", post(api_clear_idle))
+        .route("/api/playlists/create", post(api_create_playlist))
+        .route("/api/playlists/rename", post(api_rename_playlist))
+        .route("/api/playlists/delete", post(api_delete_playlist))
+        .route("/api/playlists/activate", post(api_activate_playlist))
+        .route("/api/playlists/import", post(api_import_playlist_to))
+        .route("/api/playlists/add_media", post(api_add_media_to_playlist))
+        .route("/api/playlists/refresh", post(api_refresh_playlist))
+        .route("/api/playlists/play_item", post(api_play_playlist_item))
+        .route("/api/playlists/remove_item", post(api_remove_playlist_item))
+        .route(
+            "/api/playlists/sync_netease_daily",
+            post(api_sync_netease_daily),
+        )
+        .route("/api/audio/devices", get(api_audio_devices))
+        .route("/api/audio/device", post(api_set_audio_device))
+        .route("/api/system/check_update", get(api_check_update))
+        .route("/api/system/backup", get(api_export_backup))
+        .route("/api/system/restore", post(api_import_backup))
+        .route("/api/local/rescan", post(api_rescan_local))
+        .route("/api/player/next", post(api_play_next))
+        .route("/api/player/toggle_pause", post(api_toggle_pause))
+        .route("/api/player/stop", post(api_stop))
+        .route("/api/player/seek", post(api_seek))
+        .route("/api/player/volume", post(api_set_volume))
+        .route("/api/player/order_mode", post(api_set_order_mode))
+        .route("/api/player/video_toggle", post(api_set_video_enabled))
+        .route("/api/player/video_rate", post(api_set_video_rate))
+        .route("/api/player/video_quality", post(api_set_video_quality))
+        .route("/api/player/video_progress", post(api_report_video_progress))
+        .route("/api/player/video_ended", post(api_report_video_ended))
+        .route("/api/player/manual_mode", post(api_set_manual_only_mode))
+        .route("/api/player/auto_play_mode", post(api_set_auto_play_mode))
+        .route("/api/config", post(api_update_config))
+        .route("/api/config/lyric_offset", post(api_set_lyric_offset))
+        .route("/api/blacklist/add", post(api_add_blacklist))
+        .route("/api/blacklist/remove", post(api_remove_blacklist))
+        .route("/api/auth/statuses", get(api_auth_statuses))
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchQuery {
+    provider: Option<String>,
+    q: String,
+    page: Option<usize>,
+    size: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct EnqueueBody {
+    media: MediaInfo,
+    mode: Option<PlaybackMode>,
+    play_now: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BlacklistBody {
+    kind: BlacklistKind,
+    value: String,
+    exact: bool,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaylistImportBody {
+    uri: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdBody {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReorderBody {
+    from: usize,
+    to: usize,
+}
+
+#[derive(Deserialize)]
+struct NameBody {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct ImportToBody {
+    playlist_id: Option<String>,
+    uri: String,
+}
+
+#[derive(Deserialize)]
+struct AddMediaToPlaylistBody {
+    playlist_id: Option<String>,
+    media: MediaInfo,
+}
+
+#[derive(Deserialize)]
+struct PlaylistItemBody {
+    playlist_id: String,
+    item_id: String,
+}
+
+#[derive(Deserialize)]
+struct AudioDeviceBody {
+    device_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OrderModeBody {
+    mode: PlayOrderMode,
+}
+
+#[derive(Deserialize)]
+struct SeekBody {
+    secs: f64,
+}
+
+#[derive(Deserialize)]
+struct VideoProgressBody {
+    track_id: String,
+    position_secs: f64,
+    duration_secs: f64,
+}
+
+#[derive(Deserialize)]
+struct VideoEndedBody {
+    track_id: String,
+}
+
+#[derive(Deserialize)]
+struct VolumeBody {
+    volume: Option<f32>,
+    muted: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct VideoToggleBody {
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct VideoRateBody {
+    rate: f32,
+}
+
+#[derive(Deserialize)]
+struct VideoQualityBody {
+    quality: String,
+}
+
+#[derive(Deserialize)]
+struct AutoPlayModeBody {
+    mode: AutoPlayMode,
+}
+
+#[derive(Deserialize)]
+struct LyricOffsetBody {
+    offset_ms: i32,
+}
+
+async fn api_search(
+    State(engine): State<Arc<FireflyEngine>>,
+    Query(q): Query<SearchQuery>,
+) -> impl IntoResponse {
+    let provider = q.provider.as_deref().unwrap_or("all");
+    match engine
+        .search(provider, &q.q, q.page.unwrap_or(1), q.size.unwrap_or(15))
+        .await
+    {
+        Ok(list) => (StatusCode::OK, Json(serde_json::json!({ "items": list }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_enqueue(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<EnqueueBody>,
+) -> impl IntoResponse {
+    match engine
+        .enqueue_manual(
+            body.media,
+            body.mode.unwrap_or(PlaybackMode::AudioOnly),
+            body.play_now.unwrap_or(false),
+        )
+        .await
+    {
+        Ok(item) => (StatusCode::OK, Json(item)).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_remove_queue(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.remove_queue_item(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_promote_queue(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.promote_queue_item(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_reorder_queue(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<ReorderBody>,
+) -> impl IntoResponse {
+    engine.reorder_queue(body.from, body.to);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_clear_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.clear_queue();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_clear_album_queue(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let _ = engine.clear_album_queue().await;
+    StatusCode::NO_CONTENT
+}
+
+async fn api_reset_developer_priority(
+    State(engine): State<Arc<FireflyEngine>>,
+) -> impl IntoResponse {
+    engine.reset_developer_priority();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_resync_video_now(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.resync_video_now();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_toggle_item_mode(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    let _ = engine.toggle_item_playback_mode(&body.id).await;
+    StatusCode::NO_CONTENT
+}
+
+async fn api_play_queue_item(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    match engine.play_queue_item(&body.id).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_import_idle(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<PlaylistImportBody>,
+) -> impl IntoResponse {
+    match engine.import_playlist_to_idle(&body.uri).await {
+        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_remove_idle(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.remove_idle_item(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_clear_idle(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.clear_idle_playlist();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_create_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<NameBody>,
+) -> impl IntoResponse {
+    Json(engine.create_playlist(body.name))
+}
+
+async fn api_rename_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<RenameBody>,
+) -> impl IntoResponse {
+    engine.rename_playlist(&body.id, body.name);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_delete_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.delete_playlist(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_activate_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.set_active_playlist(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_import_playlist_to(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<ImportToBody>,
+) -> impl IntoResponse {
+    match engine
+        .import_playlist_to(body.playlist_id.as_deref(), &body.uri)
+        .await
+    {
+        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_add_media_to_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<AddMediaToPlaylistBody>,
+) -> impl IntoResponse {
+    engine.add_media_to_playlist(body.playlist_id.as_deref(), body.media);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_refresh_playlist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    match engine.refresh_playlist(&body.id).await {
+        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_play_playlist_item(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<PlaylistItemBody>,
+) -> impl IntoResponse {
+    match engine
+        .play_playlist_item(&body.playlist_id, &body.item_id)
+        .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_remove_playlist_item(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<PlaylistItemBody>,
+) -> impl IntoResponse {
+    engine.remove_playlist_item(&body.playlist_id, &body.item_id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_sync_netease_daily(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    match engine.sync_netease_daily_recommend(true).await {
+        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_audio_devices(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.list_audio_devices())
+}
+
+async fn api_set_audio_device(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<AudioDeviceBody>,
+) -> impl IntoResponse {
+    engine.set_audio_output_device(body.device_name);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_check_update(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.check_for_updates().await)
+}
+
+async fn api_rescan_local(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let count = engine.rescan_local_library();
+    Json(serde_json::json!({ "dirs": count }))
+}
+
+async fn api_set_order_mode(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<OrderModeBody>,
+) -> impl IntoResponse {
+    engine.set_play_order_mode(body.mode);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_play_next(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let _ = engine.play_next().await;
+    StatusCode::NO_CONTENT
+}
+
+async fn api_toggle_pause(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.toggle_pause();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_stop(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.stop();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_seek(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<SeekBody>,
+) -> impl IntoResponse {
+    engine.seek(body.secs);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_report_video_progress(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoProgressBody>,
+) -> impl IntoResponse {
+    if !body.track_id.trim().is_empty()
+        && body.position_secs.is_finite()
+        && body.position_secs >= 0.0
+        && body.duration_secs.is_finite()
+        && body.duration_secs >= 0.0
+    {
+        engine.report_video_progress(&body.track_id, body.position_secs, body.duration_secs);
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn api_report_video_ended(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoEndedBody>,
+) -> impl IntoResponse {
+    match engine.report_video_ended(&body.track_id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_set_volume(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VolumeBody>,
+) -> impl IntoResponse {
+    if let Some(v) = body.volume {
+        engine.set_volume(v);
+    }
+    if let Some(m) = body.muted {
+        engine.set_muted(m);
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_video_enabled(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoToggleBody>,
+) -> impl IntoResponse {
+    let _ = engine.set_global_video_enabled(body.enabled).await;
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_video_rate(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoRateBody>,
+) -> impl IntoResponse {
+    engine.set_video_playback_rate(body.rate);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_video_quality(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoQualityBody>,
+) -> impl IntoResponse {
+    match engine.set_video_quality(body.quality).await {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_set_manual_only_mode(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VideoToggleBody>,
+) -> impl IntoResponse {
+    engine.set_manual_only_mode(body.enabled);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_auto_play_mode(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<AutoPlayModeBody>,
+) -> impl IntoResponse {
+    engine.set_auto_play_mode(body.mode);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_lyric_offset(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<LyricOffsetBody>,
+) -> impl IntoResponse {
+    match engine.set_lyric_offset_ms(body.offset_ms) {
+        Ok(clamped) => (
+            StatusCode::OK,
+            Json(serde_json::json!({ "offset_ms": clamped })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_update_config(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(mut cfg): Json<AppConfig>,
+) -> impl IntoResponse {
+    let current = engine.snapshot().config;
+    sanitize_http_config(&mut cfg, &current);
+    match engine.update_config(cfg) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_add_blacklist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<BlacklistBody>,
+) -> impl IntoResponse {
+    match engine.add_blacklist(body.kind, body.value, body.exact, body.reason) {
+        Ok(entry) => (StatusCode::OK, Json(entry)).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_remove_blacklist(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    engine.remove_blacklist(&body.id);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_auth_statuses(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    Json(engine.auth_statuses().await)
+}
+
+async fn api_export_backup(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let mut bundle = engine.export_backup();
+    redact_config_for_http(&mut bundle.config);
+    Json(bundle)
+}
+
+async fn api_import_backup(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(mut bundle): Json<FireflyBackupBundle>,
+) -> impl IntoResponse {
+    let current = engine.snapshot().config;
+    sanitize_http_config(&mut bundle.config, &current);
+    match engine.import_backup(bundle) {
+        Ok(msg) => (StatusCode::OK, Json(serde_json::json!({ "message": msg }))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}

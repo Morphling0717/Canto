@@ -105,32 +105,39 @@ fn notify_existing_instance() {
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
 
-    // 1. Primary path: ask the running FireflyStage HTTP server to restore/show its tray window.
-    // Reads active port recorded at startup without touching SQLite locks, falling back to 29580.
-    let port: u16 = std::fs::read_to_string(
-        firefly_core::FireflyEngine::default_data_dir().join("runtime_port"),
-    )
-    .ok()
-    .and_then(|s| s.trim().parse::<u16>().ok())
-    .filter(|&p| p > 0)
-    .unwrap_or(29580);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
-        let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
-        let write_ok = stream
-            .write_all(
-                b"POST /api/system/focus_window HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            )
-            .is_ok()
-            && stream.flush().is_ok();
-        if write_ok {
-            let mut resp = [0u8; 256];
-            if let Ok(n) = stream.read(&mut resp) {
-                let header = std::str::from_utf8(&resp[..n]).unwrap_or("");
-                if header.starts_with("HTTP/1.1 2") || header.starts_with("HTTP/1.0 2") {
-                    // Existing instance already received FocusMainWindow and focused itself cleanly.
-                    return;
+    // 1. Primary path: ask the running Canto HTTP server to restore/show its tray window.
+    // Reads active port & per-session local focus token recorded at startup without touching SQLite locks.
+    let data_dir = firefly_core::FireflyEngine::default_data_dir();
+    let port: u16 = std::fs::read_to_string(data_dir.join("runtime_port"))
+        .ok()
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .filter(|&p| p > 0)
+        .unwrap_or(29580);
+    let focus_token: Option<String> =
+        std::fs::read_to_string(data_dir.join(firefly_server::FOCUS_TOKEN_FILE))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+    if let Some(tok) = focus_token {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
+            let raw_req = format!(
+                "POST /api/system/focus_window HTTP/1.1\r\nHost: 127.0.0.1\r\n{}: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                firefly_server::FOCUS_TOKEN_HEADER,
+                tok
+            );
+            let write_ok = stream.write_all(raw_req.as_bytes()).is_ok() && stream.flush().is_ok();
+            if write_ok {
+                let mut resp = [0u8; 256];
+                if let Ok(n) = stream.read(&mut resp) {
+                    let header = std::str::from_utf8(&resp[..n]).unwrap_or("");
+                    if header.starts_with("HTTP/1.1 2") || header.starts_with("HTTP/1.0 2") {
+                        // Existing instance already received FocusMainWindow and focused itself cleanly.
+                        return;
+                    }
                 }
             }
         }

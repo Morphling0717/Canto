@@ -15,6 +15,7 @@ fn default_playback_rate() -> f32 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum EngineEvent {
     Snapshot(StageSnapshot),
     StatusChanged(PlayerStatus),

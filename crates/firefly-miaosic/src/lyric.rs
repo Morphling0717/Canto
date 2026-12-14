@@ -774,8 +774,8 @@ pub fn fill_cantonese_roma_words(primary_lines: &mut [LyricLine], roma_track: &L
     }
 }
 
-fn find_aligned_aux_line<'a>(
-    aux: &'a Lyrics,
+fn find_aligned_aux_line(
+    aux: &Lyrics,
     primary: &Lyrics,
     now_idx: usize,
     primary_text: &str,

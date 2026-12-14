@@ -128,8 +128,10 @@ mod tests {
 
     #[test]
     fn admin_and_guard_can_adjust_volume_within_bounds() {
-        let mut cfg = YinliangConfig::default();
-        cfg.enabled = true;
+        let mut cfg = YinliangConfig {
+            enabled: true,
+            ..Default::default()
+        };
         let admin = LiveUser {
             uid: "1".into(),
             name: "房管A".into(),

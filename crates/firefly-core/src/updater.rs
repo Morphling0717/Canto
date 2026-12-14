@@ -1303,11 +1303,10 @@ impl UpdateManager {
                 last_sample_bytes = received;
                 last_emit = Instant::now();
 
-                let pct = if total > 0 {
-                    ((received.saturating_mul(100) / total).min(99)) as u8
-                } else {
-                    0
-                };
+                let pct = received
+                    .saturating_mul(100)
+                    .checked_div(total)
+                    .map_or(0, |v| v.min(99) as u8);
                 let snap = {
                     let mut st = self.inner.lock();
                     st.result.downloaded_bytes = received;

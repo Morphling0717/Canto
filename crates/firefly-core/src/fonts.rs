@@ -96,7 +96,7 @@ fn extract_opentype_family_names(path: &Path) -> Vec<String> {
             if &rec[0..4] == b"name" {
                 let off = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as u64;
                 let len = u32::from_be_bytes([rec[12], rec[13], rec[14], rec[15]]) as usize;
-                if len >= 6 && len <= MAX_NAME_TABLE_BYTES {
+                if (6..=MAX_NAME_TABLE_BYTES).contains(&len) {
                     name_table = Some((off, len));
                 }
                 break;

@@ -54,7 +54,7 @@ fn make_k_weighting_filters(sample_rate: u32) -> (Biquad, Biquad) {
     let fs = (sample_rate.max(8000)) as f64;
 
     // Stage 1: Acoustic head-effect high-shelf (+4 dB above ~1.68 kHz)
-    let f0_1 = 1681.974_450_955_533_f64;
+    let f0_1 = 1_681.974_450_955_533_f64;
     let g_db = 3.999_843_853_973_347_f64;
     let q_1 = 0.707_175_236_955_419_6_f64;
     let k1 = (std::f64::consts::PI * f0_1 / fs).tan();

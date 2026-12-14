@@ -423,9 +423,9 @@ impl SpectrumAnalyzer {
         // Copy chronological 2048-sample window with Hann weighting
         let mut re = [0.0f32; FFT_SIZE];
         let mut im = [0.0f32; FFT_SIZE];
-        for i in 0..FFT_SIZE {
+        for (i, slot) in re.iter_mut().enumerate() {
             let idx = (self.ring_pos + i) % FFT_SIZE;
-            re[i] = self.mono_ring[idx] * self.hann[i];
+            *slot = self.mono_ring[idx] * self.hann[i];
         }
         fft_radix2(&mut re, &mut im);
 
@@ -512,8 +512,11 @@ impl SpectrumAnalyzer {
 
         // Real-time positive spectral-flux onset detector (zero external deps, zero AI model)
         let mut beat_flux = 0.0f32;
-        for b in 0..16 {
-            let diff = inst_shaped[b] - self.prev_shaped_bands[b];
+        for (&cur, &prev) in inst_shaped[0..16]
+            .iter()
+            .zip(&self.prev_shaped_bands[0..16])
+        {
+            let diff = cur - prev;
             if diff > 0.0 {
                 beat_flux += diff;
             }
@@ -521,8 +524,11 @@ impl SpectrumAnalyzer {
         beat_flux /= 16.0;
 
         let mut downbeat_flux = 0.0f32;
-        for b in 0..7 {
-            let diff = inst_shaped[b] - self.prev_shaped_bands[b];
+        for (&cur, &prev) in inst_shaped[0..7]
+            .iter()
+            .zip(&self.prev_shaped_bands[0..7])
+        {
+            let diff = cur - prev;
             if diff > 0.0 {
                 downbeat_flux += diff;
             }
@@ -530,8 +536,11 @@ impl SpectrumAnalyzer {
         downbeat_flux /= 7.0;
 
         let mut vocal_flux = 0.0f32;
-        for b in 15..25 {
-            let diff = inst_shaped[b] - self.prev_shaped_bands[b];
+        for (&cur, &prev) in inst_shaped[15..25]
+            .iter()
+            .zip(&self.prev_shaped_bands[15..25])
+        {
+            let diff = cur - prev;
             if diff > 0.0 {
                 vocal_flux += diff;
             }

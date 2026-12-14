@@ -1,5 +1,14 @@
 import React, { useRef, useState } from "react";
-import { Package, RefreshCw, Sparkles, Trash2, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  Package,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import type { EffectModInfo, FoliumModVisualizerDescriptor } from "../types";
 
 interface EffectModsManagerCardProps {
@@ -10,7 +19,7 @@ interface EffectModsManagerCardProps {
   importing: boolean;
   actionMsg: { tone: "ok" | "err"; text: string } | null;
   onImportZip: (file: File) => void;
-  onToggleMod: (id: string, enabled: boolean) => void;
+  onToggleMod: (id: string, enabled: boolean, expectedSha256?: string | null) => void;
   onDeleteMod: (id: string) => void;
   onSelectMode: (mode: string) => void;
   onRefresh: () => void;
@@ -21,6 +30,12 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function shortHash(sha256?: string | null): string {
+  const s = (sha256 || "").trim();
+  if (!s) return "未计算";
+  return s.length > 16 ? `${s.slice(0, 16)}…` : s;
 }
 
 export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
@@ -38,10 +53,37 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [pendingApprovalMod, setPendingApprovalMod] = useState<EffectModInfo | null>(null);
 
   const handleFile = (file: File | null | undefined) => {
     if (!file) return;
     onImportZip(file);
+  };
+
+  const handleRequestToggle = (mod: EffectModInfo, nextEnabled: boolean) => {
+    if (!nextEnabled) {
+      if (pendingApprovalMod?.id === mod.id) {
+        setPendingApprovalMod(null);
+      }
+      onToggleMod(mod.id, false);
+      return;
+    }
+    const alreadyApproved =
+      Boolean(mod.content_sha256) &&
+      mod.approved_sha256 === mod.content_sha256 &&
+      !mod.needs_reapproval;
+    if (alreadyApproved) {
+      onToggleMod(mod.id, true, mod.content_sha256);
+    } else {
+      setPendingApprovalMod(mod);
+    }
+  };
+
+  const confirmTrustAndEnable = () => {
+    if (!pendingApprovalMod) return;
+    const target = pendingApprovalMod;
+    setPendingApprovalMod(null);
+    onToggleMod(target.id, true, target.content_sha256 || null);
   };
 
   return (
@@ -59,17 +101,22 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
       }}
       className={`space-y-3 rounded-2xl border p-3.5 text-xs transition-colors ${
         dragging
-          ? "border-violet-400/70 bg-violet-500/15"
-          : "border-violet-400/25 bg-violet-500/[0.045]"
+          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
+          : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]"
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Package className="h-4 w-4 text-violet-300" />
+        <div className="flex items-start gap-2">
+          <Package className="mt-0.5 h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
           <div>
-            <div className="font-bold text-white">第三方特效模组（兼容 Folium ZIP）</div>
-            <div className="text-[11px] text-slate-400">
-              拖入或导入纯前端特效 ZIP（如 52Hz），自动隔离运行在特效源浏览器沙盒内，自动拦截含 Node 系统脚本的包
+            <div className="font-bold text-[var(--canto-ink)]">第三方特效模组（兼容 Folium ZIP）</div>
+            <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
+              拖入或导入纯前端视觉特效 ZIP（如 52Hz），自动拦截含 Node 系统脚本的包。
+              <span className="font-medium text-amber-500">
+                {" "}
+                特效模组以浏览器 JavaScript 运行，并非安全沙箱
+              </span>
+              ，新导入或内容变更后默认停用，请仅启用可信来源的模组。
             </div>
           </div>
         </div>
@@ -78,8 +125,8 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
           <button
             type="button"
             onClick={onRefresh}
-            title="刷新模组列表"
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-violet-200"
+            title="刷新模组列表并复核完整性"
+            className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-1.5 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
@@ -98,9 +145,9 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
             type="button"
             disabled={importing}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/40 bg-violet-500/20 px-3 py-1.5 text-[11px] font-medium text-violet-100 hover:bg-violet-500/30 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink)] hover:border-[var(--canto-accent)] disabled:opacity-50"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
             {importing ? "导入校验中..." : "导入模组 (.zip)"}
           </button>
         </div>
@@ -110,62 +157,168 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
         <div
           className={`rounded-xl border px-3 py-2 text-[11px] ${
             actionMsg.tone === "ok"
-              ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-200"
-              : "border-rose-400/35 bg-rose-500/10 text-rose-200"
+              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-200"
+              : "border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-200"
           }`}
         >
           {actionMsg.text}
         </div>
       )}
 
+      {pendingApprovalMod && (
+        <div className="space-y-2.5 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3 text-[11px]">
+          <div className="flex items-start gap-2">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <div className="min-w-0 space-y-1">
+              <div className="font-semibold text-[var(--canto-ink)]">
+                {pendingApprovalMod.needs_reapproval
+                  ? "模组内容已变化，请重新确认信任"
+                  : "首次启用第三方特效模组 · 信任确认"}
+              </div>
+              <p className="leading-relaxed text-[var(--canto-ink-secondary)]">
+                该模组代码将以浏览器端 JavaScript 运行在{" "}
+                <code className="rounded bg-black/10 px-1 py-0.5 font-mono text-[10px]">
+                  /effect.html
+                </code>{" "}
+                中，<strong>不是安全沙箱</strong>。请核对以下信息并确认来源可信后再启用：
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2.5 text-[10.5px]">
+            <div className="text-[var(--canto-ink-muted)]">
+              名称：<span className="font-medium text-[var(--canto-ink)]">{pendingApprovalMod.name}</span>
+            </div>
+            <div className="text-[var(--canto-ink-muted)]">
+              模组 ID：<span className="font-mono text-[var(--canto-ink)]">{pendingApprovalMod.id}</span>
+            </div>
+            <div className="text-[var(--canto-ink-muted)]">
+              版本：<span className="font-mono text-[var(--canto-ink)]">v{pendingApprovalMod.version}</span>
+            </div>
+            <div className="text-[var(--canto-ink-muted)]">
+              作者：
+              <span className="text-[var(--canto-ink)]">
+                {pendingApprovalMod.author || "未署名"}
+              </span>
+            </div>
+            <div className="text-[var(--canto-ink-muted)]">
+              入口脚本：
+              <span className="font-mono text-[var(--canto-ink)]">{pendingApprovalMod.client}</span>
+            </div>
+            <div className="text-[var(--canto-ink-muted)]">
+              规模：
+              <span className="text-[var(--canto-ink)]">
+                {pendingApprovalMod.file_count} 文件 · {formatBytes(pendingApprovalMod.total_bytes)}
+              </span>
+            </div>
+            <div className="col-span-2 break-all text-[var(--canto-ink-muted)]">
+              内容 SHA-256：
+              <span className="font-mono text-[10px] text-[var(--canto-ink)]">
+                {pendingApprovalMod.content_sha256 || "未计算"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPendingApprovalMod(null)}
+              className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={confirmTrustAndEnable}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-400"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              我信任此模组，确认启用
+            </button>
+          </div>
+        </div>
+      )}
+
       {mods.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/15 bg-black/20 px-3 py-4 text-center text-[11px] text-slate-400">
-          暂未安装第三方特效模组——可直接将 Folium 特效模组 `.zip` 文件拖放到此处导入
+        <div className="rounded-xl border border-dashed border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 py-4 text-center text-[11px] text-[var(--canto-ink-muted)]">
+          暂未安装第三方特效模组——可直接将 Folium 视觉特效模组 `.zip` 文件拖放到此处导入
         </div>
       ) : (
         <div className="space-y-2">
           {mods.map((mod) => {
             const modVis = descriptors.filter((d) => d.modId === mod.id);
             const errText = mod.error || runtimeErrors[mod.id];
+            const isApproved =
+              Boolean(mod.content_sha256) &&
+              mod.approved_sha256 === mod.content_sha256 &&
+              !mod.needs_reapproval;
             return (
               <div
                 key={mod.id}
-                className="space-y-2 rounded-xl border border-white/10 bg-black/30 p-2.5"
+                className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-white">{mod.name}</span>
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                      <span className="font-semibold text-[var(--canto-ink)]">{mod.name}</span>
+                      <span className="rounded bg-[var(--canto-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--canto-ink-secondary)]">
                         v{mod.version}
                       </span>
-                      <span className="font-mono text-[10px] text-slate-500">{mod.id}</span>
+                      <span className="font-mono text-[10px] text-[var(--canto-ink-muted)]">
+                        {mod.id}
+                      </span>
+                      {mod.needs_reapproval ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-600 dark:text-amber-300">
+                          <AlertTriangle className="h-2.5 w-2.5" />
+                          内容变更·需重审
+                        </span>
+                      ) : mod.enabled && isApproved ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-600 dark:text-emerald-300">
+                          <ShieldCheck className="h-2.5 w-2.5" />
+                          已信任启用
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]">
+                          待授权 / 未启用
+                        </span>
+                      )}
                     </div>
                     {mod.description && (
-                      <div className="mt-0.5 text-[11px] text-slate-400">{mod.description}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
+                        {mod.description}
+                      </div>
                     )}
-                    <div className="mt-1 flex flex-wrap gap-2 text-[10px] text-slate-500">
+                    <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-[var(--canto-ink-muted)]">
                       {mod.author && <span>作者：{mod.author}</span>}
+                      <span>入口：{mod.client}</span>
                       <span>{mod.file_count} 个文件</span>
                       <span>{formatBytes(mod.total_bytes)}</span>
+                      {mod.content_sha256 && (
+                        <span className="font-mono" title={mod.content_sha256}>
+                          sha256:{shortHash(mod.content_sha256)}
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-300">
+                    <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[var(--canto-ink-secondary)]">
                       <input
                         type="checkbox"
                         checked={mod.enabled}
-                        onChange={(e) => onToggleMod(mod.id, e.target.checked)}
-                        className="accent-violet-400"
+                        onChange={(e) => handleRequestToggle(mod, e.target.checked)}
+                        className="accent-[var(--canto-accent)]"
                       />
                       启用
                     </label>
                     <button
                       type="button"
-                      onClick={() => onDeleteMod(mod.id)}
+                      onClick={() => {
+                        if (pendingApprovalMod?.id === mod.id) setPendingApprovalMod(null);
+                        onDeleteMod(mod.id);
+                      }}
                       title="卸载删除该模组"
-                      className="rounded-lg border border-white/10 bg-white/5 p-1 text-slate-400 hover:border-rose-400/40 hover:text-rose-300"
+                      className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-1 text-[var(--canto-ink-muted)] hover:border-rose-400/45 hover:text-rose-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -173,14 +326,14 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                 </div>
 
                 {errText && (
-                  <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-200">
-                    加载异常：{errText}
+                  <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-600 dark:text-amber-200">
+                    提示：{errText}
                   </div>
                 )}
 
                 {mod.enabled && modVis.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="text-[10px] text-slate-400">已注册特效：</span>
+                    <span className="text-[10px] text-[var(--canto-ink-muted)]">已注册特效：</span>
                     {modVis.map((v) => {
                       const isCurrent = activeMode === v.mode;
                       return (
@@ -190,13 +343,15 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                           onClick={() => onSelectMode(v.mode)}
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all ${
                             isCurrent
-                              ? "border-violet-400/70 bg-violet-500/30 text-violet-100"
-                              : "border-white/15 bg-white/[0.04] text-slate-200 hover:border-violet-400/45 hover:text-white"
+                              ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] text-[var(--canto-ink)]"
+                              : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)]/60 hover:text-[var(--canto-ink)]"
                           }`}
                         >
-                          <Sparkles className="h-3 w-3 text-violet-300" />
+                          <Sparkles className="h-3 w-3 text-[var(--canto-accent)]" />
                           {v.label}
-                          {isCurrent && <span className="text-[9px] text-violet-200">· 使用中</span>}
+                          {isCurrent && (
+                            <span className="text-[9px] text-[var(--canto-accent)]">· 使用中</span>
+                          )}
                         </button>
                       );
                     })}

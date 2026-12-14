@@ -428,7 +428,7 @@ mod tests {
                 }
                 consumed += chunk.len();
                 analyzer.ingest_interleaved(sr, ch, &chunk);
-                if consumed % 3072 == 0 {
+                if consumed.is_multiple_of(3072) {
                     let f = analyzer.compute_frame(consumed as i64);
                     if f.active {
                         active_frames += 1;

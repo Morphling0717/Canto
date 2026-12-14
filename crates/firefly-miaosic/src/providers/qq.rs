@@ -347,7 +347,7 @@ pub fn parse_spki_rsa_pubkey(der_b64: &str) -> Result<(BigUint, BigUint)> {
 /// Standard RFC 8017 RSAES-PKCS1-v1_5 public-key encryption (no external `rsa` crate needed).
 pub fn rsa_pkcs1_v15_encrypt(plaintext: &[u8], der_b64: &str) -> Result<Vec<u8>> {
     let (n, e) = parse_spki_rsa_pubkey(der_b64)?;
-    let k = ((n.bits() + 7) / 8) as usize;
+    let k = n.bits().div_ceil(8) as usize;
     if plaintext.len() + 11 > k {
         return Err(MiaosicError::Crypto("plaintext too long for RSA key".into()));
     }
@@ -2371,10 +2371,8 @@ impl MediaProvider for QQMusicProvider {
                             next.uin = cleaned.to_string();
                         }
                     }
-                    "qm_keyst" | "qqmusic_key" => {
-                        if !val.is_empty() {
-                            next.music_key = val.to_string();
-                        }
+                    "qm_keyst" | "qqmusic_key" if !val.is_empty() => {
+                        next.music_key = val.to_string();
                     }
                     _ => {}
                 }
@@ -2425,10 +2423,8 @@ impl MediaProvider for QQMusicProvider {
                             cred.uin = cleaned.to_string();
                         }
                     }
-                    "qm_keyst" | "qqmusic_key" => {
-                        if !val.is_empty() {
-                            cred.music_key = val.to_string();
-                        }
+                    "qm_keyst" | "qqmusic_key" if !val.is_empty() => {
+                        cred.music_key = val.to_string();
                     }
                     _ => {}
                 }

@@ -933,7 +933,21 @@ impl FireflyEngine {
     }
 
     pub fn toggle_effect_mod(&self, id: &str, enabled: bool) -> Result<effect_mods::EffectModInfo> {
-        let info = effect_mods::toggle_effect_mod(&self.data_dir, id, enabled)?;
+        self.toggle_effect_mod_verified(id, enabled, None)
+    }
+
+    pub fn toggle_effect_mod_verified(
+        &self,
+        id: &str,
+        enabled: bool,
+        expected_sha256: Option<&str>,
+    ) -> Result<effect_mods::EffectModInfo> {
+        let info = effect_mods::toggle_effect_mod_verified(
+            &self.data_dir,
+            id,
+            enabled,
+            expected_sha256,
+        )?;
         if !enabled {
             let prefix = format!("mod:{id}:");
             let mut cfg = self.state.read().config.clone();
@@ -1295,6 +1309,7 @@ impl FireflyEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn enrich_gsmtc_track(
         self: &Arc<Self>,
         source_id: String,
@@ -1723,7 +1738,7 @@ impl FireflyEngine {
             // (prevents stale pre-pause ticks from overwriting a paused seek target!)
             if is_paused && !from_explicit_seek {
                 let delta = position_secs - np.position_secs;
-                if delta < -0.15 || delta > 2.2 {
+                if !(-0.15..=2.2).contains(&delta) {
                     return;
                 }
             }
@@ -2221,7 +2236,14 @@ impl FireflyEngine {
         // Atomically re-verify post-search rules (closing concurrent duplicate-song races!) and enqueue.
         // When starting immediately, atomically reserve the `Loading` slot inside the write lock so
         // two concurrent requests on `Idle` never overwrite each other and drop the first song!
-        let enqueue_result: std::result::Result<(QueueItem, Option<ReservedPlaySlot>, usize, bool, Option<String>), String> = {
+        type EnqueueOutcome = (
+            QueueItem,
+            Option<ReservedPlaySlot>,
+            usize,
+            bool,
+            Option<String>,
+        );
+        let enqueue_result: std::result::Result<EnqueueOutcome, String> = {
             let mut st = self.state.write();
             let post_ok = if !is_privileged {
                 let now_id = st
@@ -3786,15 +3808,21 @@ impl FireflyEngine {
             };
 
             let mut resumed_notice: Option<(String, String, f64)> = None;
-            let picked: Option<(QueueItem, f64)> = if natural_eof
+            let repeat_replay = if natural_eof
                 && st.config.play_order_mode == PlayOrderMode::RepeatOne
-                && st.now_playing.is_some()
                 && !st.duration_skip_triggered
                 && !auto_recovery
             {
-                let mut replay = st.now_playing.as_ref().unwrap().item.clone();
-                replay.id = Uuid::new_v4().to_string();
-                Some((replay, 0.0))
+                st.now_playing.as_ref().map(|cur_np| {
+                    let mut replay = cur_np.item.clone();
+                    replay.id = Uuid::new_v4().to_string();
+                    (replay, 0.0)
+                })
+            } else {
+                None
+            };
+            let picked: Option<(QueueItem, f64)> = if let Some(pair) = repeat_replay {
+                Some(pair)
             } else if let Some(q_idx) = next_queue_idx {
                 Some((st.queue.remove(q_idx), 0.0))
             } else if let Some(paused) = st.paused_album_track.take() {

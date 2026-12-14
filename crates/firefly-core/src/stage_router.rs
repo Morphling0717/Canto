@@ -601,10 +601,11 @@ impl StageRouter {
             // Anti-Ghost-Revival: suppress all currently paused Normal sources so old paused
             // external players NEVER pop back onto OBS after WeSing finishes!
             for (id, slot) in self.slots.iter_mut() {
-                if slot.source != StageSourceKind::WeSing && slot.phase == CapturePhase::Paused {
-                    if id != INTERNAL_SOURCE_ID || !self.internal_ducked_by_prior {
-                        slot.suppressed_until_playing = true;
-                    }
+                if slot.source != StageSourceKind::WeSing
+                    && slot.phase == CapturePhase::Paused
+                    && (id != INTERNAL_SOURCE_ID || !self.internal_ducked_by_prior)
+                {
+                    slot.suppressed_until_playing = true;
                 }
             }
             if self.internal_ducked_by_prior {
@@ -1141,10 +1142,12 @@ mod tests {
     #[test]
     fn prior_wesing_preempts_ducks_holds_and_prevents_ghost_revival() {
         let mut router = StageRouter::new();
-        let mut cfg = CaptureRouterConfig::default();
-        cfg.prior_holding_secs = 15;
-        cfg.auto_pause_internal_on_prior = true;
-        cfg.auto_resume_internal_after_holding = true;
+        let cfg = CaptureRouterConfig {
+            prior_holding_secs: 15,
+            auto_pause_internal_on_prior: true,
+            auto_resume_internal_after_holding: true,
+            ..Default::default()
+        };
 
         // 1. Old GSMTC player was paused earlier; Internal BGM is playing
         let old_gsmtc = make_ext(
@@ -1244,10 +1247,12 @@ mod tests {
     #[test]
     fn gsmtc_external_player_ducks_internal_bgm_survives_track_switch_and_auto_resumes() {
         let mut router = StageRouter::new();
-        let mut cfg = CaptureRouterConfig::default();
-        cfg.auto_pause_internal_on_gsmtc = true;
-        cfg.auto_resume_internal_after_gsmtc = true;
-        cfg.gsmtc_resume_grace_secs = 3;
+        let cfg = CaptureRouterConfig {
+            auto_pause_internal_on_gsmtc: true,
+            auto_resume_internal_after_gsmtc: true,
+            gsmtc_resume_grace_secs: 3,
+            ..Default::default()
+        };
 
         // 1. Internal BGM is playing
         let np = make_internal_np("晴天");
@@ -1352,8 +1357,10 @@ mod tests {
     #[test]
     fn live_reduction_of_prior_holding_secs_shrinks_active_holding_deadline() {
         let mut router = StageRouter::new();
-        let mut cfg = CaptureRouterConfig::default();
-        cfg.prior_holding_secs = 60;
+        let mut cfg = CaptureRouterConfig {
+            prior_holding_secs: 60,
+            ..Default::default()
+        };
 
         let mut ws = make_ext(
             CaptureSourceKind::WeSing,
@@ -1390,8 +1397,10 @@ mod tests {
     #[test]
     fn normal_group_last_active_wins_and_fnv1a_deduplicates() {
         let mut router = StageRouter::new();
-        let mut cfg = CaptureRouterConfig::default();
-        cfg.auto_pause_internal_on_gsmtc = false;
+        let cfg = CaptureRouterConfig {
+            auto_pause_internal_on_gsmtc: false,
+            ..Default::default()
+        };
 
         let np = make_internal_np("晴天");
         router.update_internal(PlayerStatus::Playing, Some(&np), 10.0, 1.0, 1000);
@@ -1422,8 +1431,10 @@ mod tests {
     #[test]
     fn manual_internal_action_releases_holding_and_fingerprint_quantizes_seconds() {
         let mut router = StageRouter::new();
-        let mut cfg = CaptureRouterConfig::default();
-        cfg.prior_holding_secs = 20;
+        let cfg = CaptureRouterConfig {
+            prior_holding_secs: 20,
+            ..Default::default()
+        };
 
         let np = make_internal_np("稻香");
         router.update_internal(PlayerStatus::Paused, Some(&np), 5.0, 1.0, 1_000);

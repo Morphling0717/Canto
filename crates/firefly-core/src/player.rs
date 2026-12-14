@@ -681,6 +681,7 @@ pub struct AudioController {
 }
 
 impl AudioController {
+    #[allow(clippy::too_many_arguments)]
     pub fn spawn(
         cache_dir: PathBuf,
         initial_device: Option<String>,
@@ -943,7 +944,7 @@ fn guess_extension(media: &MediaUrl) -> &'static str {
 
 fn start_sink_on_handle(
     handle: &OutputStreamHandle,
-    path: &PathBuf,
+    path: &std::path::Path,
     effective_volume: f32,
     seek_to: Option<Duration>,
     start_paused: bool,

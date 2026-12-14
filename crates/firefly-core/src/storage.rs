@@ -342,8 +342,10 @@ mod tests {
     #[test]
     fn sqlite_roundtrip_persists_config_queue_and_blacklist() {
         let db = Storage::open_in_memory().unwrap();
-        let mut cfg = AppConfig::default();
-        cfg.server_port = 30123;
+        let mut cfg = AppConfig {
+            server_port: 30123,
+            ..Default::default()
+        };
         cfg.overlay.theme = "vinyl".into();
         db.save_config(&cfg).unwrap();
         let loaded_cfg = db.load_config();
@@ -366,7 +368,7 @@ mod tests {
             RequestPriority::Host,
             false,
         );
-        db.save_queue(&[item.clone()]).unwrap();
+        db.save_queue(std::slice::from_ref(&item)).unwrap();
         assert_eq!(db.load_queue().len(), 1);
         assert_eq!(db.load_queue()[0].media.title, "夜曲");
 

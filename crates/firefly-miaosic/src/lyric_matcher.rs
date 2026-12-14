@@ -672,10 +672,11 @@ fn candidate_metadata_score(
     let norm_ca = normalize_lyric_text_for_match(&cand.artist);
     if !clean_artist.is_empty() {
         let norm_qa = normalize_lyric_text_for_match(clean_artist);
-        if !norm_qa.is_empty() && !norm_ca.is_empty() {
-            if norm_qa == norm_ca || norm_qa.contains(&norm_ca) || norm_ca.contains(&norm_qa) {
-                score += 25.0;
-            }
+        if !norm_qa.is_empty()
+            && !norm_ca.is_empty()
+            && (norm_qa == norm_ca || norm_qa.contains(&norm_ca) || norm_ca.contains(&norm_qa))
+        {
+            score += 25.0;
         }
     } else if !norm_ca.is_empty() && norm_qt.contains(&norm_ca) {
         // Bilibili titles like "YOASOBI - 夜に駆ける" contain the artist inside `clean_title`!

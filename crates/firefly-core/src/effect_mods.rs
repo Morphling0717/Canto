@@ -1,18 +1,22 @@
 //! Browser-only local Effect Mod (Folium 1.x / 2.x visualizer mod) ZIP importer,
-//! secure static file resolver, and registry store.
+//! SHA-256 trust & re-consent registry, and canonical static file resolver.
 //!
-//! Security guarantees:
+//! Security & Trust Model (aligned with upstream Folia `ea0d2bc`):
 //! - Pure-Rust ZIP extraction with streaming byte limits (defends against zip bombs).
-//! - Strict Zip Slip rejection (`..`, absolute paths, Windows drive letters, NUL, backslashes escaping root, symlinks).
+//! - Strict Zip Slip rejection (`..`, absolute paths, Windows drive letters, NUL, symlinks).
 //! - Strict extension whitelist (browser-only assets + ESM `.js`/`.mjs`, zero executables/Node scripts).
 //! - Rejects any `mod.json` declaring a non-empty `main` field (Node desktop script).
-//! - Canonicalized path containment check when serving static files under `/effects/{mod_id}/{*path}`.
+//! - Third-party mods run as ordinary browser JavaScript inside `/effect.html` — NOT a security sandbox.
+//! - Newly imported mods default to `enabled = false` and require explicit user confirmation bound
+//!   to the deterministic SHA-256 digest of all extracted files; any content change revokes trust.
+//! - Canonicalized path containment + approval check when serving files under `/effects/{mod_id}/{*path}`.
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
@@ -57,6 +61,12 @@ pub struct EffectModInfo {
     pub total_bytes: u64,
     #[serde(default = "default_folium_api")]
     pub folium_api: u32,
+    #[serde(default)]
+    pub content_sha256: String,
+    #[serde(default)]
+    pub approved_sha256: Option<String>,
+    #[serde(default)]
+    pub needs_reapproval: bool,
     #[serde(default)]
     pub error: Option<String>,
 }
@@ -286,6 +296,74 @@ fn atomic_replace_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::rename(src, dst)
 }
 
+fn compute_files_sha256(files: &BTreeMap<String, Vec<u8>>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"canto-effect-mod-v1\0");
+    for (rel_path, bytes) in files {
+        hasher.update((rel_path.len() as u64).to_le_bytes());
+        hasher.update(rel_path.as_bytes());
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    }
+    hex::encode(hasher.finalize())
+}
+
+fn collect_dir_files_recursive(
+    base: &Path,
+    cur: &Path,
+    out: &mut BTreeMap<String, Vec<u8>>,
+    total_bytes: &mut usize,
+) -> Result<()> {
+    for entry in fs::read_dir(cur).with_context(|| format!("读取模组目录失败: {}", cur.display()))? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            bail!("安全拦截：模组目录包含非法符号链接 `{}`", entry.path().display());
+        }
+        let path = entry.path();
+        if ft.is_dir() {
+            collect_dir_files_recursive(base, &path, out, total_bytes)?;
+            continue;
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(base)
+            .context("计算模组相对路径失败")?;
+        let mut segments = Vec::new();
+        for comp in rel.components() {
+            if let Component::Normal(s) = comp {
+                segments.push(s.to_string_lossy().into_owned());
+            }
+        }
+        if segments.is_empty() || is_ignored_os_junk(&segments) {
+            continue;
+        }
+        if out.len() >= MAX_FILES {
+            bail!("模组目录文件数量超出上限");
+        }
+        if meta.len() as usize > MAX_SINGLE_FILE_BYTES {
+            bail!("模组单文件超出体积上限");
+        }
+        let data = fs::read(&path)?;
+        *total_bytes = total_bytes.saturating_add(data.len());
+        if *total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES {
+            bail!("模组目录总大小超出上限");
+        }
+        out.insert(segments.join("/"), data);
+    }
+    Ok(())
+}
+
+fn compute_installed_dir_sha256(mod_dir: &Path) -> Result<String> {
+    let mut files = BTreeMap::new();
+    let mut total = 0usize;
+    collect_dir_files_recursive(mod_dir, mod_dir, &mut files, &mut total)?;
+    Ok(compute_files_sha256(&files))
+}
+
 fn save_registry(data_dir: &Path, reg: &EffectModRegistryFile) -> Result<()> {
     let root = effects_root_dir(data_dir);
     fs::create_dir_all(&root).context("无法创建 effects 模组目录")?;
@@ -422,7 +500,7 @@ pub fn import_effect_mod_zip_bytes(data_dir: &Path, zip_bytes: &[u8]) -> Result<
             _ => true,
         };
         if has_main {
-            bail!("萤幕仅运行浏览器沙盒内的纯前端特效模组，不执行 Node 系统脚本（检测到 mod.json 包含 `main` 字段）");
+            bail!("歌匣仅支持纯前端浏览器特效模组，不执行 Node 系统脚本（检测到 mod.json 包含 `main` 字段）");
         }
     }
 
@@ -538,16 +616,32 @@ pub fn import_effect_mod_zip_bytes(data_dir: &Path, zip_bytes: &[u8]) -> Result<
     // can never lose other installed mods.
     let _reg_guard = registry_lock().lock();
 
-    // Update registry preserving previous enabled flag if reinstalling
+    // Compute deterministic SHA-256 digest of all extracted files.
+    // Newly imported mods ALWAYS default to `enabled = false` and require explicit user trust.
+    // Re-importing a mod with changed content automatically revokes previous approval!
+    let content_sha256 = compute_files_sha256(&files);
     let now_ms = Utc::now().timestamp_millis();
     let mut reg = load_registry(data_dir);
-    let prev_enabled = reg
-        .mods
-        .iter()
-        .find(|m| m.id == mod_id)
-        .map(|m| m.enabled)
-        .unwrap_or(true);
+    let prev = reg.mods.iter().find(|m| m.id == mod_id).cloned();
     reg.mods.retain(|m| m.id != mod_id);
+
+    let (enabled, approved_sha256, needs_reapproval) = match prev {
+        Some(old)
+            if old.approved_sha256.as_deref() == Some(content_sha256.as_str())
+                && !content_sha256.is_empty() =>
+        {
+            // Bit-for-bit identical re-import of an already approved mod -> preserve consent
+            (old.enabled, old.approved_sha256, false)
+        }
+        Some(old) => {
+            // Content changed (or legacy unhashed entry) -> revoke consent and disarm!
+            (false, None, old.enabled || old.approved_sha256.is_some())
+        }
+        None => {
+            // Brand-new third-party mod -> disabled until user explicitly confirms trust
+            (false, None, false)
+        }
+    };
 
     let info = EffectModInfo {
         id: mod_id,
@@ -557,12 +651,15 @@ pub fn import_effect_mod_zip_bytes(data_dir: &Path, zip_bytes: &[u8]) -> Result<
         description,
         client: client_path,
         preview: preview_path,
-        enabled: prev_enabled,
+        enabled,
         revision: now_ms,
         installed_at_ms: now_ms,
         file_count: files.len(),
         total_bytes: total_uncompressed as u64,
         folium_api,
+        content_sha256,
+        approved_sha256,
+        needs_reapproval,
         error: None,
     };
     reg.mods.push(info.clone());
@@ -575,11 +672,11 @@ pub fn import_effect_mod_zip_bytes(data_dir: &Path, zip_bytes: &[u8]) -> Result<
 pub fn list_effect_mods(data_dir: &Path) -> Vec<EffectModInfo> {
     let _reg_guard = registry_lock().lock();
     let root = effects_root_dir(data_dir);
-    let reg = load_registry(data_dir);
+    let mut reg = load_registry(data_dir);
     let mut out = Vec::new();
-    let mut seen: HashMap<String, bool> = HashMap::new();
+    let mut dirty = false;
 
-    for mut item in reg.mods {
+    for item in &mut reg.mods {
         if !is_valid_mod_id(&item.id) {
             continue;
         }
@@ -591,11 +688,57 @@ pub fn list_effect_mods(data_dir: &Path) -> Vec<EffectModInfo> {
         }
         if !client_file.is_file() {
             item.error = Some(format!("缺少入口文件 `{}`，请重新导入该模组", item.client));
+            if item.enabled {
+                item.enabled = false;
+                item.approved_sha256 = None;
+                dirty = true;
+            }
         } else {
-            item.error = None;
+            match compute_installed_dir_sha256(&mod_dir) {
+                Ok(disk_hash) => {
+                    if item.content_sha256 != disk_hash {
+                        item.content_sha256 = disk_hash.clone();
+                        dirty = true;
+                    }
+                    let approved_matches =
+                        item.approved_sha256.as_deref() == Some(disk_hash.as_str());
+                    if item.enabled && !approved_matches {
+                        // Either legacy pre-hash entry or files modified on disk -> auto-revoke!
+                        item.enabled = false;
+                        item.approved_sha256 = None;
+                        item.needs_reapproval = true;
+                        item.revision = Utc::now().timestamp_millis();
+                        item.error = Some(
+                            "检测到模组内容发生变化或缺少安全授权，已自动停用，请核对指纹后重新启用"
+                                .to_string(),
+                        );
+                        dirty = true;
+                    } else if !approved_matches && item.approved_sha256.is_some() {
+                        item.approved_sha256 = None;
+                        item.needs_reapproval = true;
+                        dirty = true;
+                    } else if approved_matches {
+                        item.needs_reapproval = false;
+                        item.error = None;
+                    } else if !item.needs_reapproval {
+                        item.error = None;
+                    }
+                }
+                Err(err) => {
+                    if item.enabled {
+                        item.enabled = false;
+                        item.approved_sha256 = None;
+                        dirty = true;
+                    }
+                    item.error = Some(format!("校验模组完整性失败：{err}"));
+                }
+            }
         }
-        seen.insert(item.id.clone(), true);
-        out.push(item);
+        out.push(item.clone());
+    }
+
+    if dirty {
+        let _ = save_registry(data_dir, &reg);
     }
 
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -603,6 +746,15 @@ pub fn list_effect_mods(data_dir: &Path) -> Vec<EffectModInfo> {
 }
 
 pub fn toggle_effect_mod(data_dir: &Path, id: &str, enabled: bool) -> Result<EffectModInfo> {
+    toggle_effect_mod_verified(data_dir, id, enabled, None)
+}
+
+pub fn toggle_effect_mod_verified(
+    data_dir: &Path,
+    id: &str,
+    enabled: bool,
+    expected_sha256: Option<&str>,
+) -> Result<EffectModInfo> {
     if !is_valid_mod_id(id) {
         bail!("无效的模组 ID：`{id}`");
     }
@@ -613,7 +765,38 @@ pub fn toggle_effect_mod(data_dir: &Path, id: &str, enabled: bool) -> Result<Eff
         .iter_mut()
         .find(|m| m.id == id)
         .ok_or_else(|| anyhow!("找不到已安装的模组 `{id}`"))?;
-    found.enabled = enabled;
+
+    if enabled {
+        let mod_dir = effects_root_dir(data_dir).join(id);
+        let client_file = mod_dir.join(&found.client);
+        if !mod_dir.is_dir() || !client_file.is_file() {
+            bail!("模组目录或入口文件 `{}` 缺失，请重新导入", found.client);
+        }
+        let disk_hash = compute_installed_dir_sha256(&mod_dir)?;
+        let already_approved = found.approved_sha256.as_deref() == Some(disk_hash.as_str());
+
+        if let Some(exp) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) {
+            if !exp.eq_ignore_ascii_case(&disk_hash) {
+                found.content_sha256 = disk_hash;
+                found.enabled = false;
+                found.approved_sha256 = None;
+                found.needs_reapproval = true;
+                let _ = save_registry(data_dir, &reg);
+                bail!("安全拦截：模组文件内容在确认期间发生变化（SHA-256 不匹配），请刷新后重新核对");
+            }
+        } else if !already_approved {
+            bail!("安全拦截：首次启用或内容变更后，必须核对 SHA-256 指纹并显式确认信任后方可启用");
+        }
+
+        found.content_sha256 = disk_hash.clone();
+        found.approved_sha256 = Some(disk_hash);
+        found.enabled = true;
+        found.needs_reapproval = false;
+        found.error = None;
+    } else {
+        found.enabled = false;
+    }
+
     found.revision = Utc::now().timestamp_millis();
     let updated = found.clone();
     save_registry(data_dir, &reg)?;
@@ -637,7 +820,8 @@ pub fn delete_effect_mod(data_dir: &Path, id: &str) -> Result<()> {
 }
 
 /// Safely resolve a read-only static asset path under `{data_dir}/effects/{mod_id}/{rel_path}`.
-/// Performs strict lexical + canonicalized filesystem containment checks.
+/// Enforces BOTH registry trust approval (`enabled && approved_sha256 == content_sha256`)
+/// AND strict lexical + canonicalized filesystem containment checks.
 pub fn resolve_effect_mod_file(
     data_dir: &Path,
     mod_id: &str,
@@ -645,6 +829,19 @@ pub fn resolve_effect_mod_file(
 ) -> Result<(PathBuf, &'static str)> {
     if !is_valid_mod_id(mod_id) {
         bail!("invalid mod id");
+    }
+    {
+        let _reg_guard = registry_lock().lock();
+        let reg = load_registry(data_dir);
+        let Some(entry) = reg.mods.iter().find(|m| m.id == mod_id) else {
+            bail!("mod not registered");
+        };
+        if !entry.enabled
+            || entry.content_sha256.is_empty()
+            || entry.approved_sha256.as_deref() != Some(entry.content_sha256.as_str())
+        {
+            bail!("mod is disabled or not approved");
+        }
     }
     let trimmed = rel_path.trim_start_matches('/');
     if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\\') {
@@ -731,15 +928,40 @@ mod tests {
         assert_eq!(info.name, "52Hz");
         assert_eq!(info.client, "client.mjs");
         assert_eq!(info.preview.as_deref(), Some("preview.png"));
-        assert!(info.enabled);
+        assert!(!info.enabled, "newly imported mod must default to disabled");
+        assert!(info.approved_sha256.is_none());
+        assert_eq!(info.content_sha256.len(), 64);
         assert_eq!(info.file_count, 5);
+
+        // Disabled/unapproved mod assets MUST NOT be served yet
+        assert!(resolve_effect_mod_file(&dir, "visualizer52hz", "vendor/helper.mjs").is_err());
+
+        // Enabling without matching SHA-256 confirmation MUST fail
+        assert!(toggle_effect_mod(&dir, "visualizer52hz", true).is_err());
+        assert!(toggle_effect_mod_verified(&dir, "visualizer52hz", true, Some("0000")).is_err());
+
+        // Enabling with matching SHA-256 succeeds and binds approval
+        let enabled = toggle_effect_mod_verified(
+            &dir,
+            "visualizer52hz",
+            true,
+            Some(&info.content_sha256),
+        )
+        .unwrap();
+        assert!(enabled.enabled);
+        assert_eq!(
+            enabled.approved_sha256.as_deref(),
+            Some(info.content_sha256.as_str())
+        );
 
         let listed = list_effect_mods(&dir);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, "visualizer52hz");
+        assert!(listed[0].enabled);
         assert!(listed[0].error.is_none());
 
-        let (resolved, mime) = resolve_effect_mod_file(&dir, "visualizer52hz", "vendor/helper.mjs").unwrap();
+        let (resolved, mime) =
+            resolve_effect_mod_file(&dir, "visualizer52hz", "vendor/helper.mjs").unwrap();
         assert!(resolved.is_file());
         assert_eq!(mime, "application/javascript; charset=utf-8");
 
@@ -750,8 +972,61 @@ mod tests {
         // Toggle & delete roundtrip
         let disabled = toggle_effect_mod(&dir, "visualizer52hz", false).unwrap();
         assert!(!disabled.enabled);
+        assert!(resolve_effect_mod_file(&dir, "visualizer52hz", "vendor/helper.mjs").is_err());
         delete_effect_mod(&dir, "visualizer52hz").unwrap();
         assert!(list_effect_mods(&dir).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn revokes_approval_on_content_update_and_on_disk_tampering() {
+        let dir = temp_data_dir();
+        let manifest = br#"{"folium":1,"id":"trust-mod","name":"Trust Mod","version":"1.0.0","client":"client.mjs"}"#;
+        let zip_v1 = make_zip(&[
+            ("mod.json", manifest),
+            ("client.mjs", b"export default function activate() { return 1; }"),
+        ]);
+        let info_v1 = import_effect_mod_zip_bytes(&dir, &zip_v1).unwrap();
+        assert!(!info_v1.enabled);
+
+        let approved =
+            toggle_effect_mod_verified(&dir, "trust-mod", true, Some(&info_v1.content_sha256))
+                .unwrap();
+        assert!(approved.enabled);
+        assert!(resolve_effect_mod_file(&dir, "trust-mod", "client.mjs").is_ok());
+
+        // 1. Re-importing identical ZIP preserves approval
+        let same_reimport = import_effect_mod_zip_bytes(&dir, &zip_v1).unwrap();
+        assert!(same_reimport.enabled);
+        assert!(!same_reimport.needs_reapproval);
+
+        // 2. Re-importing modified ZIP automatically revokes approval and disarms
+        let zip_v2 = make_zip(&[
+            ("mod.json", manifest),
+            ("client.mjs", b"export default function activate() { return 2; }"),
+        ]);
+        let info_v2 = import_effect_mod_zip_bytes(&dir, &zip_v2).unwrap();
+        assert!(!info_v2.enabled);
+        assert!(info_v2.approved_sha256.is_none());
+        assert!(info_v2.needs_reapproval);
+        assert_ne!(info_v2.content_sha256, info_v1.content_sha256);
+        assert!(resolve_effect_mod_file(&dir, "trust-mod", "client.mjs").is_err());
+
+        // 3. Re-approve v2, then tamper file directly on disk -> list_effect_mods auto-disarms!
+        let approved_v2 =
+            toggle_effect_mod_verified(&dir, "trust-mod", true, Some(&info_v2.content_sha256))
+                .unwrap();
+        assert!(approved_v2.enabled);
+        let client_on_disk = effects_root_dir(&dir).join("trust-mod").join("client.mjs");
+        fs::write(&client_on_disk, b"export default function activate() { /* tampered */ }")
+            .unwrap();
+        let listed = list_effect_mods(&dir);
+        assert_eq!(listed.len(), 1);
+        assert!(!listed[0].enabled, "tampered mod must be auto-disabled");
+        assert!(listed[0].needs_reapproval);
+        assert!(listed[0].approved_sha256.is_none());
+        assert!(resolve_effect_mod_file(&dir, "trust-mod", "client.mjs").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

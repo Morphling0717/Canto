@@ -65,7 +65,7 @@ interface GradingConsoleDeckProps {
   importingMod: boolean;
   modActionMsg: { tone: "ok" | "err"; text: string } | null;
   onImportEffectMod: (file: File) => void;
-  onToggleEffectMod: (id: string, enabled: boolean) => void;
+  onToggleEffectMod: (id: string, enabled: boolean, expectedSha256?: string | null) => void;
   onDeleteEffectMod: (id: string) => void;
   onRefreshMods: () => void;
   onUpdatePlayerCapConfig: (next: AppConfig) => void;

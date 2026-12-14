@@ -1016,8 +1016,8 @@ pub async fn refresh_firefly_sources(
                 }
             }
         }
-        if is_named || is_firefly_url {
-            if client
+        if (is_named || is_firefly_url)
+            && client
                 .call(
                     "PressInputPropertiesButton",
                     Some(json!({
@@ -1027,9 +1027,8 @@ pub async fn refresh_firefly_sources(
                 )
                 .await
                 .is_ok()
-            {
-                refreshed.push(name.to_string());
-            }
+        {
+            refreshed.push(name.to_string());
         }
     }
 

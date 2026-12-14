@@ -32,7 +32,7 @@ pub fn evaluate_skip_command_with_privilege(
     if !cfg.enabled && !is_privileged {
         return SkipDecision::Ignored;
     }
-    let head = raw_text.trim().split_whitespace().next().unwrap_or_default();
+    let head = raw_text.split_whitespace().next().unwrap_or_default();
     if head.is_empty()
         || !cfg
             .commands

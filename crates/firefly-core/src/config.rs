@@ -94,19 +94,14 @@ fn default_lyrics_width() -> u16 {
     780
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoAudioOutput {
     /// OBS Browser Source outputs video audio (recommended when OBS is open)
+    #[default]
     ObsOverlay,
     /// Desktop backstage preview outputs video audio (handy for testing without OBS)
     DesktopPreview,
-}
-
-impl Default for VideoAudioOutput {
-    fn default() -> Self {
-        Self::ObsOverlay
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]

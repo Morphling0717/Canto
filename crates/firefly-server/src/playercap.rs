@@ -1221,16 +1221,14 @@ impl SessionDiffState {
                 }
                 self.last_pos_secs = pos;
                 self.last_pos_wall = now;
-            } else if view.status == PlayerStatus::Paused {
-                if (pos - self.last_pos_secs).abs() > 0.5 {
-                    out.push(make_event(
-                        "playback_pause",
-                        &player,
-                        json!({ "position": pos, "progress": prog }),
-                    ));
-                    self.last_pos_secs = pos;
-                    self.last_pos_wall = now;
-                }
+            } else if view.status == PlayerStatus::Paused && (pos - self.last_pos_secs).abs() > 0.5 {
+                out.push(make_event(
+                    "playback_pause",
+                    &player,
+                    json!({ "position": pos, "progress": prog }),
+                ));
+                self.last_pos_secs = pos;
+                self.last_pos_wall = now;
             }
         }
 
@@ -1238,9 +1236,7 @@ impl SessionDiffState {
         let (active_idx, lyric_payload) = build_lyric_update_data(view, lyric_pos);
         if self.last_lyric_idx != Some(active_idx) {
             self.last_lyric_idx = Some(active_idx);
-            if active_idx.is_some() {
-                out.push(make_event("lyric_update", &player, lyric_payload));
-            } else if track_changed {
+            if active_idx.is_some() || track_changed {
                 out.push(make_event("lyric_update", &player, lyric_payload));
             } else {
                 out.push(make_event("lyric_idle", &player, json!({})));
@@ -1399,10 +1395,8 @@ fn build_sse_stream(
                     .to_string();
                 if let Ok(json_str) = serde_json::to_string(&ev) {
                     let sse = SseEvent::default().event(ev_type).data(json_str);
-                    if tx.try_send(Ok(sse)).is_err() {
-                        if tx.is_closed() {
-                            return false;
-                        }
+                    if tx.try_send(Ok(sse)).is_err() && tx.is_closed() {
+                        return false;
                     }
                 }
             }

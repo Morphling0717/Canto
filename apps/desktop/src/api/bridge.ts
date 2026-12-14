@@ -40,10 +40,40 @@ function httpBase(): string {
   return "http://127.0.0.1:29580";
 }
 
+const DESKTOP_ONLY_SECURITY_MSG =
+  "出于安全限制，该本机系统/凭据操作仅支持在 歌匣 · Canto 桌面客户端中执行";
+
+const CONTROL_TOKEN_STORAGE_KEY = "canto_control_token";
+
+function readControlToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (window.location.hash.startsWith("#token=")) {
+      const tok = decodeURIComponent(window.location.hash.slice("#token=".length)).trim();
+      if (tok) {
+        window.sessionStorage.setItem(CONTROL_TOKEN_STORAGE_KEY, tok);
+      }
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const stored = window.sessionStorage.getItem(CONTROL_TOKEN_STORAGE_KEY)?.trim();
+    return stored || null;
+  } catch {
+    return null;
+  }
+}
+
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = readControlToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(token ? { "X-Canto-Token": token } : {}),
+  };
+  if (init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)) {
+    Object.assign(headers, init.headers as Record<string, string>);
+  }
   const res = await fetch(`${httpBase()}${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
   });
   if (!res.ok) {
     const text = await res.text();
@@ -149,14 +179,7 @@ export const fireflyApi = {
         password: password ?? null,
       });
     }
-    return apiJson<ObsProbeStatus>("/api/obs/probe", {
-      method: "POST",
-      body: JSON.stringify({
-        host: host ?? null,
-        port: port ?? null,
-        password: password ?? null,
-      }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async injectObsSources(
@@ -177,17 +200,7 @@ export const fireflyApi = {
         source: source ?? null,
       });
     }
-    return apiJson<ObsInjectResult>("/api/obs/inject", {
-      method: "POST",
-      body: JSON.stringify({
-        scene_name: sceneName,
-        widgets,
-        host: host ?? null,
-        port: port ?? null,
-        password: password ?? null,
-        source: source ?? null,
-      }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async refreshObsSources(
@@ -202,15 +215,7 @@ export const fireflyApi = {
         password: password ?? null,
       });
     }
-    const data = await apiJson<{ refreshed: string[] }>("/api/obs/refresh", {
-      method: "POST",
-      body: JSON.stringify({
-        host: host ?? null,
-        port: port ?? null,
-        password: password ?? null,
-      }),
-    });
-    return data.refreshed;
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async setVolume(volume: number): Promise<void> {
@@ -366,39 +371,27 @@ export const fireflyApi = {
 
   async connectRoom(roomId: number, cookie?: string): Promise<void> {
     if (isTauriRuntime()) return invoke("connect_room", { roomId, cookie: cookie ?? null });
-    await apiJson("/api/room/connect", {
-      method: "POST",
-      body: JSON.stringify({ room_id: roomId, cookie: cookie ?? null }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async disconnectRoom(): Promise<void> {
     if (isTauriRuntime()) return invoke("disconnect_room");
-    await apiJson("/api/room/disconnect", { method: "POST" });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async connectRoomProfile(profile: SavedRoomProfile): Promise<void> {
     if (isTauriRuntime()) return invoke("connect_room_profile", { profile });
-    await apiJson("/api/rooms/connect", {
-      method: "POST",
-      body: JSON.stringify(profile),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async disconnectRoomSlot(slotId: string): Promise<void> {
     if (isTauriRuntime()) return invoke("disconnect_room_slot", { slotId });
-    await apiJson("/api/rooms/disconnect", {
-      method: "POST",
-      body: JSON.stringify({ id: slotId }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async removeRoomProfile(slotId: string): Promise<void> {
     if (isTauriRuntime()) return invoke("remove_room_profile", { slotId });
-    await apiJson("/api/rooms/remove", {
-      method: "POST",
-      body: JSON.stringify({ id: slotId }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async injectMockDanmaku(
@@ -429,21 +422,7 @@ export const fireflyApi = {
         scPriceCny: scPriceCny ?? null,
       });
     }
-    await apiJson("/api/room/mock_danmaku", {
-      method: "POST",
-      body: JSON.stringify({
-        username,
-        uid: extra?.uid ?? null,
-        is_anchor: extra?.isAnchor ?? false,
-        is_admin: isAdmin,
-        guard_level: guardLevel,
-        medal_name: extra?.medalName ?? null,
-        medal_level: extra?.medalLevel ?? null,
-        medal_lighted: extra?.medalLighted ?? null,
-        text,
-        sc_price_cny: scPriceCny ?? null,
-      }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async getAuthStatuses(): Promise<ProviderAuthStatus[]> {
@@ -455,36 +434,24 @@ export const fireflyApi = {
     if (isTauriRuntime()) {
       return invoke<QrLoginSession>("qr_login_start", { provider, channel: channel ?? null });
     }
-    return apiJson<QrLoginSession>("/api/auth/qr_start", {
-      method: "POST",
-      body: JSON.stringify({ provider, channel: channel ?? null }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async qrLoginPoll(session: QrLoginSession): Promise<QrLoginPollResult> {
     if (isTauriRuntime()) return invoke<QrLoginPollResult>("qr_login_poll", { session });
-    return apiJson<QrLoginPollResult>("/api/auth/qr_poll", {
-      method: "POST",
-      body: JSON.stringify(session),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async setProviderCookie(provider: string, cookie: string): Promise<ProviderAuthStatus> {
     if (isTauriRuntime()) {
       return invoke<ProviderAuthStatus>("set_provider_cookie", { provider, cookie });
     }
-    return apiJson<ProviderAuthStatus>("/api/auth/cookie", {
-      method: "POST",
-      body: JSON.stringify({ provider, cookie }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async logoutProvider(provider: string): Promise<void> {
     if (isTauriRuntime()) return invoke("logout_provider", { provider });
-    await apiJson("/api/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({ provider }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async reportVideoProgress(trackId: string, positionSecs: number, durationSecs: number): Promise<void> {
@@ -620,10 +587,7 @@ export const fireflyApi = {
 
   async probeMpv(path?: string): Promise<MpvProbeResult> {
     if (isTauriRuntime()) return invoke<MpvProbeResult>("probe_mpv", { path: path ?? null });
-    return apiJson<MpvProbeResult>("/api/audio/probe_mpv", {
-      method: "POST",
-      body: JSON.stringify({ path: path ?? null }),
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async checkForUpdates(): Promise<UpdateCheckResult> {
@@ -633,17 +597,12 @@ export const fireflyApi = {
 
   async downloadUpdate(): Promise<UpdateCheckResult> {
     if (isTauriRuntime()) return invoke<UpdateCheckResult>("download_update");
-    return apiJson<UpdateCheckResult>("/api/system/download_update", {
-      method: "POST",
-    });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async cancelUpdateDownload(): Promise<boolean> {
     if (isTauriRuntime()) return invoke<boolean>("cancel_update_download");
-    const data = await apiJson<{ cancelled: boolean }>("/api/system/cancel_update_download", {
-      method: "POST",
-    });
-    return Boolean(data.cancelled);
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async installDownloadedUpdate(): Promise<void> {
@@ -669,12 +628,12 @@ export const fireflyApi = {
 
   async openLogsDir(): Promise<void> {
     if (isTauriRuntime()) return invoke("open_logs_dir");
-    await apiJson("/api/system/open_logs_dir", { method: "POST" });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async openDataDir(): Promise<void> {
     if (isTauriRuntime()) return invoke("open_data_dir");
-    await apiJson("/api/system/open_data_dir", { method: "POST" });
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
   async toggleDesktopLyrics(): Promise<DesktopLyricsStatus> {
@@ -737,56 +696,40 @@ export const fireflyApi = {
   },
 
   async importEffectModZip(file: File): Promise<EffectModInfo> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
     const buffer = await file.arrayBuffer();
-    if (isTauriRuntime()) {
-      const bytes = new Uint8Array(buffer);
-      let binary = "";
-      const chunk = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-      }
-      const zipBase64 = btoa(binary);
-      return invoke<EffectModInfo>("import_effect_mod_zip", { zipBase64 });
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
     }
-    const res = await fetch(`${httpBase()}/api/effects/mods/import`, {
-      method: "POST",
-      headers: { "Content-Type": "application/zip" },
-      body: buffer,
-    });
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      const raw = await res.text().catch(() => "");
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as { error?: string };
-          msg = parsed?.error || raw;
-        } catch {
-          msg = raw;
-        }
-      }
-      throw new Error(msg);
-    }
-    return (await res.json()) as EffectModInfo;
+    const zipBase64 = btoa(binary);
+    return invoke<EffectModInfo>("import_effect_mod_zip", { zipBase64 });
   },
 
-  async toggleEffectMod(id: string, enabled: boolean): Promise<EffectModInfo> {
-    if (isTauriRuntime()) {
-      return invoke<EffectModInfo>("toggle_effect_mod", { id, enabled });
+  async toggleEffectMod(
+    id: string,
+    enabled: boolean,
+    expectedSha256?: string | null,
+  ): Promise<EffectModInfo> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
-    return apiJson<EffectModInfo>("/api/effects/mods/toggle", {
-      method: "POST",
-      body: JSON.stringify({ id, enabled }),
+    return invoke<EffectModInfo>("toggle_effect_mod", {
+      id,
+      enabled,
+      expectedSha256: expectedSha256 ?? null,
     });
   },
 
   async deleteEffectMod(id: string): Promise<void> {
-    if (isTauriRuntime()) {
-      return invoke("delete_effect_mod", { id });
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
-    await apiJson("/api/effects/mods/delete", {
-      method: "POST",
-      body: JSON.stringify({ id }),
-    });
+    return invoke("delete_effect_mod", { id });
   },
 
   subscribeEvents(onEvent: (ev: EngineEvent) => void): () => void {
@@ -819,8 +762,10 @@ export const fireflyApi = {
       if (closed) return;
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
       const host = window.location.host || "127.0.0.1:29580";
+      const tok = readControlToken();
+      const wsPath = tok ? `/ws/control?token=${encodeURIComponent(tok)}` : "/ws";
       try {
-        ws = new WebSocket(`${proto}//${host}/ws`);
+        ws = new WebSocket(`${proto}//${host}${wsPath}`);
       } catch {
         retryTimer = window.setTimeout(connect, 2000);
         return;

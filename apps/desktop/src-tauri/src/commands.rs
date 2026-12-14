@@ -931,10 +931,11 @@ pub fn toggle_effect_mod(
     state: State<'_, AppState>,
     id: String,
     enabled: bool,
+    expected_sha256: Option<String>,
 ) -> Result<EffectModInfo, String> {
     state
         .engine
-        .toggle_effect_mod(&id, enabled)
+        .toggle_effect_mod_verified(&id, enabled, expected_sha256.as_deref())
         .map_err(|e| e.to_string())
 }
 

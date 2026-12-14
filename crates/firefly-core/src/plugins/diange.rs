@@ -841,8 +841,10 @@ mod tests {
 
     #[test]
     fn masked_zero_uid_users_do_not_collide_on_cooldown() {
-        let mut cfg = DiangeConfig::default();
-        cfg.cooldown_secs = 60;
+        let cfg = DiangeConfig {
+            cooldown_secs: 60,
+            ..Default::default()
+        };
         let u_a = LiveUser {
             uid: "0".into(),
             name: "张***".into(),
@@ -1193,10 +1195,12 @@ mod tests {
 
     #[test]
     fn empty_blacklist_entry_is_ignored_and_unlighted_medal_rejected() {
-        let mut cfg = DiangeConfig::default();
-        cfg.allow_everyone = false;
-        cfg.medal_name = " 萤火牌 ".into();
-        cfg.medal_min_level = 5;
+        let cfg = DiangeConfig {
+            allow_everyone: false,
+            medal_name: " 萤火牌 ".into(),
+            medal_min_level: 5,
+            ..Default::default()
+        };
 
         let unlighted_user = LiveUser {
             uid: "777".into(),
