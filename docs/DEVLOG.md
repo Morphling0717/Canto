@@ -552,3 +552,19 @@
 3. **高负载卡顿音画不同步与全链路四大字幕面漂移根治**：
    - 后端按 `video_audio_output` 实行严格 Master-Slave 视频进度仲裁并收紧失联外推至 `2.5s`；前端新增 `videoSyncGuard.ts`（Slave PLL 追赶 + Master `requestVideoFrameCallback` 内部音画撕裂自愈 + 审片窗「音画校准」按钮）与 `lyricSyncClock.ts`（统一抗卡顿 PLL 时钟，根治 `EffectStageApp` 负漂移锁死并封顶卡顿单帧步长）。
 4. **全量验证**：`cargo test --workspace` **139/139 通过**、`npm run build` + `verify-effect-bundle-isolation.mjs` 全绿、完成实机 HTTP E2E 与 Computer Use 暗/浅双模式视觉验收，正式封版 **`v1.0.0`**。
+
+---
+
+## 2026-12-14 — v1.0.1 三层权限架构、特效模组 SHA-256 信任闭环与核心模块化重构
+
+1. **`firefly-server` 三层权限边界与模块化拆分（`824ca8e`）**：
+   - 将 2,699 行 `lib.rs` 拆分为 `lib.rs`（114 行）、`auth.rs`、`ws.rs`、`routes/{obs_readonly,control,local_ipc}.rs`、`tests.rs`：
+     - **Tier 0（OBS 只读渲染面）**：保留 `/overlay.html`、`/effect.html`、`/ws`（物理移除全部播控指令反序列化分支）、`/ws/spectrum`、脱敏 `/api/snapshot` 与字体/代理/已授权模组静态资源，单机与双机局域网 OBS 开箱即用零回归。
+     - **Tier 1（会话令牌播控面）**：路由级 `require_control_token` 中间件守护全部点歌/播控/规则接口与 `/ws/control`；HTTP 配置更新与恢复即使来自 loopback 也强制过滤 12 项宿主机敏感字段。
+     - **Tier 2（本机单实例唤醒）**：`/api/system/focus_window` 校验 Loopback + `{data_dir}/runtime_focus_token`；18 条高危宿主机路由从 HTTP 下线并仅保留桌面 Tauri IPC。
+2. **第三方特效模组 SHA-256 指纹信任模型与实机 UX 打磨（`824ca8e`, `3345c26`）**：
+   - `firefly-core/src/effect_mods.rs` 实现规范化目录 SHA-256 计算、导入默认停用、TOCTOU 复核、覆盖更新/外部篡改自动撤权与服务端未授权资产 `404` 拦截；
+   - 通过 `/computer-use` 实机验收捕获并修复两处真实 UX 问题：将模组信任确认卡改为内联展开于当前点击的模组卡片内部并自动滚入视口，修正 Windows 深色系统下开灯亮色模式（Playbill）被 Tailwind `dark:` 覆盖导致的状态文字低对比度问题，并清零残留旧品牌文案。
+3. **CI Clippy 门禁与 `firefly-core/src/lib.rs` 纯结构拆分（`dfe5956`）**：
+   - 在 `.github/workflows/release.yml` 接入 `cargo clippy --all-targets -- -D warnings` 门禁并清零 6 个核心 crate 全部存量警告；
+   - 将 7,406 行 `firefly-core/src/lib.rs` 零逻辑改动拆分为 `lib.rs`（500 行）+ `engine/{mod,loops,danmaku,playback,library_playlists,rooms_auth,config_system,tests}.rs`；全量 Clippy 0 警告、140/140 单元测试、全功能 `/computer-use` 地毯式验收通过后正式封版 **`v1.0.1`**。
