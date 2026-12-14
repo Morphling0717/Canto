@@ -22,6 +22,7 @@ import type {
   QrLoginPollResult,
   QrLoginSession,
   QueueItem,
+  RemotePairingInfo,
   SavedPlaylist,
   SavedRoomProfile,
   StageSnapshot,
@@ -730,6 +731,48 @@ export const fireflyApi = {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
     return invoke("delete_effect_mod", { id });
+  },
+
+  async getRemotePairingInfo(): Promise<RemotePairingInfo> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<RemotePairingInfo>("get_remote_pairing_info");
+  },
+
+  async refreshRemotePairingCode(): Promise<RemotePairingInfo> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<RemotePairingInfo>("refresh_remote_pairing_code");
+  },
+
+  async setRemotePreferredIp(ip: string): Promise<RemotePairingInfo> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<RemotePairingInfo>("set_remote_preferred_ip", { ip });
+  },
+
+  async revokeRemoteDevice(deviceId: string): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<boolean>("revoke_remote_device", { deviceId });
+  },
+
+  async renameRemoteDevice(deviceId: string, name: string): Promise<boolean> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<boolean>("rename_remote_device", { deviceId, name });
+  },
+
+  async repairWindowsFirewall(): Promise<string> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<string>("repair_windows_firewall");
   },
 
   subscribeEvents(onEvent: (ev: EngineEvent) => void): () => void {

@@ -13,6 +13,7 @@ import {
   Rows3,
   Search,
   SkipForward,
+  Smartphone,
   Sparkles,
   Square,
   Sun,
@@ -53,6 +54,7 @@ interface CommandPaletteProps {
   onToggleDesktopLyrics: () => void;
   onToggleClickThrough: () => void;
   onToggleRackDrawer: () => void;
+  onOpenMobileRemote?: () => void;
   onCheckUpdate: () => void;
 }
 
@@ -84,6 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleDesktopLyrics,
   onToggleClickThrough,
   onToggleRackDrawer,
+  onOpenMobileRemote,
   onCheckUpdate,
 }) => {
   const [query, setQuery] = useState("");
@@ -318,6 +321,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ];
 
     if (inTauri) {
+      if (onOpenMobileRemote) {
+        items.push({
+          id: "open-mobile-remote",
+          group: "演播控制",
+          label: "打开「手机无线遥控与提词台」配对",
+          englishTag: "mobile remote",
+          subtitle: "扫码配对手机/平板遥控歌匣，横屏即变低延迟提词器",
+          keywords: "remote mobile phone qr 手机 遥控 扫码 无线 提词器 pwa",
+          icon: <Smartphone className="h-4 w-4 text-[var(--canto-accent)]" />,
+          run: onOpenMobileRemote,
+        });
+      }
       items.push({
         id: "toggle-teleprompter",
         group: "演播控制",
@@ -359,6 +374,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onToggleDesktopLyrics,
     onToggleClickThrough,
     onToggleRackDrawer,
+    onOpenMobileRemote,
     onCheckUpdate,
     toggleAccentMode,
     toggleQueueStyle,

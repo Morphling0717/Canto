@@ -8,6 +8,7 @@ import {
   Minimize2,
   Minus,
   Radio,
+  Smartphone,
   Square,
   X,
 } from "lucide-react";
@@ -21,9 +22,11 @@ interface FramelessWindowChromeProps {
   rooms: RoomStatusInfo[];
   lastUpdate?: UpdateCheckResult | null;
   checkingUpdate: boolean;
+  remoteOnlineCount?: number;
   onNavigateRoom: () => void;
   onCheckUpdate: () => void;
   onOpenCommandPalette: () => void;
+  onOpenMobileRemote?: () => void;
 }
 
 /**
@@ -37,9 +40,11 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
   rooms,
   lastUpdate,
   checkingUpdate,
+  remoteOnlineCount = 0,
   onNavigateRoom,
   onCheckUpdate,
   onOpenCommandPalette,
+  onOpenMobileRemote,
 }) => {
   const [inTauri] = useState(() => isTauriRuntime());
   const [isMaximized, setIsMaximized] = useState(false);
@@ -150,6 +155,29 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
             </>
           )}
         </button>
+
+        {/* Mobile Wireless Remote Trigger */}
+        {inTauri && onOpenMobileRemote && (
+          <button
+            type="button"
+            onClick={onOpenMobileRemote}
+            title={
+              remoteOnlineCount > 0
+                ? `手机无线遥控（${remoteOnlineCount} 台在线），点击扫码配对或管理设备`
+                : "手机无线遥控与提词器（扫码即控）"
+            }
+            className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
+          >
+            {remoteOnlineCount > 0 ? (
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+            ) : (
+              <Smartphone className="h-3 w-3 text-[var(--canto-accent)]" />
+            )}
+            <span className="tracking-[0.04em]">
+              {remoteOnlineCount > 0 ? `遥控 ${remoteOnlineCount}` : "遥控"}
+            </span>
+          </button>
+        )}
 
         {/* Command Palette Trigger */}
         <button

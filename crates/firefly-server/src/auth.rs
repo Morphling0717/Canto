@@ -1,6 +1,7 @@
 //! Session authentication, loopback/CORS policy, HTTP snapshot minimization,
 //! and host-config sanitization for Canto's 3-tier HTTP/WS server.
 
+use crate::remote::RemoteHub;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{header, Extensions, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Json};
@@ -22,15 +23,23 @@ pub const FOCUS_TOKEN_FILE: &str = "runtime_focus_token";
 /// Placeholder sentinel returned over HTTP/WS instead of the plaintext OBS WebSocket password.
 pub use firefly_core::config::REDACTED_OBS_PASSWORD;
 
+/// Authenticated caller identity attached to Tier 1 request extensions by `require_control_token`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlCaller {
+    Session,
+    Device(String),
+}
+
 /// Per-server-session authentication material.
 ///
 /// Never logged or exposed to OBS Renderer pages (`/overlay.html`, `/effect.html`).
-/// Designed so `verify_control_token` can later expand cleanly to a paired-device token store
-/// when a mobile remote companion app is introduced.
+/// Supports both the ephemeral per-session `control_token` and persistent SHA-256 paired
+/// mobile remote device tokens managed by `RemoteHub`.
 #[derive(Clone)]
 pub struct ServerAuthState {
     control_token: Arc<String>,
     focus_token: Arc<String>,
+    remote_hub: Option<Arc<RemoteHub>>,
 }
 
 impl std::fmt::Debug for ServerAuthState {
@@ -38,6 +47,7 @@ impl std::fmt::Debug for ServerAuthState {
         f.debug_struct("ServerAuthState")
             .field("control_token", &"<redacted>")
             .field("focus_token", &"<redacted>")
+            .field("has_remote_hub", &self.remote_hub.is_some())
             .finish()
     }
 }
@@ -48,7 +58,18 @@ impl ServerAuthState {
         Self {
             control_token: Arc::new(random_hex_256()),
             focus_token: Arc::new(random_hex_256()),
+            remote_hub: None,
         }
+    }
+
+    /// Attach a `RemoteHub` so paired mobile device tokens are accepted alongside the session token.
+    pub fn with_remote_hub(mut self, hub: Arc<RemoteHub>) -> Self {
+        self.remote_hub = Some(hub);
+        self
+    }
+
+    pub fn remote_hub(&self) -> Option<&Arc<RemoteHub>> {
+        self.remote_hub.as_ref()
     }
 
     /// Return the session control token (for in-memory handoff or automated tests; never log).
@@ -61,9 +82,23 @@ impl ServerAuthState {
         &self.focus_token
     }
 
+    /// Verify a candidate control token in constant time and resolve its caller identity.
+    pub fn verify_control_token_identity(&self, candidate: &str) -> Option<ControlCaller> {
+        let trimmed = candidate.trim();
+        if constant_time_eq(self.control_token.as_bytes(), trimmed.as_bytes()) {
+            return Some(ControlCaller::Session);
+        }
+        if let Some(ref hub) = self.remote_hub {
+            if let Some(device_id) = hub.verify_device_token(trimmed) {
+                return Some(ControlCaller::Device(device_id));
+            }
+        }
+        None
+    }
+
     /// Verify a candidate control token in constant time.
     pub fn verify_control_token(&self, candidate: &str) -> bool {
-        constant_time_eq(self.control_token.as_bytes(), candidate.trim().as_bytes())
+        self.verify_control_token_identity(candidate).is_some()
     }
 
     /// Verify a candidate single-instance focus token in constant time.
@@ -125,14 +160,27 @@ pub fn extract_control_token(headers: &HeaderMap, raw_query: Option<&str>) -> Op
 /// Axum middleware enforcing Tier 1 (`Remote Controller`) token authentication.
 pub async fn require_control_token(
     State(auth): State<ServerAuthState>,
-    req: axum::extract::Request,
+    mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let candidate = extract_control_token(req.headers(), req.uri().query());
-    if candidate
+    if let Some(caller) = candidate
         .as_deref()
-        .is_some_and(|tok| auth.verify_control_token(tok))
+        .and_then(|tok| auth.verify_control_token_identity(tok))
     {
+        if let ControlCaller::Device(ref dev_id) = caller {
+            if let Some(hub) = auth.remote_hub() {
+                let peer_ip = req
+                    .extensions()
+                    .get::<ConnectInfo<SocketAddr>>()
+                    .map(|ConnectInfo(sa)| sa.ip().to_string());
+                hub.touch_device_seen(dev_id, peer_ip);
+            }
+        }
+        req.extensions_mut().insert(caller);
+        if let Some(hub) = auth.remote_hub() {
+            req.extensions_mut().insert(Arc::clone(hub));
+        }
         return next.run(req).await;
     }
     (

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn safe_duration(secs: f64) -> Option<Duration> {
-    if secs.is_finite() && secs >= 0.0 && secs <= 86_400.0 * 7.0 {
+    if secs.is_finite() && (0.0..=86_400.0 * 7.0).contains(&secs) {
         Some(Duration::from_secs_f64(secs))
     } else {
         None

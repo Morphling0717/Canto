@@ -48,3 +48,18 @@ _canto_cleanup_stray_links:
   Pop $1
   Pop $0
 !macroend
+
+; ============================================================================
+; Windows Defender Firewall Private-Network Inbound Rule for LAN OBS & Mobile Remote
+; Runs elevated (perMachine) during install and removes cleanly on uninstall.
+; ============================================================================
+!macro NSIS_HOOK_POSTINSTALL
+  DetailPrint "正在配置 Windows 专用网络防火墙放行规则（用于局域网 OBS 与手机无线遥控）..."
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Canto LAN Remote"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Canto LAN Remote" dir=in action=allow protocol=TCP localport=29580 profile=private'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Canto LAN Remote" dir=in action=allow protocol=UDP localport=29581 profile=private'
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Canto LAN Remote"'
+!macroend

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
+import { MobileRemoteModal } from "./components/MobileRemoteModal";
 import { OverlayStudio } from "./components/OverlayStudio";
 import { PlaylistsPanel } from "./components/PlaylistsPanel";
 import { RoomAccountPanel } from "./components/RoomAccountPanel";
@@ -65,6 +66,8 @@ export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<StageSnapshot | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+  const [remoteOnlineCount, setRemoteOnlineCount] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopLyrics, setDesktopLyrics] = useState<DesktopLyricsStatus>({
@@ -79,6 +82,8 @@ export const App: React.FC = () => {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const updateModalOpenRef = useRef(false);
   updateModalOpenRef.current = updateModalOpen;
+  const remoteModalOpenRef = useRef(false);
+  remoteModalOpenRef.current = remoteModalOpen;
   const paletteOpenRef = useRef(false);
   paletteOpenRef.current = paletteOpen;
   const drawerOpenRef = useRef(false);
@@ -210,6 +215,26 @@ export const App: React.FC = () => {
     return fireflyApi.subscribeDesktopLyricsState(setDesktopLyrics);
   }, [inTauri]);
 
+  // Light background poll for online mobile remote devices so top bar badge stays fresh
+  useEffect(() => {
+    if (!inTauri) return;
+    let alive = true;
+    const poll = () => {
+      fireflyApi
+        .getRemotePairingInfo()
+        .then((res) => {
+          if (alive) setRemoteOnlineCount(res.devices.filter((d) => d.online).length);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 12000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [inTauri]);
+
   // Global Shortcuts: Ctrl+K Bokeh Commander, Ctrl+B Mosaic Morph, Ctrl+D Backstage Pass, Ctrl+1..6, Space, Alt+Arrows
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -241,6 +266,7 @@ export const App: React.FC = () => {
 
       if (e.key === "Escape") {
         if (paletteOpenRef.current) return; // CommandPalette handles Escape itself
+        if (remoteModalOpenRef.current) return; // MobileRemoteModal handles Escape itself
         if (updateModalOpenRef.current) {
           setUpdateModalOpen(false);
           return;
@@ -258,6 +284,7 @@ export const App: React.FC = () => {
       if (e.repeat) return;
       if (
         paletteOpenRef.current ||
+        remoteModalOpenRef.current ||
         updateModalOpenRef.current ||
         document.querySelector('[role="dialog"], [aria-modal="true"]')
       ) {
@@ -429,9 +456,11 @@ export const App: React.FC = () => {
             rooms={snapshot.rooms ?? []}
             lastUpdate={snapshot.last_update_check}
             checkingUpdate={checkingUpdate}
+            remoteOnlineCount={remoteOnlineCount}
             onNavigateRoom={() => setTab("room")}
             onCheckUpdate={handleCheckUpdate}
             onOpenCommandPalette={() => setPaletteOpen(true)}
+            onOpenMobileRemote={() => setRemoteModalOpen(true)}
           />
 
           {/* Left-Edge Breathing Architectural Spine (`2A`) */}
@@ -518,7 +547,13 @@ export const App: React.FC = () => {
                     <PlaylistsPanel snapshot={snapshot} onOpenRoomAuth={() => setTab("room")} />
                   )}
                   {tab === "overlay" && <OverlayStudio snapshot={snapshot} />}
-                  {tab === "room" && <RoomAccountPanel snapshot={snapshot} />}
+                  {tab === "room" && (
+                    <RoomAccountPanel
+                      snapshot={snapshot}
+                      remoteOnlineCount={remoteOnlineCount}
+                      onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
+                    />
+                  )}
                   {tab === "rules" && (
                     <RulesPanel
                       snapshot={snapshot}
@@ -579,7 +614,17 @@ export const App: React.FC = () => {
             onToggleDesktopLyrics={handleToggleDesktopLyrics}
             onToggleClickThrough={handleToggleClickThrough}
             onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
+            onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
             onCheckUpdate={handleCheckUpdate}
+          />
+
+          {/* Mobile Wireless Remote Pairing & Device Management Modal */}
+          <MobileRemoteModal
+            open={remoteModalOpen}
+            snapshot={snapshot}
+            onClose={() => setRemoteModalOpen(false)}
+            onOnlineCountChange={setRemoteOnlineCount}
+            onToast={pushLocalToast}
           />
 
           {/* Floating Frosted Toast Stack (shifts left automatically when Backstage Pass Drawer is open) */}

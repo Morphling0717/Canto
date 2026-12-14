@@ -9,6 +9,7 @@ import {
   Radio,
   RefreshCw,
   Shield,
+  Smartphone,
   Trash2,
   Unplug,
   X,
@@ -23,6 +24,8 @@ import type {
 
 interface RoomAccountPanelProps {
   snapshot: StageSnapshot;
+  remoteOnlineCount?: number;
+  onOpenMobileRemote?: () => void;
 }
 
 /**
@@ -32,7 +35,11 @@ interface RoomAccountPanelProps {
  * - Tactile provider credential modules (QR dual-channel scan + local SQLite Cookie vault)
  * - 100% dual-lighting native (Dark Titanium Nocturne / Silver Aluminum Daylight)
  */
-export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({ snapshot }) => {
+export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
+  snapshot,
+  remoteOnlineCount = 0,
+  onOpenMobileRemote,
+}) => {
   const [roomMode, setRoomMode] = useState<"direct" | "openblive">("direct");
   const [roomLabel, setRoomLabel] = useState("");
   const [roomInput, setRoomInput] = useState(snapshot.room_id ? String(snapshot.room_id) : "");
@@ -260,6 +267,24 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({ snapshot }) 
             <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
               AUTH {String(loggedInProviders).padStart(2, "0")} 平台已授权
             </span>
+            {onOpenMobileRemote && (
+              <button
+                type="button"
+                onClick={onOpenMobileRemote}
+                className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-[var(--canto-ink)] transition-transform hover:scale-[1.03]"
+              >
+                {remoteOnlineCount > 0 ? (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                ) : (
+                  <Smartphone className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+                )}
+                <span>
+                  {remoteOnlineCount > 0
+                    ? `手机无线遥控 · ${remoteOnlineCount} 台在线`
+                    : "手机无线遥控扫码"}
+                </span>
+              </button>
+            )}
           </div>
         </header>
 

@@ -86,20 +86,32 @@ pub fn run() {
             let port = snap.config.server_port;
             engine.set_runtime_port(port);
             let allow_lan = snap.config.allow_lan_remote;
+            let remote_hub = firefly_server::remote::RemoteHub::new(
+                engine.data_dir().to_path_buf(),
+                port,
+                allow_lan,
+            );
+            let server_remote_hub = Arc::clone(&remote_hub);
 
             tauri::async_runtime::spawn(async move {
-                firefly_server::spawn_server_with_playercap(
+                firefly_server::spawn_server_with_remote(
                     server_engine,
                     port,
                     allow_lan,
                     dist_dir,
                     server_pc_rt,
+                    server_remote_hub,
                 );
             });
+
+            let desktop_lyrics_click_through = Arc::new(AtomicBool::new(false));
+            let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
 
             // Forward core EngineEvents directly to the Tauri frontend window
             let app_handle = app.handle().clone();
             let ev_engine = Arc::clone(&engine);
+            let ev_ct = Arc::clone(&desktop_lyrics_click_through);
+            let ev_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
             let mut ev_rx = engine.events.subscribe();
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -110,6 +122,16 @@ pub fn run() {
                                 let _ = w.show();
                                 let _ = w.set_focus();
                             }
+                        }
+                        Ok(EngineEvent::ToggleDesktopLyricsWindow) => {
+                            let h = app_handle.clone();
+                            let ct = Arc::clone(&ev_ct);
+                            let lock = Arc::clone(&ev_lyrics_lock);
+                            std::thread::spawn(move || {
+                                if let Err(err) = toggle_desktop_lyrics_window(&h, &ct, &lock) {
+                                    tracing::warn!(%err, "Remote toggle desktop-lyrics failed");
+                                }
+                            });
                         }
                         Ok(ev) => {
                             // Emit exclusively to `"main"` — `"desktop-lyrics"` consumes events directly
@@ -129,9 +151,6 @@ pub fn run() {
                     }
                 }
             });
-
-            let desktop_lyrics_click_through = Arc::new(AtomicBool::new(false));
-            let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
 
             // Setup native system tray for Windows/macOS streamers
             let show_i = MenuItem::with_id(app, "show", "打开歌匣 · Canto", true, None::<&str>)?;
@@ -260,7 +279,7 @@ pub fn run() {
             let hwnd_ptr = app
                 .get_webview_window("main")
                 .and_then(|w| w.hwnd().ok())
-                .map(|h| h.0 as *mut std::ffi::c_void);
+                .map(|h| h.0);
             #[cfg(not(target_os = "windows"))]
             let hwnd_ptr: Option<*mut std::ffi::c_void> = None;
 
@@ -272,6 +291,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 playercap_rt,
+                remote_hub,
                 desktop_lyrics_click_through,
                 desktop_lyrics_lock,
                 single_instance: parking_lot::Mutex::new(taken_guard),
@@ -383,6 +403,12 @@ pub fn run() {
             commands::clear_album_queue,
             commands::reset_developer_priority,
             commands::resync_video_now,
+            commands::get_remote_pairing_info,
+            commands::refresh_remote_pairing_code,
+            commands::set_remote_preferred_ip,
+            commands::revoke_remote_device,
+            commands::rename_remote_device,
+            commands::repair_windows_firewall,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireflyStage desktop application")

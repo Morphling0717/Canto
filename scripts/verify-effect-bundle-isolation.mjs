@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Verifies strict physical Vite bundle isolation between FireflyStage's lightweight pages
- * (`index.html`, `overlay.html`, `desktop-lyrics.html`) and the standalone Effect Lyrics
- * OBS source (`effect.html`).
+ * (`index.html`, `overlay.html`, `desktop-lyrics.html`, `remote.html`) and the standalone
+ * Effect Lyrics OBS source (`effect.html`).
  *
  * Fails with exit code 1 if ANY lightweight entry statically pulls in pixi, three,
  * paper-shaders, framer-motion, or folia-effect chunks.
@@ -55,7 +55,7 @@ function collectStaticJsClosure(initialRelAssets) {
 }
 
 let failed = false;
-for (const page of ["index.html", "overlay.html", "desktop-lyrics.html"]) {
+for (const page of ["index.html", "overlay.html", "desktop-lyrics.html", "remote.html"]) {
   const htmlPath = path.join(distDir, page);
   if (!fs.existsSync(htmlPath)) {
     console.error(`[isolation] missing built page: ${page}`);

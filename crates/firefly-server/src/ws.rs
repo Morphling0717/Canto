@@ -6,17 +6,21 @@
 //!   redacted state push + authenticated playback control commands.
 //! - `GET /ws/spectrum` (Tier 0 — OBS Renderer): read-only real-time 5-band/FFT audio frames.
 
-use crate::auth::{redact_event, redact_snapshot};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use crate::auth::{redact_event, redact_snapshot, ControlCaller};
+use crate::remote::RemoteHub;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, Query, State};
+use axum::http::Extensions;
 use axum::response::IntoResponse;
+use firefly_core::config::{AutoPlayMode, PlayOrderMode};
 use firefly_core::event::EngineEvent;
-use firefly_core::model::StageSourceKind;
+use firefly_core::model::{PlayerStatus, StageSourceKind};
 use firefly_core::FireflyEngine;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Narrow feedback-only command subset accepted from OBS `/overlay.html?widget=video` on `/ws`.
 #[derive(Debug, Deserialize)]
@@ -36,6 +40,10 @@ enum WsVideoFeedbackCommand {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum WsControlCommand {
+    /// Lightweight NTP-style round-trip clock sync for low-latency wireless teleprompter.
+    SyncPing {
+        client_ms: i64,
+    },
     PlayNext,
     TogglePause,
     Pause,
@@ -53,6 +61,31 @@ enum WsControlCommand {
     SetGlobalVideoEnabled {
         enabled: bool,
     },
+    ResyncVideo,
+    SetOrderMode {
+        mode: PlayOrderMode,
+    },
+    SetAutoPlayMode {
+        mode: AutoPlayMode,
+    },
+    PromoteQueue {
+        id: String,
+    },
+    RemoveQueue {
+        id: String,
+    },
+    PlayQueueItem {
+        id: String,
+    },
+    ClearQueue,
+    ClearAlbumQueue,
+    SwitchEffectMode {
+        mode: String,
+    },
+    SwitchBoardTheme {
+        theme: String,
+    },
+    ToggleDesktopLyrics,
     VideoProgress {
         track_id: String,
         position_secs: f64,
@@ -98,15 +131,25 @@ pub async fn ws_readonly_handler(
     ws: WebSocketUpgrade,
     State(engine): State<Arc<FireflyEngine>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, false))
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, false, None))
 }
 
 /// Tier 1 Authenticated Control WebSocket (`/ws/control`): mounted behind `require_control_token`.
 pub async fn ws_control_handler(
     ws: WebSocketUpgrade,
+    ext: Extensions,
     State(engine): State<Arc<FireflyEngine>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, true))
+    let device_session = match (ext.get::<ControlCaller>(), ext.get::<Arc<RemoteHub>>()) {
+        (Some(ControlCaller::Device(dev_id)), Some(hub)) => {
+            let peer_ip = ext
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|ConnectInfo(sa)| sa.ip().to_string());
+            Some((Arc::clone(hub), dev_id.clone(), peer_ip))
+        }
+        _ => None,
+    };
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, true, device_session))
 }
 
 /// Tier 0 Spectrum WebSocket (`/ws/spectrum`): read-only FFT spectrum frames.
@@ -295,13 +338,45 @@ fn dispatch_video_progress_safe(
     engine.report_video_progress(track_id, position_secs, duration_secs);
 }
 
+struct RemoteDeviceWsGuard {
+    hub: Arc<RemoteHub>,
+    device_id: String,
+}
+
+impl Drop for RemoteDeviceWsGuard {
+    fn drop(&mut self) {
+        self.hub.mark_ws_disconnected(&self.device_id);
+    }
+}
+
+fn current_wall_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 async fn handle_ws_connection(
     socket: WebSocket,
     engine: Arc<FireflyEngine>,
     allow_control_commands: bool,
+    device_session: Option<(Arc<RemoteHub>, String, Option<String>)>,
 ) {
     let (mut sender, mut receiver) = socket.split();
     let send_timeout = Duration::from_secs(5);
+
+    let (revoked_rx_opt, device_id_opt, _ws_guard) = match device_session {
+        Some((hub, dev_id, peer_ip)) => {
+            hub.mark_ws_connected(&dev_id, peer_ip);
+            let rx = hub.subscribe_revocations();
+            let guard = RemoteDeviceWsGuard {
+                hub,
+                device_id: dev_id.clone(),
+            };
+            (Some(rx), Some(dev_id), Some(guard))
+        }
+        None => (None, None, None),
+    };
 
     // Subscribe BEFORE taking the initial snapshot so events emitted during handshake are never lost.
     let mut rx = engine.events.subscribe();
@@ -316,43 +391,79 @@ async fn handle_ws_connection(
         }
     }
 
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<Message>(32);
+
     let resync_engine = engine.clone();
     let mut send_task = tokio::spawn(async move {
+        let mut revoked_rx = revoked_rx_opt;
         loop {
-            match rx.recv().await {
-                Ok(ev) => {
-                    let safe_ev = redact_event(ev);
-                    if let Ok(txt) = serde_json::to_string(&safe_ev) {
-                        if tokio::time::timeout(
-                            send_timeout,
-                            sender.send(Message::Text(txt.into())),
-                        )
+            tokio::select! {
+                direct_opt = direct_rx.recv() => {
+                    let Some(msg) = direct_opt else { break; };
+                    if tokio::time::timeout(send_timeout, sender.send(msg))
                         .await
                         .map_or(true, |r| r.is_err())
-                        {
+                    {
+                        break;
+                    }
+                }
+                rev_res = async {
+                    match revoked_rx.as_mut() {
+                        Some(r) => r.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Ok(revoked_id) = rev_res {
+                        if device_id_opt.as_deref() == Some(revoked_id.as_str()) {
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(1),
+                                sender.send(Message::Close(Some(CloseFrame {
+                                    code: 4001,
+                                    reason: "device_revoked".into(),
+                                }))),
+                            )
+                            .await;
                             break;
                         }
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(
-                        skipped,
-                        "OBS WebSocket client lagged; resyncing full snapshot"
-                    );
-                    let fresh = EngineEvent::Snapshot(redact_snapshot(resync_engine.snapshot()));
-                    if let Ok(txt) = serde_json::to_string(&fresh) {
-                        if tokio::time::timeout(
-                            send_timeout,
-                            sender.send(Message::Text(txt.into())),
-                        )
-                        .await
-                        .map_or(true, |r| r.is_err())
-                        {
-                            break;
+                ev_res = rx.recv() => {
+                    match ev_res {
+                        Ok(ev) => {
+                            let safe_ev = redact_event(ev);
+                            if let Ok(txt) = serde_json::to_string(&safe_ev) {
+                                if tokio::time::timeout(
+                                    send_timeout,
+                                    sender.send(Message::Text(txt.into())),
+                                )
+                                .await
+                                .map_or(true, |r| r.is_err())
+                                {
+                                    break;
+                                }
+                            }
                         }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            tracing::warn!(
+                                skipped,
+                                "WebSocket client lagged; resyncing full snapshot"
+                            );
+                            let fresh = EngineEvent::Snapshot(redact_snapshot(resync_engine.snapshot()));
+                            if let Ok(txt) = serde_json::to_string(&fresh) {
+                                if tokio::time::timeout(
+                                    send_timeout,
+                                    sender.send(Message::Text(txt.into())),
+                                )
+                                .await
+                                .map_or(true, |r| r.is_err())
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
@@ -368,6 +479,41 @@ async fn handle_ws_connection(
                     if allow_control_commands {
                         if let Ok(cmd) = serde_json::from_str::<WsControlCommand>(&txt) {
                             match cmd {
+                                WsControlCommand::SyncPing { client_ms } => {
+                                    let snap = engine.snapshot();
+                                    let (pos_secs, dur_secs, is_playing, rate) =
+                                        if let Some(ref st) = snap.stage_output {
+                                            (
+                                                st.position_secs,
+                                                st.duration_secs,
+                                                st.status == PlayerStatus::Playing,
+                                                1.0f32,
+                                            )
+                                        } else if let Some(ref np) = snap.now_playing {
+                                            (
+                                                np.position_secs,
+                                                np.duration_secs,
+                                                snap.status == PlayerStatus::Playing,
+                                                snap.config.video_playback_rate,
+                                            )
+                                        } else {
+                                            (0.0, 0.0, false, 1.0f32)
+                                        };
+                                    let pong = serde_json::json!({
+                                        "event": "sync_pong",
+                                        "data": {
+                                            "client_ms": client_ms,
+                                            "server_ms": current_wall_ms(),
+                                            "position_secs": pos_secs,
+                                            "duration_secs": dur_secs,
+                                            "playing": is_playing,
+                                            "rate": rate,
+                                        }
+                                    });
+                                    if let Ok(s) = serde_json::to_string(&pong) {
+                                        let _ = direct_tx.try_send(Message::Text(s.into()));
+                                    }
+                                }
                                 WsControlCommand::PlayNext => {
                                     let eng = Arc::clone(&engine);
                                     tokio::spawn(async move {
@@ -386,6 +532,55 @@ async fn handle_ws_connection(
                                     tokio::spawn(async move {
                                         let _ = eng.set_global_video_enabled(enabled).await;
                                     });
+                                }
+                                WsControlCommand::ResyncVideo => {
+                                    engine.resync_video_now();
+                                }
+                                WsControlCommand::SetOrderMode { mode } => {
+                                    engine.set_play_order_mode(mode);
+                                }
+                                WsControlCommand::SetAutoPlayMode { mode } => {
+                                    engine.set_auto_play_mode(mode);
+                                }
+                                WsControlCommand::PromoteQueue { id } => {
+                                    engine.promote_queue_item(&id);
+                                }
+                                WsControlCommand::RemoveQueue { id } => {
+                                    engine.remove_queue_item(&id);
+                                }
+                                WsControlCommand::PlayQueueItem { id } => {
+                                    let eng = Arc::clone(&engine);
+                                    tokio::spawn(async move {
+                                        let _ = eng.play_queue_item(&id).await;
+                                    });
+                                }
+                                WsControlCommand::ClearQueue => {
+                                    engine.clear_queue();
+                                }
+                                WsControlCommand::ClearAlbumQueue => {
+                                    let eng = Arc::clone(&engine);
+                                    tokio::spawn(async move {
+                                        let _ = eng.clear_album_queue().await;
+                                    });
+                                }
+                                WsControlCommand::SwitchEffectMode { mode } => {
+                                    let trimmed = mode.trim().to_string();
+                                    if !trimmed.is_empty() && trimmed.len() <= 80 {
+                                        let mut cfg = engine.snapshot().config;
+                                        cfg.overlay.effect.mode = trimmed;
+                                        let _ = engine.update_config(cfg);
+                                    }
+                                }
+                                WsControlCommand::SwitchBoardTheme { theme } => {
+                                    let trimmed = theme.trim().to_string();
+                                    if !trimmed.is_empty() && trimmed.len() <= 64 {
+                                        let mut cfg = engine.snapshot().config;
+                                        cfg.overlay.theme = trimmed;
+                                        let _ = engine.update_config(cfg);
+                                    }
+                                }
+                                WsControlCommand::ToggleDesktopLyrics => {
+                                    engine.events.publish(EngineEvent::ToggleDesktopLyricsWindow);
                                 }
                                 WsControlCommand::VideoProgress {
                                     track_id,

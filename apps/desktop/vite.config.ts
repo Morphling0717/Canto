@@ -22,6 +22,8 @@ export default defineConfig({
       "/api": "http://127.0.0.1:29580",
       "/proxy": "http://127.0.0.1:29580",
       "/effects": "http://127.0.0.1:29580",
+      "/connect": "http://127.0.0.1:29580",
+      "/remote-manifest.json": "http://127.0.0.1:29580",
       "/ws": {
         target: "ws://127.0.0.1:29580",
         ws: true,
@@ -35,6 +37,7 @@ export default defineConfig({
         overlay: resolve(__dirname, "overlay.html"),
         desktopLyrics: resolve(__dirname, "desktop-lyrics.html"),
         effect: resolve(__dirname, "effect.html"),
+        remote: resolve(__dirname, "remote.html"),
       },
       output: {
         manualChunks(id) {

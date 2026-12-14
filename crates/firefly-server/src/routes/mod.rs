@@ -6,11 +6,13 @@
 pub mod control;
 pub mod local_ipc;
 pub mod obs_readonly;
+pub mod remote;
 
 use crate::auth::{
     ensure_json_utf8_charset, is_allowed_cors_origin, require_control_token, ServerAuthState,
 };
 use crate::playercap::PlayerCapRuntime;
+use crate::remote::RemoteHub;
 use axum::Router;
 use firefly_core::FireflyEngine;
 use std::path::PathBuf;
@@ -28,16 +30,32 @@ pub fn compose_router(
         .allow_methods(Any)
         .allow_headers(Any);
 
+    let remote_hub = auth.remote_hub().cloned().unwrap_or_else(|| {
+        let snap = engine.snapshot();
+        RemoteHub::new(
+            engine.data_dir().to_path_buf(),
+            snap.config.server_port,
+            snap.config.allow_lan_remote,
+        )
+    });
+    let auth_with_remote = if auth.remote_hub().is_some() {
+        auth
+    } else {
+        auth.with_remote_hub(Arc::clone(&remote_hub))
+    };
+
+    let tier0_remote = remote::router(static_dist_dir.clone(), remote_hub);
     let tier0_obs = obs_readonly::router(static_dist_dir, playercap_rt);
     let tier1_control = control::router().layer(axum::middleware::from_fn_with_state(
-        auth.clone(),
+        auth_with_remote.clone(),
         require_control_token,
     ));
-    let tier2_local = local_ipc::router(auth);
+    let tier2_local = local_ipc::router(auth_with_remote);
 
     Router::new()
         .merge(tier1_control)
         .merge(tier2_local)
+        .merge(tier0_remote)
         .merge(tier0_obs)
         .layer(axum::middleware::from_fn(ensure_json_utf8_charset))
         .layer(cors)

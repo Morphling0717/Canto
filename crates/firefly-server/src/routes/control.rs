@@ -8,14 +8,16 @@
 //! effect mod import/toggle/delete) are intentionally NOT exposed over HTTP at all and live
 //! exclusively behind native Tauri IPC.
 
-use crate::auth::{redact_config_for_http, sanitize_http_config};
+use crate::auth::{redact_config_for_http, sanitize_http_config, ControlCaller};
+use crate::remote::RemoteHub;
 use crate::ws;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{Extensions, StatusCode};
 use axum::response::{IntoResponse, Json};
 use axum::routing::{get, post};
 use axum::Router;
 use firefly_core::config::{AppConfig, AutoPlayMode, PlayOrderMode};
+use firefly_core::event::EngineEvent;
 use firefly_core::model::{BlacklistKind, FireflyBackupBundle, PlaybackMode};
 use firefly_core::FireflyEngine;
 use firefly_miaosic::MediaInfo;
@@ -79,6 +81,8 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/blacklist/add", post(api_add_blacklist))
         .route("/api/blacklist/remove", post(api_remove_blacklist))
         .route("/api/auth/statuses", get(api_auth_statuses))
+        .route("/api/remote/self_disconnect", post(api_remote_self_disconnect))
+        .route("/api/desktop_lyrics/toggle", post(api_toggle_desktop_lyrics))
 }
 
 #[derive(Debug, Deserialize)]
@@ -667,4 +671,18 @@ async fn api_import_backup(
         )
             .into_response(),
     }
+}
+
+async fn api_remote_self_disconnect(ext: Extensions) -> impl IntoResponse {
+    if let (Some(ControlCaller::Device(dev_id)), Some(hub)) =
+        (ext.get::<ControlCaller>(), ext.get::<Arc<RemoteHub>>())
+    {
+        hub.revoke_device(dev_id);
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn api_toggle_desktop_lyrics(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.events.publish(EngineEvent::ToggleDesktopLyricsWindow);
+    StatusCode::NO_CONTENT
 }

@@ -817,3 +817,339 @@ async fn font_endpoints_enforce_whitelist_and_serve_cors_safe_faces() {
     server_task.abort();
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn remote_nic_filter_deprioritizes_clash_tailscale_and_virtual_adapters() {
+    use crate::remote::{is_virtual_interface, rank_lan_interfaces, NetworkInterfaceInfo};
+    use std::net::Ipv4Addr;
+
+    assert!(is_virtual_interface(
+        "Clash",
+        "Clash Tunnel",
+        Ipv4Addr::new(198, 18, 0, 1)
+    ));
+    assert!(is_virtual_interface(
+        "Tailscale",
+        "Tailscale Tunnel",
+        Ipv4Addr::new(100, 100, 10, 5)
+    ));
+    assert!(is_virtual_interface(
+        "Ethernet 2",
+        "VirtualBox Host-Only Ethernet Adapter",
+        Ipv4Addr::new(192, 168, 56, 1)
+    ));
+    assert!(is_virtual_interface(
+        "vEthernet (WSL)",
+        "Hyper-V Virtual Ethernet Adapter",
+        Ipv4Addr::new(172, 24, 16, 1)
+    ));
+    assert!(!is_virtual_interface(
+        "WLAN",
+        "Intel(R) Wi-Fi 6E AX211 160MHz",
+        Ipv4Addr::new(192, 168, 1, 24)
+    ));
+
+    let ranked = rank_lan_interfaces(vec![
+        NetworkInterfaceInfo {
+            name: "Clash".into(),
+            description: "Mihomo Meta TUN".into(),
+            ip: "198.18.0.1".into(),
+            is_wifi: false,
+            has_gateway: true,
+            is_virtual: true,
+            recommended: false,
+        },
+        NetworkInterfaceInfo {
+            name: "vEthernet (WSL)".into(),
+            description: "Hyper-V Virtual Ethernet Adapter".into(),
+            ip: "172.24.16.1".into(),
+            is_wifi: false,
+            has_gateway: false,
+            is_virtual: true,
+            recommended: false,
+        },
+        NetworkInterfaceInfo {
+            name: "WLAN".into(),
+            description: "Intel(R) Wi-Fi 6E AX211".into(),
+            ip: "192.168.1.24".into(),
+            is_wifi: true,
+            has_gateway: true,
+            is_virtual: false,
+            recommended: false,
+        },
+    ]);
+
+    assert_eq!(ranked[0].ip, "192.168.1.24");
+    assert!(ranked[0].recommended);
+    assert!(!ranked[1].recommended);
+}
+
+#[tokio::test]
+async fn remote_pairing_persistence_sync_ping_and_instant_ws_revocation() {
+    use crate::remote::{RemoteHub, REMOTE_DEVICES_FILE};
+    use futures_util::{SinkExt, StreamExt};
+    use std::time::Duration;
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::Message as TungsteniteMsg;
+
+    let tmp_dir = std::env::temp_dir().join(format!("canto_remote_pair_{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let engine = FireflyEngine::new(Some(tmp_dir.clone())).unwrap();
+    let playercap_rt = crate::playercap::PlayerCapRuntime::new(Arc::clone(&engine));
+    let hub = RemoteHub::new(tmp_dir.clone(), 29580, true);
+    let auth = ServerAuthState::generate().with_remote_hub(Arc::clone(&hub));
+
+    let app = build_router_with_auth(Arc::clone(&engine), None, playercap_rt, auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::new();
+    let (pair_code, _) = hub.current_or_issue_ticket();
+
+    // 1. Exchange short-lived pair_code -> persistent device_token
+    let pair_resp = http
+        .post(format!("{base}/api/remote/pair"))
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari",
+        )
+        .json(&serde_json::json!({
+            "pair_code": pair_code,
+            "device_name": "测试 iPhone"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pair_resp.status(), reqwest::StatusCode::OK);
+    let pair_json: serde_json::Value = pair_resp.json().await.unwrap();
+    let device_id = pair_json["device_id"].as_str().unwrap().to_string();
+    let device_token = pair_json["device_token"].as_str().unwrap().to_string();
+    assert_eq!(pair_json["platform"].as_str(), Some("ios"));
+    assert!(device_token.len() >= 64);
+
+    // 2. Replaying consumed pair_code must be rejected with 401
+    let replay = http
+        .post(format!("{base}/api/remote/pair"))
+        .json(&serde_json::json!({ "pair_code": pair_code }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    // 3. Disk file must store ONLY SHA-256 hash, never plaintext device_token
+    let disk_raw = std::fs::read_to_string(tmp_dir.join(REMOTE_DEVICES_FILE)).unwrap();
+    assert!(!disk_raw.contains(&device_token));
+    assert!(disk_raw.contains(&device_id));
+
+    // 4. Reloaded RemoteHub accepts the persisted device_token across restarts
+    let reloaded = RemoteHub::new(tmp_dir.clone(), 29580, true);
+    assert_eq!(
+        reloaded.verify_device_token(&device_token).as_deref(),
+        Some(device_id.as_str())
+    );
+
+    // 5. Paired device connects to /ws/control, runs sync_ping -> sync_pong, and shows online
+    let (mut ws, _) = connect_async(format!("ws://{addr}/ws/control?token={device_token}"))
+        .await
+        .expect("paired device should connect to /ws/control");
+    let _init_snap = tokio::time::timeout(Duration::from_secs(2), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(hub.total_online_devices(), 1);
+
+    ws.send(TungsteniteMsg::Text(
+        serde_json::json!({ "cmd": "sync_ping", "client_ms": 987654321i64 })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+
+    let mut got_pong = false;
+    for _ in 0..8 {
+        if let Ok(Some(Ok(TungsteniteMsg::Text(txt)))) =
+            tokio::time::timeout(Duration::from_secs(2), ws.next()).await
+        {
+            let v: serde_json::Value = serde_json::from_str(&txt).unwrap_or_default();
+            if v["event"] == "sync_pong" && v["data"]["client_ms"] == 987654321 {
+                got_pong = true;
+                break;
+            }
+        }
+    }
+    assert!(got_pong, "expected sync_pong reply on /ws/control");
+
+    // 6. Revoking device immediately drops live WS with Close(4001) & rejects subsequent HTTP calls
+    assert!(hub.revoke_device(&device_id));
+    let mut got_close = false;
+    for _ in 0..8 {
+        match tokio::time::timeout(Duration::from_secs(2), ws.next()).await {
+            Ok(Some(Ok(TungsteniteMsg::Close(frame)))) => {
+                if let Some(cf) = frame {
+                    assert_eq!(u16::from(cf.code), 4001);
+                }
+                got_close = true;
+                break;
+            }
+            Ok(None) => {
+                got_close = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(got_close, "revoked device WS must close immediately");
+
+    let denied = http
+        .post(format!("{base}/api/player/volume"))
+        .header(CONTROL_TOKEN_HEADER, &device_token)
+        .json(&serde_json::json!({ "volume": 0.5 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[tokio::test]
+async fn remote_connect_ua_routing_and_apk_download_scaffold() {
+    use crate::remote::{RemoteHub, REMOTE_APK_REL_PATH};
+
+    let tmp_dir = std::env::temp_dir().join(format!("canto_remote_ua_{}", uuid::Uuid::new_v4()));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let engine = FireflyEngine::new(Some(tmp_dir.clone())).unwrap();
+    let playercap_rt = crate::playercap::PlayerCapRuntime::new(Arc::clone(&engine));
+    let hub = RemoteHub::new(tmp_dir.clone(), 29580, true);
+    let auth = ServerAuthState::generate().with_remote_hub(Arc::clone(&hub));
+
+    let app = build_router_with_auth(Arc::clone(&engine), None, playercap_rt, auth);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+
+    // Phase 1 (no APK yet): Android redirects cleanly straight to PWA /remote.html#pair=abc123
+    let r1 = http
+        .get(format!("{base}/connect?pair=abc123"))
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (Linux; Android 14; Xiaomi 14) Chrome/126.0",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r1.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        r1.headers().get("location").and_then(|v| v.to_str().ok()),
+        Some("/remote.html#pair=abc123")
+    );
+    let dl_missing = http
+        .get(format!("{base}/download/canto-remote.apk"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dl_missing.status(), reqwest::StatusCode::NOT_FOUND);
+
+    // Phase 2 (mirror URL configured): Android gets Chinese download guide; iOS & ?web=1 still get PWA
+    hub.set_apk_mirror_url(Some(
+        "https://firefly.uliuli.cn/updates/CantoRemote-latest.apk".into(),
+    ));
+    let r_and = http
+        .get(format!("{base}/connect?pair=abc123"))
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (Linux; Android 14; Pixel 9) Chrome/126.0",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_and.status(), reqwest::StatusCode::OK);
+    let html = r_and.text().await.unwrap();
+    assert!(html.contains("/download/canto-remote.apk"));
+    assert!(html.contains("/remote.html#pair=abc123"));
+
+    let r_and_web = http
+        .get(format!("{base}/connect?pair=abc123&web=1"))
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (Linux; Android 14; Pixel 9) Chrome/126.0",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_and_web.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+
+    let r_ios = http
+        .get(format!("{base}/connect?pair=abc123"))
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari",
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_ios.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+
+    let dl_mirror = http
+        .get(format!("{base}/download/canto-remote.apk"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dl_mirror.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        dl_mirror
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok()),
+        Some("https://firefly.uliuli.cn/updates/CantoRemote-latest.apk")
+    );
+
+    // Local cached APK takes priority over mirror redirect
+    let apk_path = tmp_dir.join(REMOTE_APK_REL_PATH);
+    std::fs::create_dir_all(apk_path.parent().unwrap()).unwrap();
+    std::fs::write(&apk_path, b"PK\x03\x04fake-apk-bytes").unwrap();
+    let dl_local = http
+        .get(format!("{base}/download/canto-remote.apk"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(dl_local.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        dl_local
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("application/vnd.android.package-archive")
+    );
+    assert_eq!(
+        dl_local.bytes().await.unwrap().as_ref(),
+        b"PK\x03\x04fake-apk-bytes"
+    );
+
+    server_task.abort();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

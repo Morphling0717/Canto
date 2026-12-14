@@ -1028,6 +1028,65 @@ export interface DesktopLyricsStatus {
   click_through: boolean;
 }
 
+export interface NetworkInterfaceInfo {
+  name: string;
+  description: string;
+  ip: string;
+  is_wifi: boolean;
+  has_gateway: boolean;
+  is_virtual: boolean;
+  recommended: boolean;
+}
+
+export interface RemoteDeviceView {
+  id: string;
+  name: string;
+  platform: "ios" | "android" | "harmonyos" | "other" | string;
+  created_at_ms: number;
+  last_seen_at_ms: number;
+  last_ip?: string | null;
+  online: boolean;
+  active_connections: number;
+}
+
+export interface RemotePairingInfo {
+  allow_lan_remote: boolean;
+  lan_listener_active: boolean;
+  server_port: number;
+  mdns_host: string;
+  mdns_active: boolean;
+  preferred_ip: string;
+  interfaces: NetworkInterfaceInfo[];
+  pair_code: string;
+  pair_expires_at_ms: number;
+  firewall_allowed?: boolean | null;
+  apk_cached: boolean;
+  apk_mirror_url?: string | null;
+  devices: RemoteDeviceView[];
+}
+
+export interface PairExchangeResult {
+  device_id: string;
+  device_token: string;
+  device_name: string;
+  platform: string;
+  mdns_host: string;
+  lan_ips: string[];
+  port: number;
+}
+
+export interface RemoteDiscoverInfo {
+  app: string;
+  version: string;
+  protocol_version: number;
+  mdns_host: string;
+  preferred_ip: string;
+  lan_ips: string[];
+  port: number;
+  apk_available: boolean;
+  apk_download_path?: string | null;
+}
+
 export interface FireflyBackupBundle {
   format_version: number;
   app_version: string;

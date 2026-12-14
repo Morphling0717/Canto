@@ -71,6 +71,7 @@ pub enum EngineEvent {
         playback_rate: f32,
     },
     FocusMainWindow,
+    ToggleDesktopLyricsWindow,
     Toast(ToastNotice),
 }
 

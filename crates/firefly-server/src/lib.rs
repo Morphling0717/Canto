@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod playercap;
 pub mod proxy;
+pub mod remote;
 pub mod routes;
 pub mod ws;
 
@@ -65,10 +66,30 @@ pub fn spawn_server_with_playercap(
     static_dist_dir: Option<PathBuf>,
     playercap_rt: Arc<playercap::PlayerCapRuntime>,
 ) -> tokio::task::JoinHandle<()> {
+    let remote_hub = remote::RemoteHub::new(engine.data_dir().to_path_buf(), port, allow_lan);
+    spawn_server_with_remote(engine, port, allow_lan, static_dist_dir, playercap_rt, remote_hub)
+}
+
+/// Spawn the Axum HTTP + WebSocket + Media Proxy server sharing both `PlayerCapRuntime` and
+/// `RemoteHub` with the desktop Tauri shell (for live pairing QR, device management, mDNS & UDP).
+pub fn spawn_server_with_remote(
+    engine: Arc<FireflyEngine>,
+    port: u16,
+    allow_lan: bool,
+    static_dist_dir: Option<PathBuf>,
+    playercap_rt: Arc<playercap::PlayerCapRuntime>,
+    remote_hub: Arc<remote::RemoteHub>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let _pc_supervisor = playercap::spawn_playercap_supervisor(Arc::clone(&playercap_rt));
 
-        let auth = ServerAuthState::generate();
+        remote_hub.set_runtime_network(port, allow_lan);
+        if allow_lan {
+            remote_hub.start_mdns();
+            let _udp_handle = remote_hub.spawn_udp_discovery();
+        }
+
+        let auth = ServerAuthState::generate().with_remote_hub(Arc::clone(&remote_hub));
         let host = if allow_lan {
             [0, 0, 0, 0]
         } else {
