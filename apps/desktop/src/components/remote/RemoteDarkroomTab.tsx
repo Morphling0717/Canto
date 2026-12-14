@@ -44,6 +44,7 @@ import {
   MobileToggle,
 } from "./RemoteDarkroomControls";
 import { RemoteDarkroomEffectChannel } from "./RemoteDarkroomEffectChannel";
+import { resolveRemoteCoverUrl } from "../../remote/useRemoteSession";
 import { RemoteDarkroomPreview } from "./RemoteDarkroomPreview";
 import type { RemoteSpectrumFeed } from "../../remote/useRemoteSpectrum";
 import { hapticTick } from "../../remote/remotePhysics";
@@ -407,10 +408,15 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             <button
               key={ch.id}
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 hapticTick();
                 setChannel(ch.id);
                 if (ch.id === "spectrum" && bank === "type") setBank("layout");
+                e.currentTarget.scrollIntoView({
+                  behavior: "smooth",
+                  inline: "center",
+                  block: "nearest",
+                });
               }}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition active:scale-95 ${
                 active
@@ -445,6 +451,12 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             ? snapshot.stage_output.artist
             : snapshot.now_playing?.item.media.artist ?? ""
         }
+        activeCoverUrl={resolveRemoteCoverUrl(
+          snapshot.stage_output && snapshot.stage_output.source !== "internal"
+            ? snapshot.stage_output.cover_url
+            : snapshot.now_playing?.item.media.cover.url,
+          200,
+        )}
         spectrumFeed={spectrumFeed}
         ecoMode={ecoMode}
         suspended={!isActive}

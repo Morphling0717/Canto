@@ -679,10 +679,10 @@ export const MobileRemoteApp: React.FC = () => {
                     type="text"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
-                    placeholder="输入桌面端配对链接中的 pair 参数"
+                    placeholder="粘贴配对码或扫码链接中的 pair 码"
                     autoCapitalize="none"
                     autoCorrect="off"
-                    className="canto-mono h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3.5 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
+                    className="canto-mono h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3.5 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[13px] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
                   />
                 </div>
 

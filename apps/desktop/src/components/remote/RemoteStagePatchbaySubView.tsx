@@ -255,7 +255,9 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
           onChange={(e) => void handleSelectDevice(e.target.value)}
           className="h-11 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] focus:border-[var(--canto-accent)] focus:outline-none"
         >
-          <option value="">系统默认输出设备</option>
+          <option value="">
+            {loadingDevices && devices.length === 0 ? "正在探测主机声卡..." : "系统默认输出设备"}
+          </option>
           {savedDeviceMissing && (
             <option value={savedDevice}>{savedDevice}（当前未连接）</option>
           )}

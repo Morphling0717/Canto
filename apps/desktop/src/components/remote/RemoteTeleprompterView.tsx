@@ -1194,6 +1194,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
   return (
     <div
       data-canto-keep-dark="true"
+      data-canto-teleprompter="true"
       className={`fixed inset-0 z-50 flex flex-col overflow-hidden text-[#f4f1ea] select-none ${
         oledMode ? "bg-[#000000]" : "bg-[#06080b]"
       }`}

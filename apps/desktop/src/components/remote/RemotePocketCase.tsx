@@ -46,11 +46,11 @@ export const RemotePocketCase: React.FC<RemotePocketCaseProps> = React.memo(
     return (
       <div
         onClick={onTap}
-        className="relative inline-flex w-fit shrink-0 cursor-pointer items-center py-1 pr-[46px] select-none transition-transform duration-150 active:scale-[0.97]"
+        className="relative inline-flex w-fit shrink-0 cursor-pointer items-center py-1 pr-[46px] select-none transition-transform duration-150 active:scale-[0.97] [@media(max-height:700px)]:py-0.5 [@media(max-height:700px)]:pr-[36px]"
       >
         {/* Peeking Grooved Vinyl Disc */}
         <div
-          className="pointer-events-none absolute right-0 top-1/2 h-[126px] w-[126px] transition-[transform,opacity] duration-500 ease-out"
+          className="pointer-events-none absolute right-0 top-1/2 h-[126px] w-[126px] transition-[transform,opacity] duration-500 ease-out [@media(max-height:700px)]:h-[104px] [@media(max-height:700px)]:w-[104px]"
           style={{
             transform: `translate3d(${isPlaying || isLoading ? "2px" : "-32px"}, -50%, 0)`,
             opacity: isPlaying ? 0.98 : isLoading ? 0.8 : 0.48,
@@ -89,7 +89,7 @@ export const RemotePocketCase: React.FC<RemotePocketCaseProps> = React.memo(
         {/* Physical Acrylic Song-Box Sleeve */}
         <div
           data-canto-keep-dark="true"
-          className="relative z-10 flex h-[138px] w-[154px] shrink-0 overflow-hidden rounded-[8px] border border-white/20 bg-[#12151c] shadow-[0_20px_48px_rgba(0,0,0,0.52),0_0_0_1px_rgba(255,255,255,0.06)]"
+          className="relative z-10 flex h-[138px] w-[154px] shrink-0 overflow-hidden rounded-[8px] border border-white/20 bg-[#12151c] shadow-[0_20px_48px_rgba(0,0,0,0.52),0_0_0_1px_rgba(255,255,255,0.06)] [@media(max-height:700px)]:h-[112px] [@media(max-height:700px)]:w-[128px]"
         >
           {/* Left Printed Archival Spine */}
           <div className="flex w-6 shrink-0 flex-col items-center justify-between border-r border-white/12 bg-black/70 py-2.5">

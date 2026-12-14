@@ -246,10 +246,63 @@ function consumePairCodeFromUrl(): string | null {
   }
 }
 
+function encodeSessionForHandoff(session: StoredRemoteSession): string | null {
+  try {
+    const json = JSON.stringify(session);
+    const bytes = new TextEncoder().encode(json);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+function consumeResumeSessionFromUrl(): StoredRemoteSession | null {
+  try {
+    const hash = window.location.hash || "";
+    const match = hash.match(/resume=([A-Za-z0-9_-]+)/);
+    if (!match?.[1]) return null;
+
+    // Immediately scrub session handoff token from URL & history
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(null, "", cleanUrl);
+
+    const b64 = match[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const bin = atob(padded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<StoredRemoteSession>;
+    if (!parsed.device_token || !parsed.device_id) return null;
+    const restored: StoredRemoteSession = {
+      device_id: parsed.device_id,
+      device_token: parsed.device_token,
+      device_name: parsed.device_name || "无线遥控终端",
+      platform: parsed.platform || "other",
+      mdns_host: parsed.mdns_host || "canto.local",
+      lan_ips: Array.isArray(parsed.lan_ips) ? parsed.lan_ips : [],
+      port: Number(parsed.port) || Number(window.location.port) || 29580,
+    };
+    saveStoredSession(restored);
+    return restored;
+  } catch {
+    return null;
+  }
+}
+
+function loadInitialSession(): StoredRemoteSession | null {
+  return consumeResumeSessionFromUrl() ?? loadStoredSession();
+}
+
 export function useRemoteSession() {
-  const [session, setSession] = useState<StoredRemoteSession | null>(() => loadStoredSession());
+  const [session, setSession] = useState<StoredRemoteSession | null>(() => loadInitialSession());
   const [status, setStatus] = useState<RemoteConnectionStatus>(() =>
-    loadStoredSession() ? "connecting" : "unpaired",
+    session ? "connecting" : "unpaired",
   );
   const [snapshot, setSnapshot] = useState<StageSnapshot | null>(null);
   const [pairError, setPairError] = useState<string | null>(null);
@@ -722,7 +775,16 @@ export function useRemoteSession() {
           if (res.ok) {
             const info = (await res.json()) as RemoteDiscoverInfo;
             if (info?.app) {
-              window.location.href = `${origin}/remote.html`;
+              const updatedSession: StoredRemoteSession = {
+                ...cur,
+                mdns_host: info.mdns_host || cur.mdns_host,
+                lan_ips: Array.isArray(info.lan_ips) && info.lan_ips.length > 0 ? info.lan_ips : cur.lan_ips,
+                port: info.port || cur.port,
+              };
+              const resume = encodeSessionForHandoff(updatedSession);
+              window.location.href = resume
+                ? `${origin}/remote.html#resume=${resume}`
+                : `${origin}/remote.html`;
               return;
             }
           }

@@ -144,7 +144,14 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
       });
       setNewName("");
       setCreatingOpen(false);
-      if (created?.id) setSelectedId(created.id);
+      if (created?.id) {
+        patchSnapshot((prev) => {
+          const list = prev.saved_playlists ?? [];
+          if (list.some((p) => p.id === created.id)) return prev;
+          return { ...prev, saved_playlists: [...list, created] };
+        });
+        setSelectedId(created.id);
+      }
       onToast("success", "已新建黑胶盒匣", created?.name || name);
     } catch (err) {
       onToast("error", "新建失败", err instanceof Error ? err.message : String(err));

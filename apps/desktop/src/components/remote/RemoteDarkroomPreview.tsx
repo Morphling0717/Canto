@@ -26,6 +26,7 @@ interface RemoteDarkroomPreviewProps {
   mods?: EffectModInfo[];
   activeTitle: string;
   activeArtist: string;
+  activeCoverUrl?: string;
   spectrumFeed: RemoteSpectrumFeed;
   ecoMode: boolean;
   suspended?: boolean;
@@ -360,6 +361,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
   mods = [],
   activeTitle,
   activeArtist,
+  activeCoverUrl,
   spectrumFeed,
   ecoMode,
   suspended = false,
@@ -484,20 +486,40 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
               <div className="mt-2 flex items-center gap-2.5">
                 {overlay.theme === "vinyl" ? (
                   <div
-                    className={`h-9 w-9 shrink-0 rounded-full border-2 bg-[#0d0f15] ${
+                    className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full border-2 bg-[#0d0f15] ${
                       ecoMode ? "" : "canto-turntable-spin"
                     }`}
                     style={{ borderColor: boardAccent }}
-                  />
+                  >
+                    {activeCoverUrl && (
+                      <img
+                        src={activeCoverUrl}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover opacity-85"
+                      />
+                    )}
+                  </div>
                 ) : (
                   <div
-                    className="h-9 w-9 shrink-0 border"
+                    className="h-9 w-9 shrink-0 overflow-hidden border"
                     style={{
                       borderRadius: overlay.theme === "bar" || overlay.theme === "sakura" ? "9999px" : "8px",
                       borderColor: `${boardAccent}88`,
                       background: `linear-gradient(135deg, ${boardAccent}55, rgba(255,255,255,0.08))`,
                     }}
-                  />
+                  >
+                    {activeCoverUrl && (
+                      <img
+                        src={activeCoverUrl}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[11.5px] font-bold">{songTitle}</p>

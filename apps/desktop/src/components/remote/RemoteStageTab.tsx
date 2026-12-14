@@ -387,7 +387,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   };
 
   return (
-    <div className="flex flex-col gap-3 px-4 pb-28 pt-3">
+    <div className="flex flex-col gap-3 px-4 pb-28 pt-3 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pt-2">
       {/* 01 Soundstage 4-Channel Segmented Bar */}
       <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/88 p-1 backdrop-blur-xl">
         {(
@@ -472,9 +472,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
           )}
 
           {/* Hero Pocket Vinyl Song-Box Console */}
-          <section className="relative overflow-hidden rounded-[28px] border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 p-4 shadow-[0_20px_56px_rgba(0,0,0,0.28)] backdrop-blur-xl">
+          <section className="relative overflow-hidden rounded-[28px] border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 p-4 shadow-[0_20px_56px_rgba(0,0,0,0.28)] backdrop-blur-xl [@media(max-height:700px)]:rounded-[24px] [@media(max-height:700px)]:p-3">
             {/* Subtle Architectural Top Rule */}
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex items-center justify-between gap-2 [@media(max-height:700px)]:mb-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 {badge && (
                   <span
@@ -531,11 +531,11 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 }}
               />
 
-              <div key={activeTrackKey ?? "idle"} className="canto-title-unveil mt-2.5 w-full text-center">
-                <h1 className="canto-serif truncate text-[20px] font-bold leading-snug tracking-tight text-[var(--canto-ink-primary)]">
+              <div key={activeTrackKey ?? "idle"} className="canto-title-unveil mt-2.5 w-full text-center [@media(max-height:700px)]:mt-1.5">
+                <h1 className="canto-serif truncate text-[20px] font-bold leading-snug tracking-tight text-[var(--canto-ink-primary)] [@media(max-height:700px)]:text-[18px]">
                   {activeTitle}
                 </h1>
-                <p className="mt-0.5 truncate text-[12.5px] text-[var(--canto-ink-secondary)]">
+                <p className="mt-0.5 truncate text-[12.5px] text-[var(--canto-ink-secondary)] [@media(max-height:700px)]:text-[11.5px]">
                   {activeArtist}
                   {!isExternalActive && np?.item.is_album && np?.item.album_request_title
                     ? ` · 专辑《${np.item.album_request_title}》`
@@ -545,7 +545,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
             </div>
 
             {/* Recessed Obsidian OLED Stereo VU & 22-Band Live Oscilloscope */}
-            <div className="mt-3.5">
+            <div className="mt-3.5 [@media(max-height:700px)]:mt-2">
               <RemoteVuMeter
                 spectrumFeed={spectrumFeed}
                 isPlaying={activePlaying}
@@ -562,7 +562,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 hapticCommit();
                 onOpenTeleprompter();
               }}
-              className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98]"
+              className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-2"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--canto-accent)]">
@@ -590,7 +590,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
             </button>
 
             {/* Engraved StudioFader Seek Scrubber */}
-            <div className="mt-3">
+            <div className="mt-3 [@media(max-height:700px)]:mt-2">
               <StudioFader
                 ariaLabel="播放进度"
                 compact
@@ -632,7 +632,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
             </div>
 
             {/* Tactile Transport Core */}
-            <div className="mt-3 flex items-center justify-center gap-5">
+            <div className="mt-3 flex items-center justify-center gap-5 [@media(max-height:700px)]:mt-1.5 [@media(max-height:700px)]:gap-4">
               <button
                 type="button"
                 onClick={() => {
@@ -640,7 +640,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                   dispatchCmd({ cmd: "stop" });
                 }}
                 aria-label="停止播放"
-                className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] shadow-sm transition-transform duration-150 active:scale-90"
+                className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)] shadow-sm transition-transform duration-150 active:scale-90 [@media(max-height:700px)]:h-11 [@media(max-height:700px)]:w-11"
               >
                 <Square className="h-4 w-4 fill-current" />
               </button>
@@ -656,7 +656,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                   dispatchCmd({ cmd: "toggle_pause" });
                 }}
                 aria-label={isLoading ? "加载中" : activePlaying ? "暂停" : "播放"}
-                className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-[0_10px_28px_rgba(223,176,91,0.38)] transition-transform duration-150 focus:outline-none active:scale-90"
+                className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] shadow-[0_10px_28px_rgba(223,176,91,0.38)] transition-transform duration-150 focus:outline-none active:scale-90 [@media(max-height:700px)]:h-13 [@media(max-height:700px)]:w-13"
               >
                 {isLoading ? (
                   <Loader2 className="h-7 w-7 animate-spin" />
