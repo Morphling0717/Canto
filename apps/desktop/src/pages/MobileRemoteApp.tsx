@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Disc3,
   Library,
+  Lightbulb,
+  LightbulbOff,
   Loader2,
   LogOut,
   Maximize2,
@@ -11,10 +13,10 @@ import {
   Search,
   SlidersHorizontal,
   Sun,
-  SunDim,
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { applyStagePaletteToDocument } from "../theme/stageTheme";
 import { useRemoteSession } from "../remote/useRemoteSession";
 import { ScreenWakeLockController, type WakeLockMode } from "../remote/wakeLock";
 import { RemoteStageTab } from "../components/remote/RemoteStageTab";
@@ -79,7 +81,7 @@ export const MobileRemoteApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.cantoTheme = theme;
+    const palette = applyStagePaletteToDocument(theme, "signature");
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
@@ -87,7 +89,7 @@ export const MobileRemoteApp: React.FC = () => {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", theme === "playbill" ? "#f4f1ea" : "#090b0e");
+      meta.setAttribute("content", palette.bg);
     }
   }, [theme]);
 
@@ -306,7 +308,7 @@ export const MobileRemoteApp: React.FC = () => {
                 : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
             }`}
           >
-            {wakeActive ? <Sun className="h-4 w-4" /> : <SunDim className="h-4 w-4" />}
+            {wakeActive ? <Lightbulb className="h-4 w-4" /> : <LightbulbOff className="h-4 w-4" />}
           </button>
 
           <button

@@ -13,10 +13,13 @@
     --canto-bg-elevated: #111419;
     --canto-surface: rgba(244, 241, 234, 0.045);
     --canto-surface-hover: rgba(244, 241, 234, 0.09);
+    --canto-surface-1: #111419;
+    --canto-surface-2: #1c212c;
     --canto-glass: rgba(12, 14, 18, 0.62);
     --canto-glass-strong: rgba(14, 16, 21, 0.84);
     --canto-glass-border: rgba(255, 255, 255, 0.11);
     --canto-ink: #f4f1ea;
+    --canto-ink-primary: #f4f1ea;
     --canto-ink-secondary: #b0ada5;
     --canto-ink-muted: #747169;
     --canto-hairline: rgba(244, 241, 234, 0.10);

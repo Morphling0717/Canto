@@ -297,7 +297,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         </div>
         <div className="flex flex-wrap gap-1.5">
           <span className="canto-mono rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-primary)]">
-            当前舞台：{cap?.active_source_label || "歌匣内源"}
+            当前舞台：{(cap?.active_source_label || "歌匣内源").replace(/^萤幕/, "歌匣")}
           </span>
           {(cap?.sources ?? []).map((src) => {
             const live = src.phase === "playing";

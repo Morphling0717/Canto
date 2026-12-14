@@ -351,6 +351,8 @@ export function applyStagePaletteToDocument(
   root.style.setProperty("--canto-bg-elevated", p.bgElevated);
   root.style.setProperty("--canto-surface", p.surface);
   root.style.setProperty("--canto-surface-hover", p.surfaceHover);
+  root.style.setProperty("--canto-surface-1", p.bgElevated);
+  root.style.setProperty("--canto-surface-2", theme === "nocturne" ? "#1c212c" : "#e9e4d8");
   root.style.setProperty("--canto-glass", p.glass);
   root.style.setProperty("--canto-glass-strong", p.glassStrong);
   root.style.setProperty("--canto-glass-border", p.glassBorder);
@@ -360,6 +362,7 @@ export function applyStagePaletteToDocument(
   root.style.setProperty("--canto-rack-key-active", p.rackKeyActive);
   root.style.setProperty("--canto-rack-key-border", p.rackKeyBorder);
   root.style.setProperty("--canto-ink", p.ink);
+  root.style.setProperty("--canto-ink-primary", p.ink);
   root.style.setProperty("--canto-ink-secondary", p.inkSecondary);
   root.style.setProperty("--canto-ink-muted", p.inkMuted);
   root.style.setProperty("--canto-hairline", p.hairline);
