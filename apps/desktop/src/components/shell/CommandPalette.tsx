@@ -1,7 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Crosshair,
   Disc3,
+  ExternalLink,
   Eye,
   GalleryHorizontalEnd,
   Moon,
@@ -29,7 +31,13 @@ import {
 } from "../../motion/useUiMotionStore";
 import { switchThemeWithRipple, useStageThemeStore } from "../../theme/stageTheme";
 import type { NavTab } from "../../motion/StagePageTransition";
-import type { DesktopLyricsStatus, StageSnapshot } from "../../types";
+import {
+  extractBilibiliVideoUrl,
+  formatTime,
+  locateNowPlayingInPlaylists,
+  type DesktopLyricsStatus,
+  type StageSnapshot,
+} from "../../types";
 
 interface CommandItem {
   id: string;
@@ -56,6 +64,8 @@ interface CommandPaletteProps {
   onToggleRackDrawer: () => void;
   onOpenMobileRemote?: () => void;
   onCheckUpdate: () => void;
+  onLocateNowPlaying?: () => void;
+  onOpenVideoInBrowser?: () => void;
 }
 
 const BOKEH_MOTES = [
@@ -88,6 +98,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onToggleRackDrawer,
   onOpenMobileRemote,
   onCheckUpdate,
+  onLocateNowPlaying,
+  onOpenVideoInBrowser,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -283,6 +295,42 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Square className="h-4 w-4" />,
         run: () => fireflyApi.stopPlayback(),
       },
+      ...(onLocateNowPlaying
+        ? [
+            {
+              id: "locate-now-playing",
+              group: "演播控制",
+              label: "在曲目册中定位当前歌曲",
+              englishTag: "locate in songbook",
+              subtitle: (() => {
+                const loc = locateNowPlayingInPlaylists(snapshot);
+                return loc
+                  ? `跳转至「${loc.playlistName}」并高亮正在播放的曲目`
+                  : "快速跳转到正在播放的空闲歌单曲目位置";
+              })(),
+              shortcut: "Alt+L",
+              keywords: "locate playlist songbook 定位 曲目册 歌单 空闲",
+              icon: <Crosshair className="h-4 w-4 text-[var(--canto-accent)]" />,
+              run: onLocateNowPlaying,
+            },
+          ]
+        : []),
+      ...(onOpenVideoInBrowser &&
+      snapshot.now_playing &&
+      extractBilibiliVideoUrl(snapshot.now_playing.item)
+        ? [
+            {
+              id: "open-video-browser-resume",
+              group: "演播控制",
+              label: "浏览器续播当前 B 站视频",
+              englishTag: "open in browser",
+              subtitle: `从 ${formatTime(snapshot.now_playing.position_secs)} 继续播放，并自动暂停歌匣防止回音`,
+              keywords: "browser video bilibili bv 浏览器 续播 跳转 视频",
+              icon: <ExternalLink className="h-4 w-4 text-sky-400" />,
+              run: onOpenVideoInBrowser,
+            },
+          ]
+        : []),
       {
         id: "toggle-bv-global",
         group: "演播控制",
@@ -376,6 +424,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onToggleRackDrawer,
     onOpenMobileRemote,
     onCheckUpdate,
+    onLocateNowPlaying,
+    onOpenVideoInBrowser,
     toggleAccentMode,
     toggleQueueStyle,
     setSpotlightDim,

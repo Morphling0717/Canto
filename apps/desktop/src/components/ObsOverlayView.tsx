@@ -449,6 +449,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   const resolvedCoverUrl = resolveLocalAssetUrl(nowPlaying?.item.media.cover.url);
   const needCoverPalette =
     (effectiveWidget === "spectrum" && spectrumCfg.color_mode === "cover_auto") ||
+    (effectiveWidget === "lyrics" && lyricsCfg.color_mode === "cover_auto") ||
     ((effectiveWidget === "board" || effectiveWidget === "all") && coverAmbientEnabled);
   const coverPalette = useCoverColors(
     resolvedCoverUrl,
@@ -498,11 +499,9 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
 
   // =========================================================================
   // 1. STANDALONE SCROLLING LYRICS OBS SOURCE (`?widget=lyrics`)
-  //    Driven by 60fps LyricStage (5 effect presets + <ruby> furigana + roma + trans)!
+  //    Driven by 60fps LyricStage (10 stage layouts × 8 decoupled word motions × Canvas 2D FX)!
   // =========================================================================
   if (effectiveWidget === "lyrics") {
-    const lTheme = lyricsCfg.theme || "transparent";
-    const lSurface = getThemeSurface(lTheme, isLiveObs);
     const lFontFamily = buildFontStack(lyricsCfg.font_family);
 
     return (
@@ -515,7 +514,11 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
         isLiveObs={isLiveObs}
         demoClockLoop={demoClockLoop}
         fontFamily={lFontFamily}
-        surfaceClassName={lSurface}
+        coverAccent={coverPalette?.primary ?? null}
+        coverSecondary={coverPalette?.secondary ?? null}
+        resolvedCoverUrl={resolvedCoverUrl}
+        serverPort={serverPort}
+        stageSource={stageSource}
       />
     );
   }

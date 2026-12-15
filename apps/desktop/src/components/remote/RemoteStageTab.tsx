@@ -6,6 +6,7 @@ import {
   Loader2,
   Maximize2,
   MessageSquareText,
+  Music2,
   Pause,
   Play,
   RefreshCw,
@@ -194,13 +195,18 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   });
   const [seekingPos, setSeekingPos] = useState<number | null>(null);
   const [localVol, setLocalVol] = useState<number | null>(null);
+  const [localVideoVol, setLocalVideoVol] = useState<number | null>(null);
   const volReleaseTimerRef = useRef<number | null>(null);
+  const videoVolReleaseTimerRef = useRef<number | null>(null);
   const seekReleaseTimerRef = useRef<number | null>(null);
   const lastVolSentAtRef = useRef<number>(0);
+  const lastVideoVolSentAtRef = useRef<number>(0);
 
   useEffect(() => {
     return () => {
       if (volReleaseTimerRef.current !== null) window.clearTimeout(volReleaseTimerRef.current);
+      if (videoVolReleaseTimerRef.current !== null)
+        window.clearTimeout(videoVolReleaseTimerRef.current);
       if (seekReleaseTimerRef.current !== null) window.clearTimeout(seekReleaseTimerRef.current);
     };
   }, []);
@@ -325,6 +331,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   const effectivePos = seekingPos !== null ? seekingPos : displayPos;
   const effectiveVol = localVol !== null ? localVol : snapshot.config.volume;
   const volPercent = Math.round(Math.min(1, Math.max(0, effectiveVol)) * 100);
+  const effectiveVideoVol =
+    localVideoVol !== null ? localVideoVol : (snapshot.config.video_volume ?? snapshot.config.volume);
+  const videoVolPercent = Math.round(Math.min(1, Math.max(0, effectiveVideoVol)) * 100);
   const isVideoStage = !isExternalActive && np?.effective_mode === "video_stage";
   const currentAutoPlay: AutoPlayMode = getAutoPlayMode(snapshot.config.diange);
   const currentVideoRate = snapshot.config.video_playback_rate ?? 1.0;
@@ -745,8 +754,8 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
             )}
           </section>
 
-          {/* Master Volume Engraved StudioFader Card */}
-          <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 px-3.5 py-2.5 backdrop-blur-xl">
+          {/* Dual-Channel Independent Volume StudioFader Card (Music + Video) */}
+          <section className="space-y-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 px-3.5 py-2.5 backdrop-blur-xl">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -768,48 +777,123 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 )}
               </button>
 
-              <div className="min-w-0 flex-1">
-                <StudioFader
-                  ariaLabel="主输出音量"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={effectiveVol}
-                  detents={VOLUME_DETENTS}
-                  defaultValue={0.5}
-                  tickCount={11}
-                  accentColor={snapshot.config.muted ? "#fb7185" : undefined}
-                  formatValue={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => {
-                    if (volReleaseTimerRef.current !== null) {
-                      window.clearTimeout(volReleaseTimerRef.current);
-                      volReleaseTimerRef.current = null;
-                    }
-                    setLocalVol(v);
-                    const now = performance.now();
-                    if (now - lastVolSentAtRef.current >= 50) {
-                      lastVolSentAtRef.current = now;
-                      sendCmd({ cmd: "set_volume", volume: v });
-                    }
-                  }}
-                  onCommit={(v) => {
-                    lastVolSentAtRef.current = performance.now();
-                    dispatchCmd({ cmd: "set_volume", volume: v });
-                    setLocalVol(v);
-                    if (volReleaseTimerRef.current !== null) {
-                      window.clearTimeout(volReleaseTimerRef.current);
-                    }
-                    volReleaseTimerRef.current = window.setTimeout(() => {
-                      setLocalVol(null);
-                      volReleaseTimerRef.current = null;
-                    }, 350);
-                  }}
-                />
-              </div>
+              <div className="min-w-0 flex-1 space-y-2">
+                {/* Music Channel */}
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex w-11 shrink-0 items-center gap-1 text-[10.5px] font-medium ${
+                      !isVideoStage
+                        ? "text-[var(--canto-accent)]"
+                        : "text-[var(--canto-ink-muted)]"
+                    }`}
+                  >
+                    <Music2 className="h-3 w-3 shrink-0" />
+                    音乐
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <StudioFader
+                      ariaLabel="音乐输出音量"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={effectiveVol}
+                      detents={VOLUME_DETENTS}
+                      defaultValue={0.5}
+                      tickCount={11}
+                      accentColor={snapshot.config.muted ? "#fb7185" : undefined}
+                      formatValue={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => {
+                        if (volReleaseTimerRef.current !== null) {
+                          window.clearTimeout(volReleaseTimerRef.current);
+                          volReleaseTimerRef.current = null;
+                        }
+                        setLocalVol(v);
+                        const now = performance.now();
+                        if (now - lastVolSentAtRef.current >= 50) {
+                          lastVolSentAtRef.current = now;
+                          sendCmd({ cmd: "set_volume", volume: v });
+                        }
+                      }}
+                      onCommit={(v) => {
+                        lastVolSentAtRef.current = performance.now();
+                        dispatchCmd({ cmd: "set_volume", volume: v });
+                        setLocalVol(v);
+                        if (volReleaseTimerRef.current !== null) {
+                          window.clearTimeout(volReleaseTimerRef.current);
+                        }
+                        volReleaseTimerRef.current = window.setTimeout(() => {
+                          setLocalVol(null);
+                          volReleaseTimerRef.current = null;
+                        }, 350);
+                      }}
+                    />
+                  </div>
+                  <span className="canto-mono w-9 shrink-0 text-right text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
+                    {snapshot.config.muted ? "静音" : `${volPercent}%`}
+                  </span>
+                </div>
 
-              <span className="canto-mono w-10 shrink-0 text-right text-[12px] font-semibold text-[var(--canto-ink-secondary)]">
-                {snapshot.config.muted ? "静音" : `${volPercent}%`}
-              </span>
+                {/* Bilibili Video Channel */}
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex w-11 shrink-0 items-center gap-1 text-[10.5px] font-medium ${
+                      isVideoStage
+                        ? "text-sky-300"
+                        : "text-[var(--canto-ink-muted)]"
+                    }`}
+                  >
+                    <Film className="h-3 w-3 shrink-0" />
+                    视频
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <StudioFader
+                      ariaLabel="B站视频独立音量"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={effectiveVideoVol}
+                      detents={VOLUME_DETENTS}
+                      defaultValue={0.75}
+                      tickCount={11}
+                      accentColor={
+                        snapshot.config.muted
+                          ? "#fb7185"
+                          : isVideoStage
+                          ? "#38bdf8"
+                          : undefined
+                      }
+                      formatValue={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => {
+                        if (videoVolReleaseTimerRef.current !== null) {
+                          window.clearTimeout(videoVolReleaseTimerRef.current);
+                          videoVolReleaseTimerRef.current = null;
+                        }
+                        setLocalVideoVol(v);
+                        const now = performance.now();
+                        if (now - lastVideoVolSentAtRef.current >= 50) {
+                          lastVideoVolSentAtRef.current = now;
+                          sendCmd({ cmd: "set_video_volume", volume: v });
+                        }
+                      }}
+                      onCommit={(v) => {
+                        lastVideoVolSentAtRef.current = performance.now();
+                        dispatchCmd({ cmd: "set_video_volume", volume: v });
+                        setLocalVideoVol(v);
+                        if (videoVolReleaseTimerRef.current !== null) {
+                          window.clearTimeout(videoVolReleaseTimerRef.current);
+                        }
+                        videoVolReleaseTimerRef.current = window.setTimeout(() => {
+                          setLocalVideoVol(null);
+                          videoVolReleaseTimerRef.current = null;
+                        }, 350);
+                      }}
+                    />
+                  </div>
+                  <span className="canto-mono w-9 shrink-0 text-right text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
+                    {snapshot.config.muted ? "静音" : `${videoVolPercent}%`}
+                  </span>
+                </div>
+              </div>
             </div>
           </section>
 

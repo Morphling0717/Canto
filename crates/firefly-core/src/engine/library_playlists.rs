@@ -448,9 +448,13 @@ impl FireflyEngine {
         st.last_idle_index = Some(item_idx);
         let _ = self.storage.save_config(&st.config);
 
+        let source_pl_id = st.saved_playlists[pl_idx].id.clone();
+        let source_item_id = st.saved_playlists[pl_idx].items[item_idx].id.clone();
         let mut item = st.saved_playlists[pl_idx].items[item_idx].clone();
         item.id = Uuid::new_v4().to_string();
         item.is_idle = true;
+        item.source_playlist_id = Some(source_pl_id);
+        item.source_playlist_item_id = Some(source_item_id);
         Ok(item)
     }
 

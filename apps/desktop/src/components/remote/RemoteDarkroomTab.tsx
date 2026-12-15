@@ -30,8 +30,10 @@ import {
 } from "../../types";
 import {
   BOARD_THEMES,
+  LYRICS_COLOR_PALETTES,
   LYRICS_EFFECT_PRESETS,
   LYRICS_THEMES,
+  LYRICS_WORD_MOTIONS,
   SPECTRUM_STYLES,
   SPECTRUM_THEMES,
   VIDEO_THEMES,
@@ -887,52 +889,108 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
         {/* ================= CH-03: LYRICS ================= */}
         {channel === "lyrics" && bank === "layout" && (
           <div className="flex flex-col gap-2.5">
-            <div className="grid grid-cols-2 gap-1.5">
-              {LYRICS_THEMES.map((t) => {
-                const active = lyricsCfg.theme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => updateLyrics({ theme: t.id, accent_color: t.accent }, true)}
-                    className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-left text-[11.5px] ${
-                      active
-                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 font-semibold text-[var(--canto-accent)]"
-                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 text-[var(--canto-ink-primary)]"
-                    }`}
-                  >
-                    <span className="truncate">{t.name}</span>
-                    {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5 text-[11px]">
+                <span className="font-medium text-[var(--canto-ink-secondary)]">字幕底板皮肤（10 套）</span>
+                <span className="text-[10px] text-[var(--canto-ink-muted)]">切换保留配色</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LYRICS_THEMES.map((t) => {
+                  const active = lyricsCfg.theme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => updateLyrics({ theme: t.id }, true)}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11.5px] ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 font-semibold text-[var(--canto-accent)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 text-[var(--canto-ink-primary)]"
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: t.accent }}
+                        />
+                        <span className="truncate">{t.name}</span>
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
               <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                逐字渲染特效风格
+                舞台排版架构（10 套）
               </div>
               <div className="flex flex-col gap-1.5">
                 {LYRICS_EFFECT_PRESETS.map((p) => {
-                  const active = (lyricsCfg.effect_style ?? "karaoke_sweep") === p.id;
+                  const active = (lyricsCfg.effect_style ?? "morpho_stage") === p.id;
                   return (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => updateLyrics({ effect_style: p.id }, true)}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left ${
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left ${
                         active
                           ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12"
                           : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]"
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-[12px] font-semibold text-[var(--canto-ink-primary)]">
-                          {p.name}
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: p.accent }}
+                          />
+                          <span className="text-[12px] font-semibold text-[var(--canto-ink-primary)]">
+                            {p.name}
+                          </span>
+                          <span className="rounded-full bg-[var(--canto-surface-2)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)]">
+                            {p.badge}
+                          </span>
                         </div>
-                        <div className="text-[10px] text-[var(--canto-ink-muted)]">{p.desc}</div>
+                        <div className="mt-0.5 text-[10px] text-[var(--canto-ink-muted)]">{p.desc}</div>
                       </div>
                       {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[var(--canto-ink-secondary)]">
+                  独立逐字动效（8 选 1）
+                </span>
+                <span className="text-[10px] text-[var(--canto-ink-muted)]">自由混搭</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LYRICS_WORD_MOTIONS.map((m) => {
+                  const active = (lyricsCfg.word_motion ?? "sweep") === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => updateLyrics({ word_motion: m.id }, true)}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11.5px] ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 font-semibold text-[var(--canto-accent)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+                      }`}
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: m.accent }}
+                        />
+                        <span className="truncate">{m.name}</span>
+                      </span>
+                      {active && <Check className="h-3.5 w-3.5 shrink-0" />}
                     </button>
                   );
                 })}
@@ -964,8 +1022,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             </div>
 
             <MobileToggle
+              label="跟随歌声节拍律动"
+              desc="驱动蓝闪蝶展翅、声波地平、冲击波与光环实时随节拍跳动"
+              checked={lyricsCfg.audio_reactive !== false}
+              onChange={(v) => updateLyrics({ audio_reactive: v }, true)}
+            />
+            <MobileToggle
               label="显示上下句预告"
-              desc="仅控制 OBS 歌词源，不影响提词器"
+              desc="仅控制 OBS / Spout 歌词源，不影响提词器"
               checked={lyricsCfg.show_prev_next}
               onChange={(v) => updateLyrics({ show_prev_next: v }, true)}
             />
@@ -985,10 +1049,37 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateLyrics({ show_furigana: v }, true)}
             />
             <MobileSlider
+              label="舞台光效与粒子强度"
+              valueText={`${Math.round((lyricsCfg.stage_fx_intensity ?? 1) * 100)}%`}
+              min={0}
+              max={1.8}
+              step={0.05}
+              value={lyricsCfg.stage_fx_intensity ?? 1}
+              onChange={(v) => updateLyrics({ stage_fx_intensity: v })}
+            />
+            <MobileSlider
+              label="逐字动效幅度"
+              valueText={`${Math.round((lyricsCfg.motion_intensity ?? 1) * 100)}%`}
+              min={0.2}
+              max={1.8}
+              step={0.05}
+              value={lyricsCfg.motion_intensity ?? 1}
+              onChange={(v) => updateLyrics({ motion_intensity: v })}
+            />
+            <MobileSlider
+              label="上下句间距"
+              valueText={`${Math.round(lyricsCfg.context_line_gap ?? 6)}px`}
+              min={0}
+              max={24}
+              step={1}
+              value={lyricsCfg.context_line_gap ?? 6}
+              onChange={(v) => updateLyrics({ context_line_gap: v })}
+            />
+            <MobileSlider
               label="歌词条宽度"
               valueText={`${lyricsCfg.width}px`}
               min={360}
-              max={1600}
+              max={1400}
               step={20}
               value={lyricsCfg.width}
               onChange={(v) => updateLyrics({ width: v })}
@@ -996,8 +1087,8 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             <MobileSlider
               label="整体缩放"
               valueText={`${Math.round(lyricsCfg.scale * 100)}%`}
-              min={0.6}
-              max={1.6}
+              min={0.5}
+              max={2.0}
               step={0.05}
               value={lyricsCfg.scale}
               onChange={(v) => updateLyrics({ scale: v })}
@@ -1007,49 +1098,167 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
 
         {channel === "lyrics" && bank === "color" && (
           <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1">
+              {(
+                [
+                  { id: "custom", label: "自由配色" },
+                  { id: "cover_auto", label: "随封面换色" },
+                ] as const
+              ).map((cm) => (
+                <button
+                  key={cm.id}
+                  type="button"
+                  onClick={() => updateLyrics({ color_mode: cm.id }, true)}
+                  className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                    (lyricsCfg.color_mode ?? "custom") === cm.id
+                      ? "bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)] shadow-sm"
+                      : "text-[var(--canto-ink-muted)]"
+                  }`}
+                >
+                  {cm.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
+              <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                一键套用直播间配色
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LYRICS_COLOR_PALETTES.map((p) => {
+                  const matched =
+                    (lyricsCfg.color_mode ?? "custom") !== "cover_auto" &&
+                    lyricsCfg.accent_color.toLowerCase() === p.accent_color.toLowerCase() &&
+                    (lyricsCfg.stroke_color ?? "#000000").toLowerCase() ===
+                      p.stroke_color.toLowerCase();
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        updateLyrics(
+                          {
+                            color_mode: "custom",
+                            accent_color: p.accent_color,
+                            accent_secondary_color: p.accent_secondary_color,
+                            unfilled_color: p.unfilled_color,
+                            text_color: p.text_color,
+                            roma_color: p.roma_color,
+                            stroke_color: p.stroke_color,
+                          },
+                          true,
+                        )
+                      }
+                      className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[11px] ${
+                        matched
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent)]/12 font-semibold text-[var(--canto-accent)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] text-[var(--canto-ink-primary)]"
+                      }`}
+                    >
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${p.accent_color}, ${p.accent_secondary_color})`,
+                          boxShadow: `0 0 0 1.5px ${p.stroke_color}`,
+                        }}
+                      />
+                      <span className="truncate">{p.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => updateLyrics({ accent_color: overlay.accent_color }, true)}
+              onClick={() =>
+                updateLyrics({ color_mode: "custom", accent_color: overlay.accent_color }, true)
+              }
               className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
             >
               一键同步点歌板强调色 ({overlay.accent_color})
             </button>
             <MobileColorSwatches
-              label="扫光高亮色"
+              label="已唱主色"
               value={lyricsCfg.accent_color}
-              onChange={(c) => updateLyrics({ accent_color: c })}
+              onChange={(c) => updateLyrics({ color_mode: "custom", accent_color: c })}
             />
             <MobileColorSwatches
-              label="正文字色"
+              label="流光副色"
+              value={lyricsCfg.accent_secondary_color || "#fff3d1"}
+              onChange={(c) => updateLyrics({ color_mode: "custom", accent_secondary_color: c })}
+              showPresets={false}
+            />
+            <MobileColorSwatches
+              label="描边与阴影色"
+              value={lyricsCfg.stroke_color || "#000000"}
+              onChange={(c) => updateLyrics({ stroke_color: c })}
+              showPresets={false}
+            />
+            <MobileColorSwatches
+              label="翻译与上下句色"
               value={lyricsCfg.text_color}
               onChange={(c) => updateLyrics({ text_color: c })}
               showPresets={false}
             />
             <MobileSlider
-              label="不透明度"
-              valueText={`${Math.round(lyricsCfg.opacity * 100)}%`}
+              label="唱字发光强度"
+              valueText={`${Math.round((lyricsCfg.glow_intensity ?? 1) * 100)}%`}
+              min={0}
+              max={2}
+              step={0.05}
+              value={lyricsCfg.glow_intensity ?? 1}
+              onChange={(v) => updateLyrics({ glow_intensity: v })}
+            />
+            <MobileSlider
+              label="立体阴影深度"
+              valueText={`${Math.round((lyricsCfg.text_shadow_strength ?? 0.85) * 100)}%`}
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={lyricsCfg.text_shadow_strength ?? 0.85}
+              onChange={(v) => updateLyrics({ text_shadow_strength: v })}
+            />
+            <MobileSlider
+              label="字体不透明度"
+              valueText={`${Math.round((lyricsCfg.text_opacity ?? 1) * 100)}%`}
               min={0.2}
               max={1}
               step={0.02}
-              value={lyricsCfg.opacity}
-              onChange={(v) => updateLyrics({ opacity: v })}
+              value={lyricsCfg.text_opacity ?? 1}
+              onChange={(v) => updateLyrics({ text_opacity: v, opacity: 1 })}
             />
             <MobileSlider
-              label="底板圆角"
-              valueText={`${lyricsCfg.corner_radius}px`}
+              label="底板不透明度"
+              valueText={
+                lyricsCfg.theme === "transparent"
+                  ? "无底板"
+                  : `${Math.round((lyricsCfg.bg_opacity ?? 0.78) * 100)}%`
+              }
               min={0}
-              max={36}
-              step={2}
-              value={lyricsCfg.corner_radius}
-              onChange={(v) => updateLyrics({ corner_radius: v })}
+              max={1}
+              step={0.02}
+              value={lyricsCfg.bg_opacity ?? 0.78}
+              onChange={(v) => updateLyrics({ bg_opacity: v })}
             />
+            {lyricsCfg.theme !== "transparent" && (
+              <MobileSlider
+                label="底板圆角"
+                valueText={`${lyricsCfg.corner_radius}px`}
+                min={0}
+                max={48}
+                step={2}
+                value={lyricsCfg.corner_radius}
+                onChange={(v) => updateLyrics({ corner_radius: v })}
+              />
+            )}
             <MobileToggle
               label="唱句高亮辉光"
               checked={lyricsCfg.active_glow ?? true}
               onChange={(v) => updateLyrics({ active_glow: v }, true)}
             />
             <MobileToggle
-              label="启用滚动/过渡动画"
+              label="启用逐字与切行动效"
               checked={lyricsCfg.enable_animations}
               onChange={(v) => updateLyrics({ enable_animations: v }, true)}
             />
@@ -1066,20 +1275,79 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onRefresh={() => void loadFonts()}
               onChange={(f) => updateLyrics({ font_family: f }, true)}
             />
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[var(--canto-ink-secondary)]">字体粗细</span>
+                <span className="canto-mono font-semibold text-[var(--canto-accent)]">
+                  {lyricsCfg.font_weight ?? 800}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {(
+                  [
+                    { value: 400, label: "常规" },
+                    { value: 600, label: "半粗" },
+                    { value: 700, label: "粗体" },
+                    { value: 800, label: "特粗" },
+                    { value: 900, label: "超黑" },
+                  ] as const
+                ).map((w) => (
+                  <button
+                    key={w.value}
+                    type="button"
+                    onClick={() => updateLyrics({ font_weight: w.value }, true)}
+                    className={`rounded-lg py-1.5 text-[11px] font-medium ${
+                      (lyricsCfg.font_weight ?? 800) === w.value
+                        ? "bg-[var(--canto-accent)] text-[#161410] font-semibold"
+                        : "bg-[var(--canto-surface-1)] text-[var(--canto-ink-secondary)]"
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <MobileSlider
-              label="字号倍率"
+              label="主词字号倍率"
               valueText={`${Math.round(lyricsCfg.font_scale * 100)}%`}
-              min={0.75}
-              max={2.0}
+              min={0.65}
+              max={2.4}
               step={0.05}
               value={lyricsCfg.font_scale}
               onChange={(v) => updateLyrics({ font_scale: v })}
             />
             <MobileSlider
+              label="翻译 / 音译比例"
+              valueText={`${Math.round((lyricsCfg.sub_font_scale ?? 0.85) * 100)}%`}
+              min={0.55}
+              max={1.35}
+              step={0.05}
+              value={lyricsCfg.sub_font_scale ?? 0.85}
+              onChange={(v) => updateLyrics({ sub_font_scale: v })}
+            />
+            <MobileSlider
+              label="歌词字距"
+              valueText={`${(lyricsCfg.letter_spacing ?? 1).toFixed(1)}px`}
+              min={-2}
+              max={16}
+              step={0.5}
+              value={lyricsCfg.letter_spacing ?? 1}
+              onChange={(v) => updateLyrics({ letter_spacing: v })}
+            />
+            <MobileSlider
+              label="歌词行距"
+              valueText={`${(lyricsCfg.line_height ?? 1.45).toFixed(2)}`}
+              min={1.0}
+              max={2.2}
+              step={0.05}
+              value={lyricsCfg.line_height ?? 1.45}
+              onChange={(v) => updateLyrics({ line_height: v })}
+            />
+            <MobileSlider
               label="描边粗细"
-              valueText={`${lyricsCfg.stroke_width ?? 2}px`}
+              valueText={`${(lyricsCfg.stroke_width ?? 2).toFixed(1)}px`}
               min={0}
-              max={5}
+              max={6}
               step={0.5}
               value={lyricsCfg.stroke_width ?? 2}
               onChange={(v) => updateLyrics({ stroke_width: v })}

@@ -6,20 +6,22 @@ import {
   Boxes,
   Layers,
   Palette,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Type,
 } from "lucide-react";
-import type {
-  AppConfig,
-  EffectModInfo,
-  EffectWidgetConfig,
-  FoliumModVisualizerDescriptor,
-  LyricsWidgetConfig,
-  ObsProbeStatus,
-  OverlayConfig,
-  SpectrumWidgetConfig,
-  VideoWidgetConfig,
+import {
+  DEFAULT_LYRICS_WIDGET,
+  type AppConfig,
+  type EffectModInfo,
+  type EffectWidgetConfig,
+  type FoliumModVisualizerDescriptor,
+  type LyricsWidgetConfig,
+  type ObsProbeStatus,
+  type OverlayConfig,
+  type SpectrumWidgetConfig,
+  type VideoWidgetConfig,
 } from "../../types";
 import { EffectModsManagerCard } from "../EffectModsManagerCard";
 import { PlayerCapCompatCard } from "../PlayerCapCompatCard";
@@ -29,7 +31,9 @@ import {
   BOARD_THEMES,
   CANVAS_ASPECT_PRESETS,
   EFFECT_BG_MODES,
+  LYRICS_COLOR_PALETTES,
   LYRICS_THEMES,
+  LYRICS_WORD_MOTIONS,
   SPECTRUM_THEMES,
   VIDEO_THEMES,
   resolveLocalizedSettingText,
@@ -70,6 +74,56 @@ interface GradingConsoleDeckProps {
   onRefreshMods: () => void;
   onUpdatePlayerCapConfig: (next: AppConfig) => void;
 }
+
+const ConsoleColorCell: React.FC<{
+  label: string;
+  value: string;
+  fallbackHex: string;
+  autoLabel?: string;
+  onChange: (hex: string) => void;
+  onClear?: () => void;
+}> = ({ label, value, fallbackHex, autoLabel = "自动", onChange, onClear }) => {
+  const normalized = /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : "";
+  const displayHex = normalized || fallbackHex;
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-2">
+      <div className="min-w-0">
+        <div className="truncate text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+          {label}
+        </div>
+        <div className="canto-mono mt-0.5 text-[9.5px] uppercase text-[var(--canto-ink-muted)]">
+          {normalized || autoLabel}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {onClear && normalized && (
+          <button
+            type="button"
+            onClick={onClear}
+            title={`恢复为${autoLabel}`}
+            className="rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+          >
+            {autoLabel}
+          </button>
+        )}
+        <input
+          type="color"
+          value={displayHex}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-6 w-7 cursor-pointer rounded border border-[var(--canto-hairline)] bg-transparent p-0.5"
+        />
+      </div>
+    </div>
+  );
+};
+
+const LYRICS_WEIGHT_STEPS = [
+  { value: 400, label: "常规" },
+  { value: 600, label: "半粗" },
+  { value: 700, label: "粗体" },
+  { value: 800, label: "特粗" },
+  { value: 900, label: "超黑" },
+] as const;
 
 const ConsoleSlider: React.FC<{
   label: string;
@@ -699,8 +753,59 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
         {/* ======================== CH-03 LYRICS ======================== */}
         {activeChannel === "lyrics" && bank === "layout" && (
           <>
+            {/* 独立逐字动效（8 选 1，不绑死 K-01..K-10 任意排版） */}
             <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-              <div className="text-xs font-semibold text-[var(--canto-ink)]">字幕水平对齐</div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">
+                  逐字动效（独立混搭）
+                </span>
+                <span className="text-[10px] text-[var(--canto-ink-muted)]">不绑死排版</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LYRICS_WORD_MOTIONS.map((m) => {
+                  const active = (lyricsCfg.word_motion || "sweep") === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onUpdateLyrics({ word_motion: m.id })}
+                      className={`rounded-lg border px-2 py-1.5 text-left transition-all ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] hover:border-[var(--canto-hairline-strong)]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: m.accent }}
+                        />
+                        <span className="truncate text-[11px] font-semibold text-[var(--canto-ink)]">
+                          {m.name}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[9.5px] text-[var(--canto-ink-muted)]">
+                        {m.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">字幕水平对齐</span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateLyrics({ ...DEFAULT_LYRICS_WIDGET })}
+                  title="恢复歌词默认排版、皮肤、颜色与字号"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  恢复默认
+                </button>
+              </div>
               <div className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[11px]">
                 {(
                   [
@@ -729,6 +834,13 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
               </div>
             </div>
 
+            <ConsoleToggle
+              label="跟随歌声节拍律动"
+              desc="驱动蓝闪蝶展翅、声波地平、冲击波与唱片声环随音乐实时跳动"
+              checked={lyricsCfg.audio_reactive !== false}
+              onChange={(v) => onUpdateLyrics({ audio_reactive: v })}
+            />
+
             <div className="grid grid-cols-2 gap-2">
               <ConsoleToggle
                 label="日语振假名"
@@ -736,7 +848,7 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
                 onChange={(v) => onUpdateLyrics({ show_furigana: v })}
               />
               <ConsoleToggle
-                label="逐字/逐行音译"
+                label="逐字 / 逐行音译"
                 checked={lyricsCfg.show_roma !== false}
                 onChange={(v) => onUpdateLyrics({ show_roma: v })}
               />
@@ -751,97 +863,48 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
                 onChange={(v) => onUpdateLyrics({ show_prev_next: v })}
               />
               <ConsoleToggle
-                label="激活高亮柔光晕"
+                label="唱字发光晕"
                 checked={lyricsCfg.active_glow !== false}
                 onChange={(v) => onUpdateLyrics({ active_glow: v })}
               />
               <ConsoleToggle
-                label="逐字弹跳切行"
+                label="启用逐字动效"
                 checked={lyricsCfg.enable_animations !== false}
                 onChange={(v) => onUpdateLyrics({ enable_animations: v })}
               />
             </div>
 
-            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
-              逐字动效依赖歌曲的逐字时间轴（QRC / YRC / KRC，切歌时自动跨平台补全）；若仅有普通 LRC，会自动平滑降级为整行高亮。
-            </div>
-          </>
-        )}
-
-        {activeChannel === "lyrics" && bank === "color" && (
-          <>
-            <div className="grid grid-cols-2 gap-2">
-              {LYRICS_THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onUpdateLyrics({ theme: t.id, accent_color: t.accent })}
-                  className={`rounded-xl border p-2.5 text-left transition-all ${
-                    lyricsCfg.theme === t.id
-                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
-                      : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-hairline-strong)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: t.accent }} />
-                    <span className="text-xs font-semibold text-[var(--canto-ink)]">{t.name}</span>
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</div>
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-2.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-              <div className="text-xs font-semibold text-[var(--canto-ink)]">当前高亮歌词色</div>
-              <div className="flex flex-wrap items-center gap-2">
-                {ACCENT_PRESETS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => onUpdateLyrics({ accent_color: c })}
-                    className={`h-6 w-6 rounded-full border-2 transition-transform hover:scale-110 ${
-                      lyricsCfg.accent_color === c
-                        ? "scale-110 border-[var(--canto-ink)]"
-                        : "border-transparent"
-                    }`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  value={lyricsCfg.accent_color}
-                  onChange={(e) => onUpdateLyrics({ accent_color: e.target.value })}
-                  className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                />
-              </div>
-              <div className="flex items-center justify-between border-t border-[var(--canto-hairline)] pt-2 text-xs">
-                <span className="text-[var(--canto-ink-secondary)]">翻译与上下句文字色</span>
-                <input
-                  type="color"
-                  value={lyricsCfg.text_color}
-                  onChange={(e) => onUpdateLyrics({ text_color: e.target.value })}
-                  className="h-6 w-8 cursor-pointer rounded bg-transparent"
-                />
-              </div>
-            </div>
-
             <ConsoleSlider
-              label="歌词不透明度"
-              valueText={`${Math.round(lyricsCfg.opacity * 100)}%`}
-              min={0.25}
-              max={1}
-              step={0.01}
-              value={lyricsCfg.opacity}
-              onChange={(v) => onUpdateLyrics({ opacity: v })}
+              label="舞台光效与粒子强度（0% 纯享排版）"
+              valueText={`${Math.round((lyricsCfg.stage_fx_intensity ?? 1) * 100)}%`}
+              min={0}
+              max={1.8}
+              step={0.05}
+              value={lyricsCfg.stage_fx_intensity ?? 1}
+              onChange={(v) => onUpdateLyrics({ stage_fx_intensity: v })}
             />
-          </>
-        )}
 
-        {activeChannel === "lyrics" && bank === "type" && (
-          <>
             <div className="grid grid-cols-2 gap-2">
               <ConsoleSlider
-                label="独立歌词宽度"
+                label="逐字动效幅度"
+                valueText={`${Math.round((lyricsCfg.motion_intensity ?? 1) * 100)}%`}
+                min={0.2}
+                max={1.8}
+                step={0.05}
+                value={lyricsCfg.motion_intensity ?? 1}
+                onChange={(v) => onUpdateLyrics({ motion_intensity: v })}
+              />
+              <ConsoleSlider
+                label="上下句间距"
+                valueText={`${Math.round(lyricsCfg.context_line_gap ?? 6)}px`}
+                min={0}
+                max={24}
+                step={1}
+                value={lyricsCfg.context_line_gap ?? 6}
+                onChange={(v) => onUpdateLyrics({ context_line_gap: v })}
+              />
+              <ConsoleSlider
+                label="歌词显示宽度"
                 valueText={`${lyricsCfg.width}px`}
                 min={360}
                 max={1400}
@@ -850,7 +913,371 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
                 onChange={(v) => onUpdateLyrics({ width: v })}
               />
               <ConsoleSlider
-                label="歌词字体缩放"
+                label="整体缩放"
+                valueText={`${lyricsCfg.scale.toFixed(2)}x`}
+                min={0.5}
+                max={2.0}
+                step={0.05}
+                value={lyricsCfg.scale}
+                onChange={(v) => onUpdateLyrics({ scale: v })}
+              />
+            </div>
+
+            <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
+              底部胶片卷切换 10 套空间排版、上方选逐字动效、色彩页换底板皮肤，三者完全解耦且绝不覆盖你的自定义配色。
+            </div>
+          </>
+        )}
+
+        {activeChannel === "lyrics" && bank === "color" && (
+          <>
+            {/* 10 套底板皮肤（换皮肤绝不覆写自定义颜色） */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">字幕底板皮肤</span>
+                <span className="text-[10px] text-[var(--canto-ink-muted)]">换皮肤保留你的配色</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LYRICS_THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onUpdateLyrics({ theme: t.id })}
+                    className={`rounded-xl border px-2.5 py-2 text-left transition-all ${
+                      lyricsCfg.theme === t.id
+                        ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-hairline-strong)]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                        style={{ backgroundColor: t.accent }}
+                      />
+                      <span className="truncate text-[11.5px] font-semibold text-[var(--canto-ink)]">
+                        {t.name}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[10px] text-[var(--canto-ink-muted)]">
+                      {t.desc}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 配色来源 + 一键直播间调色盘 */}
+            <div className="space-y-2.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">配色方式</span>
+                <div className="inline-flex rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10.5px]">
+                  {(
+                    [
+                      { id: "custom", label: "自由配色" },
+                      { id: "cover_auto", label: "随封面换色" },
+                    ] as const
+                  ).map((cm) => {
+                    const active = (lyricsCfg.color_mode ?? "custom") === cm.id;
+                    return (
+                      <button
+                        key={cm.id}
+                        type="button"
+                        onClick={() => onUpdateLyrics({ color_mode: cm.id })}
+                        className={`rounded-md px-2.5 py-1 transition-all ${
+                          active
+                            ? "bg-[var(--canto-cta-bg)] font-semibold text-[var(--canto-cta-ink)]"
+                            : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                        }`}
+                      >
+                        {cm.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(lyricsCfg.color_mode ?? "custom") === "cover_auto" && (
+                <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
+                  切歌时自动从专辑封面提取主副流光色；下方的描边色与翻译文字色依然按你的设定生效。
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  一键套用直播间配色
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {LYRICS_COLOR_PALETTES.map((p) => {
+                    const matched =
+                      (lyricsCfg.color_mode ?? "custom") !== "cover_auto" &&
+                      lyricsCfg.accent_color.toLowerCase() === p.accent_color.toLowerCase() &&
+                      (lyricsCfg.stroke_color ?? "#000000").toLowerCase() ===
+                        p.stroke_color.toLowerCase();
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateLyrics({
+                            color_mode: "custom",
+                            accent_color: p.accent_color,
+                            accent_secondary_color: p.accent_secondary_color,
+                            unfilled_color: p.unfilled_color,
+                            text_color: p.text_color,
+                            roma_color: p.roma_color,
+                            stroke_color: p.stroke_color,
+                          })
+                        }
+                        className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition-all ${
+                          matched
+                            ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
+                            : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] hover:border-[var(--canto-hairline-strong)]"
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-4 shrink-0 rounded-full border border-white/25 shadow-sm"
+                          style={{
+                            background: `linear-gradient(135deg, ${p.accent_color} 0%, ${p.accent_secondary_color} 100%)`,
+                            boxShadow: `0 0 0 1.5px ${p.stroke_color}`,
+                          }}
+                        />
+                        <span className="truncate text-[11px] font-medium text-[var(--canto-ink)]">
+                          {p.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 完整逐项自由取色 */}
+            <div className="space-y-2.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">已唱主色</span>
+                <span className="canto-mono text-[10px] uppercase text-[var(--canto-ink-muted)]">
+                  {lyricsCfg.accent_color}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ACCENT_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => onUpdateLyrics({ color_mode: "custom", accent_color: c })}
+                    className={`h-6 w-6 rounded-full border-2 transition-transform hover:scale-110 ${
+                      lyricsCfg.accent_color.toLowerCase() === c.toLowerCase()
+                        ? "scale-110 border-[var(--canto-ink)]"
+                        : "border-transparent"
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={
+                    /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.accent_color)
+                      ? lyricsCfg.accent_color
+                      : "#f5b95f"
+                  }
+                  onChange={(e) =>
+                    onUpdateLyrics({ color_mode: "custom", accent_color: e.target.value })
+                  }
+                  className="h-6 w-8 cursor-pointer rounded border border-[var(--canto-hairline)] bg-transparent p-0.5"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--canto-hairline)] pt-2.5">
+                <ConsoleColorCell
+                  label="流光副色"
+                  value={lyricsCfg.accent_secondary_color ?? ""}
+                  fallbackHex="#fff3d1"
+                  autoLabel="自动提亮"
+                  onChange={(hex) =>
+                    onUpdateLyrics({ color_mode: "custom", accent_secondary_color: hex })
+                  }
+                  onClear={() => onUpdateLyrics({ accent_secondary_color: "" })}
+                />
+                <ConsoleColorCell
+                  label="未唱歌词色"
+                  value={lyricsCfg.unfilled_color ?? ""}
+                  fallbackHex="#d6d0c4"
+                  autoLabel="自动浅灰"
+                  onChange={(hex) => onUpdateLyrics({ unfilled_color: hex })}
+                  onClear={() => onUpdateLyrics({ unfilled_color: "" })}
+                />
+                <ConsoleColorCell
+                  label="翻译与上下句"
+                  value={lyricsCfg.text_color}
+                  fallbackHex="#ffffff"
+                  onChange={(hex) => onUpdateLyrics({ text_color: hex })}
+                />
+                <ConsoleColorCell
+                  label="音译 / 注音色"
+                  value={lyricsCfg.roma_color ?? ""}
+                  fallbackHex="#f5cf8e"
+                  autoLabel="跟随主色"
+                  onChange={(hex) => onUpdateLyrics({ roma_color: hex })}
+                  onClear={() => onUpdateLyrics({ roma_color: "" })}
+                />
+                <ConsoleColorCell
+                  label="描边与阴影色"
+                  value={lyricsCfg.stroke_color ?? "#000000"}
+                  fallbackHex="#000000"
+                  onChange={(hex) => onUpdateLyrics({ stroke_color: hex })}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateLyrics({ color_mode: "custom", accent_color: overlay.accent_color })
+                  }
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                >
+                  <span
+                    className="h-3 w-3 rounded-full border border-white/25"
+                    style={{ backgroundColor: overlay.accent_color }}
+                  />
+                  同步点歌板色
+                </button>
+              </div>
+            </div>
+
+            {/* 字体不透明度 & 底板不透明度 彻底分开独立调节！ */}
+            <div className="grid grid-cols-2 gap-2">
+              <ConsoleSlider
+                label="字体不透明度"
+                valueText={`${Math.round((lyricsCfg.text_opacity ?? 1) * 100)}%`}
+                min={0.2}
+                max={1}
+                step={0.01}
+                value={lyricsCfg.text_opacity ?? 1}
+                onChange={(v) => onUpdateLyrics({ text_opacity: v, opacity: 1 })}
+              />
+              <ConsoleSlider
+                label="底板不透明度"
+                valueText={
+                  lyricsCfg.theme === "transparent"
+                    ? "无底板"
+                    : `${Math.round((lyricsCfg.bg_opacity ?? 0.78) * 100)}%`
+                }
+                min={0}
+                max={1}
+                step={0.01}
+                value={lyricsCfg.bg_opacity ?? 0.78}
+                onChange={(v) => onUpdateLyrics({ bg_opacity: v })}
+              />
+            </div>
+
+            {/* 光影强度 */}
+            <div className="grid grid-cols-2 gap-2">
+              <ConsoleSlider
+                label="唱字发光强度"
+                valueText={`${Math.round((lyricsCfg.glow_intensity ?? 1) * 100)}%`}
+                min={0}
+                max={2.0}
+                step={0.05}
+                value={lyricsCfg.glow_intensity ?? 1}
+                onChange={(v) => onUpdateLyrics({ glow_intensity: v })}
+              />
+              <ConsoleSlider
+                label="立体阴影深度"
+                valueText={`${Math.round((lyricsCfg.text_shadow_strength ?? 0.85) * 100)}%`}
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={lyricsCfg.text_shadow_strength ?? 0.85}
+                onChange={(v) => onUpdateLyrics({ text_shadow_strength: v })}
+              />
+            </div>
+
+            {/* 非透明底板材质自定义 */}
+            {lyricsCfg.theme !== "transparent" && (
+              <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
+                <div className="text-xs font-semibold text-[var(--canto-ink)]">底板材质微调</div>
+                <ConsoleColorCell
+                  label="底板自定义颜色"
+                  value={lyricsCfg.bg_color ?? ""}
+                  fallbackHex="#14131a"
+                  autoLabel="皮肤原色"
+                  onChange={(hex) => onUpdateLyrics({ bg_color: hex })}
+                  onClear={() => onUpdateLyrics({ bg_color: "" })}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <ConsoleSlider
+                    label="毛玻璃模糊"
+                    valueText={`${Math.round(lyricsCfg.backdrop_blur ?? 12)}px`}
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={lyricsCfg.backdrop_blur ?? 12}
+                    onChange={(v) => onUpdateLyrics({ backdrop_blur: v })}
+                  />
+                  <ConsoleSlider
+                    label="底板圆角"
+                    valueText={`${lyricsCfg.corner_radius}px`}
+                    min={0}
+                    max={48}
+                    step={2}
+                    value={lyricsCfg.corner_radius}
+                    onChange={(v) => onUpdateLyrics({ corner_radius: v })}
+                  />
+                </div>
+                <ConsoleSlider
+                  label="底板内边距"
+                  valueText={`${(lyricsCfg.card_padding ?? 1).toFixed(2)}x`}
+                  min={0.6}
+                  max={1.6}
+                  step={0.05}
+                  value={lyricsCfg.card_padding ?? 1}
+                  onChange={(v) => onUpdateLyrics({ card_padding: v })}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {activeChannel === "lyrics" && bank === "type" && (
+          <>
+            <CantoFontPicker
+              label="独立歌词源本机字体"
+              value={lyricsCfg.font_family ?? ""}
+              fonts={systemFonts}
+              loading={loadingFonts}
+              onRefresh={onRefreshFonts}
+              onChange={(font_family) => onUpdateLyrics({ font_family })}
+            />
+
+            <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[var(--canto-ink)]">字体粗细</span>
+                <span className="canto-mono text-[10.5px] font-semibold text-[var(--canto-accent)]">
+                  {lyricsCfg.font_weight ?? 800}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10.5px]">
+                {LYRICS_WEIGHT_STEPS.map((w) => {
+                  const active = (lyricsCfg.font_weight ?? 800) === w.value;
+                  return (
+                    <button
+                      key={w.value}
+                      type="button"
+                      onClick={() => onUpdateLyrics({ font_weight: w.value })}
+                      className={`rounded-md py-1.5 transition-all ${
+                        active
+                          ? "bg-[var(--canto-cta-bg)] font-semibold text-[var(--canto-cta-ink)]"
+                          : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                      }`}
+                    >
+                      {w.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <ConsoleSlider
+                label="主词字号"
                 valueText={`${lyricsCfg.font_scale.toFixed(2)}x`}
                 min={0.65}
                 max={2.4}
@@ -859,24 +1286,43 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
                 onChange={(v) => onUpdateLyrics({ font_scale: v })}
               />
               <ConsoleSlider
-                label="歌词整体缩放"
-                valueText={`${lyricsCfg.scale.toFixed(2)}x`}
-                min={0.5}
-                max={2.0}
+                label="翻译 / 音译比例"
+                valueText={`${Math.round((lyricsCfg.sub_font_scale ?? 0.85) * 100)}%`}
+                min={0.55}
+                max={1.35}
                 step={0.05}
-                value={lyricsCfg.scale}
-                onChange={(v) => onUpdateLyrics({ scale: v })}
+                value={lyricsCfg.sub_font_scale ?? 0.85}
+                onChange={(v) => onUpdateLyrics({ sub_font_scale: v })}
               />
               <ConsoleSlider
-                label="文字描边粗细"
-                valueText={`${lyricsCfg.stroke_width ?? 2}px`}
-                min={0}
-                max={6}
-                step={1}
-                value={lyricsCfg.stroke_width ?? 2}
-                onChange={(v) => onUpdateLyrics({ stroke_width: v })}
+                label="歌词字距"
+                valueText={`${(lyricsCfg.letter_spacing ?? 1).toFixed(1)}px`}
+                min={-2}
+                max={16}
+                step={0.5}
+                value={lyricsCfg.letter_spacing ?? 1}
+                onChange={(v) => onUpdateLyrics({ letter_spacing: v })}
+              />
+              <ConsoleSlider
+                label="歌词行距"
+                valueText={`${(lyricsCfg.line_height ?? 1.45).toFixed(2)}`}
+                min={1.0}
+                max={2.2}
+                step={0.05}
+                value={lyricsCfg.line_height ?? 1.45}
+                onChange={(v) => onUpdateLyrics({ line_height: v })}
               />
             </div>
+
+            <ConsoleSlider
+              label="文字描边粗细"
+              valueText={`${(lyricsCfg.stroke_width ?? 2).toFixed(1)}px`}
+              min={0}
+              max={6}
+              step={0.5}
+              value={lyricsCfg.stroke_width ?? 2}
+              onChange={(v) => onUpdateLyrics({ stroke_width: v })}
+            />
 
             <ConsoleSlider
               label="全局歌词提前量（全源同步）"
@@ -886,27 +1332,6 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
               step={50}
               value={effectiveLyricOffsetMs}
               onChange={onChangeLyricOffsetMs}
-            />
-
-            {lyricsCfg.theme !== "transparent" && (
-              <ConsoleSlider
-                label="字幕底板圆角"
-                valueText={`${lyricsCfg.corner_radius}px`}
-                min={0}
-                max={36}
-                step={2}
-                value={lyricsCfg.corner_radius}
-                onChange={(v) => onUpdateLyrics({ corner_radius: v })}
-              />
-            )}
-
-            <CantoFontPicker
-              label="独立歌词源本机字体"
-              value={lyricsCfg.font_family ?? ""}
-              fonts={systemFonts}
-              loading={loadingFonts}
-              onRefresh={onRefreshFonts}
-              onChange={(font_family) => onUpdateLyrics({ font_family })}
             />
           </>
         )}

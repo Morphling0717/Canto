@@ -52,6 +52,9 @@ enum WsControlCommand {
     SetVolume {
         volume: f32,
     },
+    SetVideoVolume {
+        volume: f32,
+    },
     SetMuted {
         muted: bool,
     },
@@ -646,6 +649,9 @@ async fn handle_ws_connection(
                                 WsControlCommand::Resume => engine.resume(),
                                 WsControlCommand::Stop => engine.stop(),
                                 WsControlCommand::SetVolume { volume } => engine.set_volume(volume),
+                                WsControlCommand::SetVideoVolume { volume } => {
+                                    engine.set_video_volume(volume)
+                                }
                                 WsControlCommand::SetMuted { muted } => engine.set_muted(muted),
                                 WsControlCommand::Seek { secs } => engine.seek(secs),
                                 WsControlCommand::SetGlobalVideoEnabled { enabled } => {

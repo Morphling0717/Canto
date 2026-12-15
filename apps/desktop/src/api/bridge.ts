@@ -231,6 +231,14 @@ export const fireflyApi = {
     });
   },
 
+  async setVideoVolume(volume: number): Promise<void> {
+    if (isTauriRuntime()) return invoke("set_video_volume", { volume });
+    await apiJson("/api/player/video_volume", {
+      method: "POST",
+      body: JSON.stringify({ volume }),
+    });
+  },
+
   async setMuted(muted: boolean): Promise<void> {
     if (isTauriRuntime()) return invoke("set_muted", { muted });
     await apiJson("/api/player/volume", {

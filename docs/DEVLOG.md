@@ -1,604 +1,158 @@
 # 歌匣 · Canto 开发日志（DEVLOG）
 
-> 记录项目从零立项（原名 萤幕 FireflyStage）、技术选型、核心模块落地、排坑修复到正式更名 **歌匣 · Canto `v1.0.0`** 的完整演进过程。
-> 仓库地址：https://github.com/Morphling0717/Canto
+给接手、改代码或纯粹好奇这玩意怎么长成今天这样的程序员看。  
+按时间倒序记，只写干货：**做了什么、为什么这么选、踩过哪些真实的坑**。
+
+仓库：https://github.com/Morphling0717/Canto （早期叫萤幕 FireflyStage，`v1.0.0` 正式改名）
 
 ---
 
-## 2026-12-03 — v0.1.0 初始完整版本（Commit `1acb086`）
+## 先说几个从头用到现在的架构决定
 
-### 一、项目定位与核心技术决策
-
-本项目以开源项目 **AynaLivePlayer** 与 **miaosic（MIT）** 的架构思想为参考，面向 **Windows 泛用户主播** 从零使用 **原生 Rust + Tauri v2** 全新重制，定位为“零外部依赖、双击即用、高颜值”的 B 站直播自动点歌 & BV 点视频工作台。
-
-#### 关键架构决策记录（ADR）
-
-| 决策项 | 选定方案 | 核心理由 |
-| --- | --- | --- |
-| **桌面端形态** | **原生 Rust Core + Tauri v2（Edge WebView2）** | 1. 用户高度重视 UI 颜值与消费级质感；<br>2. B 站 BV 后台审片预览可直接用原生 `<video>` 零额外二进制实现硬件解码；<br>3. OBS 浏览器源本身为网页引擎，可与主控台实时预览共用同一份组件；<br>4. 所有核心逻辑仍在纯 Rust Workspace 中，与 UI 壳完全解耦。 |
-| **音频播放内核** | **纯 Rust `rodio` + `symphonia-all`** | Windows 泛用户无需安装 `mpv` / `ffmpeg` / Python / Node，开箱直接原生解码 MP3 / FLAC / AAC / M4A / OGG / WAV，支持枚举系统与虚拟声卡并播歌中途热切换。 |
-| **B 站 BV 播放模式** | **音视频双模式自由切换** | 支持观众 `点视频 BV...`（经本地防盗链代理在 OBS 浏览器源呈现视频画面）与 `点歌 BV...`（仅音频 + 歌词），并提供主播总控一键开关与后台静音审片窗（切纯音频 / 紧急切歌 / 拉黑 BV）。 |
-| **数据持久化** | **内嵌 SQLite（`rusqlite` bundled + WAL）** | 单文件落盘配置、排队队列、多空闲歌单、黑名单、历史记录与平台登录态，崩溃重启不丢歌单。 |
-| **构建与发版策略** | **按需触发 Windows 安装包 CI** | `.github/workflows/release.yml` 中 `main` 分支 push 仅跑轻量的 `rust-tests`；`build-windows` 仅在推送 `v*` 标签或手动触发 `workflow_dispatch` 时运行，避免日常开发反复消耗构建时间。 |
+- **纯 Rust 业务核 + Tauri v2 壳（不带 Node / Python / ffmpeg / mpv 二进制）**  
+  核心全部拆在 `crates/` 里，前端只管画 UI 和 OBS/Spout 渲染面。选 WebView2 而不是 egui/Qt 主要是两个现实原因：一是 B 站 BV 审片直接用 `<video>` 就能硬解，不用自己塞 ffmpeg；二是 OBS 浏览器源本身就是网页，预览和真出画共用同一套 React 组件最省事。
+- **音频默认 `rodio + symphonia`，`mpv` 只做可选后端**  
+  泛用户主播不会自己装 mpv。默认内置纯 Rust 解码 + EBU R128 响度均衡，发版安装包压在 15–18 MB，双击即用。
+- **前端 5 个 Vite 入口互相物理隔离**  
+  `index.html`（主控台）、`overlay.html`（OBS 轻量源）、`desktop-lyrics.html`（桌面提词窗）、`remote.html`（手机遥控 PWA）绝对不碰 PixiJS / Three.js / Framer Motion；重型图形库全关在 `effect.html` 里，CI 用 `scripts/verify-effect-bundle-isolation.mjs` 硬卡，防止把主界面拖慢。
+- **持久化就一个内嵌 SQLite（WAL 模式）**  
+  配置、队列、歌单、黑名单、登录态全在一个文件里，不搞一堆零散 JSON，覆盖升级或崩溃重启都不会丢数据。
 
 ---
 
-### 二、阶段性开发里程碑
+## v1.2.0（2026-12-16）— Spout2 显存直连、逐字歌词重写与 6 项实测体验修补
 
-#### 阶段 1：MVP 核心 Workspace 与双端界面落地
-- **`crates/firefly-miaosic`**：建立 `MediaProvider` 统一抽象与 `MediaRegistry`，先期完成网易云音乐（WEAPI + 扫码登录）、QQ 音乐（`zzb` 签名 + Cookie）、B 站视频（`BV`/`av`/`b23.tv`/分 P/合集/收藏夹 + WBI 签名 + 音视频双流 + 扫码登录）、本地曲库（`walkdir` + `lofty` 标签与 `.lrc` 扫描）及通用双语 LRC 歌词解析器。
-- **`crates/firefly-liveroom`**：原生实现 B 站直播间二进制封包协议（`protocol.rs`，支持 Zlib / Brotli 递归解压）、真实房间号初始化 + WBI `getDanmuInfo` + WSS 长连 + 30 秒心跳 + 指数退避断线重连，完整解析 `DANMU_MSG`、`SEND_GIFT`、`GUARD_BUY`、`SUPER_CHAT_MESSAGE`，并提供离线模拟弹幕注入能力。
-- **`crates/firefly-core`**：实现强类型异步 `EventBus`、独立线程 `NativeAudioPlayer`（含远程流本地缓存与自动清理）、SQLite 存储层、以及 `diange`（点歌规则/舰长插队/去重/冷却/时长限制/粉丝牌门槛）、`qiege`（点歌者/舰长/房管切歌 + 投票切歌）、`textinfo`（导出 OBS 文本源 `current.txt` / `playlist.txt`）插件。
-- **`crates/firefly-server`**：搭建 Axum HTTP + WebSocket 服务（默认端口 `29580`）及支持 `Range` 请求的本地防盗链流媒体代理 `/proxy/media/{token}`（自动注入上游 `Referer` / `User-Agent` / `Cookie`，解决 OBS `<video>` 403 与跨域问题）。
-- **`apps/desktop`**：搭建 Tauri v2 壳（含系统托盘、事件桥接）与 React 19 + Tailwind v4 双入口构建（`index.html` 主控台 + `overlay.html` 透明 OBS 叠加层），内置 4 套 OBS 主题皮肤：**萤火微光（Firefly）**、**极简毛玻璃（Glass）**、**黑胶唱片机（Vinyl）**、**赛博霓虹（Cyber）**。
+这是目前改动最大的一个版本，包含了 `v1.2.0-beta.1` 的 Spout2 底层能力，以及随后根据实际试播反馈做的输出台 UX 重写、轻量逐字歌词重构和 6 项高频体验修补。
 
-#### 阶段 2：音源 9/9 全量对齐 `miaosic`
-对照 `AynaLivePlayer/miaosic` 补齐剩余全部 5 个音源，实现 **9/9 音源全覆盖**：
-- **酷我音乐（`kuwo`）**：纯 Rust 实现 64 位 `KuwoDES` 加密与校验头，支持搜索、MP3/FLAC 直链、歌词与歌单导入。
-- **酷狗音乐（`kugou`）**：实现 Android / Web 双端签名算法、扫码登录、歌单导入与高音质解析。
-- **酷狗伴奏（`kugou-instr`）**：共享酷狗签名内核，面向唱见主播提供 `点伴奏` 专用检索（默认关闭总点歌池自动匹配，避免普通点歌误播伴奏，可按指令触发或自由开启）。
-- **咪咕音乐（`migu`）**：实现多品质音频检索、歌词、歌单导入与 Cookie 登录态管理。
-- **B 站音频区（`bilibili`）**：支持 `au` 编号音频检索与直链解析。
-- 同步在 `Storage::load_config` 加入新增音源配置自动回填机制，并在前端 `SearchRequestPanel`、`RulesPanel`、`RoomAccountPanel` 全量接入 9 平台展示、优先级排序与鉴权。
+### 1. 纯 Rust Spout2 显存共享输出（`crates/firefly-spout`）
+很多虚拟主播用 Shoost 或 VTube Studio 工作流，OBS 浏览器源对他们来说既占一层合成又多一拍延迟。我们没有绑 C++ Spout SDK，直接按 Spout2.007.018 规范用纯 Rust + `windows` crate 写了一套 DX11 共享纹理协议：
+- **数据链路**：离屏 WebView2 → WGC（`Windows.Graphics.Capture`）抓帧 → D3D11 拷贝到自有纹理 → HLSL 后处理（Straight/Premultiplied Alpha、Flip-Y、Dual-Kawase Bloom、低音 RGB 色散、调色）→ Spout 共享纹理。整条链路留在显存里，没有 CPU 像素回读（严谨点说是 GPU-resident / Zero CPU Readback，不是零拷贝，因为中间还有一次 `CopyResource` 和后处理）。
+- **单路 + 多路 + Shoost 三层景深**：既可以单路总合成（`Canto - Stage`，GPU 上用 Porter-Duff SrcOver 合成），也可以拆成最多 7 路独立源。给 Shoost 做了专门的 `?layer=bg|fg` 拆分，主播皮套可以直接夹在特效背景和特效前景之间，再配一路纯 GPU 渲染的 `Canto - Stage Light` 动态舞台光。
+- **踩过的坑**：
+  - D3D11 共享纹理不能跨 DXGI Adapter 打开——双显卡笔记本如果歌匣跑在 NVIDIA、Shoost 跑在 Intel 核显上，共享内存注册成功但接收端死活打不开纹理。我们在 `main.rs` 导出了 `NvOptimusEnablement` / `AmdPowerXpressRequestHighPerformance` 默认偏独显，并在面板里直接亮出本机显卡 LUID 和外部 Spout 源探测，遇到跨卡直接告诉用户去 Windows 图形设置统一显卡，不硬吹“全环境零拷贝”。
+  - Spout2 的 `partnerId = 0x40000000` 是 GL/DX 互操作标志，不是随便填的常量；Framecount 信号量受注册表开关控制，所以三态都进了兼容性测试。
+  - WGC 的 `numberOfBuffers = 1` 并不等于 Drop-Oldest，微软文档只保证帧池大小，不保证语义；所以我们在释放捕获帧前先安全复制到自有纹理，避免 GPU 还在读就被帧池复用。
+  - `beta.1` 初版的 Spout2 和 OBS 设置面板堆满工程术语（LUID、Premultiplied、OSR、WebSocket），普通主播根本看不懂。后来把两个弹窗合并重做成 `StageOutputModal` + `SpoutOutputPanel` + `ObsOutputPanel`，改成场景卡片 + 接线示意图 + 说人话的引导，技术诊断收进折叠抽屉。
 
-#### 阶段 3：第一批核心播放器能力对齐 `AynaLivePlayer`
-- **音频输出设备热切换**：通过 `rodio::cpal` 枚举系统全部输出设备（含 VB-Cable 等虚拟声卡），支持播放中途切换声卡并尽量保留当前进度，设备拔出时自动回退系统默认设备。
-- **多空闲歌单 & 播放顺序模式**：支持新建 / 重命名 / 删除 / 切换激活歌单、收藏当前或搜索歌曲到指定歌单、将外部歌单导入新歌单或已有歌单，以及 `Sequential`（顺序）/ `Shuffle`（随机）/ `RepeatOne`（单曲循环）切换；旧版 `idle_items` 表自动迁移至 `saved_playlists`。
-- **弹幕音量控制插件（`yinliang`）**：支持房管/舰长通过弹幕指令 `音量调大|大声点`、`音量调小|小声点`、`音量 <0-100>` 实时调音。
-- **超长硬截断防搞事**：补充 `skip_on_play_exceed`（解码出真实时长超限时立即跳过）与 `skip_on_reach_exceed`（播到上限秒数自动切歌）。
-- **本地曲库配置与扫描**：规则面板新增本地音乐目录配置与一键重新扫描入口。
-- **接口全量对齐**：Tauri v2 IPC 共暴露 **41 个原生命令**，`firefly-server` 同步补齐全部对应 HTTP/WS 远程接口。
+### 2. CH-03 轻量逐字歌词重写（10 套排版 × 8 种动效 × 独立透明度）
+旧版轻量歌词几个预设长得很像，而且底板透明度和文字透明度绑死——想把底板调成全透明，字也跟着隐身了。这次直接拆成三个互不干扰的维度：
+- **10 套独立构图**（`LyricStage.tsx`）：蓝闪舞台、蝶影逐字、双行接唱、竖排诗笺（K-04 自动切换竖屏尺寸与自上而下扫光）、杂志分栏、剧场宽幕、声波地平、景深阶梯、斜切律动、黑胶唱针。
+- **60fps Canvas 2D 光效引擎**（`LyricStageFxCanvas.tsx` + `useSpectrumStream.ts`）：参考 Folia 蓝闪蝶的唱字前沿坐标追踪和低鼓冲击波，但全部用纯 Canvas 2D 写，不碰 PixiJS/Three.js，既不抢 OBS WebGL 上下文，打包完整个 `LyricStage` 才 ~22 kB gzip。
+- **8 种逐字动效独立拆出**（`LyricWordTrack.tsx`）：扫光、弹跳、漂浮、聚焦、落墨、霓虹、频闪、直出，不再和排版绑死；底板 `bg_opacity` 和文字 `text_opacity` 彻底分开。
+- **K-10 黑胶唱机返工**：初版 K-10 用了个圆 div + 一根直棍当唱臂 + 28 根 Canvas 放射棍，用户直接吐槽“敷衍得像随便做的”。我们对照点歌板里的 `BoardTurntable` 重造了 `MiniHiFiTurntable.tsx`（36 频闪点铝制盘边、14 道 SVG 微纹沟槽、静止双锥反光、三层黄铜主轴、带配重与抬臂钩的双描边 S 型金属唱臂，播放/暂停物理摆臂），Canvas 外环改成一条克制的 `1.25px` 呼吸声纹细环。
 
-#### 阶段 4：资源完善与首次推送
-- 生成多尺寸应用与托盘图标（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.png`、`icon.ico`）。
-- 调整 `.github/workflows/release.yml`，确保普通提交至 `main` 仅运行 Rust 单元测试，不触发 Windows 安装包打包。
-- 首次提交 `1acb086`（70 个文件，17,103 行代码）并推送至 `origin/main`。
-
----
-
-### 三、关键排坑记录
-
-1. **pnpm v11 `onlyBuiltDependencies` 警告与交互卡顿**
-   - 现象：将 `pnpm.onlyBuiltDependencies` 写在 `package.json` 会触发 pnpm v11 弃用警告和交互确认。
-   - 解决：迁移至 `apps/desktop/pnpm-workspace.yaml`。
-2. **`crates/firefly-core/src/lib.rs` 借用冲突（`E0499`）**
-   - 现象：持有 `st.now_playing.as_mut()` 可变借用期间修改 `st.status`。
-   - 解决：先克隆所需快照字段、结束可变借用后再更新状态。
-3. **B 站 WBI 单元测试 MD5 期望值不一致（`crates/firefly-miaosic/src/wbi.rs`）**
-   - 现象：初始手写测试向量 MD5 与算法输出不匹配。
-   - 解决：使用标准 Python `hashlib.md5` 对规范拼接串交叉验证，修正测试期望值为 `6149fdadf571698ca7e6a567265cd0ee`。
-4. **咪咕音乐请求参数类型不一致（`crates/firefly-miaosic/src/providers/migu.rs`）**
-   - 现象：`.query(&[...])` 数组中混用了 `&String` 与 `&str`。
-   - 解决：统一使用 `.as_str()`。
-5. **音频播放器冗余赋值告警（`crates/firefly-core/src/player.rs`）**
-   - 现象：切换设备前 `stream_handle = None;` 触发 `unused_assignments` 警告。
-   - 解决：改为 `let _ = stream_handle.take();`，实现全工作区 0 warnings。
-6. **避免 `main` 推送误触发 Windows 打包消耗 CI**
-   - 解决：在 `.github/workflows/release.yml` 为 `build-windows` 添加 `if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'`。
+### 3. 六项实测体验与性能修补
+- **B 站视频独立音量（`video_volume`）**：之前看视频声音小拉大音量，切回放歌直接炸耳朵。现在后端配置新增 `video_volume`（默认 `0.75`，旧配置平滑兼容），音乐 `volume` 和视频 `video_volume` 彻底独立。桌面底部胶囊悬停展开双通道滑块、审片窗自带视频音量条、OBS/Spout2 `<video>` 改绑 `video_volume`、手机遥控双推子同步；弹幕调音量和 `Alt+↑/↓` 按当前是不是 `VideoStage` 自动分流。
+- **系统默认声卡插拔自动热切换**：`rodio/cpal` 创建完 `OutputStream` 就绑死当时的设备，插拔耳机不会自动切。我们在 `firefly-audiocap/src/endpoint_watch.rs` 复用现成的 `windows` crate 实现了 `IMMNotificationClient`（只盯 `eRender + eConsole`），`audio_thread_loop` 收到通知后 350ms 防抖、最多重试 3 次（等 USB/蓝牙驱动初始化），从原进度 60ms 余弦淡入续播。所有设备都拔掉时进入 `SuspendedTrack` 挂起状态，不报错切歌，插回设备自动接着放；如果用户手动锁定了 VB-Cable 等设备则绝不插手。  
+  *小坑记录*：`StageAudioTapSource::new` 会抓当前 `fade.req_seq` 当 `seen_seq`，如果在 `new` 之前调 `request_fade_in(60)`，第一帧会以为命令已处理完导致永久静音——必须在 `new` 之后再触发 fade-in。
+- **曲目册 120fps 滚动与拖拽重写**：用户反馈歌多的时候曲目册滚着卡、拖着更卡。查下来是 5 个叠加瓶颈：
+  1. `useTrackPointerDrag` 每次 `pointermove` 都调 `setState` 还同步跑 `document.elementsFromPoint()`，120Hz 鼠标移动直接把整个面板重渲染 120 遍；
+  2. 滚轮划过侧脊行不断触发 `setHoveredSpineKey`，行高在 `46px ↔ 82px` 之间疯狂回流；
+  3. 后端 4Hz `progress_tick` 导致根组件每秒 4 次把新 `snapshot` 往下传，未 memo 的 `PlaylistsPanel` 跟着空转；
+  4. 几百首歌全量挂载无虚拟化，封面图没设 `loading="lazy" decoding="async"`；
+  5. 上方每个黑胶盒匣卡片都套了 `backdrop-blur-2xl`。  
+  全部根治：`useTrackPointerDrag` 改成 `rAF` 直改 ghost DOM `transform` + 缓存投放区矩形做纯数学碰撞（拖拽过程 0 次 React 重渲染）；`PlaylistsPanel` 三个视图（侧脊/封套/清单）全加零依赖虚拟滚动，滚动时锁住侧脊展开并加 90ms 悬停防抖，加上自定义 `React.memo`（并把父组件传下来的回调也 `useCallback` 稳定住，否则 memo 白写）彻底隔绝 4Hz 进度广播。
+- **曲目册一键定位当前播放歌曲（`Alt+L`）**：后端在选中歌单/空闲曲目时给 `QueueItem` 盖上 `source_playlist_id` 和 `source_playlist_item_id`，前端按 `Alt+L`、点台前标签或点曲目册「定位当前」，直接切盒匣、清搜索词、滚到居中并闪 2.4s 琥珀光环。
+- **播放中 B 站视频「浏览器续播（`?t=秒数`）」**：升级 `extractBilibiliVideoUrl` 自动保留 `?p=N` 分 P 并拼 `?t=N` / `&t=N`。审片窗、纯音频 BV 模式和 `Ctrl+K` 指令台都能一键跳浏览器从当前秒数续播，同时自动暂停歌匣播放，避免浏览器和 OBS 双重出声回音。
 
 ---
 
-### 四、当前验证状态（截至 Commit `1acb086`）
+## v1.1.1（2026-12-15）— 崩溃黑匣子与播放闪退根治（`6125a36`）
 
-#### 已通过（离线验证，全量 0 Error / 0 Warning）
-- `cargo test --offline -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server`：**21 / 21 通过**
-  - `firefly-miaosic`：13 项（加密/签名/正则/WBI/LRC 等）
-  - `firefly-core`：5 项（SQLite/点歌/切歌/音量/规则）
-  - `firefly-liveroom`：3 项（二进制封包/Zlib/Brotli 解压与事件解析）
-- `cargo check --offline -p firefly-stage-desktop`：**0 错误、0 警告**
-- `apps/desktop`：`tsc --noEmit` + `vite build`：**0 错误**，成功产出 `dist/index.html` 与 `dist/overlay.html`。
-
-#### 尚未完成（留待 Windows 真机联调）
-- **尚未进行 8 个在线音源真实公网 API 联调**（各平台随时可能调整风控 Header、签名参数或返回字段）。
-- **尚未进行真实 B 站直播间 WSS / OpenBLive 挂机测试**。
-- **尚未在 Windows 真实环境中验证 WebView2 `<video>` 播放、WASAPI 虚拟声卡热切换、SMTC 系统媒体键、系统托盘行为与 NSIS 安装包安装体验**。
+有用户反馈桌面端一点歌就闪退，本地怎么都复现不了。这种盲猜最浪费时间，所以我们先给软件装了黑匣子：
+- `apps/desktop/src-tauri/src/crash.rs` + `logging.rs`：挂了全局 `std::panic::set_hook` 和 Windows SEH `SetUnhandledExceptionFilter`，崩的时候用 `dbghelp.dll` 写 MiniDump，附带最近 64 条音频/SMTC/播控面包屑和声卡指纹；Release 开 `debug = "line-tables-only"` 产出外部 `.pdb`，不增大安装包。
+- 把黑匣子版本发给用户复现一次就抓到了真凶：Tauri 的同步 `#[tauri::command]` 跑在主线程上，里面调用 `play_next_nowait` 触发了 `tokio::spawn`，但主线程上压根没有 Tokio runtime，panic 直接穿透 WebView2 回调变成 `0xc0000409 (BEX64)` 闪退。
+- 修复很干脆：`FireflyEngine`、`AudioController`、`LiveRoomManager` 全部把构造时的 `tokio::runtime::Handle` 存成成员，所有同步命令改用 `self.rt_handle.spawn(...)`，不再碰线程局部 runtime，并补了一个裸 OS 线程单测 `sync_engine_commands_from_non_tokio_os_thread_never_panic` 兜底。
 
 ---
 
-## 2026-12-03 — P1 & P2 进阶特性全量落地
+## v1.1.0（2026-12-14）— 手机无线遥控台 & 无线提词台（`ede91d9`）
 
-在 Windows 开发环境就绪后，提前完成了交接手册中全部 P1 与 P2 工程特性（发版 Tag 留待真机联调后触发）：
-
-### 一、P1 — `AynaLivePlayer + miaosic` 进阶能力全补齐
-1. **QQ 音乐深度增强（`crates/firefly-miaosic/src/providers/qq.rs`、`qq_qrc.rs`）**
-   - 纯 Rust 实现 QQ 音乐 **QRC 加密歌词解密**（自定义 3DES + Zlib + XML 卡拉 OK 逐字时间戳转 LRC），支持正文/翻译/罗马音并自动降级兼容 Base64 LRC。
-   - 实现 **动态 QIMEI (`q16`/`q36`) 生成与刷新**（`QQDevice` 随机设备指纹 + Luhn 校验 IMEI + 纯 Rust DER 公钥解析与 RSAES-PKCS1-v1_5 + AES-128-CBC + MD5 请求签名，持久化至 SQLite）。
-   - 落地 **QQ 扫码 + 微信扫码双渠道登录**（`ptqrshow` / `ptqrlogin` / `hash33` / OAuth `p_skey` + 微信 `qrconnect` / `lp.open.weixin.qq.com` 轮询）与 `refresh_token` 自动续期。
-2. **多直播间并发挂载 + B 站直播开放平台官方身份码 `openblive`（`crates/firefly-liveroom/src/openblive.rs`、`lib.rs`）**
-   - 原生实现 OpenBLive v2 协议：`x-bili-*` HMAC-SHA256 签名、`/v2/app/start`、20s `/v2/app/heartbeat`、断开时优雅调用 `/v2/app/end`，完整解析 `LIVE_OPEN_PLATFORM_DM / SEND_GIFT / GUARD / SUPER_CHAT`。
-   - `LiveRoomManager` 升级为多槽位并发架构，支持同时挂载多个房间号直连与 OpenBLive 身份码，持久化至 `AppConfig.saved_rooms` 并支持启动自动重连。
-3. **Windows 桌面生态集成（`apps/desktop/src-tauri/src/smtc.rs`、`crates/firefly-core/src/updater.rs`）**
-   - 接入 `souvlaki` 实现 **Windows SMTC 系统媒体传输控制**，响应键盘多媒体键（播放/暂停/切歌/停止/进度/音量）并实时向系统音控弹窗同步曲目封面与进度。
-   - 新增 **GitHub Release 自动检查更新**（启动延迟 3s 静默检测 + 侧边栏/设置页手动检测弹窗 + 自动识别 Windows `.exe`/`.msi` 安装包链接）。
-
-### 二、P2 — 音频引擎进阶 & 主播开播体验打磨
-1. **纯 Rust EBU R128 响度均衡 + 可选外部 `mpv` IPC 后端（`crates/firefly-core/src/loudness.rs`、`mpv.rs`、`player.rs`）**
-   - 按 **ITU-R BS.1770-4** 双级 K 加权滤波器 + 双门限（-70 LUFS 绝对门 / -10 LU 相对门）纯 Rust 测算每首曲目的综合响度，并附带峰值防削波保护（True-Peak Ceiling），支持实时显示 `R128 LUFS / dB` 补偿徽标。
-   - 实现跨平台 `mpv` JSON IPC 后端（Windows Named Pipe / Unix Socket），自动附加 FFmpeg `loudnorm` 滤镜，支持与 Rust 原生 `rodio` 引擎热切换及一键路径探测（`probe_mpv`）。
-2. **UI 细节、动效与 OBS 视觉工坊升级（`apps/desktop/src/`）**
-   - OBS 叠加层扩充至 **6 套主题皮肤**：新增 **樱花和风（Sakura）**（飘落樱瓣微粒）与 **游戏极简条（Bar）**（超窄单行横条 HUD，不遮挡游戏画面），并强化黑胶唱臂、赛博扫描线、字体缩放、粒子开关及 BV 画面演示模式。
-   - 舞台主控台新增 **待播队列 HTML5 拖拽排序与上下微调**、**主播全局快捷键**（`Space` / `Alt+→` / `Alt+↑↓` / `M`）、实时 R128 响度徽标与平滑入场动效。
-
-### 三、当前验证状态
-- `cargo test -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server`：**30 / 30 全部通过**，0 错误 / 0 警告。
-- `cargo build -p firefly-stage-desktop`（Windows MSVC + `souvlaki` SMTC + 46 个 Tauri IPC 命令）：**0 错误 / 0 警告**。
-- `apps/desktop` `pnpm build`（`tsc && vite build`）：**0 错误**。
+主播唱歌或打游戏时切窗口点歌很别扭，于是做了局域网零安装 PWA（`remote.html`，iOS / 鸿蒙 / Android 浏览器扫码就能用）：
+- **配对与发现**（`firefly-server/src/remote.rs`）：枚举物理网卡时特意过滤掉 Clash、Tailscale、WSL 和常见 VPN 虚拟网卡（否则二维码指到 `198.18.x.x` 手机根本连不上）；加上纯 Rust mDNS（`canto.local`）、UDP `:29581` 发现、5 分钟一次性配对码和设备 SHA-256 持久化，主机一键踢出直接 `Close(4001)` 断开；Windows 防火墙提供 UAC 一键放行并顺手写进 NSIS 安装钩子。
+- **功能对齐与提词台**：手机端覆盖了 01 台前、02 点播、03 曲目册、04 放映室，加上全屏无线提词器（直接操作 DOM Ref 跑 60–120fps 逐字扫光、支持振假名/译文、OLED 纯黑、提词器分光镜水平镜像和双指缩放）。
+- **真机调优踩坑**：拿荣耀 Win（Android 16）连 ADB + CDP 跑了三轮真机测试：
+  - 手机点歌一开始要等 `1338ms`：原来是 `/api/snapshot` 全量下发了整张歌单和历史，外加手机点歌同步等后端拉完音频流才返回。改成 `/api/snapshot?slim=1` + `enqueue_manual_nowait` 后台拉流 + QQ 封面缩略图切 `y.gtimg.cn` 后，点歌响应降到 **`27ms`**。
+  - Wi-Fi 偶发 RTT 尖峰会把提词器时间轴拉偏，给 NTP `sync_pong` 加了抖动过滤和 2.5s 快速重校，并把高频时钟拆成不触发 React 整树重渲染的 `RemoteClockFeed`。
 
 ---
 
-## 2026-12-04 — 全平台真机搜索与播放实测联调修复
+## v1.0.0 ~ v1.0.1（2026-12-14）— 更名「歌匣 · Canto」、视觉重做与安全收口（`fdaa93a`, `59d46bb`）
 
-在 Windows 11 真机环境（`firefly-stage-desktop.exe` + 本地 `127.0.0.1:29580` 服务）下对 **7 大目标平台 / 9 种播放模式**（跳过咪咕）逐一完成 **搜索 → 拉流下载 → 解码播放 → 进度推进 → EBU R128 响度测算 / 视频代理 206** 全链路真机实测，定位并修复了 6 处真机问题：
+### v1.0.0：换血与更名
+- 正式从 `FireflyStage` 更名为 **歌匣 · Canto**，设计了暗夜（Nocturne）/ 开灯（Playbill）双主题与纯矢量品牌资产（`brand/*.svg` + Python 生成 7 层 `icon.ico`）。老用户的迁移靠双清单桥接（新版读 `canto-latest.json`，旧 v0.5.x 仍可读 `latest.json`）+ NSIS 钩子静默清掉旧安装目录但原样保留 `%LOCALAPPDATA%` 数据。
+- 补上几个高频需求：**背景点专辑**（独立 `album_queue` + `paused_album_track`，观众点单曲时保存秒级断点让位，唱完接着放；没 VIP 直链的曲目自动按音源顺位跨源找音频流但保留原封面与歌词）；**高负载卡顿音画自愈**（`videoSyncGuard.ts` + `lyricSyncClock.ts` 统一抗卡顿 PLL，修掉后台审片窗与 OBS 互相上报进度打架的 ping-pong 问题）；修掉「仅歌自动」模式下 `点B歌` 被当视频拦住的 bug。
 
-1. **修复 `rodio 0.19` 解码 M4A/MP4/M4S 时音频线程 Panic（`crates/firefly-core/src/decoder.rs`、`player.rs`、`loudness.rs`）**
-   - `rodio 0.19` 内部 `ReadSeekSource::byte_len()` 返回 `None`，导致 `symphonia` ISOMP4 解析器初始化抛 `SeekError` 并触发 `unreachable!()` 崩溃。
-   - 新增纯 Rust 自定义 `SymphoniaSource`（直接包裹 `std::fs::File` 提供真实 `byte_len()` 与可寻址能力，支持容器后缀不匹配时自动回退魔数探测，自动跳过视频轨，音频线程全程 `catch_unwind` 防护）。
-2. **修复网易云音乐登录后搜歌结果为空及 VIP 取流链路（`crates/firefly-miaosic/src/providers/netease.rs`）**
-   - 已登录状态下 `/weapi/cloudsearch/get/web` 可能返回 `code: 200` 但空 `songs`；改为优先 `/api/cloudsearch/pc` 并在空结果时回退 WEAPI，取流增加 `exhigh → standard → /weapi/song/enhance/player/url` 降级链；实测 VIP 曲目《机会到了我们出》《富士山下》均完整播放（非 30 秒试听）。
-3. **修复酷我音乐返回 16KB 占位音频问题（`crates/firefly-miaosic/src/providers/kuwo.rs`）**
-   - `mobi.kuwo.cn/mobi.s` 在海外/代理出口下对所有歌曲均返回 16,009B 占位片段。改为动态获取 `www.kuwo.cn` 的 `Hm_Iuvt_*` Cookie 并用 LCG 实时派生 `Secret`，主用官方 Web `https://www.kuwo.cn/api/v1/www/music/playUrl`（完整获取免费曲目 MP3 并对 VIP/下线曲目返回明确中文原因），`convert_url2` 降级保留 `Content-Length < 48KB` 拦截。
-4. **修复 B 站视频纯音频模式（DASH）下载 HTTP 403/567 与镜像回退（`crates/firefly-miaosic/src/providers/bilivideo.rs`、`crates/firefly-core/src/player.rs`、`lib.rs`）**
-   - B 站 DASH CDN 拒绝无 `Range` 的整文件 GET；`prepare_audio_file` 新增 `Range: bytes=0-` 及 2MB 分段 Range 自动回退，同时 `bilivideo` 输出全部主/备 CDN 节点（优先 `bilivideo.com`/`cn` 节点），`play_item` 自动遍历候选镜像直到成功。
-5. **修复 B 站音频区（`bilibili`）关键词搜索为空（`crates/firefly-miaosic/src/providers/bilibili.rs`、`lib.rs`）**
-   - B 站官方已停用旧版 `/audio/music-service-c/s` 音频搜索索引（恒返回空数组）；保留 `au<id>` 直链原生解析与播放，并在关键词搜索为空时自动回退至 **B 站音乐区（`tids=3`）** WBI 搜索，以纯音频（DASH）方式播放并共享已登录 B 站会话。
-6. **验证酷狗伴奏（`kugou-instr`）双轨 Matroska 结构与弹幕多源降级（`crates/firefly-core/src/lib.rs`、`crates/firefly-miaosic/src/providers/kugou.rs`）**
-   - 实测确认 `magic_acappella` 下发双音轨 MKV（Track 0 为伴奏、Track 1 为人声清唱），`SymphoniaSource` 默认精确解码 Track 0 伴奏轨；弹幕通用 `点歌` 升级为取流可播校验后自动跨源回退。
-
-### 四、真机实测结果（9 / 9 通过，音频线程 0 Panic）
-- 网易云 VIP（《机会到了我们出》《富士山下》）、QQ 音乐免费曲（《国际歌》）、酷我免费曲（《国际歌（合唱）》）、酷狗免费曲（《奇幻沙州》）、酷狗伴奏（《孤勇者》MKV 伴奏轨）、B 站视频纯音频模式 & 视频舞台模式（`HTTP 206` + `H.264/AAC`）、B 站音频关键词搜索（《【茶理理】威风堂堂》）与 `au15664` 直链（《威风堂堂》）全部通过搜索与真实播放进度验证。
-
-### 五、全平台完整播完与自动切歌专项实测（除咪咕外全部通过）
-- **定位并修复 3 处长时播放与切歌隐患**：
-  1. `crates/firefly-server/src/proxy.rs`：移除代理 `reqwest::Client` 的 60s 整请求总超时（该超时会导致超过 1 分钟的 B 站视频舞台在 60s 处断流），改为全局复用 `OnceLock<reqwest::Client>`（仅 15s 连接超时 + 30s TCP Keepalive，支持任意时长视频完整流式播放）。
-  2. `crates/firefly-core/src/player.rs` & `crates/firefly-miaosic/src/providers/bilivideo.rs`：音频下载客户端由 30s 总超时改为 15s 连接超时 + 45s 读超时（防止大体积 FLAC / 伴奏 MKV / 慢速 CDN 截断）；`video_stage` 同步优先非 Akamai 镜像。
-  3. `apps/desktop/src/components/StageDashboard.tsx`：当配置由 OBS 出声但主播未开启 OBS 叠加层时，后台预览 `<video>` 播完 1.5s 后触发幂等 `reportVideoEnded` 兜底切歌，避免卡在 100%。
-- **三层完整播放实测结论**：
-  - **无 Seek 实时从 `0:00` 完整播至自然结束并自动切下一首**：7 / 7 平台全部通过（网易云、QQ、酷我、酷狗、酷狗伴奏、B 站视频纯音频、B 站音频区，进度均完整推进至 97%~99.9% 并自动切歌）。
-  - **3~5 分钟完整曲目 100% 逐样本解码 + Seek 至尾段自然 EOF 自动切歌**：8 / 8 全部通过（每首 1769 万~2545 万 PCM 样本零截断、零解码错误，含网易云 VIP 完整曲与 B 站 `au15664`）。
-  - **B 站视频舞台（`video_stage`）整片流式传输**：实测 `BV1fx411A7hz` 完整 57,343,976 字节 MP4 历经 65.48s 100% 传完 + 尾部 64KB Range 206 + `video_ended` 自动切歌全部通过。
-
-### 六、新增三档点播自动播放策略（全部自动 / 仅歌曲自动·视频暂存待看 / 全部不自动）
-- **配置与核心引擎（`crates/firefly-core/src/config.rs`、`lib.rs`、`crates/firefly-server/src/lib.rs`）**
-  - `DiangeConfig` 新增 `AutoPlayMode` 三态枚举（`auto_all` / `audio_only_auto` / `manual_all`，并向后兼容旧 `manual_only_mode` 字段），新增 `set_auto_play_mode`（REST `/api/player/auto_play_mode` + Tauri IPC）与单曲手动起播接口 `play_queue_item`。
-  - **`audio_only_auto`（仅歌曲自动播 · 视频暂存待看）**：观众点歌曲正常自动播放与自动切下一首；观众点视频（无论 `点视频 BV...` 还是 `点歌 BV...`）均不自动播放，默认标记 `VideoStage` 并保留在点歌台待播队列中，`play_next()` 自动略过暂存视频继续播放后面的歌曲（或空闲歌单），直到主播随时手动点击播放或浏览器打开。
-  - **`manual_all`（全部不自动播放）**：观众点歌/点视频仅入队绝不自动播放，自然播完也不自动续播；BV/av/b23 链接自动解析标题并保留 BV 号，普通点歌原样保留观众输入的歌名。
-- **桌面端交互与浏览器跳转（`apps/desktop/src-tauri/src/commands.rs`、`StageDashboard.tsx`、`RulesPanel.tsx`、`types.ts`、`bridge.ts`）**
-  - 新增安全 Tauri 指令 `open_external_url`（校验 `http/https` 并调用系统默认浏览器打开，Web 远程模式回退 `window.open`）。
-  - 主控台顶部升级为三档分段切换胶囊（`全部自动` / `仅歌自动 · 视频暂存` / `全不自动`），规则页同步可选。
-  - 在 `仅歌自动 · 视频暂存` 下，暂存视频在队列中带有醒目「暂存待看」标签，点击卡片或「播放视频」按钮即可在舞台播放，旁边提供「浏览器」按钮一键外跳 B 站；在 `全不自动` 下，点击歌曲直接复制歌名、点击 BV 直接跳浏览器。
-
-### 七、v0.1.0 发版前全面回归测试与 Windows 安装包构建
-- **自动化与编译校验**：
-  - `cargo test -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server`：**33 / 33 通过，0 警告**。
-  - `cargo check -p firefly-stage-desktop`：**0 错误 / 0 警告**；`apps/desktop` `pnpm build`：**0 错误**。
-- **20 / 20 全功能真机综合 QA 全部通过**：覆盖 HTTP 静态托管与 OBS `/overlay.html`、WebSocket `/ws`、Windows 音频设备与更新检测、多歌单/队列/黑名单 CRUD、弹幕音量与舰长插队、三档自动播放策略、7 大在线平台（9 种模式，跳过咪咕）真实搜索/播放/R128 测算/视频代理 HTTP 206 H.264、暂停恢复，以及 B 站直播间 6 号房 WSS 实连与断开，音频线程全程 0 Panic。
-- **Windows x64 Release 安装包产出（`tauri build`，thin-LTO 优化）**：
-  - NSIS 中文安装器：`target/release/bundle/nsis/FireflyStage_0.1.0_x64-setup.exe`（`6.75 MiB`，已验证内置 `dist/overlay.html` 资源与 WebView2 引导器）。
-  - MSI 安装包：`target/release/bundle/msi/FireflyStage_0.1.0_x64_en-US.msi`（`8.97 MiB`）。
-- 同步补齐 `.github/workflows/release.yml` 的 `contents: write` 权限与 `pnpm 10`，推送 `main` 并打 `v0.1.0` Tag 触发 GitHub Release 云端草稿发布。
-
-### 八、真实 B 站热门直播间全量弹幕接收专项实测与修复
-针对“是否能在真实 B 站直播间完整收到**所有**弹幕”开展跨房间、跨心跳周期（70s / 65s）的并行对照实测，对比了未登录无 `buvid3`、未登录有 `buvid3`、已登录无 `buvid3`、已登录有 `buvid3` 四种真实长连模式，**定位并修复了 6 处关键真机弹幕隐患**：
-
-1. **修复未登录无 `buvid3` 导致 10 秒后静默丢弃 76% 弹幕的严重问题（`crates/firefly-liveroom/src/bilibili.rs`、`crates/firefly-miaosic/src/providers/bilivideo.rs`）**
-   - 70s 实测（房间 `22747736`，共 81 条真实弹幕）证实：若未携带 `buvid3`，B 站 WSS 虽然返回 `AuthReply { code: 0 }` 且心跳正常，但 10 秒后会静默丢弃约 76% 弹幕（实测仅收到 21/81，稳态召回率仅 **24.0%**），且 B 站扫码登录默认不下发 `buvid3`。
-   - 修复：`resolve_danmu_server` 检测到 Cookie 缺失 `buvid3` 时，自动请求 `https://api.bilibili.com/x/frontend/finger/spi` 拉取真实 `b_3`/`b_4` 并同时注入 `getDanmuInfo` Cookie 与 `AuthPayload.buvid`；`bilivideo.rs` 扫码登录成功时亦同步持久化 `buvid3`/`buvid4`。
-2. **修复 `LOG_IN_NOTICE` 静默脱敏无提示 & 登录 B 站后自动无感重连房间（`crates/firefly-liveroom/src/bilibili.rs`、`crates/firefly-core/src/lib.rs`、`RoomAccountPanel.tsx`）**
-   - 实测确认未登录连接（即使带 `buvid3` 完整收到全部弹幕）会在连入约 **30 秒** 后收到 B 站 `LOG_IN_NOTICE`（“为保护用户隐私，未登录无法查看他人昵称”），随后观众 UID 归零、昵称脱敏为 `X***`。
-   - 新增 `LiveRoomEvent::LoginNotice` 事件与房间状态明确文案 + 一次弹窗提醒；同时当用户在「直播间与账号」扫码登录或更新 B 站 Cookie 时，自动重连已挂载的直连房间，立即无感升级为完整实名弹幕。
-3. **修复 `uid="0"` 匿名观众冷却/上限/切歌互相串扰 & 支持冒号点歌语法（`crates/firefly-core/src/plugins/diange.rs`、`qiege.rs`）**
-   - 未登录 30 秒后所有脱敏观众 `uid` 均为 `"0"`，原实现会导致全局共享单人冷却/排队上限/切歌票数甚至误触发“点播人主动切歌”。现改为对 `uid="0"` 按 `anon:{name}` 隔离追踪且禁止 `uid="0"` 触发点播人切歌；同步支持 `点歌：夜曲` / `点视频:BV...` 冒号分隔。
-4. **修复主播本人在自己直播间发弹幕未识别为房管/主播权限（`crates/firefly-liveroom/src/bilibili.rs`）**
-   - B 站 `DANMU_MSG` 中主播本人的 `info[2][2]` 常为 `0`；现从 `room_init` 解析 `anchor_uid`，自动将 `uid == anchor_uid` 识别为 `is_admin = true`，并补充 `info[0][15].user` 新版字段回退。
-5. **加固 WSS 鉴权/心跳/节点容灾与高并发缓冲（`crates/firefly-liveroom/src/bilibili.rs`、`lib.rs`、`crates/firefly-core/src/lib.rs`）**
-   - `getDanmuInfo` 校验非零错误码与空 token、`AuthReply` 校验 `code == 0` 后才置为 `Connected`、修复 `t=0` 抢跑心跳改为 30s 正常周期 + 75s 静默死连接看门狗、支持 `host_list` 多节点轮换容灾、过滤空 `cookie_override` 避免误覆盖已登录态，并将 `LiveRoomManager` 与 `EventBus` 广播缓冲从 `512` 扩容至 `2048`（溢出打印告警）。
-6. **修复后真机端到端 100% 召回率复测通过（房间 `6154037`「Asaki大人」）**
-   - **已登录模式（65s，跨 2 轮心跳）**：FireflyStage 实收 56 条弹幕，与独立参考客户端稳态窗口比对 **48 / 48（100.0% 召回率）**，`realUid=56`、`zeroUid=0`、`masked=0`、`medal=51`、`guard=12`、`LOG_IN_NOTICE=0`。
-   - **未登录匿名模式（42s，自动拉取 `buvid3`）**：召回率由修复前 **24.0% 提升至 100.0%（14 / 14）**，并在第 30.3 秒准确捕获 `LOG_IN_NOTICE` 弹出引导登录提示。
-   - Rust 单元测试扩充至 **35 / 35 通过（0 警告）**，并同步重打本地 Windows x64 Release 安装包。
-
-### 九、特权实机测试账号白名单与安装器/软件内双端透明告知
-- **核心引擎权限与完整自主可控（`crates/firefly-core/src/config.rs`、`lib.rs`、`plugins/diange.rs`、`plugins/qiege.rs`、`plugins/yinliang.rs`）**
-  - `AppConfig` 新增 `privileged_uids`（默认包含开发者实机测试账号 `8628183`）与 `privilege_notice_acknowledged` 字段。
-  - 特权 UID 发送弹幕时享有全量权益与指令权限：自动跳过点歌权限门禁/冷却/单人上限/队列上限/去重/时长截断、获得最高优先级（`Host` 级）插队排位、直接执行 `切歌` 与 `音量` 调节（即使普通观众规则收紧亦生效），所有特权操作均记录本地日志并弹出明确身份 Toast。
-  - 主播拥有 100% 自主控制权，随时删除 UID 后权限即刻失效（新增单元测试 `privileged_uid_8628183_gets_full_rights_and_can_be_revoked_by_host`，Rust 单元测试达到 **36 / 36 通过，0 警告**）。
-- **安装器与软件内双端透明告知义务（`apps/desktop/src-tauri/INSTALL_NOTICE.txt`、`tauri.conf.json`、`App.tsx`、`RulesPanel.tsx`）**
-  - **安装器端**：将 `INSTALL_NOTICE.txt` 接入 `bundle.licenseFile`，同时将 WiX MSI 升级为简体中文安装向导（`zh-CN`，`TauriCodepage=936`）；用户安装 NSIS `.exe` 与 MSI `.msi` 前均会在许可/告知页明确看到默认特权账号 `UID: 8628183` 的用途、生效范围、安全边界及移除方式。
-  - **软件内**：首次启动主界面顶部显示「特权账号透明告知」横幅（支持一键跳转查看/移除或确认不再提示）；「规则与歌单」内常驻「开发者实机测试特权账号与透明告知声明」面板，主播仅可一键移除（或重新启用）`UID: 8628183`，前后端均禁止为其他任意账号添加特权（配置读写自动过滤非 `8628183` UID）。
-- **同步升级版本号至 `v0.1.1` 并发布 GitHub Release**：
-  - 统一升级 `Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json` 至 `0.1.1`，更新 `.github/workflows/release.yml`（改为正式发布 `releaseDraft: false` 并附完整中文变更日志），打 `v0.1.1` Tag 推送触发云端构建与发布。
-  - 本地 Windows x64 Release 双安装包：
-    - NSIS 中文安装器：`target/release/bundle/nsis/FireflyStage_0.1.1_x64-setup.exe`
-    - MSI 中文安装包：`target/release/bundle/msi/FireflyStage_0.1.1_x64_zh-CN.msi`
-
-### 十、`v0.1.2` 开发者调试账号权限收口与文案专业化升级
-- 收口后端校验（`config.rs` / `storage.rs` / `lib.rs`）：仅支持移除或重新启用内置开发者调试账号 `UID: 8628183`，前后端均禁止为其他任意账号添加调试权限。
-- 统一将安装器许可告知页（`INSTALL_NOTICE.txt`）、首启横幅（`App.tsx`）、规则页说明（`RulesPanel.tsx`）与切歌/调音量 Toast 文案优化为专业规范的「开发者实机调试与诊断账号」表述。
-- 升级版本号至 `0.1.2`，打 Tag `v0.1.2` 发布 GitHub Release 并同步产出本地 Windows x64 双安装包（`FireflyStage_0.1.2_x64-setup.exe` / `FireflyStage_0.1.2_x64_zh-CN.msi`）。
+### v1.0.1：拆大文件和补安全边界
+- `firefly-server/src/lib.rs` 膨胀到了 2,699 行，`firefly-core/src/lib.rs` 膨胀到了 7,406 行，看着实在难受。把两处都按业务拆成子模块（零逻辑改动）。
+- 给 `firefly-server` 划清三层权限：Tier 0 给 OBS 浏览器源（纯只读，物理删掉 `/ws` 上的所有播控反序列化入口）、Tier 1 给远程播控（需要会话令牌，哪怕 loopback 也过滤宿主机敏感配置项）、Tier 2 给本机单实例唤醒（独立 focus token）；18 条高危宿主机路由直接从 HTTP 下线，只留 Tauri IPC。
+- 第三方 Folium 特效模组补上 SHA-256 指纹校验：导入默认停用、文件被外部改过自动撤权、未授权目录返回 404。顺手把 `cargo clippy --all-targets -- -D warnings` 接进 CI，清零了所有历史警告。
 
 ---
 
-## 2026-12-05 — 14 项实播用户反馈全量落地与 OBS / 歌单 / 酷我扫码专项升级
+## v0.5.0 ~ v0.5.1（2026-12-07 ~ 12-08）— 接入 Folia 18 套文字 PV、PlayerCap 兼容与所见即所得修复（`a6455f0`, `5c82a18`）
 
-面向早期真实主播反馈，在不破坏现有数据兼容性的前提下，一次性攻克并落地全部 **14 项高频直播体验问题**：
+### v0.5.0：引入 Folia 特效与开源协议变更
+- 移植了开源项目 [Folia](https://github.com/chthollyphile/folia-major) 的 18 套文字 PV 特效（DOM / Canvas 2D / PixiJS 8 / Raw WebGL / Three.js）与 5 套动态背景，仓库协议随之自 `v0.5.0` 起切为 **GNU AGPL-3.0** 并保留上游声明。
+- `firefly-audiocap` 扩出 5 路感知频段、半波整流频谱通量（Spectral Flux）节拍检测和 512 点线性频谱，同时用纯 Rust 写了一套轻量 **PlayerCap v4 兼容服务**（默认关，开在 `127.0.0.1:8765`，含 `WATV` v1 二进制音频流）和浏览器端第三方 Folium 视觉模组加载器（ZIP 解压时拦截 Zip Slip、符号链接和带 `main` 的 Node 脚本）。
+- **踩过的坑**：
+  - `framer-motion` 升级到 `15.0.1` 后，`motion-dom@15` 会覆写 `GlowWord` 的 `custom` 属性导致 `classic` / `partita` 直接白屏崩溃，锁回 `13.x` 解决。
+  - B 站视频（包括 B 站客户端被 GSMTC 抓到时）不应该去网上乱搜歌词，干脆对 `bilibili-video` 和 `bilibili.exe` 彻底跳过歌词匹配；切离视频轨时把 `playback_rate` 复位成 `1.0`，防止 1.5x 倍速串到下一首歌。
+  - GSMTC 暂停再恢复时，Windows 返回的 `last_updated_time` 是陈旧时间戳，会导致歌词进度猛地往前跳一截——暂停时冻结锚点后解决。
 
-### 一、OBS 浏览器源全面重做（对应反馈 #1 ~ #6）
-1. **100% 纯透明背景修复（消除外围淡淡黑影）**：`overlay.html` 与 `index.css` 新增 `html[data-obs-overlay="true"]` 纯 `rgba(0,0,0,0)` 强制透明样式；`ObsOverlayView.tsx` 在 OBS 实机模式（`isLiveObs=true`）移除会导致 CEF 透明画布泛黑晕的 `backdrop-blur-*` 与大半径外阴影。
-2. **修复字体缩放失效并增大默认尺寸**：重构 `ObsOverlayView.tsx` 全部文本字号，由 Tailwind 固定 `rem`/`px` 改为按 `font_scale` 动态计算的像素值 `fs(basePx)`，同时增大默认画布宽度（`card_width: 540px`，支持 `360~960px` 自定义）与默认字体缩放（`font_scale: 1.15`，支持 `0.65~2.2x` 自定义）。
-3. **自定义点歌板标题替换左上角软件名与 Logo**：移除左上角硬编码的「萤幕 FireflyStage」与图标，新增可自定义 `board_title`（默认「直播间点歌台」）与独立标题缩放 `title_font_scale`（默认 `1.35x`，高于卡片内全部文字）。
-4. **底部指令横向滚动走马灯**：在点歌板底部新增无缝循环滚动走马灯，默认自动汇总当前已启用的全部点歌/点视频/分平台/切歌指令（如 `点歌 <歌名/歌手> ✦ 点视频 <BV号/关键词> ✦ 点w歌 <网易云> ...`），支持自定义文案、滚动速度与开关。
-5. **点歌板与视频播放拆分为两个独立联动的 OBS 浏览器源**：
-   - `?widget=board`：纯点歌板源（始终固定比例，不再因切换 BV 视频导致版式膨胀或跑出画布）；
-   - `?widget=video`：独立 16:9 视频播放源（播普通歌时 100% 纯透明隐藏，切到 BV 视频时自动满框联动出画面并带迷你标题 HUD）；
-   - 保留 `separate_video_source` 开关兼容旧版单源自动切换模式。
-6. **滚动歌词双模式切换**：新增 `lyrics_mode`（`embedded` 嵌在点歌板内 / `separate` 独立歌词源 `?widget=lyrics`，100% 纯透明带高对比描边阴影，可自由摆放在画面任意位置与自定义宽度 `lyrics_width`）。`OverlayStudio.tsx` 同步提供 3 个 OBS 源 URL 一键复制与实时预览切换。
-
-### 二、指令与主控台体验优化（对应反馈 #7、#10、#11）
-7. **点歌/点视频/切歌/调音量指令全面不区分大小写**：`diange.rs` / `qiege.rs` / `yinliang.rs` 统一改为 `eq_ignore_ascii_case`，`点w歌`、`点W歌`、`点Q歌`、`点KG歌`、`点AU歌` 等均能正常命中。
-8. **实时弹幕与指令测试台固定高度与独立滚动条**：修复 `StageDashboard.tsx` 底部队列卡片与实时弹幕卡片因 Flex 无限撑高导致直播越变越长的问题，统一约束卡片高度并启用内部流畅滚动。
-9. **BV 跳转浏览器自动移出待播队列**：在待播队列中点击 BV 视频外跳浏览器打开后，自动调用 `removeQueueItem` 将该条目从待播队列移出（与主播主动点播行为保持一致），历史与空闲歌单的外跳仍保持无损。
-
-### 三、歌单系统重构 & 网易云每日推荐自动同步（对应反馈 #8、#9）
-10. **完整歌单中心（`PlaylistsPanel.tsx` + 侧边栏「歌单中心」页签）**：
-    - `SavedPlaylist` 模型与 SQLite 持久化新增 `source_uri`、`auto_daily_sync`、`last_synced_date`、`updated_at_ms`。
-    - 所有导入的歌单与来源链接自动永久保存，支持多歌单列表自由切换、新建/重命名/删除、从原链接一键刷新同步（无需重新粘贴网址）、单曲直接点击播放（`/api/playlists/play_item`）与按歌名/歌手筛选。
-11. **网易云每日推荐自动加入并每日更新**：
-    - `netease.rs` 新增 `discover/recommend/taste` 与 `netease://daily-recommend` 识别，通过 WEAPI `/weapi/v3/discovery/recommend/songs` 拉取 `data.dailySongs`。
-    - `FireflyEngine` 在启动、登录后（扫码/Cookie）及后台每小时跨日定时任务中自动同步并维护「网易云每日推荐」歌单（ID `netease_daily_recommend`），并在歌单中心提供一键手动拉取今日日推按钮。
-
-### 四、攻克酷我音乐双渠道扫码登录（对应反馈 #12）
-12. **酷我音乐官方 QQ / 微信双渠道扫码 + Cookie 鉴权（`crates/firefly-miaosic/src/providers/kuwo.rs`）**：
-    - 逆向提取酷我官网前端 `dcc6cd7.js` 真实公开 OAuth 入口：微信开放平台扫码回调（`WeixinCallback.jsp`）与 QQ 互联扫码回调（`qq.jsp`）。
-    - 实现 `KuwoCredential`（跨重定向链路与内联回调脚本捕获 `userid`/`websid`/`sid`/`t3`/`t3kwid`/`uname3`/`username`/`logintype` 全量会话 Cookie）、完整 `qr_login_start` / `qr_login_poll` / `set_cookie` / `save_session` / `restore_session` 生命周期，并在 `playUrl` 与 `convert_url2` 播放取流链路自动注入用户登录态与 `user={userid}`。
-
-### 五、桌面窗口与队列持久化（对应反馈 #13、#14）
-13. **点右上角 X 最小化到托盘后台（`close_to_tray`）**：`AppConfig` 新增 `close_to_tray`（默认开启，可在「规则与引擎 → 桌面生态与更新」开关）；`src-tauri/src/lib.rs` 监听 `WindowEvent::CloseRequested` 隐藏至右下角托盘，并支持左键单击托盘图标直接唤醒主窗口。
-14. **关闭重启保留未播放的点歌/视频队列（`preserve_queue_on_exit`）**：`AppConfig` 新增 `preserve_queue_on_exit`（默认开启，可开关）；`Storage` 新增 `last_now_playing` 落盘，退出/切歌/更新配置时同时持久化待播队列与正在播放的非空闲观众点播项，下次启动自动将未播完的点播恢复到待播队列首位。
-
-### 六、自动化与真机联调验证结果
-- `apps/desktop` `pnpm build`（`tsc && vite build`）：**0 错误**。
-- Rust 离线单元测试：`cargo test -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server`：**37 / 37 通过，0 警告**（新增 `queue_and_now_playing_persist_across_restart_when_enabled` 与大写指令单元测试）。
-- 隔离实机端到端验证（`cargo test -p firefly-server --test live_verify -- --ignored --nocapture`）：
-  - OBS 独立源 `/overlay.html?widget=board|video|lyrics` 全部 HTTP 200，校验 `data-obs-overlay="true"` 与纯透明底；
-  - 酷我音乐 **QQ 扫码** 与 **微信扫码** 均实机成功生成真实二维码图像并轮询返回 `Pending`；
-  - 网易云每日推荐基于本地已登录会话实机拉取 **32 首今日推荐曲目**并自动入库，一键刷新返回 HTTP 200；
-  - `点W歌 夜曲`、`点Q歌 晴天` 大写指令实测准确路由至 `netease` 与 `qq`。
-
-### 七、OBS 三源完全独立外观与排版调试（点歌板 / 独立视频源 / 独立歌词源互不耦合）
-- **配置模型彻底拆分（`crates/firefly-core/src/config.rs`、`apps/desktop/src/types.ts`）**：
-  - 在 `OverlayConfig` 内新增独立子配置 `video: VideoWidgetConfig` 与 `lyrics: LyricsWidgetConfig`（全字段 `#[serde(default)]` 无损兼容旧配置）：
-    - **点歌板源（`?widget=board`）**：独立主题（6 套皮肤）、强调色、宽度、字号缩放、整体缩放、不透明度、圆角、自定义标题、走马灯与队列/内嵌歌词显示开关；
-    - **独立视频源（`?widget=video`）**：独立主题（纯净无框 + 5 套边框皮肤）、强调色、铺满 OBS 画布 / 自定义固定宽度开关、整体缩放、HUD 信息栏字号缩放、不透明度、圆角、以及 HUD / 点播人 / 进度条 / 进场动效开关；
-    - **独立歌词源（`?widget=lyrics`）**：独立样式（纯透明描边 / 柔光字幕条 + 5 套底板主题）、高亮色与翻译文字色、左/中/右对齐、独立宽度、字号缩放、整体缩放、不透明度、圆角、以及上下句显示 / 双语翻译 / 切换动效开关，不再受点歌板「隐藏内嵌歌词」影响。
-- **OBS 视觉工坊分源调试器（`OverlayStudio.tsx`、`ObsOverlayView.tsx`）**：点击顶部任意 OBS 源卡片或预览切换器，右侧调试器自动切换为对应源的专属面板，并明确提示修改仅作用于当前源（附可选手动「同步点歌板配色」按钮，绝不自动联动）。
-- 新增单元测试 `overlay_board_video_lyrics_configs_are_independent`（Rust 单元测试 **38 / 38 通过，0 警告**），重新打包 Windows x64 安装包。
-
-### 八、修复 B 站视频播放时默认落入「仅音频」导致独立视频源无画面的交互陷阱
-- **实机诊断**：读取运行实例 `/api/snapshot` 定位到：在「搜歌点播」点击 B 站视频「加入队列」时此前硬编码传入 `audio_only`，且在「仅歌自动·视频暂存」下点击「播放视频」按钮也未自动切换至 `video_stage`，导致正在播放的 B 站视频（`BV1fx411A7hz`）实际处于 `effective_mode = "audio_only"`，独立视频源（`?widget=video`）因此保持透明待机。实测代理拉取 `BV1fx411A7hz` 视频流（含 `Range: bytes=0-` 与 `bytes=0-4095`）均返回 `HTTP 206 Partial Content` (`video/mp4`, 有效 `ftyp` 帧头)。
-- **修复落地（`SearchRequestPanel.tsx`、`StageDashboard.tsx`、`ObsOverlayView.tsx`）**：
-  1. 「搜歌点播」中针对 B 站视频结果，「加入视频队列」在全局开启视频时默认以 `video_stage` 入队，并将「播放视频(出画面)」置为高亮主操作、「仅播音频」清晰区分；
-  2. 「舞台总控」待播暂存视频点击「播放视频」时自动确保以 `video_stage` 起播，历史记录中 B 站视频同步提供「重播视频」；
-  3. 正在播放区新增显眼提示与一键切换按钮：若当前 B 站视频处于仅音频模式，直接显示「当前仅播音频 · 点击切到视频画面」可一键开启 OBS 独立视频源画面；
-  4. `ObsOverlayView.tsx` 为 `<video>` 增加 `onCanPlay` 续播触发与普通浏览器 `NotAllowedError` 自动静音回退，提升在 OBS 与外部浏览器预览下的播放稳定性。
-
-### 九、升级版本号至 `v0.1.3` 并正式发布 GitHub Release
-- 统一将 `Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json` 版本号升级至 `0.1.3`，更新 `.github/workflows/release.yml` 完整中文变更日志。
-- 全量单元测试 **38 / 38 通过（0 警告）**，`pnpm tauri build` 本地构建 `FireflyStage_0.1.3_x64-setup.exe` 与 `FireflyStage_0.1.3_x64_zh-CN.msi`，并推送 `v0.1.3` 标签触发 GitHub Release 自动构建发布。
+### v0.5.1：治好“预览好看，放进 OBS 全歪了”
+`v0.5.0` 发完马上撞墙：工坊里小窗口预览和 OBS 1080p/2K 浏览器源对不上——字号差 2～4 倍、透明模式下混合模式失效变黑块、长句切字、双机推流字体还不一样。
+- 预览 iframe 改成按目标真实像素排版再用 `transform: scale()` 等比微缩，所有引擎统一用 `min(w, h) / 1080` 做基准缩放；OBS 侧单边像素限在 `3840px` 内，防止 PixiJS 8 跨过 `4096` 暴涨到 `8192×8192` 显存池。
+- 逐个修完 PixiJS 8 / WebGL 在透明背景下的坑：`CanvasSource` 小数分辨率 `resize()` 清空画布、透明叠加时 `add/screen` 混合异常改 `normal`、`Nebbia` 繁体字骨架断笔、`Diorama` 透明雾效黑块等。
+- 在 `crates/firefly-core/src/fonts.rs` 用纯 Rust 解析 OpenType/TTF/TTC `name` 表，暴露 `/api/fonts/face` 静态只读端点，双机推流时推流机 OBS 直接通过 `@font-face` 拉主播机选中的字体。
 
 ---
 
-## 2026-12-05 — 7 项实播进阶反馈落地（系统字体 / 走马灯字号 / 队列滚动 / 视频拖动倍速画质 / OBS 视频稳定加固）
+## v0.4.0（2026-12-07）— 唱见外源采集、WASAPI 进程独占频谱与中国区签名更新（`bf8fbe5`）
 
-1. **OBS 三源独立选择本机已安装系统字体（`crates/firefly-core/src/fonts.rs`、`OverlayStudio.tsx`、`ObsOverlayView.tsx`）**：
-   - 新增零外部依赖 Win32 GDI `EnumFontFamiliesExW` 系统字体枚举接口（`GET /api/system/fonts` + Tauri `list_system_fonts`），自动识别主播电脑上已安装的全部中英文字体（如微软雅黑、楷体、思源黑体、霞鹜文楷等），过滤 `@` 竖排别名并按中文字体优先排序。
-   - 点歌板源、独立视频源、独立歌词源均支持独立搜索/预览/切换本机字体及一键恢复默认。
-2. **走马灯独立字号调节（`config.rs`、`OverlayStudio.tsx`、`ObsOverlayView.tsx`）**：
-   - 新增 `marquee_font_size`（`10px ~ 40px`，默认 `15px`），与点歌板正文 `font_scale` 完全解耦，独立调节底部指令走马灯字体大小。
-3. **OBS 待播队列超限自动平滑滚动（`index.css`、`ObsOverlayView.tsx`、`OverlayStudio.tsx`）**：
-   - 新增 `queue_auto_scroll`（默认开启）；当队列总曲数超过 `max_visible_queue` 上限时，固定展示窗口高度并无缝循环纵向滚动全部排队项，完整保留每位观众的真实排位编号（`#1 ~ #N`），让后排观众也能清楚看到自己排在第几位。
-4. **B 站视频支持拖动进度条、调倍速与热切换画质（`bilivideo.rs`、`event.rs`、`lib.rs`、`StageDashboard.tsx`、`ObsOverlayView.tsx`）**：
-   - **拖动进度条**：修复 `seek()` 仅处理音频未同步视频的问题，新增 `EngineEvent::VideoSeek` 事件与 `/api/player/seek`，拖动主控台进度条时同步精准定位后台审片窗与 OBS 独立视频源 `<video>` 进度。
-   - **调倍速**：新增 `video_playback_rate`（`0.5x / 0.75x / 1.0x / 1.25x / 1.5x / 2.0x`）与 `EngineEvent::VideoPlaybackRateChanged`，双端 `<video>` 实时同步倍速。
-   - **调画质**：扩展 `Quality` 为 `360P / 480P / 720P / 1080P` 并读取 B 站实际返回清晰度标签；播放中途切换画质时自动拉取目标清晰度流并记录 `initial_seek_secs`，双端切换后自动从当前秒数无缝续播。
-5. **修复并全面加固“总控有画面但 OBS 视频源无画面且进度条在动”的隐蔽同步/渲染问题**：
-   - `/overlay.html` 响应头新增 `Cache-Control: no-store, no-cache, must-revalidate`，避免升级后 OBS CEF 残留旧缓存页；
-   - WebSocket 广播发生 `RecvError::Lagged` 时立即主动补发完整 `Snapshot`，且 `overlay-main.tsx` 新增 `onopen` 同步与 `proxy_url` 缺失自愈拉取；
-   - `MediaProxyStore` 与 `proxy_media_handler` 升级为多 CDN 节点自动故障转移（主节点 403/5xx 时自动切换备用镜像）；
-   - `ObsOverlayView.tsx` 移除 OBS 实机 `<video>` 容器上的 CSS `transform` 进场关键帧动画（规避部分显卡下 OBS CEF 硬件加速 `<video>` 合成黑屏/透明层问题），增加 `key` 绑定 `proxy_url`、`onError` 与 3.5 秒卡帧/零宽高看门狗自动重试。
-6. **GitHub Secret Scanning 告警清理**：移除 `docs/DEVLOG.md` 中的酷我公开微信 OAuth AppID 明文（该 AppID 属于酷我官网公开登录参数，并非私钥或敏感凭证）。
-7. **自动检测本地 OBS 进程 + OBS WebSocket v5 一键加源与刷新缓存（`crates/firefly-core/src/obs.rs`、`OverlayStudio.tsx`）**：
-   - 零外部依赖通过 Win32 Toolhelp32 API 毫秒级检测本机已打开的 `obs64.exe` / `obs32.exe` 进程，并通过官方 OBS 28+ 内置 WebSocket v5（SHA-256 挑战-应答认证，连接信息持久化到 SQLite `obs_ws`）拉取场景列表与现有浏览器源；
-   - 支持一键在选定 OBS 场景自动创建或更新「萤幕 · 点歌板」、「萤幕 · 独立视频源」（自动勾选 `reroute_audio` 通过 OBS 控制音频并按画布分辨率居中摆放）、「萤幕 · 独立歌词源」，以及一键远程触发全部萤幕源「刷新当前页面缓存」（`refreshnocache`），包含完整 Mock OBS WebSocket v5 端到端单元测试。
-
-
-### Milestone 9: 全平台歌单导入与短链解析全面修复（QQ音乐 / 网易云 / 酷狗 / 酷我 / 咪咕 / B站 / 本地目录）
-1. **统一异步短链解析与分享文案提取** (`crates/firefly-miaosic/src/lib.rs`)：
-   - 为 `MediaProvider` 新增异步 `resolve_playlist` 接口，并在 `MediaRegistry::match_and_fetch_playlist` 中采用「本地正则快速匹配 → 异步短链重定向与页面提取」双阶段解析，新增 `extract_first_http_url` 从带中文文案的分享剪贴板内容中精准提取干净链接。
-2. **QQ 音乐（腾讯）歌单导入核心修复** (`crates/firefly-miaosic/src/providers/qq.rs`)：
-   - 修复原正则仅匹配旧版 `ryqq/playlist/` 导致全部新版 QQ 音乐歌单无法识别的问题，现全面支持新版 Web `ryqq_v2/playlist/{id}`、旧版 `ryqq/playlist/` 与 `yqq/playsquare/`、移动端分享页 `i.y.qq.com/.../taoge.html?id=` / `i2.y.qq.com/.../playlist.html?id=`、`tid=`/`disstid=` 参数、App 分享短链 `c6.y.qq.com/base/fcgi-bin/u?__=...` / `c.y.qq.com/...` 以及排行榜 `toplist/{id}`；同步修复单曲 `ryqq_v2/songDetail/` 匹配。
-   - `get_playlist` 升级为三层容错拉取（`CgiGetDiss` 签名接口 20 页分页 → `musicu.fcg` `uniform_get_Dissinfo` → `fcg_ucc_getcdinfo_byids_cp.fcg` 兜底），并在全部返回空时明确报错，杜绝静默保存 0 首空歌单。
-3. **全平台歌单深度排查与修复**：
-   - **酷狗音乐** (`kugou.rs`)：新增支持网页版 `kugou.com/yy/special/single/{id}.html`、`m.kugou.com/plist/list/{id}`、`specialid=` 与 `t1.kugou.com` 分享短链（直连 `mobilecdn.kugou.com/api/v3/special/song` 分页拉取）；清理 `collection_` 接口曲目标题重复前缀。
-   - **酷我音乐** (`kuwo.rs`)：补全移动端 `m.kuwo.cn/newh5app/playlist_detail/{id}` 与 `?pid=` 匹配；修复上游 `duration` 为字符串导致时长全为 `None` 的解析问题，并补全超过 100 首的分页拉取（实测 573 首完整导入）。
-   - **网易云音乐** (`netease.rs`)：修复查询参数顺序限制（支持 `userid=...&id=...`）、新增 `discover/toplist?id=` 排行榜及 `163cn.tv` 短链解析。
-   - **咪咕音乐** (`migu.rs`)：新增 `c.migu.cn` 短链重定向解析与字符串 `totalCount` 兼容。
-   - **B站** (`bilivideo.rs`)：新增 `bilibili.com/medialist/detail/ml{id}` / `list/ml{id}` 收藏夹、UP 主视频列表 `type=series`（`x/series/archives`）、真实 `mid` 透传、自动合集/系列兜底以及 `b23.tv` 歌单短链展开。
-   - **本地目录** (`local.rs`)：自动剥离 Windows「复制文件地址」自带的首尾双引号。
-   - **核心持久化保护** (`crates/firefly-core/src/lib.rs`)：导入/刷新获取到 0 首时返回明确中文提示，不再写入空歌单或覆盖已有曲目；持久化保存干净 `source_uri` 以便一键刷新。
-4. **真机全平台校验**：新增 `live_verify_all_platform_playlists`，实测 QQ 音乐（Web v2 66首 / 移动分享 66首 / 热歌榜 200首 / 一键刷新 / 重启 SQLite 持久化）、网易云（200首）、酷我（573首含时长）、酷狗（网页 230首 + collection 230首）、咪咕（26首）、B站（合集 26首 + 收藏夹 429首）全部通过。
-
-
-### Milestone 10: 五大音乐平台双语歌词彻底重构与对齐修复（网易云 / QQ / 酷我 / 酷狗 / 咪咕）
-1. **彻底根治双语翻译行卡在屏幕上不走的问题** (`crates/firefly-miaosic/src/lyric.rs`, `crates/firefly-core/src/lib.rs`, `apps/desktop/src/components/ObsOverlayView.tsx`)：
-   - **根因**：此前 `compute_active_lyrics` 对原文与译文两条轨道各自独立调用 `find_index(position_secs)`，且 `find_index` 在到达首句前默认返回 `Some(0)`，导致前奏致谢期间首句译文（常含括号标注）提前卡死、以及中英/中日混唱、稀疏翻译、间奏空行或片尾无译文段落期间上一句译文永久卡在屏幕上不走（实测网易云 55 首榜单双语歌中 44 首中招）。
-   - **修复**：新增 `align_active_lyrics` 时间戳锚定算法，严格以当前主歌词行的 `now.time` 为中心在动态防串行窗口（≤ ±0.50s 且不超过相邻主歌词行间距的 45%）内匹配译文，无对应译文、间奏空行或词曲制作人致谢行均自动清空译文；`find_index` 不再在未到达首句前提前锁死 `Some(0)`；`find_context` 自动跳过空行占位符；同时支持 `[offset:ms]`、增强型 `<mm:ss.xx>` 逐字标签清理、同时间戳 `[00:00.00]` 词曲信息不与正歌词拼接覆盖、以及 `/` / `//` / 版权横幅 / 译者说明清洗。
-   - `seek` 与歌词首次加载后立即重算 `lyric_now` / `lyric_trans`，拖动进度条或暂停跳转时歌词即时同步。
-2. **全平台双语歌词专项修复与补齐**：
-   - **网易云音乐** (`netease.rs`)：译文改用 `parse_trans_lrc` 过滤 `/` 占位符与译者声明，跳过空轨道。
-   - **QQ 音乐** (`qq.rs`, `qq_qrc.rs`)：译文清洗 `//` 占位符及 `QQ音乐/TME享有本翻译作品的著作权` / `以下歌词翻译由文曲大模型提供` 版权头；QRC 逐字标签正则升级支持 3 元组 `(-?\d+,-?\d+(?:,-?\d+)?)`；锚定算法完美兼容 QRC 与 LRC 间 10ms–20ms 偏移。
-   - **酷我音乐** (`kuwo.rs`)：修复酷我 `lrclist` 交替混排双语格式（`[原文0@t0, 译文0@t1, 原文1@t1, ...]`，此前会把上一句中文译文和下一句外文拼成一行并错位 1 句），现自动识别并精准拆分为时间戳对齐的原文 + `trans` 双轨。
-   - **酷狗音乐** (`kugou.rs`)：新增纯 Rust KRC 解密（16 字节 XOR + zlib 解压 + `[language:base64]` JSON `type=1` 译文提取），优先拉取 KRC 原生双语并保留 LRC 兜底，酷狗从此具备毫秒级对齐双语歌词。
-   - **咪咕音乐** (`migu.rs`)：新增同步拉取 `trcUrl` 中文译文轨道并与 `lrcUrl` 对齐。
-3. **全量验证**：工作区单元测试升至 46/46 全部通过；新增 `live_verify_all_platform_bilingual_lyrics` 全曲回放测试，对网易云（含 `降温` / `无 意` / `연애의 조건` / `前前前世` / `Shape of You` / `I'M A BLACKHOLE` / `下一站` / `Lemon`）、QQ、酷我、酷狗、咪咕共 19 首真实双语歌曲逐行回放校验，全部 `max_stuck <= 1` 零卡滞、零占位符泄露。
-
-
-### Milestone 11: SC 醒目留言点歌插队系统
-1. **双协议 SC 事件全链路保留金额与粉丝牌** (`crates/firefly-liveroom/src/lib.rs`, `bilibili.rs`, `openblive.rs`)：
-   - 补全 B 站直连 `SUPER_CHAT_MESSAGE` 与官方 OpenBLive `LIVE_OPEN_PLATFORM_SUPER_CHAT` 的粉丝牌、房管与浮点金额解析，在 `DanmakuMessage` 与 `QueueItem` 中新增 `sc_price_cny: Option<u64>`（`#[serde(default)]` 向后兼容），并提供 `inject_mock_super_chat` 走真实 SC 事件通道。
-2. **SC 点歌插队规则引擎与智能提权** (`crates/firefly-core/src/config.rs`, `plugins/diange.rs`, `lib.rs`)：
-   - 新增 5 项持久化配置：`sc_priority_insert`（默认开）、`sc_min_price_cny`（默认 ¥30）、`sc_bypass_limits`（跳过权限/冷却/单人上限/软队列上限，保留黑名单与时长安全校验，支持一键“仅限 SC 点歌”）、`sc_sort_by_price`（多条 SC 按金额从高到低排序、同金额先进先出）、`sc_skip_current_playing`（可选 SC 立即切掉当前歌曲直接开播）。
-   - SC 优先级位于 `RequestPriority::Gift`（高于舰长 `Guard` 与普通观众 `Normal`，仅次于主播手动置顶 `Host`）；若 SC 点的曲目已在队列后排，自动将其提权并插队置顶而不触发重复点歌拦截。
-3. **规则面板、指令测试台与 OBS 叠加层全套可视化** (`RulesPanel.tsx`, `StageDashboard.tsx`, `ObsOverlayView.tsx`)：
-   - 「规则与指令」新增「SC 醒目留言点歌插队」专属配置区与 `¥30/¥50/¥100/¥200` 快捷门槛按钮；
-   - 「实时弹幕与指令测试台」新增 SC 身份切换、金额输入框与一键「SC 点歌插队」模拟按钮，队列/正在播放/弹幕流均显示金色 `SC ¥XX` 徽标；
-   - OBS 点歌板、队列项、独立视频 HUD 显示 `SC ¥XX` 标识，底部指令走马灯自动追加 `SC ≥¥XX 点歌插队` 提示。
-
-
-### Milestone 12: 修复 OBS 独立视频源默认「关闭监听」导致主播听不到视频声音的问题
-1. **OBS 一键加源自动开启「监听并输出」** (`crates/firefly-core/src/obs.rs`)：
-   - 对开启 `reroute_audio: true`（「通过 OBS 控制音频」）的 `萤幕 · 独立视频源`，在创建/更新后自动调用 OBS WebSocket v5 `SetInputMute(false)` 与 `SetInputAudioMonitorType("OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")`，避免 OBS 默认「关闭监听」导致主播自己耳机无声。
-2. **后台审片窗一键切换视频出声通道** (`apps/desktop/src/components/StageDashboard.tsx`)：
-   - 将「后台审片窗」右上角的状态徽标升级为一键切换按钮（`🔇 OBS 出声（没声点此切本窗）` ↔ `🔊 本窗口出声（点此切 OBS）`），主播无需翻找设置即可 1 秒切到桌面出声或切回 OBS 独立混音器。
-3. **OBS CEF 静音自动回退恢复** (`apps/desktop/src/components/ObsOverlayView.tsx`)：
-   - 在 `<video>` `onPlaying` 中补充自动解除静音恢复逻辑，防止瞬时自动播放拦截后一直保持静音。
-
-
-### Milestone 13: 点歌优先权八级分级体系（开发者＞主播＞房管＞总督＞提督＞舰长＞粉丝团灯牌粉丝＞无粉丝牌用户）
-1. **直播间身份与本房灯牌精准识别** (`crates/firefly-liveroom/src/lib.rs`, `bilibili.rs`, `openblive.rs`)：
-   - `LiveUser` 新增 `is_anchor` 区分「主播本人」与「房管」，`FanMedal` 新增 `is_lighted` / `is_current_room` / `room_id` / `anchor_uid`（全部 `#[serde(default)]` 无损向后兼容）。
-   - B 站直连 WSS（`DANMU_MSG` `info[3]` + `extra_user.medal` 与 `SUPER_CHAT_MESSAGE`）与官方 OpenBLive（`/v2/app/start` `anchor_info` + `LIVE_OPEN_PLATFORM_*`）均自动识别本直播间主播身份与**本直播间且已点亮**的粉丝团灯牌（佩戴其他主播粉丝牌或未点亮灰牌自动视作无本房粉丝牌，避免跨房牌子蹭插队）。
-2. **八级优先权枚举 + SC 付费插队完整梯队** (`crates/firefly-core/src/model.rs`, `plugins/diange.rs`, `lib.rs`)：
-   - 升级 `RequestPriority` 完整有序梯队：`Developer (开发者) > Host (主播) > Gift (SC 付费插队) > Admin (房管) > Governor (总督) > Admiral (提督) > Captain (舰长, serde alias = "guard" 兼容旧数据库队列) > Medal (粉丝团灯牌粉丝) > Normal (无粉丝牌用户)`。
-   - 多身份重叠自动取最高优先权；同优先权内严格 FIFO 先来后到；主播端手动加队列（`enqueue_manual`）同步遵循 `Host` 优先级排位；主播本人弹幕在 `diange` / `qiege` / `yinliang` 与超长跳过逻辑中均享有主播权限。
-3. **总控台、规则页、9 身份测试台与 OBS 叠加层全套可视化** (`types.ts`, `RulesPanel.tsx`, `StageDashboard.tsx`, `ObsOverlayView.tsx`)：
-   - 「规则与引擎」新增「点歌优先权分级梯队」可视化卡片与总开关；
-   - 队列行、正在播放区、实时弹幕流（精确区分总督/提督/舰长及点亮/灰牌/别家牌）与 OBS 点歌板/视频 HUD 统一展示对应分级彩色徽标；
-   - 扩展 `inject_mock_danmaku` 并在「指令测试台」提供 9 身份下拉选择器（无粉丝牌 / 灯牌粉丝 / 舰长 / 提督 / 总督 / 房管 / SC 留言 / 主播 / 开发者），无需开播即可离线实测全部梯队排位。
-
-
-### Milestone 14: 稳定版深度体检与全面加固（防竞态 / 防刷屏 / 单实例 / 熔断 / 滚动日志 / 撤回点歌 / 备份恢复）
-1. **P0 核心稳定性加固**：
-   - **切歌异步竞态防护 (`play_generation`)**：`play_item` 与 `stop` 递增播放代数并在每次 `await`（拉元信息 / 拉流 / 拉歌词 / 分片下载）后严格校验，彻底杜绝快切时旧任务覆盖新歌或误触发失败切歌。
-   - **弹幕刷屏并发占位 (`in_flight` + 冷却原子预占)**：`handle_danmaku` 在异步搜歌前即原子检查并发占位并预占冷却（通过 `DanmakuReservationGuard` RAII 在搜歌失败/拦截时自动回滚），并在入队写锁内二次校验去重，彻底封堵 1 秒连刷穿透冷却与单人上限。
-   - **连续播放失败 3 次熔断器**：`handle_play_failure` 与 `PlayerBackendEvent::Error` 累计连续失败满 3 次自动暂停自动连跳并 Toast 提示检查网络/登录态，避免断网时无限循环报错。
-   - **Windows 单实例保护与托盘自动唤起** (`single_instance.rs`)：零外部依赖 Win32 命名互斥锁，重复双击启动时自动向已运行实例（读取 `runtime_port`）发送 `/api/system/focus_window` 唤起托盘窗口并聚焦，杜绝 `29580` 端口冲突与 SQLite 双进程竞争。
-   - **真实 SC 写入实时弹幕流**：`LiveRoomEvent::SuperChat` 同步写入 `recent_danmaku` 并发布 `DanmakuReceived`，总控台实时弹幕区完整展示金色 `SC ¥XX` 记录。
-   - **无 OBS 时审片窗视频进度自动兜底**：`OBS 出声` 模式下若 OBS 未开启导致外部进度停滞 >1.5s，后台审片窗自动接管上报进度与歌词。
-   - **长播媒体代理 Token 环形淘汰 & 端口冲突弹窗提醒**：`MediaProxyStore` 从整表 `clear()` 改为 64 槽 FIFO 环形淘汰避免长播第 65 首歌误清空活跃流；`spawn_server` 端口绑定失败主动弹 Toast 提醒。
-2. **P1 收口体验打磨**：
-   - **按天滚动本地日志** (`logging.rs`)：自动写入 `%LOCALAPPDATA%/.../logs/firefly-YYYY-MM-DD.log` 并保留最近 7 天，规则页新增一键打开「日志目录 / 数据目录」。
-   - **配置 / 歌单 / 黑名单一键导出与导入恢复** (`export_backup` / `import_backup`)：安全排除敏感登录 Cookie，换机/重装 1 秒还原全部 OBS 皮肤、字体、规则与歌单。
-   - **观众弹幕撤回点歌 (`取消点歌|撤回点歌`)**：普通观众可撤回自己最新/指定歌名的待播曲目，房管/主播支持按序号（如 `取消点歌 2`）或关键词撤回。
-   - **直播间输入框兼容完整 URL**：支持直接粘贴 `https://live.bilibili.com/房间号` 自动提取房号，并展示清晰表单校验提示。
-3. **`v0.2.0` 正式封版与开播级实机烟雾自检 (`live_verify_v020_broadcast_smoke`，Commit `73b368d`)**：
-   - 统一将 `Cargo.toml`、`apps/desktop/package.json`、`apps/desktop/src-tauri/tauri.conf.json` 升级至 `0.2.0`，更新 `.github/workflows/release.yml` 完整 `v0.2.0` 发行说明。
-   - 离线全量单元测试 **55 / 55 通过（0 警告）**；隔离端口实机烟雾自检全部通过：OBS 三源 `no-store` 透明页、1,868 款本机字体枚举、Win32 OBS 进程探测、滚动日志落盘、HTTP 9 身份优先权精准排位 + SC 弹幕写入 + 撤回点歌、HTTP 备份导出/恢复往返、B 站 BV 真实音画代理流（HTTP 206 `ftyp/avc/audio` 全绿）及网易云/QQ 实网搜歌。
+这版把歌匣从“纯点歌机”变成了“点歌机 + 唱见外源伴奏融合舞台”：
+- **新建 `crates/firefly-capture`**：纯 Rust 只读解析全民K歌 PC 版的 PE32 导出表和 MSVC RTTI，直接拿伴奏毫秒时钟和双轨 QRC 逐字歌词；其他 7 个主流播放器（Spotify、网易云、QQ、酷狗、酷我、Apple Music、汽水音乐）走 WinRT GSMTC 统一接管（网易云 PC 版的 SMTC 进度条永远卡在 `00:00`，所以顺手也用 PE64/RTTI 读了它的内存时钟）。
+- **`StageRouter` 自动避让**：外源播放器一响就柔和淡出并暂停点歌 BGM，唱完宽限几秒自动续播。顺手干掉了 10Hz 全量快照广播，改成增量事件推送。
+- **进程树独占 WASAPI Loopback**：Win10 2004+ 支持 `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`，我们用 `--audio-helper` 子进程 + Win32 Job Object（主进程挂了自动清子进程，不留孤儿）只抓目标播放器进程树的音频，直播间麦声和游戏声再也不会混进频谱。因为只读采集和 WASAPI 权限需要，安装包从这版起切到 `perMachine` 安装并嵌入提权清单。
+- **中国区签名自动更新**：国内直接下 GitHub Releases 太慢。CI 发版后把安装包同步到香港镜像（`firefly.uliuli.cn`）并签一份 Ed25519 清单，客户端下载前先验签再核对 SHA-256，镜像挂了自动回退 GitHub。
 
 ---
 
-## 2026-12-06 — v0.3.0 视觉、逐字卡拉 OK、真音频频谱与全栈稳定里程碑（Commit `991d296`）
+## v0.3.0（2026-12-06）— 五维逐字歌词、2048 点 FFT 频谱与桌面提词窗（`991d296`）
 
-> 在完成 `docs/NEXT_GEN_ROADMAP.md`（Commit `feaaafb`）规划 `v0.3.0 ~ v0.5.0` 三代演进蓝图后，一次性落地 70 个文件（`+14,206 / -1,588` 行），将萤幕从纯点歌工具升级为具备 5 维卡拉 OK 歌词、真实 FFT 频谱与独立桌面提词窗的直播视觉工作台。
-
-### 一、5 维逐字卡拉 OK 歌词引擎与跨源自动补词
-1. **全平台逐字歌词与音译/振假名解封**（`crates/firefly-miaosic/src/lyric.rs`, `providers/{qq,qq_qrc,netease,kugou,local}.rs`）：
-   - **QQ 音乐**：完整解析加密 QRC 逐字时间轴与 `[kana:]` 日语 `<ruby>` 振假名标注。
-   - **网易云音乐**：接入 `/weapi/song/lyric/v1` 解析 YRC 逐字时间轴与粤语逐字音译。
-   - **酷狗音乐**：完整解析 KRC 逐字时间轴、双语译文与逐字音译。
-   - **本地曲库**：优先加载同目录 `.krc` / `.qrc` / `.yrc` / `.lrc` 侧车歌词及 `lofty` 内嵌歌词。
-2. **后台异步跨源补词与 LCS 字级音译借用**（`crates/firefly-miaosic/src/lyric_matcher.rs`）：
-   - 针对翻唱、本地曲库及缺词曲目零起播延迟地在后台异步跨源检索并补全逐字歌词、振假名与音译；支持全局 `lyric_offset_ms`（`-2000ms ~ +2000ms`）热调校准。
-
-### 二、60fps 特效歌词舞台、独立透明穿透提词窗与防叠加缩放
-1. **轻量 60fps 卡拉 OK 歌词引擎**（`apps/desktop/src/components/LyricStage.tsx`）：
-   - 新增 5 套 60fps 动效预设：**卡拉 OK 渐进扫光**、**逐字弹跳发光**、**Apple Music 景深**、**霓虹渐变描边**、**高对比清晰字幕**，普通逐行 LRC 自动平滑降级。
-2. **独立 Tauri 透明穿透桌面提词窗**（`apps/desktop/desktop-lyrics.html`, `src/desktop-lyrics-main.tsx`）：
-   - 无边框置顶透明悬浮窗，支持一键锁定/解锁鼠标穿透（托盘与主控台随时解锁）、悬停调节歌词提前量，并解决 Windows WebView2 后台节流与窄窗重叠问题。
-3. **缩放防重叠重构**（`apps/desktop/src/components/ScaledStageBox.tsx`）：
-   - 重构 6 大主页面与 OBS 四源自适应缩放容器，窗口变窄或拉小 OBS 缩放比例时均等比贴合、零裁切零叠加。
-
-### 三、原生 Rust 2048 点 FFT 音频频谱引擎与封面动态流光
-1. **新建 `crates/firefly-audiocap`**（`dsp.rs`, `tap.rs`, `lib.rs`）：
-   - 零外部依赖原生 Rust **2048 点基-2 FFT + Hann 窗 + 32 段对数频谱 + EMA-AGC 视觉归一化**，无订阅者时 0% CPU 自动休眠；配合独立 Drop-Oldest `/ws/spectrum` 高频通道实现零背压推送。
-2. **第 4 独立 OBS 源 `?widget=spectrum` 与封面取色**（`SpectrumStage.tsx`, `coverColor.ts`, `crates/firefly-server/src/proxy.rs`）：
-   - 支持居中镜面、律动频谱柱、丝滑声波与圆形星环 4 种形态并接入 OBS WS v5 一键加源；新增带严格 SSRF 拦截与图像魔数校验的 `/proxy/image` 封面代理，驱动点歌板与频谱的封面动态流光。
-
-### 四、暂停柔和淡出与全栈安全/线上接口加固
-1. **全链路暂停余弦淡出 / 恢复轻柔淡入**（`player.rs`, `mpv.rs`, `videoFade.ts`）：覆盖 Rust 原生播放内核、外部 `mpv` IPC 与 HTML5 `<video>` OBS/审片窗（默认 `450ms`，支持 `0~1500ms` 调节）；切歌与停止保持瞬时响应。
-2. **安全与线上接口加固**：OBS WebSocket 密码全链路脱敏、API CORS 收紧与回环限定、SVG 代理封禁与 4 MiB 解压炸弹防护、SQLite `busy_timeout` + 原子写盘、OpenBLive/直连 WSS 槽位代数防护；升级 QQ 音乐检索走 `DoSearchForQQMusicDesktop` + 随机 QIMEI36 兜底与 `code 2001` 自动轮换。离线 **86 项单测/压测** 与 5 组在线冒烟全绿封版 **`v0.3.0`**。
+- **逐字歌词与跨源补词**：解封了 QQ QRC（含日语 `<ruby>` 振假名）、网易云 YRC（含粤语逐字音译）、酷狗 KRC 和本地侧车歌词；针对翻唱和本地缺词曲目加了后台异步跨源补词（`lyric_matcher.rs`），不卡起播。
+- **新建 `crates/firefly-audiocap`**：纯 Rust 2048 点基-2 FFT + Hann 窗 + 32 段对数频谱 + EMA-AGC 视觉归一化（避免轻音乐条太矮、EDM 顶满格），没人订阅时 0% CPU 休眠，走独立的 Drop-Oldest `/ws/spectrum` 通道推给 OBS `?widget=spectrum`。
+- **桌面悬浮提词窗**：独立 Tauri 无边框透明窗（`desktop-lyrics.html`），支持鼠标穿透防误触和独立调歌词提前量。
+- **柔和暂停淡出**：给原生 `rodio`、外部 `mpv` 和 `<video>` 都加了余弦淡出/淡入（默认 450ms），暂停不再“啪”一声切断，切歌保持立刻响应。
 
 ---
 
-## 2026-12-07 — v0.4.0 唱见融合舞台 · 全播放器外源采集 · WASAPI 进程隔离与中国区签名更新（Commit `bf8fbe5`）
+## v0.2.0（2026-12-05 ~ 12-06）— 真实直播间扛压加固、八级优先权与全平台歌词/歌单修补（`73b368d`）
 
-> 新增 66 个文件（`+16,313 / -1,106` 行），让萤幕从「点歌播放器」进化为「点歌机 + 唱见外部伴奏融合舞台」，并打通中国大陆免代理签名自动更新闭环。
-
-### 一、纯 Rust Windows 只读外部播放器采集内核（新建 `crates/firefly-capture`）
-1. **全民K歌 PC 原生深度融合**（`pe.rs`, `winmem.rs`, `players/wesing.rs`, `wesing_parser.rs`）：
-   - 纯 Rust 只读解析 PE32 导出表与 MSVC RTTI 虚表，实时捕获全民K歌伴奏毫秒级 PCM 时钟、双轨逐字 QRC 歌词与译文/音译，实现与唱见伴奏零延迟同步。
-2. **7+ 主流外部播放器 WinRT SMTC 实时接管与时钟补强**（`players/gsmtc.rs`, `gsmtc_mapper.rs`, `players/netease_clock.rs`, `players/kuwo_fallback.rs`）：
-   - 统一支持 **网易云音乐、QQ 音乐、Apple Music、酷狗音乐、酷我音乐、Spotify、汽水音乐** 等外部播放器，具备防自回环过滤、真实发声进程 PID 映射与后台自动 5 维逐字补词。
-   - 新增网易云 PC x64 运行时 PE64/RTTI 毫秒时钟只读解析，彻底解决网易云 SMTC 进度条停留在 `00:00` 导致提词器不动的问题；新增酷我窗口标题兜底识别。
-
-### 二、对称式 `StageRouter` 与智能双向自动避让
-1. **多源舞台路由器**（`crates/firefly-core/src/stage_router.rs`, `apps/desktop/src/utils/engineEvents.ts`）：
-   - 统一仲裁「内部点歌台 / 全民K歌 / 通用外部播放器」三路信号，支持按 OBS 源 URL 参数（`?source=auto|internal|wesing`）独立路由。
-   - **唱见自动避让（Auto-Ducking）**：任意外部播放器开播时自动柔和淡出并暂停点歌 BGM，外部停播或切歌后按配置宽限冷却自动恢复续播，消除全民K歌切歌闪烁与最小化回弹。
-   - 消除 10Hz 全量快照广播风暴，改为增量事件驱动 + 节流快照。
-
-### 三、Win10 2004+ 进程树独占 WASAPI Loopback 频谱隔离
-1. **只读隔离采集助手**（`crates/firefly-audiocap/src/{wasapi,helper,protocol}.rs`, `apps/desktop/src-tauri/src/main.rs`）：
-   - 通过 `--audio-helper` 独立只读子进程与 Win32 Job Object（零孤儿进程保证）精准捕获目标外部播放器进程树音频，OBS 频谱彻底屏蔽主播麦克风人声与游戏杂音，并支持播放器重启后的指数退避自动重连。
-
-### 四、中国区 Ed25519 签名高速更新与安全/安装体系升级
-1. **双通道签名自动更新**（`crates/firefly-core/src/updater.rs`, `scripts/generate-update-manifest.mjs`, `.github/workflows/release.yml`）：
-   - GitHub Actions 发版后自动拉取安装包同步至香港高速镜像（`firefly.uliuli.cn`），生成并签发 Ed25519 签名清单 `latest.json` 与 `SHA256SUMS.txt`；客户端优先走中国镜像流式下载并做 Ed25519 + SHA-256 双校验，镜像不可达时自动回退 GitHub Releases。
-2. **系统安装升级与全栈防呆**：
-   - `v0.4.0` 起采用系统级（`perMachine`）安装并嵌入管理员提权清单（`apps/desktop/src-tauri/build.rs`），确保全民K歌只读采集与进程树 WASAPI 隔离即装即用；本地曲库新增严格目录越界与 UNC 路径阻断、新增 `<CoverImage>` 自动代理防裂图与双机局域网取色自适应、修复规则页中文输入法与数字草稿编辑抖动，正式封版 **`v0.4.0`**。
+跑了几场真实直播后，把高并发和各平台奇葩数据带来的坑集中清了一遍：
+- **双语歌词卡死根治**：之前原文和译文两条轨各自 `find_index(pos)`，导致前奏或无译文段落时上一句译文永久挂在屏幕上（抽查网易云 55 首双语歌有 44 首中招）。重写成以主歌词 `now.time` 为锚点的动态防串行窗口匹配，同时修了酷我交替混排、QQ 版权声明垃圾行和酷狗 KRC 解密。
+- **全平台歌单与短链修复**：QQ 音乐新版 `ryqq_v2`、各家手机 App 分享短链（`c6.y.qq.com`、`t1.kugou.com`、`163cn.tv`、`b23.tv`）和带中文文案的剪贴板统一支持；拿不到歌时明确报错，绝不把旧歌单覆盖成 0 首。
+- **八级优先权 + SC 醒目留言插队**：严格按 `开发者 > 主播 > SC > 房管 > 总督 > 提督 > 舰长 > 本房点亮灯牌 > 普通观众` 排序，戴别家粉丝牌或灰牌不认作本房灯牌。
+- **并发与稳定性兜底**：
+  - 切歌加 `play_generation` 代数校验，防止快切时慢请求回来把新歌顶掉；
+  - 弹幕加 `in_flight` 占位和 RAII 冷却回滚，堵死 1 秒连刷穿透冷却；
+  - 连续播放出错 3 次触发熔断暂停连跳，避免断网时无限刷屏；
+  - 加 Windows 单实例互斥锁（重复双击直接唤起托盘里的窗口，不抢 `29580` 端口）、按天滚动 7 天日志、配置备份导出/恢复和观众 `撤回点歌`。
 
 ---
 
-## 2026-12-07 — v0.5.0 独立特效字幕舞台（Folia 18 套文字 PV 引擎）× PlayerCap v4 纯 Rust 兼容层 × 浏览器端第三方模组沙盒（Commit `8d207ab` / `a6455f0`）
+## v0.1.0 ~ v0.1.3（2026-12-03 ~ 12-05）— 从零搭起 MVP 到真机跑通（`1acb086` → `4de8ca7`）
 
-> 完整实施 3 个 Wave / 7 个 Sprint，**100% 保持纯 Rust 零 Node / 零 Electron / 零 Sidecar 内核**，并实现「一般歌词源（轻量）」与「特效字幕源（全量文字 PV）」双 OBS 源物理隔离。
+### 立项与 9 平台打通（`v0.1.0`）
+参考 `AynaLivePlayer` 和 `miaosic` 用原生 Rust 搭起 5 个初始 crate + Tauri 壳，配齐 9 个音源（网易云、QQ、酷狗、酷狗伴奏、酷我、咪咕、B 站视频/音频区、本地曲库）、B 站直连 WSS + OpenBLive v2 多房挂载、SMTC 媒体键、EBU R128 响度和可选 `mpv` IPC。
 
-### 一、AGPL-3.0 合规升级与双轨 DSP 音频升级（Wave 1 · Sprint 1–2）
-1. **许可证与上游致谢合规**：
-   - 仓库根目录 `LICENSE`、Workspace `Cargo.toml`（`AGPL-3.0-only`）、`README.md`、`INSTALL_NOTICE.txt` 完整升级至 **GNU AGPL-3.0**，新增 `apps/desktop/src/folia-effect/NOTICE.md` 与 `nebbiaRaindrop.LICENSE.txt`（MIT），完整保留 Folia 上游版权声明。
-2. **纯 Rust 5 感知频段 + 频谱通量节拍检测 + 512 线性频段**（`crates/firefly-audiocap/src/{dsp,tap,lib}.rs`）：
-   - 保留既有 32 段对数频谱，同时新增 `bass` / `low_mid` / `mid` / `vocal` / `treble` 5 路感知频段、半波整流频谱通量（Spectral Flux）节拍脉冲（`beat_pulse` / `downbeat_pulse` / `beat_seq` / `downbeat_seq` / `vocal_onset_seq`），以及供 PlayerCap `/audio-ws` 直出的 512 点线性 FFT 频谱帧 `LinearAudioFrame`。
-3. **OBS 第 5 独立源 & Vite 物理隔离**（`crates/firefly-core/src/{config,obs}.rs`, `crates/firefly-server/src/lib.rs`, `apps/desktop/effect.html`）：
-   - 新增独立配置 `EffectWidgetConfig` 与 `PlayerCapCompatConfig`，OBS WebSocket v5 一键加源新增第 5 源 `萤幕 · 特效字幕源`（`/effect.html`，`Cache-Control: no-store`）。
-   - 新增自动化隔离守卫 `scripts/verify-effect-bundle-isolation.mjs`，硬校验 `index.html` / `overlay.html` / `desktop-lyrics.html` 绝不静态引入 PixiJS、Three.js、Framer Motion 或 Paper Shaders。
-   - 完成 Wave 1 首批 10 套 DOM & Canvas 2D 模式（`classic` / `partita` / `tilt` / `claddagh` / `cappella` / `still` / `cadenza` / `fume` / `monet` / `pendolo`）。
-   - **排坑**：将 `framer-motion` 从 `15.0.1` 回退对齐至 Folia 上游 `13.5.1`，根治 `motion-dom@15` 覆盖 `GlowWord` `custom` 导致 `classic`（流光）与 `partita`（云阶）挂载崩溃问题；修复 `i18nShim` 空字符串字典值 `ui.waitingForMusic: ""` 泄露原键问题。
+**真机一跑就踩出的几个大坑**：
+1. **`rodio 0.19` 播 M4A/MP4 直接 panic**：`rodio` 内部包装的 `ReadSeekSource::byte_len()` 返回 `None`，`symphonia` 的 ISOMP4 解封装器直接崩在 `unreachable!()`。干脆自己写了个 `SymphoniaSource` 直接包 `std::fs::File` 暴露真实长度，顺手支持文件后缀不对时按魔数探测、跳过视频轨，并包了 `catch_unwind`。
+2. **B 站弹幕不带 `buvid3` 会在 10 秒后静默丢 76% 弹幕**：登录和心跳全返回成功，但稳态召回率只有 24%。查实后自动调 `/x/frontend/finger/spi` 补 `buvid3/buvid4`，实测召回率回到 100%。未登录 30 秒后 B 站下发 `LOG_IN_NOTICE` 把所有观众 UID 归零，我们改按 `anon:{name}` 隔离冷却并弹窗提示扫码登录。
+3. **B 站 DASH CDN 拒绝无 Range 的 GET、代理 60s 总超时砍断长视频**：音频下载补了 `Range: bytes=0-` 和 2MB 分段回退；本地代理去掉了整请求 60s 总超时，改成只设 15s 连接超时 + Keepalive。
+4. **酷我海外出口返回 16KB 占位假音频**：改走官网动态 Cookie + LCG 派生 `Secret` 调 Web `playUrl`，对 `< 48KB` 拦截。
 
-### 二、全量 18 套特效引擎 + 6 套动态背景 + 工作室微调（Wave 2 · Sprint 3–4）
-1. **补齐全部剩余 8 套高端图形渲染模式**（全量懒加载分块）：
-   - **PixiJS 8（4 套）**：`sonnet`（商籁，支持胶片画框与后处理色散开关）、`tempera`（凝彩）、`lumiere`（绘光）、`hanabi`（花火）。
-   - **Raw WebGL（1 套）**：`nebbia`（雾笺，支持雨夜/水母/通用背景与雨滴/凝露/飘雪玻璃切换）。
-   - **Three.js / R3F 3D（3 套）**：`metaphor`（隐喻）、`machi`（町景，支持便利店/电车站台/九龙霓虹 3D 街区与光照/天气切换）、`diorama`（镜台）。
-2. **6 套可切换动态背景**（开启「OBS 纯透明背景」时自动休眠零 GPU 占用）：`latent`（潜影流光）、`common`（几何流光）、`monet`（莫奈油画）、`nomand`（水墨流体）、`sora`（晴空云卷）、`url`（自定义背景）。
-3. **关键标定修复**：将 `EffectStageApp` 写入 `motionSignals` 的音频幅度从 `0..1` 标定为 Folia Web Audio 字节量纲 `0..255`，恢复完整音频律动灵敏度；并为 `classic` / `partita` 在工坊暴露 `avoidOverlap`（防长句叠字）快捷开关。
-
-### 三、纯 Rust PlayerCap v4 兼容服务 × 浏览器沙盒第三方模组宿主（Wave 3 · Sprint 5–7）
-1. **独立纯 Rust PlayerCap v4 兼容服务**（`crates/firefly-server/src/playercap.rs`，默认 `127.0.0.1:8765`）：
-   - 完整支持配置热启停与端口热重绑，默认关闭按需开启，开放只读 CORS（`ACAO: *`）供第三方网页挂件直连。
-   - 完整实现 `/health-check`、`/service-status`、`/status`、`/song_info`、`/all_lyrics`、`/lyric`、`/ws`、`/sse` 以及 `/{player}/*` 路径（`firefly` / `wesing` / `cloudmusicv3` / `qqmusic` / `kugou` / `kuwo` / `applemusic` / `spotify`）。
-   - 字节级精确实现 `WATV` v1 二进制 `/audio-ws`（48B Little-Endian 头 + 512 × `f32` 线性频段 + UTF-8 播放器名）。
-2. **安全 Rust ZIP 特效模组管理器与静态 ESM 托管**（`crates/firefly-core/src/effect_mods.rs`, `crates/firefly-server/src/lib.rs`, `apps/desktop/src-tauri/src/commands.rs`）：
-   - 纯 Rust 解压校验：防 Zip Slip 目录穿越、禁符号链接、流式字节限额防炸弹（单文件 ≤ 8 MiB、总计 ≤ 32 MiB、最多 200 文件）、白名单后缀（含无后缀纯 UTF-8 许可说明如 `vendor/PIXI-LICENSE`）。
-   - **安全红线**：遇到 `mod.json` 含非空 `main`（Node 系统脚本）硬拦截并给出清晰中文提示；静态托管 `/effects/{mod_id}/{*path}` 附带规范化路径越界校验、`no-store` 与 `X-Content-Type-Options: nosniff`。
-3. **浏览器端 Folium 视觉模组宿主与 UI**（`apps/desktop/src/folia-effect/mods/foliumModHost.tsx`, `EffectModsManagerCard.tsx`, `PlayerCapCompatCard.tsx`）：
-   - 模组脚本仅在隔离的 `/effect.html` 浏览器沙盒中动态 `import()`，主控台通过 `postMessage` 接收已注册模组与 `settings` Schema 并自动渲染滑块/开关/下拉微调控件，主入口 `index.html` 保持 100% 零污染。
-   - **真机实测**：直接导入上游真实 `visualizer52hz.zip`（16 个文件 / 976.8 KB，内置 `vendor/pixi.min.mjs`），实机透明舞台成功渲染 52Hz 逐字光晕与节拍年轮扩散，同步在工坊动态呈现全部 5 项中文参数滑块；`127.0.0.1:8765` 实机验证 HTTP / WS 与 2103B `WATV` v1 二进制帧全绿。
-
-
-### 四、v0.5.0 正式版地毯式除虫、多比例特效适配、BV 免歌词与音画同步加固
-1. **特效字幕全画幅多比例原生适配**：
-   - 在 `OverlayStudio` 特效工坊新增 10 组比例预设（`16:9`、`16:10`、`21:9`、`32:9`、`4:3`、`1:1`、`9:16` 竖屏等）、自定义宽高像素、一键「匹配本机屏幕（高 DPI 自动偶数像素对齐）」及「匹配 OBS 画布（经 OBS WS v5 `GetVideoSettings` 自动同步）」。
-   - 重构 `/effect.html` 全量 18 套特效模式、6 套背景与 Folium 模组宿主：彻底消除硬编码 `1920/1080` 与 `aspect-video` 限制，统一使用 `ResizeObserver` + `min(w/1920, h/1080)` 自适应排版比例，并支持工坊预览卡片粘性吸顶（`xl:sticky`）与 `8:5 → 16:10` 规范比例标注。
-   - 修复实机测试中发现的两项暂停态渲染缺陷：`Partita` / `GlowWord` 首帧同步按当前时间初始化显示状态；`Diorama` 3D 舞台在首个 WebGL 帧完成编译稳定后再切换按需渲染，彻底杜绝暂停切换比例或切模式时黑屏/空白。
-2. **B 站视频免歌词与倍速隔离**：
-   - `firefly-core` 与 `firefly-miaosic` 对 `bilibili-video`（含 `VideoStage` 与 `AudioOnly` 双模式）彻底跳过歌词获取与跨源补词；WinRT GSMTC 自动屏蔽 B 站桌面客户端（`bilibili.exe`），保留 B 站音频区 `au` 正常歌词。
-   - 切离视频轨道时自动将 `stage_output.playback_rate` 复位为 `1.0`，杜绝视频 1.5x 倍速串台至下一首普通歌曲。
-3. **内外全链路音画同步与 WebGL 稳定性根治**：
-   - **后端时钟与状态机**：修复 GSMTC 暂停恢复因陈旧 `last_updated_time` 造成的时钟前跳（`tl_frozen_by_pause` 精确冻结锚点，实机 Spotify 暂停 6 秒后恢复零跳变，漂移 0.000s）；修复 NetEase 内存时钟跨平台漂移、WeSing 暂停冻结与窗口宽限、`mpv` 真实时间戳上报、`rodio` 跨歌曲/Seek 代次隔离、以及音量指令 `音量 1%` 误当 100% 等全栈缺陷。
-   - **特效前端时钟与显存防护**：重写 `EffectStageApp` 单调平滑时钟（基于 `performance.now()` 锚点外推 + 播放态/暂停态/切歌硬复位 + `songHandover` 防旧词闪现 + 透明模式跳过 WebGL 背景初始化 + `webglcontextlost` 自愈）。
-   - **界面与协议加固**：修复 HTTP JSON 缺少 `charset=utf-8` 导致的配置文字乱码与启动自愈、桌面悬浮提词窗彻底解耦 OBS 歌词上下句设置、规则页失焦即点防回滚（`draftRef` 原子合并）、PlayerCap `allow_lan` 无冲突热重绑、`api/system/backup` 敏感凭证脱敏与恢复回填、以及 Tauri 异步命令主线程防阻塞。
-4. **全量校验与实机 Computer-Use 闭环验收**：
-   - `cargo test --workspace --exclude firefly-stage-desktop` **123/123 通过**、`cargo clippy` **0 错误 0 警告**、`tsc --noEmit` & `vite build` & `verify-effect-bundle-isolation.mjs` 全绿。
-   - 完成 6 种主流比例全特效视觉矩阵验收与实机 Computer-Use 全功能闭环（主控台传输与 R128、B 站 BV 1080P 免歌词与倍速隔离、弹幕防搞事与 SC 插队、规则页失焦持久化、中国高速镜像 Ed25519 验签更新弹窗、独立悬浮提词窗、PixiJS 8 蓝闪蝶/52Hz 模组、PlayerCap v4 `8765`、以及 Spotify / QQ 音乐 / 酷狗 / 全民K歌与自动避让续播），正式封版 **`v0.5.0`**。
-
-
-### 五、v0.5.1 正式版：OBS 特效字幕真「所见即所得」全栈修复
-针对 `v0.5.0` 上线后实测暴露的工坊预览与 OBS 浏览器源四大割裂问题（字号比例差 2×~4.44×、少字/裁切、少特效/透明背景失活、双机跨端字体不一致），一次性完成从 Rust 后端到全量 18 套特效引擎的底层重写与真机对拍验收：
-1. **1:1 真实画布预览与全引擎字号基准统一**：
-   - `OverlayStudio` 特效工坊预览 iframe 不再按小卡片 CSS 视口排版，改为按目标真实像素（如 `2560×1600` / `1920×1080` / `1080×1920`）渲染后再通过 `transform: scale(...)` 等比微缩展示，同时通过 `postMessage` 下发 `previewVisualScale` 与 VRAM 安全分辨率限幅（OBS 侧单边上限 `3840px` 防 PixiJS 8 跨 `4096` 跳入 `8192×8192` 纹理池、预览侧按视口等比限幅 ≤ `2048px`）。
-   - 新增 `apps/desktop/src/folia-effect/utils/stageResScale.ts` 与动态根字号缩放（`document.documentElement.style.fontSize = 16 * clamp(min(w, h) / 1080, 0.5, 2.5)`），确保 `1080p` / `2560×1600` / `4K` / 竖屏下 DOM `rem`、`Pendolo`、四大 PixiJS 8 特效（`Sonnet` / `Tempera` / `Lumiere` / `Hanabi`）及角落歌曲卡在工坊预览与 OBS 中 **1:1 等比所见即所得**。
-   - 新增工坊预览三态底布切换（`透明棋盘` / `深色画面` / `亮色画面`）、`1:1 真实画布` 缩放徽章与 OBS `60fps` 提示；OBS WebSocket 一键同步时默认写入 `fps_custom: true, fps: 60` 与透明背景 CSS。
-2. **四大 PixiJS 8 特效与 `Pendolo` 时钟专项根治**：
-   - 补全 `Hanabi` 与 `Lumiere` 缺失的 `lyricsFontScale` 完整传递链路；修复 `pixiWebGLContext.ts` 死代码版本判断；通过 `createPixiSafeCanvasSource` 根治 PixiJS 8 `CanvasSource` 小数分辨率 `resize()` 清空画布导致的 `Hanabi` 贴纸/胶片/文字空白。
-   - 修复透明叠加模式下的混合模式失活与暗色遮罩伪影：`Pendolo` WebGL 预乘 alpha 保护 + 光晕切 `normal`、`Sonnet` 透明去黑 vignette 盒与色差字切 `normal`、`Tempera` 透明禁用反色背景、`Lumiere` 透明改软边径向对比垫层、`Hanabi` 烟花/环境/光字透明切 `normal`。
-   - 为 `Sonnet` / `Tempera` / `Pendolo` 等引擎打通 `fontRevision` 缓存失效联动，字体就绪后立即重算字宽并重排，消除右侧截字与文字裁切。
-3. **其余引擎少字、少特效与透明 OSR 全量对齐**：
-   - `fireflyEffectAdapter.ts` 重写普通 LRC 分词与逐字时间对账：杜绝吞掉空格/标点或尾部省略字符，为重叠合唱短句提供 `0.45s` 最小可读驻留时长；`Classic` / `Partita` 默认开启 `avoidOverlap`。
-   - 逐一修复 `Machi`（`lensPass` 透明天空光晕 alpha 保留 + 30fps 降级阈值放宽至 `46ms`）、`Diorama`（去除 `-10000px` 离屏阴影偏移 hack 与透明模式雾效黑块）、`Nebbia`（预乘 alpha 守恒 + 复杂繁体/生僻字骨架防断笔，实测「阿鲲」笔画 100% 完整）、`Tilt`（修复 `ctx.font` 非法尾置 `italic`）、`Cappella`（移除高度硬截断并加安全边距）、`Claddagh` / `Partita` / `Monet` / `Cadenza` / `Fume` 等分辨率缩放与裁切细节。
-4. **纯 Rust 系统字体服务与双机推流字体一致**：
-   - 新增 `crates/firefly-core/src/fonts.rs`（纯 Rust 解析 OpenType/TTF/TTC `name` 表，联合 Windows 注册表索引并白名单限定系统字体目录）与 `GET /api/fonts/aliases`、`GET /api/fonts/face` 只读跨域端点（支持双机局域网 OBS 通过 `@font-face` 自动拉取主播机选中字体，字体堆栈统一锁定确定性中文显式回退，不再依赖系统默认 `system-ui`）。
-5. **全量验证与发版（Commit `5c82a18`）**：
-   - `cargo test --workspace --exclude firefly-stage-desktop` **125/125 通过**、`cargo clippy` **0 错误 0 警告**、`tsc --noEmit` & `vite build` & `verify-effect-bundle-isolation.mjs` 全绿；实机对 `2560×1600`、`1920×1080`、`1080×1920` 下的 `Pendolo` / `Sonnet` / `Tempera` / `Lumiere` / `Hanabi` / `Tilt` / `Cappella` / `Machi` / `Diorama` / `Nebbia` 及工坊三态底布完成逐屏截图对比验收。
-   - `v0.5.1` GitHub Actions（Run `47940485091`）全绿发布：Ubuntu `rust-tests` + Windows NSIS/MSI 打包 + `SHA256SUMS.txt` + 中国高速镜像（`firefly.uliuli.cn`）Ed25519 签名同步一次性通过；同步修复 `verify-effect-bundle-isolation.mjs` 在 CI 下的脚本目录相对路径解析（Commit `a6455f0`）。
-
----
-
-## 2026-12-14 — v1.0.0 正式更名「歌匣 · Canto」里程碑大版本
-
-### 一、剧场式全端 UI / UX 重构与纯矢量品牌化
-1. **全新「歌匣 · Canto」空间设计语言（暗夜 Nocturne × 开灯 Daylight）**：
-   - 搭建呼吸隐退左侧导航脊（`BreathingStageSpine`）、启幕剧场双开门幕布（`StageCurtainSplash`）、3D 物理歌匣舞台主景（`CinemaStageView` + `CantoPhysicalCase`）↔ 3D 立体声匣弧轨（`CantoCarouselView`）双形态、支持点击仓外收起的导播仓抽屉（`BroadcastRackDrawer`），并重构点播台（`request/`）、曲目册拖拽编排（`archive/`）与暗房放映室（`darkroom/`）。
-   - 桌面提词器（`teleprompter/`）升级为多套动效律动舞台皮肤；OBS 点歌板（`boards/`）全新设计 6 套差异化排版皮肤（含升级版极简毛玻璃），逐一完成有/无内嵌歌词双态构图实拍校验。
-2. **纯矢量 B2 品牌识别体系 & 无痛升级迁移**：
-   - 确立纯黑 `#000000` + 纯白 `#FFFFFF` + 信号红 `#E62E26` 的「声匣出碟 · 日版红 Obi 侧标」视觉母版（`brand/*.svg` + `scripts/generate-brand-icons.py`），自动导出 7 层 RGBA 多分辨率 `icon.ico`（16/24/32px 光学精简）、Tauri PNG 图标与 4 入口纯矢量 Favicon；统一升级 SMTC、单实例唤醒、`productName = "Canto"` 与 `README.md` 深/浅自适应横标。
-   - **GitHub 仓库更名与老版无损桥接**：仓库迁至 `Morphling0717/Canto`；`updater.rs`、`generate-update-manifest.mjs` 与 `.github/workflows/release.yml` 升级为双通道发布（新版 `canto-latest.json` + 旧版 v0.5.x 桥接 `latest.json` & `FireflyStage_*` 软链复用），并新增 `apps/desktop/src-tauri/nsis/hooks.nsh` 在安装时自动静默清理旧 `FireflyStage` 安装目录与快捷方式，确保 `%LOCALAPPDATA%` 歌单/规则/Cookie 100% 零丢失。
-
-### 二、背景点专辑、开发者优先度指令、卡顿音画自愈与 `点B歌` 修复
-1. **大航海 / 房管 / SC ≥ ¥100（1000 电池）背景点专辑**：
-   - `firefly-miaosic` 为网易云、QQ、酷狗、酷我补全 `search_albums` / `match_album` / `get_album` 与多曲目高质量打分器；`firefly-core` 建立独立 `album_queue` 与 `paused_album_track`（默认曲数无上限、房管与 SC ≥ ¥100 开启），观众点歌时精确保存断点让位、播完自动通过 Rodio/mpv `initial_seek` 无爆音续播。
-   - 新增 `resolve_cross_source_audio_fallback`：无 VIP 直链的专辑/歌单曲目自动按主播启用顺位回退拉取可播音频流，同时完整保留原专辑封面、元数据与同步歌词。
-2. **开发者弹幕优先度指令（方案 A）与 `点B歌` 修复**：
-   - 特权 UID 支持 `优先度 <档位>` 覆盖全 9 档插队等级（保留冷却/上限豁免与切回权限），规则页展示当前档位与一键恢复按钮；
-   - `ParsedRequestCommand.explicit_audio_command` 确保 `点B歌` 固定走纯音频流，全栈 5 处 `AudioOnlyAuto` 判定改以 `playback_mode == PlaybackMode::VideoStage` 为准，彻底修复「仅歌自动」下 `点B歌` 不自动播问题。
-3. **高负载卡顿音画不同步与全链路四大字幕面漂移根治**：
-   - 后端按 `video_audio_output` 实行严格 Master-Slave 视频进度仲裁并收紧失联外推至 `2.5s`；前端新增 `videoSyncGuard.ts`（Slave PLL 追赶 + Master `requestVideoFrameCallback` 内部音画撕裂自愈 + 审片窗「音画校准」按钮）与 `lyricSyncClock.ts`（统一抗卡顿 PLL 时钟，根治 `EffectStageApp` 负漂移锁死并封顶卡顿单帧步长）。
-4. **全量验证**：`cargo test --workspace` **139/139 通过**、`npm run build` + `verify-effect-bundle-isolation.mjs` 全绿、完成实机 HTTP E2E 与 Computer Use 暗/浅双模式视觉验收，正式封版 **`v1.0.0`**。
-
----
-
-## 2026-12-14 — v1.0.1 三层权限架构、特效模组 SHA-256 信任闭环与核心模块化重构
-
-1. **`firefly-server` 三层权限边界与模块化拆分（`824ca8e`）**：
-   - 将 2,699 行 `lib.rs` 拆分为 `lib.rs`（114 行）、`auth.rs`、`ws.rs`、`routes/{obs_readonly,control,local_ipc}.rs`、`tests.rs`：
-     - **Tier 0（OBS 只读渲染面）**：保留 `/overlay.html`、`/effect.html`、`/ws`（物理移除全部播控指令反序列化分支）、`/ws/spectrum`、脱敏 `/api/snapshot` 与字体/代理/已授权模组静态资源，单机与双机局域网 OBS 开箱即用零回归。
-     - **Tier 1（会话令牌播控面）**：路由级 `require_control_token` 中间件守护全部点歌/播控/规则接口与 `/ws/control`；HTTP 配置更新与恢复即使来自 loopback 也强制过滤 12 项宿主机敏感字段。
-     - **Tier 2（本机单实例唤醒）**：`/api/system/focus_window` 校验 Loopback + `{data_dir}/runtime_focus_token`；18 条高危宿主机路由从 HTTP 下线并仅保留桌面 Tauri IPC。
-2. **第三方特效模组 SHA-256 指纹信任模型与实机 UX 打磨（`824ca8e`, `3345c26`）**：
-   - `firefly-core/src/effect_mods.rs` 实现规范化目录 SHA-256 计算、导入默认停用、TOCTOU 复核、覆盖更新/外部篡改自动撤权与服务端未授权资产 `404` 拦截；
-   - 通过 `/computer-use` 实机验收捕获并修复两处真实 UX 问题：将模组信任确认卡改为内联展开于当前点击的模组卡片内部并自动滚入视口，修正 Windows 深色系统下开灯亮色模式（Playbill）被 Tailwind `dark:` 覆盖导致的状态文字低对比度问题，并清零残留旧品牌文案。
-3. **CI Clippy 门禁与 `firefly-core/src/lib.rs` 纯结构拆分（`dfe5956`）**：
-   - 在 `.github/workflows/release.yml` 接入 `cargo clippy --all-targets -- -D warnings` 门禁并清零 6 个核心 crate 全部存量警告；
-   - 将 7,406 行 `firefly-core/src/lib.rs` 零逻辑改动拆分为 `lib.rs`（500 行）+ `engine/{mod,loops,danmaku,playback,library_playlists,rooms_auth,config_system,tests}.rs`；全量 Clippy 0 警告、140/140 单元测试、全功能 `/computer-use` 地毯式验收通过后正式封版 **`v1.0.1`**。
-
----
-
-## 2026-12-14 — v1.1.0 手机无线遥控台 & 无线提词台（掌上导播仪 + 真机全链路优化）
-
-1. **局域网零安装扫码配对与设备安全治理（`b30e1a5`, `8a53bc7`, `51cced0`）**：
-   - `firefly-server/src/remote.rs` 实现物理网卡枚举（过滤 Clash / Tailscale / WSL / VPN 虚拟网卡）、纯 Rust mDNS（`canto.local`）、UDP `:29581` 发现、5 分钟一次性配对码与 IP 防爆破限流、持久化 `{data_dir}/remote_devices.json`（SHA-256 摘要落盘）、主机踢出 `Close(4001)` 毫秒级吊销，以及 Windows Private 防火墙检测与 UAC 一键放行（同时集成进 NSIS 安装/卸载钩子）。
-   - 新增第 5 个物理隔离前端入口 `remote.html`（零引入 PixiJS/Three/Shader/Motion，通过 `verify-effect-bundle-isolation.mjs` 守卫）与桌面顶栏「遥控」扫码弹窗 `MobileRemoteModal`。
-2. **01～04 全功能对齐 + M1/M2 掌上导播仪与无线提词台（`702e77b` ~ `27e8b63`）**：
-   - 完整落地手机端 **01 台前 / 02 点播 / 03 曲目册 / 04 放映室**（含按需 `GET /api/history`、`/ws/spectrum?fps=24` 移动端轻量频谱、OKLab 封面活体光影、Nocturne/Playbill 双主题墨波切换、OLED 立体声 VU 与 22 段示波器、`StudioFader` 雕刻推子、`SwipeableTrackRow` 左右滑队列、FM 短波选曲拨盘与抛碟入匣动效、3D 唱片盒匣架、5 路暗房微缩监视器与 35mm 胶片预设卷）。
-   - 全屏无线提词台支持直接 DOM Ref 驱动 60–120fps 逐字卡拉 OK 扫光、日文 `<ruby>` 振假名同步点亮、罗马音与中文译文、>4s 间奏 3-2-1 倒数、OLED 纯黑模式、分光镜水平镜像、双指捏合缩放、横滑本机毫秒偏移微调与原生/Canvas 双层防息屏。
-3. **全链路性能、时钟同步、OKLab 与荣耀 Win 真机 3 轮闭环优化（`1196b4c`, `91510e6`）**：
-   - 后端新增 `enqueue_manual_nowait` / 并行媒体与歌词预取、轻量化 `set_volume`、`/proxy/image` 单飞去重 + `Vary: Origin`、`/api/snapshot?slim=1` 与 `/api/remote/diag`；前端引入零整树重渲染 `RemoteClockFeed`、NTP `sync_pong` 抖动过滤与 2.5s 快速重校、抗缓存污染 `fetch -> Blob -> createImageBitmap` OKLab 提取、4 Tab Keep-Alive 与 `visualViewport` 软键盘适配。
-   - 通过 USB ADB + Chrome DevTools Protocol 直连荣耀 Win（`AAP-AN00`，Android 16）真机完成 3 轮实测闭环，将搜索后点歌耗时从 `1338ms` 优化至 **`27ms`**（CDN 缩略图 + QQ 封面切 `y.gtimg.cn` 提速 9×），全程 `6–8ms` RTT、0 报错、0 溢出，正式封版 **`v1.1.0`**。
-
----
-
-## 2026-12-15 — v1.1.1 桌面端播放闪退紧急修复 & 崩溃黑匣子加固
-
-1. **崩溃黑匣子全链路落地（`crash.rs` + `logging.rs` + 外部 PDB）**：
-   - 新增桌面端/音频助手全局 `std::panic::set_hook` 与 Windows SEH `SetUnhandledExceptionFilter`（含 `dbghelp.dll` MiniDump 与毫秒+序号防二次覆盖命名），叠加 64 条非阻塞音频/SMTC/播控面包屑环形缓冲与启动音频设备指纹；Release Profile 启用 `debug = "line-tables-only"` 产出外部 `.pdb` 符号文件而不膨胀安装包体积。
-2. **根因定位与全量非 Tokio 线程同步调度修复**：
-   - 黑匣子实机捕获桌面端主线程同步 `#[tauri::command]` 调用 `play_next_nowait` 触发 `there is no reactor running` panic 进而跨 WebView2 回调触发 `0xc0000409`（`BEX64`）闪退；
-   - 在 `FireflyEngine`、`AudioController` 与 `LiveRoomManager` 统一持有 `tokio::runtime::Handle`，根除所有同步命令（点歌/切歌/队列歌单播放/音量后台防抖/连直播间/切换 mpv/超时强切）依赖线程局部 Tokio 上下文的隐患；补齐纯 OS 线程回归测试 `sync_engine_commands_from_non_tokio_os_thread_never_panic`，封版 **`v1.1.1`**。
-
-
----
-
-## 2026-12-15 — v1.2.0-beta.1 Spout2 通用显存输出（公测）
-
-1. **新增 `crates/firefly-spout`（纯 Rust Spout2.007.018 / DX11 共享纹理）**：协议层、DXGI 多显卡 LUID 诊断、跨 UAC 安全描述符、Framecount 三态兼容；HLSL 后处理（Straight/Premultiplied、Flip-Y、Dual-Kawase Bloom、低音 RGB 色散、调色）；离屏 WebView2 + WGC 采集特效 PV（5 引擎 × 多纵横比像素级验证）；7 路通道 + 单路总合成（GPU Porter-Duff SrcOver）；Shoost 三层景深（`?layer=bg|fg`）与纯 GPU `Canto - Stage Light`。
-2. **桌面端**：放映室新增 `Spout2StudioSheet`（4 套一键预设、LUID/跨卡诊断、活跃源探测、接线速查）；Tauri 新增 6 个 spout 命令；导出 `NvOptimusEnablement` / `AmdPowerXpressRequestHighPerformance` 偏好独显。配置 `spout` 字段向后兼容，默认关闭。
-3. **发布流程**：`release.yml` 对带预发布后缀（如 `-beta.1`）的版本自动标记 GitHub Pre-release、仅打 NSIS（WiX 不支持非数字预发布号）、且**不**覆盖中国镜像自动更新源；`/releases/latest` 亦不会推送预发布版。
-4. **验证**：8 crate clippy `-D warnings` 零告警、105 项单元测试、真机 Phase 2-4 门禁及 Shoost v0.17.2 端到端联调通过。
+### 早期主播反馈快速迭代（`v0.1.1` ~ `v0.1.3`）
+- 把 OBS 拆成「点歌板 / 独立视频 / 独立歌词」三个互不干扰的浏览器源，解决透明背景泛黑影（OBS CEF 下 `backdrop-blur` 会发黑晕）、字体缩放失效、本机字体枚举（Win32 GDI `EnumFontFamiliesExW`）和 OBS WebSocket v5 一键建源（自动开「监听并输出」，不然主播自己耳机听不到视频声）。
+- 补齐三档自动播放策略（全自动 / 仅歌自动·视频暂存待看 / 全手动）、酷我 QQ/微信扫码登录、网易云每日推荐自动跨日同步、关闭最小化到托盘、重启保留未播队列、以及 B 站视频拖动进度/倍速/热切画质。
+- 为开发者调试账号 `UID: 8628183` 加上安装器协议页与软件内双端透明告知，并锁定代码只允许开关/移除该 UID，禁止添加其他任意特权号。

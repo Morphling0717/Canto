@@ -1,16 +1,20 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Monitor } from "lucide-react";
-import type {
-  EffectModInfo,
-  EffectWidgetConfig,
-  LyricsWidgetConfig,
-  OverlayConfig,
-  SpectrumWidgetConfig,
-  VideoWidgetConfig,
+import {
+  normalizeLyricsStyleAndMotion,
+  type EffectModInfo,
+  type EffectWidgetConfig,
+  type LyricsWidgetConfig,
+  type OverlayConfig,
+  type SpectrumWidgetConfig,
+  type VideoWidgetConfig,
 } from "../../types";
 import {
   BOARD_THEMES,
   EFFECT_VISUALIZER_PRESETS,
+  LYRICS_EFFECT_PRESETS,
+  LYRICS_THEMES,
+  LYRICS_WORD_MOTIONS,
   SPECTRUM_STYLES,
   type DarkroomChannel,
 } from "../darkroom/darkroomPresets";
@@ -401,6 +405,14 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
       : activeEffect.accent;
   const activeSpecStyle =
     SPECTRUM_STYLES.find((s) => s.id === spectrumCfg.style) ?? SPECTRUM_STYLES[0];
+  const { effectStyle: lyricsStageId, wordMotion: lyricsWordMotionId } =
+    normalizeLyricsStyleAndMotion(lyricsCfg);
+  const activeLyricsEffect =
+    LYRICS_EFFECT_PRESETS.find((e) => e.id === lyricsStageId) ?? LYRICS_EFFECT_PRESETS[0];
+  const activeLyricsMotion =
+    LYRICS_WORD_MOTIONS.find((m) => m.id === lyricsWordMotionId) ?? LYRICS_WORD_MOTIONS[0];
+  const activeLyricsTheme =
+    LYRICS_THEMES.find((t) => t.id === (lyricsCfg.theme || "transparent")) ?? LYRICS_THEMES[0];
 
   const metaLine = (() => {
     switch (channel) {
@@ -409,7 +421,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
       case "video":
         return `CH-02 · 16:9 视频源 · ${Math.round((videoCfg.scale ?? 1) * 100)}%`;
       case "lyrics":
-        return `CH-03 · ${lyricsCfg.effect_style || "karaoke_sweep"} · ${lyricsCfg.width}px`;
+        return `CH-03 · ${activeLyricsEffect.name} × ${activeLyricsMotion.name} · ${activeLyricsTheme.name}`;
       case "spectrum":
         return `CH-04 · ${activeSpecStyle.name} · ${spectrumCfg.bar_count} 段`;
       case "effect":
@@ -586,43 +598,248 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
             </div>
           )}
 
-          {/* CH-03: Live Miniature Karaoke Lyrics Preview */}
-          {channel === "lyrics" && (
-            <div
-              className="w-full max-w-[300px] rounded-xl border px-3 py-2.5 transition-all duration-200"
-              style={{
-                textAlign: (lyricsCfg.align || "center") as "left" | "center" | "right",
-                borderColor:
-                  lyricsCfg.theme === "transparent"
-                    ? "rgba(255,255,255,0.08)"
-                    : `${lyricsCfg.accent_color || boardAccent}55`,
-                backgroundColor:
-                  lyricsCfg.theme === "transparent"
-                    ? "transparent"
-                    : `rgba(12, 16, 26, ${Math.max(0.25, lyricsCfg.opacity ?? 0.72)})`,
-              }}
-            >
-              <p className="text-[10px] text-white/40">前一句歌词预览</p>
-              <p
-                className="mt-1 text-[15px] font-bold leading-snug"
-                style={{
-                  color: lyricsCfg.accent_color || boardAccent,
-                  textShadow:
-                    lyricsCfg.effect_style === "neon_stroke"
-                      ? `0 0 12px ${lyricsCfg.accent_color || boardAccent}`
-                      : "0 2px 8px rgba(0,0,0,0.8)",
-                }}
-              >
-                刮风这天我试过握着你手
-              </p>
-              {lyricsCfg.show_translation && (
-                <p className="mt-0.5 text-[10px] text-white/70">Double-language translation preview</p>
-              )}
-              {lyricsCfg.show_roma && (
-                <p className="text-[9px] text-sky-300/75">Gua feng zhe tian wo shi guo wo zhe ni shou</p>
-              )}
-            </div>
-          )}
+          {/* CH-03: Live Miniature Karaoke Lyrics Preview (10 Stage Layouts + Decoupled Opacities) */}
+          {channel === "lyrics" && (() => {
+            const theme = lyricsCfg.theme || "transparent";
+            const bgAlpha = Math.max(0, Math.min(1, lyricsCfg.bg_opacity ?? 0.78));
+            const txtAlpha = Math.max(0.2, Math.min(1, lyricsCfg.text_opacity ?? 1));
+            const isLightSkin = theme === "playbill" && bgAlpha > 0.35;
+            const accent = lyricsCfg.accent_color || boardAccent;
+            const secondary =
+              lyricsCfg.accent_secondary_color && /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.accent_secondary_color)
+                ? lyricsCfg.accent_secondary_color
+                : accent;
+            const unfilled =
+              lyricsCfg.unfilled_color && /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.unfilled_color)
+                ? lyricsCfg.unfilled_color
+                : isLightSkin
+                  ? "rgba(42,33,24,0.48)"
+                  : "rgba(255,255,255,0.48)";
+            const strokeColor =
+              lyricsCfg.stroke_color && /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.stroke_color)
+                ? lyricsCfg.stroke_color
+                : "#000000";
+            const strokePx = Math.max(0, Math.min(2.2, (lyricsCfg.stroke_width ?? 2) * 0.45));
+            const glowStr = lyricsCfg.active_glow !== false ? (lyricsCfg.glow_intensity ?? 1) : 0;
+            const shadowStr = lyricsCfg.text_shadow_strength ?? 0.85;
+            const customBg =
+              lyricsCfg.bg_color && /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.bg_color)
+                ? lyricsCfg.bg_color
+                : null;
+            const radiusCss =
+              theme === "cyber" ? "4px" : `${Math.min(24, lyricsCfg.corner_radius ?? 16)}px`;
+
+            const backdropStyle: React.CSSProperties =
+              theme === "transparent" || bgAlpha <= 0.01
+                ? { opacity: 0 }
+                : theme === "stage_ribbon"
+                  ? {
+                      opacity: bgAlpha,
+                      background:
+                        "linear-gradient(90deg, transparent 0%, rgba(14,15,20,0.88) 18%, rgba(14,15,20,0.88) 82%, transparent 100%)",
+                      borderColor: `${accent}44`,
+                    }
+                  : isLightSkin
+                    ? {
+                        opacity: bgAlpha,
+                        borderRadius: radiusCss,
+                        backgroundColor: customBg ?? "#f7f1e5",
+                        borderColor: `${accent}80`,
+                      }
+                    : {
+                        opacity: bgAlpha,
+                        borderRadius: radiusCss,
+                        backgroundColor: customBg ?? "#0c101a",
+                        borderColor: `${accent}55`,
+                      };
+
+            const mainTextStyle: React.CSSProperties = {
+              fontWeight: lyricsCfg.font_weight ?? 800,
+              letterSpacing: `${Math.max(-1, Math.min(6, (lyricsCfg.letter_spacing ?? 1) * 0.45))}px`,
+              lineHeight: lyricsCfg.line_height ?? 1.45,
+              WebkitTextStroke: strokePx > 0 ? `${strokePx}px ${strokeColor}` : undefined,
+              paintOrder: "stroke fill",
+              textShadow:
+                glowStr > 0
+                  ? `0 0 ${Math.round(10 * glowStr)}px ${accent}99, 0 2px ${Math.round(7 * shadowStr)}px ${strokeColor}`
+                  : shadowStr > 0
+                    ? `0 2px ${Math.round(7 * shadowStr)}px ${strokeColor}`
+                    : "none",
+            };
+
+            const sungSpan = (
+              <>
+                <span
+                  style={{
+                    backgroundImage: `linear-gradient(${lyricsStageId === "vertical_scroll" ? "180deg" : "90deg"}, ${accent}, ${secondary})`,
+                    WebkitBackgroundClip: "text",
+                    WebkitTextFillColor: "transparent",
+                  }}
+                >
+                  刮风这天我试过
+                </span>
+                <span style={{ color: unfilled }}>握着你手</span>
+              </>
+            );
+
+            return (
+              <div className="relative w-full max-w-[300px] px-3 py-2.5 transition-all duration-200">
+                {/* Independent plaque backdrop */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 border transition-all duration-200"
+                  style={backdropStyle}
+                />
+
+                {/* Foreground layout silhouette with independent text_opacity */}
+                <div
+                  className="relative z-10"
+                  style={{
+                    opacity: txtAlpha,
+                    textAlign: (lyricsCfg.align || "center") as "left" | "center" | "right",
+                  }}
+                >
+                  {lyricsStageId === "vertical_scroll" ? (
+                    <div className="flex h-[96px] flex-row-reverse items-center justify-center gap-3">
+                      <p
+                        className="text-[13px]"
+                        style={{ ...mainTextStyle, writingMode: "vertical-rl", maxHeight: "90px" }}
+                      >
+                        {sungSpan}
+                      </p>
+                      {lyricsCfg.show_translation && (
+                        <p
+                          className="text-[9px]"
+                          style={{
+                            writingMode: "vertical-rl",
+                            color: isLightSkin ? "rgba(42,33,24,0.72)" : lyricsCfg.text_color || "#ffffff",
+                            opacity: 0.72,
+                          }}
+                        >
+                          竖排诗笺译文
+                        </p>
+                      )}
+                      <span
+                        className="rounded border px-1 py-0.5 text-[8px] font-bold"
+                        style={{ borderColor: accent, color: accent }}
+                      >
+                        歌
+                      </span>
+                    </div>
+                  ) : lyricsStageId === "ktv_duet" ? (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-left text-[13.5px]" style={mainTextStyle}>
+                        {sungSpan}
+                      </p>
+                      <p className="text-right text-[11.5px] opacity-55" style={{ color: unfilled }}>
+                        但偏偏雨渐渐大到我看你不见
+                      </p>
+                    </div>
+                  ) : lyricsStageId === "editorial_split" ? (
+                    <div className="grid grid-cols-[1.4fr_1px_1fr] items-center gap-2 text-left">
+                      <div>
+                        <span className="canto-mono text-[10px] font-bold" style={{ color: accent }}>
+                          04
+                        </span>
+                        <p className="text-[13px]" style={mainTextStyle}>
+                          {sungSpan}
+                        </p>
+                      </div>
+                      <div className="h-10 w-[1px]" style={{ backgroundColor: `${accent}66` }} />
+                      <p className="text-[9px] italic opacity-75" style={{ color: lyricsCfg.text_color }}>
+                        Double-language editorial note
+                      </p>
+                    </div>
+                  ) : lyricsStageId === "vinyl_marquee" ? (
+                    <div className="flex items-center gap-2.5 text-left">
+                      <div
+                        className={`h-10 w-10 shrink-0 rounded-full border-2 bg-[#110e0d] ${
+                          ecoMode ? "" : "canto-turntable-spin"
+                        }`}
+                        style={{ borderColor: accent }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px]" style={mainTextStyle}>
+                          {sungSpan}
+                        </p>
+                        {lyricsCfg.show_translation && (
+                          <p className="truncate text-[9px] opacity-70" style={{ color: lyricsCfg.text_color }}>
+                            Double-language translation preview
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {lyricsStageId === "morpho_stage" && (
+                        <div
+                          className="canto-mono mb-1 flex items-center justify-between text-[8px] tracking-widest"
+                          style={{ color: accent }}
+                        >
+                          <span>MORPHO // STAGE</span>
+                          <span>01:24</span>
+                        </div>
+                      )}
+                      {lyricsCfg.show_prev_next && lyricsStageId !== "morpho_stage" && (
+                        <p
+                          className="text-[10px]"
+                          style={{
+                            color: isLightSkin ? "rgba(42,33,24,0.5)" : lyricsCfg.text_color || "#ffffff",
+                            opacity: 0.48,
+                          }}
+                        >
+                          前一句歌词预览
+                        </p>
+                      )}
+                      <p
+                        className="mt-0.5 text-[14.5px]"
+                        style={{
+                          ...mainTextStyle,
+                          transform:
+                            lyricsStageId === "kinetic_slant" ? "skewX(-6deg) rotate(-1.5deg)" : undefined,
+                        }}
+                      >
+                        {sungSpan}
+                      </p>
+                      {lyricsStageId === "waveform_horizon" && (
+                        <div
+                          className="my-1.5 h-[2px] w-full rounded-full"
+                          style={{
+                            background: `linear-gradient(90deg, transparent, ${accent}, ${secondary}, transparent)`,
+                          }}
+                        />
+                      )}
+                      {lyricsCfg.show_translation && (
+                        <p
+                          className="mt-0.5 text-[10px]"
+                          style={{
+                            color: isLightSkin ? "rgba(42,33,24,0.75)" : lyricsCfg.text_color || "#ffffff",
+                            opacity: 0.78,
+                          }}
+                        >
+                          Double-language translation preview
+                        </p>
+                      )}
+                      {lyricsCfg.show_roma && (
+                        <p
+                          className="text-[9px]"
+                          style={{
+                            color:
+                              lyricsCfg.roma_color && /^#[0-9a-fA-F]{6}$/.test(lyricsCfg.roma_color)
+                                ? lyricsCfg.roma_color
+                                : accent,
+                            opacity: 0.85,
+                          }}
+                        >
+                          Gua feng zhe tian wo shi guo wo zhe ni shou
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* CH-04: Real Live Rust `/ws/spectrum` Canvas 2D Visualizer */}
           {channel === "spectrum" && (

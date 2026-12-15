@@ -1,122 +1,13 @@
 import React, { useEffect, useRef } from "react";
-import { isTauriRuntime } from "../api/bridge";
 import { ScaledStageBox } from "./ScaledStageBox";
+import { useSpectrumStreamRef } from "../utils/useSpectrumStream";
 import type {
   ObsSourceParam,
   SpectrumColorMode,
-  SpectrumFrame,
   SpectrumStyle,
   SpectrumWidgetConfig,
 } from "../types";
 import type { CoverPalette } from "../utils/coverColor";
-
-function buildSpectrumWsUrl(serverPort = 29580, source: ObsSourceParam = "auto"): string {
-  const qs = source && source !== "auto" ? `?source=${encodeURIComponent(source)}` : "?source=auto";
-  // On Windows Tauri v2, window.location is `http://tauri.localhost/` (NOT the Axum server!).
-  // Always route directly to the local FireflyStage server when inside Tauri or Vite dev.
-  if (typeof window !== "undefined" && !isTauriRuntime()) {
-    const { protocol, host } = window.location;
-    const isLocalDevOrTauri =
-      !host ||
-      host.endsWith("localhost:1420") ||
-      host.endsWith("tauri.localhost") ||
-      host === "tauri.localhost";
-    if ((protocol === "http:" || protocol === "https:") && !isLocalDevOrTauri) {
-      const wsProto = protocol === "https:" ? "wss:" : "ws:";
-      return `${wsProto}//${host}/ws/spectrum${qs}`;
-    }
-  }
-  return `ws://127.0.0.1:${serverPort}/ws/spectrum${qs}`;
-}
-
-/**
- * Subscribe to the Drop-Oldest `/ws/spectrum` channel into a mutable ref (zero React re-renders per frame!).
- */
-function useSpectrumStreamRef(
-  enabled: boolean,
-  serverPort = 29580,
-  source: ObsSourceParam = "auto",
-  onFrameRef?: React.MutableRefObject<(() => void) | null>,
-) {
-  const frameRef = useRef<SpectrumFrame>({
-    ts_ms: 0,
-    bands: new Array(32).fill(0),
-    rms: 0,
-    peak_l: 0,
-    peak_r: 0,
-    active: false,
-  });
-  const lastRecvPerfRef = useRef(0);
-  const connectedRef = useRef(false);
-
-  useEffect(() => {
-    // Reset stale energy whenever source/port changes so frames never bleed across sources
-    frameRef.current = {
-      ts_ms: 0,
-      bands: new Array(32).fill(0),
-      rms: 0,
-      peak_l: 0,
-      peak_r: 0,
-      active: false,
-    };
-    lastRecvPerfRef.current = 0;
-
-    if (!enabled) {
-      connectedRef.current = false;
-      return;
-    }
-
-    let closed = false;
-    let ws: WebSocket | null = null;
-    let retryTimer: number | null = null;
-
-    const connect = () => {
-      if (closed) return;
-      try {
-        ws = new WebSocket(buildSpectrumWsUrl(serverPort, source));
-      } catch {
-        retryTimer = window.setTimeout(connect, 1800);
-        return;
-      }
-
-      ws.onopen = () => {
-        connectedRef.current = true;
-      };
-      ws.onmessage = (evt) => {
-        try {
-          const parsed = JSON.parse(evt.data) as SpectrumFrame;
-          if (parsed && Array.isArray(parsed.bands)) {
-            frameRef.current = parsed;
-            lastRecvPerfRef.current = performance.now();
-            onFrameRef?.current?.();
-          }
-        } catch {
-          // ignore malformed frame
-        }
-      };
-      ws.onclose = () => {
-        connectedRef.current = false;
-        if (!closed) {
-          retryTimer = window.setTimeout(connect, 1800);
-        }
-      };
-      ws.onerror = () => {
-        ws?.close();
-      };
-    };
-
-    connect();
-
-    return () => {
-      closed = true;
-      connectedRef.current = false;
-      if (retryTimer) window.clearTimeout(retryTimer);
-      if (ws) ws.close();
-    };
-  }, [enabled, serverPort, source]);
-
-  return { frameRef, lastRecvPerfRef, connectedRef };
-}
 
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo;

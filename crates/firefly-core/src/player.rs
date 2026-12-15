@@ -3,7 +3,7 @@ use crate::decoder::SymphoniaSource;
 use crate::loudness::{self, LoudnessAnalysis};
 use crate::mpv::MpvIpcPlayer;
 use anyhow::{anyhow, Result};
-use firefly_audiocap::SpectrumHub;
+use firefly_audiocap::{DefaultRenderEndpointWatcher, SpectrumHub};
 use firefly_miaosic::MediaUrl;
 use parking_lot::Mutex;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
@@ -364,8 +364,12 @@ fn open_output_stream(
     }
 
     let host = rodio::cpal::default_host();
+    let mut resolved_default_name: Option<String> = None;
     if let Some(def_dev) = host.default_output_device() {
         let def_name = def_dev.name().unwrap_or_else(|_| "<unknown>".into());
+        if def_name != "<unknown>" && !def_name.trim().is_empty() {
+            resolved_default_name = Some(def_name.clone());
+        }
         let def_cfg = def_dev
             .default_output_config()
             .map(|c| format!("{}Hz/{}ch/{:?}", c.sample_rate().0, c.channels(), c.sample_format()))
@@ -377,7 +381,7 @@ fn open_output_stream(
     match OutputStream::try_default() {
         Ok((s, h)) => {
             crate::logging::record_breadcrumb("audio: default output stream opened ok");
-            (Some(s), Some(h), None)
+            (Some(s), Some(h), resolved_default_name)
         }
         Err(err) => {
             tracing::warn!(%err, "No audio output device available; audio playback disabled");
@@ -405,6 +409,9 @@ pub enum PlayerBackendEvent {
         track_id: String,
         message: String,
     },
+    OutputDeviceAutoSwitched {
+        device_name: String,
+    },
 }
 
 enum AudioCommand {
@@ -426,6 +433,7 @@ enum AudioCommand {
     SetVolume(f32),
     Seek(Duration),
     SetOutputDevice(Option<String>),
+    SystemDefaultDeviceChanged(Option<String>),
     UpdateLoudness(LoudnessConfig),
 }
 
@@ -684,6 +692,12 @@ impl NativeAudioPlayer {
         let _ = self.cmd_tx.send(AudioCommand::SetOutputDevice(device_name));
     }
 
+    pub fn notify_system_default_device_changed(&self, endpoint_id: Option<String>) {
+        let _ = self
+            .cmd_tx
+            .send(AudioCommand::SystemDefaultDeviceChanged(endpoint_id));
+    }
+
     pub fn update_loudness(&self, loudness: LoudnessConfig) {
         let _ = self.cmd_tx.send(AudioCommand::UpdateLoudness(loudness));
     }
@@ -697,12 +711,14 @@ struct BackendSelection {
 }
 
 /// Unified audio controller coordinating zero-dep `NativeAudioPlayer` (rodio + EBU R128)
-/// and optional external `MpvIpcPlayer` with live backend switching.
+/// and optional external `MpvIpcPlayer` with live backend switching + OS default device hot-swap.
 pub struct AudioController {
     native: NativeAudioPlayer,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
     rt_handle: tokio::runtime::Handle,
-    backend: Mutex<BackendSelection>,
+    backend: Arc<Mutex<BackendSelection>>,
+    following_system_default: Arc<AtomicBool>,
+    endpoint_watcher: Mutex<Option<DefaultRenderEndpointWatcher>>,
 }
 
 impl AudioController {
@@ -718,6 +734,13 @@ impl AudioController {
         event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
         rt_handle: tokio::runtime::Handle,
     ) -> Self {
+        let following_default = initial_device
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty();
+        let following_system_default = Arc::new(AtomicBool::new(following_default));
+
         let native = NativeAudioPlayer::spawn(
             cache_dir,
             initial_device.clone(),
@@ -743,16 +766,35 @@ impl AudioController {
             (AudioBackendKind::NativeRodio, None)
         };
 
+        let backend = Arc::new(Mutex::new(BackendSelection {
+            kind: effective_kind,
+            mpv: mpv_opt,
+            mpv_path,
+            mpv_extra_args,
+        }));
+
+        let watch_cmd_tx = native.cmd_tx.clone();
+        let watch_follow = Arc::clone(&following_system_default);
+        let watch_backend = Arc::clone(&backend);
+        let endpoint_watcher = DefaultRenderEndpointWatcher::start(Arc::new(move |endpoint_id| {
+            let _ = watch_cmd_tx.send(AudioCommand::SystemDefaultDeviceChanged(endpoint_id));
+            if watch_follow.load(Ordering::Acquire) {
+                let guard = watch_backend.lock();
+                if guard.kind == AudioBackendKind::MpvIpc {
+                    if let Some(mpv) = guard.mpv.as_ref() {
+                        mpv.set_output_device(None);
+                    }
+                }
+            }
+        }));
+
         Self {
             native,
             event_tx,
             rt_handle,
-            backend: Mutex::new(BackendSelection {
-                kind: effective_kind,
-                mpv: mpv_opt,
-                mpv_path,
-                mpv_extra_args,
-            }),
+            backend,
+            following_system_default,
+            endpoint_watcher: Mutex::new(Some(endpoint_watcher)),
         }
     }
 
@@ -773,6 +815,13 @@ impl AudioController {
         device: Option<String>,
         loudness: LoudnessConfig,
     ) -> Result<AudioBackendKind> {
+        let follow = device
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty();
+        self.following_system_default
+            .store(follow, Ordering::Release);
         let mut guard = self.backend.lock();
         let needs_restart = desired == AudioBackendKind::MpvIpc
             && (guard.kind != AudioBackendKind::MpvIpc
@@ -892,6 +941,7 @@ impl AudioController {
 
     /// Stop native audio and cleanly terminate any external mpv child process on app exit.
     pub fn shutdown(&self) {
+        let _ = self.endpoint_watcher.lock().take();
         self.native.stop();
         let mut guard = self.backend.lock();
         if let Some(mpv) = guard.mpv.take() {
@@ -920,6 +970,13 @@ impl AudioController {
     }
 
     pub fn set_output_device(&self, device_name: Option<String>) {
+        let follow = device_name
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty();
+        self.following_system_default
+            .store(follow, Ordering::Release);
         self.native.set_output_device(device_name.clone());
         let guard = self.backend.lock();
         if let Some(mpv) = guard.mpv.as_ref() {
@@ -971,12 +1028,14 @@ fn guess_extension(media: &MediaUrl) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start_sink_on_handle(
     handle: &OutputStreamHandle,
     path: &std::path::Path,
     effective_volume: f32,
     seek_to: Option<Duration>,
     start_paused: bool,
+    fade_in_ms: Option<u32>,
     spectrum_hub: &Arc<SpectrumHub>,
     fade_ctrl: &Arc<FadeControl>,
 ) -> std::result::Result<(Sink, Option<f64>), String> {
@@ -998,14 +1057,23 @@ fn start_sink_on_handle(
     crate::logging::record_breadcrumb(format!("audio: symphonia_ok ({sr}Hz/{ch}ch, dur={duration_secs:?})"));
     let new_sink = Sink::try_new(handle).map_err(|e| format!("创建音频播放 Sink 失败: {e}"))?;
     new_sink.set_volume(effective_volume.clamp(0.0, 2.5));
+    let use_fade_in = !start_paused && fade_in_ms.is_some_and(|ms| ms > 0);
     // Pause BEFORE appending when `start_paused == true` so zero samples leak to the speaker!
-    if start_paused {
+    if start_paused || use_fade_in {
         fade_ctrl.snap(0.0);
-        new_sink.pause();
+        if start_paused {
+            new_sink.pause();
+        }
     } else {
         fade_ctrl.snap(1.0);
     }
     let tapped = StageAudioTapSource::new(source, Arc::clone(spectrum_hub), Arc::clone(fade_ctrl));
+    // Trigger fade-in AFTER `StageAudioTapSource::new` captures `seen_seq`, so frame 0 ramps 0.0 -> 1.0 smoothly.
+    if use_fade_in {
+        if let Some(ms) = fade_in_ms {
+            fade_ctrl.request_fade_in(ms);
+        }
+    }
     crate::logging::record_breadcrumb("audio: sink_append_start");
     new_sink.append(tapped);
     if let Some(pos) = seek_to {
@@ -1018,13 +1086,29 @@ fn start_sink_on_handle(
     Ok((new_sink, duration_secs))
 }
 
+struct SuspendedTrack {
+    track_id: String,
+    path: PathBuf,
+    resume_pos: Duration,
+    was_paused: bool,
+    volume: f32,
+    loudness_cfg: LoudnessConfig,
+    analysis: Option<LoudnessAnalysis>,
+}
+
 fn audio_thread_loop(
     cmd_rx: mpsc::Receiver<AudioCommand>,
     initial_device: Option<String>,
     spectrum_hub: Arc<SpectrumHub>,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
 ) {
-    let (mut _stream_guard, mut stream_handle, _) = open_output_stream(initial_device.as_deref());
+    let mut following_system_default = initial_device
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty();
+    let (mut _stream_guard, mut stream_handle, mut active_device_name) =
+        open_output_stream(initial_device.as_deref());
 
     let mut sink: Option<Sink> = None;
     let mut fade_ctrl: Arc<FadeControl> = Arc::new(FadeControl::new(1.0));
@@ -1033,6 +1117,8 @@ fn audio_thread_loop(
     let mut current_volume: f32 = 0.75;
     let mut current_loudness_cfg = LoudnessConfig::default();
     let mut current_analysis: Option<LoudnessAnalysis> = None;
+    let mut suspended_track: Option<SuspendedTrack> = None;
+    let mut pending_default_reopen: Option<(Instant, u8)> = None;
     let mut paused = false;
     let mut fading_to_pause = false;
     let mut fade_deadline: Option<Instant> = None;
@@ -1051,6 +1137,8 @@ fn audio_thread_loop(
     loop {
         let poll_timeout = if fading_to_pause {
             Duration::from_millis(15)
+        } else if pending_default_reopen.is_some() {
+            Duration::from_millis(50)
         } else {
             Duration::from_millis(200)
         };
@@ -1068,6 +1156,7 @@ fn audio_thread_loop(
                 let mut aborted_by_stop = false;
                 let mut pending_device: Option<Option<String>> = None;
                 let mut pending_seek: Option<Duration> = initial_seek;
+                let mut saw_system_default_change = false;
                 while let Ok(next_cmd) = cmd_rx.try_recv() {
                     match next_cmd {
                         AudioCommand::PlayFile {
@@ -1104,6 +1193,9 @@ fn audio_thread_loop(
                         AudioCommand::SetOutputDevice(d) => {
                             pending_device = Some(d);
                         }
+                        AudioCommand::SystemDefaultDeviceChanged(_) => {
+                            saw_system_default_change = true;
+                        }
                         AudioCommand::Seek(pos) => {
                             pending_seek = Some(pos);
                         }
@@ -1115,6 +1207,7 @@ fn audio_thread_loop(
                 }
                 current_track_id = None;
                 current_path = None;
+                suspended_track = None;
                 current_volume = volume;
                 current_loudness_cfg = loudness.sanitized();
                 current_analysis = None;
@@ -1123,11 +1216,26 @@ fn audio_thread_loop(
                 fade_deadline = None;
 
                 if let Some(dev_opt) = pending_device {
+                    following_system_default = dev_opt
+                        .as_deref()
+                        .map(str::trim)
+                        .unwrap_or("")
+                        .is_empty();
+                    pending_default_reopen = None;
                     let _ = _stream_guard.take();
                     let _ = stream_handle.take();
-                    let (new_stream, new_handle, _) = open_output_stream(dev_opt.as_deref());
+                    let (new_stream, new_handle, new_name) = open_output_stream(dev_opt.as_deref());
                     _stream_guard = new_stream;
                     stream_handle = new_handle;
+                    active_device_name = new_name;
+                } else if following_system_default && (saw_system_default_change || stream_handle.is_none()) {
+                    pending_default_reopen = None;
+                    let _ = _stream_guard.take();
+                    let _ = stream_handle.take();
+                    let (new_stream, new_handle, new_name) = open_output_stream(None);
+                    _stream_guard = new_stream;
+                    stream_handle = new_handle;
+                    active_device_name = new_name;
                 }
 
                 if aborted_by_stop {
@@ -1185,6 +1293,7 @@ fn audio_thread_loop(
                         eff_vol,
                         pending_seek,
                         start_paused,
+                        None,
                         &spectrum_hub,
                         &next_fade,
                     )
@@ -1217,34 +1326,63 @@ fn audio_thread_loop(
                 }
             }
             Ok(AudioCommand::SetOutputDevice(device_name)) => {
-                let resume_pos = sink.as_ref().map(|s| s.get_pos());
-                let was_paused = paused || fading_to_pause;
+                following_system_default = device_name
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty();
+                pending_default_reopen = None;
+
+                let resume_track = if let (Some(path), Some(tid)) =
+                    (current_path.clone(), current_track_id.clone())
+                {
+                    let resume_pos = sink.as_ref().map(|s| s.get_pos()).unwrap_or_default();
+                    let was_paused = paused || fading_to_pause;
+                    Some(SuspendedTrack {
+                        track_id: tid,
+                        path,
+                        resume_pos,
+                        was_paused,
+                        volume: current_volume,
+                        loudness_cfg: current_loudness_cfg,
+                        analysis: current_analysis,
+                    })
+                } else {
+                    suspended_track.take()
+                };
+
                 fading_to_pause = false;
                 fade_deadline = None;
-                paused = was_paused;
                 if let Some(old) = sink.take() {
                     old.stop();
                 }
                 let _ = _stream_guard.take();
                 let _ = stream_handle.take();
-                let (new_stream, new_handle, _) = open_output_stream(device_name.as_deref());
+                let (new_stream, new_handle, new_name) =
+                    open_output_stream(device_name.as_deref());
                 _stream_guard = new_stream;
                 stream_handle = new_handle;
+                active_device_name = new_name;
 
-                if let (Some(path), Some(tid)) = (current_path.as_ref(), current_track_id.clone()) {
+                if let Some(tr) = resume_track {
+                    paused = tr.was_paused;
+                    current_volume = tr.volume;
+                    current_loudness_cfg = tr.loudness_cfg;
+                    current_analysis = tr.analysis;
                     if let Some(handle) = stream_handle.as_ref() {
                         let eff_vol =
-                            effective_vol(current_volume, current_loudness_cfg, current_analysis);
+                            effective_vol(tr.volume, tr.loudness_cfg, tr.analysis);
                         let next_fade =
-                            Arc::new(FadeControl::new(if was_paused { 0.0 } else { 1.0 }));
+                            Arc::new(FadeControl::new(if tr.was_paused { 0.0 } else { 1.0 }));
                         let reopen_res =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 start_sink_on_handle(
                                     handle,
-                                    path,
+                                    &tr.path,
                                     eff_vol,
-                                    resume_pos,
-                                    was_paused,
+                                    Some(tr.resume_pos),
+                                    tr.was_paused,
+                                    if tr.was_paused { None } else { Some(50) },
                                     &spectrum_hub,
                                     &next_fade,
                                 )
@@ -1254,6 +1392,9 @@ fn audio_thread_loop(
                             Ok((new_sink, _)) => {
                                 sink = Some(new_sink);
                                 fade_ctrl = next_fade;
+                                current_track_id = Some(tr.track_id);
+                                current_path = Some(tr.path);
+                                last_tick = Instant::now();
                             }
                             Err(msg) => {
                                 current_track_id = None;
@@ -1262,7 +1403,7 @@ fn audio_thread_loop(
                                 paused = false;
                                 spectrum_hub.reset_silence();
                                 let _ = event_tx.send(PlayerBackendEvent::Error {
-                                    track_id: tid,
+                                    track_id: tr.track_id,
                                     message: format!("切换音频输出设备失败：{msg}"),
                                 });
                             }
@@ -1274,10 +1415,25 @@ fn audio_thread_loop(
                         paused = false;
                         spectrum_hub.reset_silence();
                         let _ = event_tx.send(PlayerBackendEvent::Error {
-                            track_id: tid,
+                            track_id: tr.track_id,
                             message: "目标音频输出设备不可用，播放已中断".into(),
                         });
                     }
+                }
+            }
+            Ok(AudioCommand::SystemDefaultDeviceChanged(endpoint_id)) => {
+                if following_system_default {
+                    tracing::info!(
+                        endpoint_id = ?endpoint_id,
+                        "OS default audio render device changed; scheduling debounced stream hot-swap"
+                    );
+                    crate::logging::record_breadcrumb(format!(
+                        "audio: os_default_changed id={}",
+                        endpoint_id.as_deref().unwrap_or("<none>")
+                    ));
+                    // 350ms debounce collapses burst USB/Bluetooth plug-unplug storms into one clean switch.
+                    pending_default_reopen =
+                        Some((Instant::now() + Duration::from_millis(350), 0));
                 }
             }
             Ok(AudioCommand::UpdateLoudness(cfg)) => {
@@ -1298,6 +1454,10 @@ fn audio_thread_loop(
                         current_analysis = Some(recomputed);
                     }
                 }
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.loudness_cfg = safe_cfg;
+                    susp.analysis = current_analysis;
+                }
                 if let Some(s) = sink.as_ref() {
                     s.set_volume(effective_vol(
                         current_volume,
@@ -1307,6 +1467,9 @@ fn audio_thread_loop(
                 }
             }
             Ok(AudioCommand::Pause { fade_ms }) => {
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.was_paused = true;
+                }
                 if let Some(s) = sink.as_ref() {
                     if fade_ms == 0 || paused {
                         s.pause();
@@ -1329,6 +1492,9 @@ fn audio_thread_loop(
                 }
             }
             Ok(AudioCommand::Resume { fade_ms }) => {
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.was_paused = false;
+                }
                 if let Some(s) = sink.as_ref() {
                     let was_fading_out = fading_to_pause;
                     fading_to_pause = false;
@@ -1356,6 +1522,7 @@ fn audio_thread_loop(
                 current_track_id = None;
                 current_path = None;
                 current_analysis = None;
+                suspended_track = None;
                 paused = false;
                 fading_to_pause = false;
                 fade_deadline = None;
@@ -1364,6 +1531,9 @@ fn audio_thread_loop(
             }
             Ok(AudioCommand::SetVolume(vol)) => {
                 current_volume = vol;
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.volume = vol;
+                }
                 if let Some(s) = sink.as_ref() {
                     s.set_volume(effective_vol(
                         current_volume,
@@ -1373,6 +1543,9 @@ fn audio_thread_loop(
                 }
             }
             Ok(AudioCommand::Seek(pos)) => {
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.resume_pos = pos;
+                }
                 if let Some(s) = sink.as_ref() {
                     let _ = s.try_seek(pos);
                     // Force immediate post-seek position emission on next poll iteration
@@ -1381,6 +1554,140 @@ fn audio_thread_loop(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+
+        // Execute debounced OS default output device hot-swap (when following system default)
+        if let Some((due_at, retry_count)) = pending_default_reopen {
+            if !following_system_default {
+                pending_default_reopen = None;
+            } else if Instant::now() >= due_at {
+                pending_default_reopen = None;
+                let was_suspended = suspended_track.is_some();
+                let prev_device_name = active_device_name.clone();
+                let track_to_resume = if let (Some(path), Some(tid)) =
+                    (current_path.clone(), current_track_id.clone())
+                {
+                    let resume_pos = sink.as_ref().map(|s| s.get_pos()).unwrap_or_default();
+                    let was_paused = paused || fading_to_pause;
+                    Some(SuspendedTrack {
+                        track_id: tid,
+                        path,
+                        resume_pos,
+                        was_paused,
+                        volume: current_volume,
+                        loudness_cfg: current_loudness_cfg,
+                        analysis: current_analysis,
+                    })
+                } else {
+                    suspended_track.take()
+                };
+
+                fading_to_pause = false;
+                fade_deadline = None;
+                if let Some(old) = sink.take() {
+                    old.stop();
+                }
+                let _ = _stream_guard.take();
+                let _ = stream_handle.take();
+
+                let (new_stream, new_handle, new_name) = open_output_stream(None);
+                _stream_guard = new_stream;
+                stream_handle = new_handle;
+                active_device_name = new_name.clone();
+
+                if let Some(handle) = stream_handle.as_ref() {
+                    let mut restored_ok = true;
+                    if let Some(tr) = track_to_resume {
+                        let eff_vol = effective_vol(tr.volume, tr.loudness_cfg, tr.analysis);
+                        let next_fade = Arc::new(FadeControl::new(0.0));
+                        let reopen_res =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                start_sink_on_handle(
+                                    handle,
+                                    &tr.path,
+                                    eff_vol,
+                                    Some(tr.resume_pos),
+                                    tr.was_paused,
+                                    if tr.was_paused { None } else { Some(60) },
+                                    &spectrum_hub,
+                                    &next_fade,
+                                )
+                            }))
+                            .unwrap_or_else(|_| Err("自动切换输出设备时音频解码器异常".into()));
+                        match reopen_res {
+                            Ok((new_sink, _)) => {
+                                sink = Some(new_sink);
+                                fade_ctrl = next_fade;
+                                current_track_id = Some(tr.track_id);
+                                current_path = Some(tr.path);
+                                current_volume = tr.volume;
+                                current_loudness_cfg = tr.loudness_cfg;
+                                current_analysis = tr.analysis;
+                                paused = tr.was_paused;
+                                last_tick = Instant::now();
+                                if tr.was_paused {
+                                    spectrum_hub.reset_silence();
+                                }
+                            }
+                            Err(err) => {
+                                restored_ok = false;
+                                tracing::warn!(%err, retry_count, "Failed to re-open track on new default audio device");
+                                current_track_id = None;
+                                current_path = None;
+                                spectrum_hub.reset_silence();
+                                suspended_track = Some(tr);
+                                if retry_count < 3 {
+                                    let delay_ms = match retry_count {
+                                        0 => 400,
+                                        1 => 900,
+                                        _ => 1200,
+                                    };
+                                    pending_default_reopen = Some((
+                                        Instant::now() + Duration::from_millis(delay_ms),
+                                        retry_count + 1,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+
+                    if restored_ok {
+                        if let Some(dev_name) = new_name {
+                            if was_suspended || prev_device_name.as_deref() != Some(dev_name.as_str()) {
+                                tracing::info!(device = %dev_name, "Auto-switched output stream to new system default device");
+                                crate::logging::record_breadcrumb(format!(
+                                    "audio: auto_switched '{dev_name}'"
+                                ));
+                                let _ = event_tx.send(
+                                    PlayerBackendEvent::OutputDeviceAutoSwitched {
+                                        device_name: dev_name,
+                                    },
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    // All render devices temporarily unavailable (e.g. headset unplugged or USB DAC re-enumerating).
+                    // Suspend cleanly without emitting a fatal track error so playback resumes when a device returns!
+                    current_track_id = None;
+                    current_path = None;
+                    spectrum_hub.reset_silence();
+                    suspended_track = track_to_resume;
+                    if retry_count < 3 {
+                        let delay_ms = match retry_count {
+                            0 => 400,
+                            1 => 900,
+                            _ => 1200,
+                        };
+                        pending_default_reopen = Some((
+                            Instant::now() + Duration::from_millis(delay_ms),
+                            retry_count + 1,
+                        ));
+                    } else {
+                        tracing::warn!("No audio output device available after retries; playback suspended until device reconnects");
+                    }
+                }
+            }
         }
 
         // Complete graceful fade-out pause as soon as the audio thread finishes ramping gain to 0.0

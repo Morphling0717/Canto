@@ -1,19 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ScaledStageBox } from "./ScaledStageBox";
+import { LyricPlaqueSkin } from "./lyrics/LyricPlaqueSkin";
+import { LyricStageFxCanvas } from "./lyrics/LyricStageFxCanvas";
+import { MiniHiFiTurntable } from "./lyrics/MiniHiFiTurntable";
+import {
+  buildTextShadow,
+  createEmptyFrontier,
+  hexToRgba,
+  LyricWordTrack,
+  mixHex,
+  type LyricFrontierState,
+} from "./lyrics/LyricWordTrack";
 import {
   advanceClockFrame,
   createSyncClockState,
   ingestClockTick,
   type SyncClockState,
 } from "../utils/lyricSyncClock";
-import type {
-  LyricEffectStyle,
-  LyricLine,
-  Lyrics,
-  LyricsWidgetConfig,
-  LyricWord,
-  NowPlaying,
-  PlayerStatus,
+import { useSpectrumStreamRef } from "../utils/useSpectrumStream";
+import {
+  formatTime,
+  normalizeLyricsStyleAndMotion,
+  type LyricLine,
+  type Lyrics,
+  type LyricsWidgetConfig,
+  type NowPlaying,
+  type ObsSourceParam,
+  type PlayerStatus,
 } from "../types";
 
 export interface TeleprompterOptions {
@@ -38,8 +51,18 @@ export interface LyricStageProps {
   demoClockLoop?: boolean;
   /** Optional custom font stack computed by caller */
   fontFamily?: string;
-  /** Optional outer container surface className when theme != transparent */
+  /** Legacy fallback className (superseded by LyricPlaqueSkin) */
   surfaceClassName?: string;
+  /** OKLab cover-extracted primary accent color when `color_mode === "cover_auto"` */
+  coverAccent?: string | null;
+  /** OKLab cover-extracted secondary companion color when `color_mode === "cover_auto"` */
+  coverSecondary?: string | null;
+  /** Optional resolved album cover image URL for K-10 vinyl_marquee turntable */
+  resolvedCoverUrl?: string | null;
+  /** Local Rust backend port for `/ws/spectrum` audio-reactive FX */
+  serverPort?: number;
+  /** Bound audio/stage source (`auto` | `internal` | `wesing`) */
+  stageSource?: ObsSourceParam;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -118,25 +141,6 @@ function findAlignedAuxLine(
   return best;
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace("#", "").trim();
-  if (clean.length === 3) {
-    const r = parseInt(clean[0] + clean[0], 16);
-    const g = parseInt(clean[1] + clean[1], 16);
-    const b = parseInt(clean[2] + clean[2], 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-  if (clean.length === 6) {
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-    }
-  }
-  return `rgba(255, 255, 255, ${alpha})`;
-}
-
 /**
  * 60fps interpolated playback clock hook:
  * Smoothly extrapolates between 4Hz ProgressTicks via requestAnimationFrame while playing,
@@ -210,8 +214,6 @@ export function useInterpolatedPosition(
     };
     rafId = requestAnimationFrame(tick);
 
-    // Fallback watchdog: if Windows DWM / fullscreen game temporarily delays rAF (>90ms),
-    // keep advancing smoothly via timer so the desktop teleprompter never freezes!
     const fallbackTimer = window.setInterval(() => {
       const now = performance.now();
       if (now - lastRafPerf > 90) {
@@ -228,157 +230,12 @@ export function useInterpolatedPosition(
   return Math.max(0, livePos + lyricOffsetMs / 1000);
 }
 
-interface RenderPiece {
-  key: string;
-  text: string;
-  ruby?: string | null;
-  start: number;
-  duration: number;
-}
-
 /**
- * Fuse word-level karaoke timings (`line.words`) with Japanese `<ruby>` furigana segments
- * (`line.furigana`) so kanji ruby annotations highlight seamlessly at 60fps alongside plain words.
+ * CH-03 Standalone Karaoke Lyric Stage:
+ * - Axis 1 (K-01..K-10): 10 architecturally distinct spatial compositions + 60fps Canvas 2D FX
+ * - Axis 2 (`word_motion`): 8 orthogonal word-by-word motion styles (never locked to layout)
+ * - Axis 3 (`theme` + decoupled `text_opacity` / `bg_opacity` / `stage_fx_intensity` + full custom colors)
  */
-function buildRenderPieces(
-  line: LyricLine,
-  showFurigana: boolean,
-): { pieces: RenderPiece[]; hasWordTimings: boolean } {
-  const words = line.words ?? [];
-  const furi = showFurigana ? line.furigana ?? [] : [];
-
-  // Case 1: Both furigana AND word timings exist -> fuse character ranges
-  if (furi.length > 0 && words.length > 0) {
-    const charWordMap: Array<{ start: number; end: number; wordIdx: number }> = [];
-    for (let wi = 0; wi < words.length; wi++) {
-      const w = words[wi];
-      const wEnd = w.start + Math.max(0.03, w.duration);
-      for (const _ch of Array.from(w.text)) {
-        charWordMap.push({ start: w.start, end: wEnd, wordIdx: wi });
-      }
-    }
-
-    const wordsJoined = words.map((w) => w.text).join("");
-    const furiJoined = furi.map((s) => s.text).join("");
-    const leadTrim = wordsJoined.length - wordsJoined.trimStart().length;
-
-    if (
-      charWordMap.length > 0 &&
-      wordsJoined.trim() === furiJoined.trim() &&
-      charWordMap.length >= leadTrim
-    ) {
-      let cursor = Array.from(wordsJoined.slice(0, leadTrim)).length;
-      const pieces: RenderPiece[] = [];
-      for (let si = 0; si < furi.length; si++) {
-        const seg = furi[si];
-        const segLen = Array.from(seg.text).length;
-        if (segLen === 0) continue;
-
-        if (seg.ruby) {
-          const first = charWordMap[Math.min(cursor, charWordMap.length - 1)];
-          const last = charWordMap[Math.min(cursor + segLen - 1, charWordMap.length - 1)];
-          pieces.push({
-            key: `f-${si}`,
-            text: seg.text,
-            ruby: seg.ruby,
-            start: first.start,
-            duration: Math.max(0.05, last.end - first.start),
-          });
-          cursor += segLen;
-        } else {
-          // Plain segment: break down by original LyricWord spans for crisp word-by-word motion
-          let rem = segLen;
-          let segCharOffset = 0;
-          const segChars = Array.from(seg.text);
-          while (rem > 0 && cursor < charWordMap.length) {
-            const wi = charWordMap[cursor].wordIdx;
-            let run = 1;
-            while (
-              run < rem &&
-              cursor + run < charWordMap.length &&
-              charWordMap[cursor + run].wordIdx === wi
-            ) {
-              run++;
-            }
-            const subText = segChars.slice(segCharOffset, segCharOffset + run).join("");
-            const w = words[wi];
-            pieces.push({
-              key: `p-${si}-${cursor}`,
-              text: subText,
-              start: w.start,
-              duration: Math.max(0.03, w.duration),
-            });
-            cursor += run;
-            segCharOffset += run;
-            rem -= run;
-          }
-          if (rem > 0) {
-            const tail = segChars.slice(segCharOffset).join("");
-            const lastW = words[words.length - 1];
-            pieces.push({
-              key: `pt-${si}`,
-              text: tail,
-              start: lastW.start,
-              duration: Math.max(0.05, lastW.duration),
-            });
-          }
-        }
-      }
-      if (pieces.length > 0) {
-        return { pieces, hasWordTimings: true };
-      }
-    }
-  }
-
-  // Case 2: Furigana without word timings (or mismatched trim) -> whole-line timing
-  if (furi.length > 0) {
-    const dur = Math.max(0.6, (line.end_time ?? line.time + 3) - line.time);
-    return {
-      pieces: furi.map((seg, i) => ({
-        key: `fo-${i}`,
-        text: seg.text,
-        ruby: seg.ruby,
-        start: line.time,
-        duration: dur,
-      })),
-      hasWordTimings: false,
-    };
-  }
-
-  // Case 3: Word-level karaoke without furigana
-  if (words.length > 0) {
-    return {
-      pieces: words.map((w, i) => ({
-        key: `w-${i}`,
-        text: w.text,
-        start: w.start,
-        duration: Math.max(0.03, w.duration),
-      })),
-      hasWordTimings: true,
-    };
-  }
-
-  return { pieces: [], hasWordTimings: false };
-}
-
-function buildOutlineFilter(strokeWidth: number, glowColor: string | null): string | undefined {
-  const parts: string[] = [];
-  const sw = clamp(Math.round(strokeWidth), 0, 6);
-  if (sw > 0) {
-    const px = Math.max(1, sw * 0.75);
-    parts.push(`drop-shadow(0 ${px}px ${Math.max(2, sw * 1.4)}px rgba(0,0,0,0.92))`);
-    parts.push(`drop-shadow(0 0 ${Math.max(1, sw * 0.6)}px rgba(0,0,0,0.98))`);
-    if (sw >= 2) {
-      parts.push(`drop-shadow(${px * 0.6}px 0 0 rgba(0,0,0,0.85))`);
-      parts.push(`drop-shadow(${-px * 0.6}px 0 0 rgba(0,0,0,0.85))`);
-    }
-  }
-  if (glowColor) {
-    parts.push(`drop-shadow(0 0 10px ${glowColor})`);
-  }
-  return parts.length > 0 ? parts.join(" ") : undefined;
-}
-
 export const LyricStage: React.FC<LyricStageProps> = ({
   status,
   nowPlaying,
@@ -390,553 +247,1035 @@ export const LyricStage: React.FC<LyricStageProps> = ({
   teleprompter,
   demoClockLoop = false,
   fontFamily,
-  surfaceClassName = "",
+  coverAccent,
+  coverSecondary,
+  resolvedCoverUrl,
+  serverPort = 29580,
+  stageSource = "auto",
 }) => {
-  const lTheme = lyricsCfg.theme || "transparent";
-  const lAccent = lyricsCfg.accent_color || "#f5b95f";
-  const lText = lyricsCfg.text_color || "#ffffff";
-  const lWidth = clamp(lyricsCfg.width ?? 780, 360, 1400);
+  const stageRootRef = useRef<HTMLDivElement | null>(null);
+  const vinylDiscRef = useRef<HTMLDivElement | null>(null);
+  const vinylAnchorRef = useRef<{ cx: number; cy: number; radius: number } | null>(null);
+  const frontierRef = useRef<LyricFrontierState>(createEmptyFrontier());
+  const prevKeyRef = useRef<string>("");
+  const prevTextRef = useRef<string>("");
+  const lineSeqRef = useRef<number>(1);
+  const [exitedLine, setExitedLine] = useState<{ key: string; text: string } | null>(null);
+
+  const { effectStyle, wordMotion } = useMemo(
+    () => normalizeLyricsStyleAndMotion(lyricsCfg),
+    [lyricsCfg.effect_style, lyricsCfg.word_motion],
+  );
+
+  const lTheme = isDesktopTeleprompter ? "transparent" : lyricsCfg.theme || "transparent";
+  const isLightPlaque = lTheme === "playbill" && (lyricsCfg.bg_opacity ?? 0.78) > 0.35;
+
+  const colorMode = lyricsCfg.color_mode || "custom";
+  const lAccent =
+    colorMode === "cover_auto" && coverAccent ? coverAccent : lyricsCfg.accent_color || "#f5b95f";
+  const lSecondary =
+    colorMode === "cover_auto" && coverSecondary
+      ? coverSecondary
+      : lyricsCfg.accent_secondary_color?.trim()
+        ? lyricsCfg.accent_secondary_color.trim()
+        : mixHex(lAccent, "#ffffff", 0.42);
+  const lUnfilled = lyricsCfg.unfilled_color?.trim()
+    ? lyricsCfg.unfilled_color.trim()
+    : isLightPlaque
+      ? "rgba(42, 33, 24, 0.56)"
+      : "rgba(241, 245, 249, 0.62)";
+  const lText = lyricsCfg.text_color || (isLightPlaque ? "#2c231a" : "#ffffff");
+  const lRoma = lyricsCfg.roma_color?.trim()
+    ? lyricsCfg.roma_color.trim()
+    : mixHex(lAccent, isLightPlaque ? "#5a3d1a" : "#e2f2ff", 0.36);
+  const lStrokeColor = lyricsCfg.stroke_color?.trim() || "#000000";
+
+  // Decoupled independent opacities!
+  const textOpacity = clamp(lyricsCfg.text_opacity ?? 1.0, 0.2, 1.0);
+  const bgOpacity = isDesktopTeleprompter ? 0 : clamp(lyricsCfg.bg_opacity ?? 0.78, 0.0, 1.0);
+  const stageFxIntensity = isDesktopTeleprompter
+    ? 0
+    : clamp(lyricsCfg.stage_fx_intensity ?? 1.0, 0.0, 1.8);
+  const audioReactive = lyricsCfg.audio_reactive !== false;
+
+  const backdropBlur = Math.round(clamp(lyricsCfg.backdrop_blur ?? 12, 0, 24));
+  const cardPadding = clamp(lyricsCfg.card_padding ?? 1.0, 0.6, 1.6);
+  const cornerRadius = Math.round(clamp(lyricsCfg.corner_radius ?? 18, 0, 48));
   const lScale = clamp(lyricsCfg.scale ?? 1.0, 0.5, 2.0);
   const lFontScale = clamp(lyricsCfg.font_scale ?? 1.2, 0.65, 2.4);
-  const lOpacity = clamp(lyricsCfg.opacity ?? 0.98, 0.2, 1.0);
-  const lRadius = `${lyricsCfg.corner_radius ?? 18}px`;
-  const lAnim = lyricsCfg.enable_animations !== false;
-  const effectStyle = (lyricsCfg.effect_style || "karaoke_sweep") as LyricEffectStyle;
+  const subFontScale = clamp(lyricsCfg.sub_font_scale ?? 0.85, 0.55, 1.35);
+  const letterSpacing = clamp(lyricsCfg.letter_spacing ?? 1.0, -2, 16);
+  const lineHeight = clamp(lyricsCfg.line_height ?? 1.45, 1.0, 2.2);
+  const contextLineGap = Math.round(clamp(lyricsCfg.context_line_gap ?? 6, 0, 24));
+  const fontWeight = Math.round(clamp(lyricsCfg.font_weight ?? 800, 300, 900));
+  const strokeWidth = clamp(lyricsCfg.stroke_width ?? 2.0, 0, 6);
+  const textShadowStrength = clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5);
+  const activeGlow = lyricsCfg.active_glow !== false;
+  const glowIntensity = clamp(lyricsCfg.glow_intensity ?? 1.0, 0, 2.0);
+  const motionIntensity = clamp(lyricsCfg.motion_intensity ?? 1.0, 0.2, 1.8);
+  const enableAnimations = lyricsCfg.enable_animations !== false;
+  const showPrevNext = isDesktopTeleprompter ? true : lyricsCfg.show_prev_next !== false;
+  const showTranslation = lyricsCfg.show_translation !== false;
   const showRoma = lyricsCfg.show_roma !== false;
   const showFurigana = lyricsCfg.show_furigana !== false;
-  const showTranslation = lyricsCfg.show_translation !== false;
-  const showPrevNext = lyricsCfg.show_prev_next !== false;
-  const strokeWidth = clamp(lyricsCfg.stroke_width ?? 2, 0, 6);
-  const activeGlow = lyricsCfg.active_glow !== false;
+  const align = (
+    lyricsCfg.align === "left" || lyricsCfg.align === "right" ? lyricsCfg.align : "center"
+  ) as "left" | "center" | "right";
 
-  const isTransparent = lTheme === "transparent" || isDesktopTeleprompter;
-  const alignCls =
-    lyricsCfg.align === "left"
-      ? "text-left"
-      : lyricsCfg.align === "right"
-      ? "text-right"
-      : "text-center";
-  const justifyCls =
-    lyricsCfg.align === "left"
-      ? "justify-start"
-      : lyricsCfg.align === "right"
-      ? "justify-end"
-      : "justify-center";
-  const fs = (basePx: number) => `${Math.round(basePx * lFontScale * 10) / 10}px`;
+  const isVerticalLayout = effectStyle === "vertical_scroll" && !isDesktopTeleprompter;
+  const lWidth = isVerticalLayout
+    ? Math.round(clamp(Math.min(lyricsCfg.width ?? 780, 460), 320, 520))
+    : Math.round(clamp(lyricsCfg.width ?? 780, 360, 1400));
 
+  const mainFontPx = Math.round(28 * lFontScale);
+  const subFontPx = Math.max(11, Math.round(15 * lFontScale * subFontScale));
+  const romaFontPx = Math.max(10, Math.round(13.5 * lFontScale * subFontScale));
+  const contextFontPx = Math.max(12, Math.round(17 * lFontScale * Math.max(0.75, subFontScale)));
+
+  const { primaryTrack, transTrack, romaTrack } = useMemo(() => {
+    const list = nowPlaying?.lyrics ?? [];
+    const primary = list.find((t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0);
+    const trans = list.find((t) => t.lang === "trans" && t.lines.length > 0);
+    const roma = list.find((t) => t.lang === "roma" && t.lines.length > 0);
+    return { primaryTrack: primary, transTrack: trans, romaTrack: roma };
+  }, [nowPlaying?.lyrics]);
+
+  const primaryLines = primaryTrack?.lines ?? [];
+  const hasFullLines = primaryLines.length > 0;
+  const trackId = nowPlaying?.item.id ?? null;
+  const isPlaying = status === "playing";
+  const effectiveRate = nowPlaying?.effective_mode === "video_stage" ? videoPlaybackRate : 1.0;
+
+  // Compute demo loop span across 3-4 lines so K-03 Duet / K-02 Ghost Exit / K-01 Glitch animate smoothly in Darkroom!
   const demoSpan = useMemo(() => {
-    if (!demoClockLoop) return null;
-    const w = nowPlaying?.lyric_now?.now?.words;
-    if (!w || w.length === 0) return null;
-    const first = w[0].start;
-    const last = w[w.length - 1];
-    return { start: first, end: last.start + Math.max(0.25, last.duration) };
-  }, [demoClockLoop, nowPlaying?.lyric_now?.now]);
+    if (!demoClockLoop || !hasFullLines) return null;
+    const baseIdx = Math.max(
+      0,
+      Math.min(primaryLines.length - 1, nowPlaying?.lyric_now?.index ?? 0),
+    );
+    const startLine = primaryLines[baseIdx];
+    const endIdx = Math.min(primaryLines.length - 1, baseIdx + 2);
+    const endLine = primaryLines[endIdx];
+    const start = lineDisplayStart(startLine);
+    const endWords = endLine.words ?? [];
+    const lastWord = endWords[endWords.length - 1];
+    const end = lastWord
+      ? lastWord.start + Math.max(0.35, lastWord.duration)
+      : endLine.end_time ?? endLine.time + 3.6;
+    return { start, end: Math.max(start + 3.5, end) };
+  }, [demoClockLoop, hasFullLines, primaryLines, nowPlaying?.lyric_now?.index]);
 
-  const effectiveRate =
-    nowPlaying?.effective_mode === "video_stage" || Math.abs(videoPlaybackRate - 1.0) > 0.001
-      ? clamp(videoPlaybackRate, 0.5, 2.0)
-      : 1.0;
-
-  const lyricTime = useInterpolatedPosition(
-    nowPlaying?.item.id ?? null,
+  const livePos = useInterpolatedPosition(
+    trackId,
     nowPlaying?.position_secs ?? 0,
     nowPlaying?.duration_secs ?? 0,
-    status === "playing",
+    isPlaying,
     effectiveRate,
-    demoClockLoop ? 0 : lyricOffsetMs,
+    lyricOffsetMs,
     demoClockLoop,
     demoSpan,
     nowPlaying?.position_at_ms,
   );
 
-  // Resolve active line & 5-line context directly at 60fps when full `nowPlaying.lyrics` is present;
-  // seamlessly fall back to `nowPlaying.lyric_now` for demo data or thin payloads.
-  const resolved = useMemo(() => {
-    const tracks = nowPlaying?.lyrics ?? [];
-    const primary = tracks.find(
-      (t) => t.lang !== "trans" && t.lang !== "roma" && t.lines.length > 0,
-    );
-    const transTrack = tracks.find((t) => t.lang === "trans" && t.lines.length > 0);
-    const romaTrack = tracks.find((t) => t.lang === "roma" && t.lines.length > 0);
+  // Live Rust `/ws/spectrum` subscription (shared zero-rerender mutable ref)
+  const { frameRef: spectrumFrameRef, lastRecvPerfRef } = useSpectrumStreamRef(
+    audioReactive && stageFxIntensity > 0.01 && !isDesktopTeleprompter,
+    serverPort,
+    stageSource,
+  );
 
-    if (primary && !demoClockLoop) {
-      const idx = findActiveIndex(primary.lines, lyricTime);
-      if (idx < 0) {
-        // Instrumental intro before first timed line: preview the upcoming 1-2 lines
-        // so both OBS lyrics and Desktop Teleprompter cue the singer cleanly!
-        const upcoming: LyricLine[] = [];
-        for (let n = 0; n < primary.lines.length && upcoming.length < 2; n++) {
-          if (primary.lines[n].text.trim()) upcoming.push(primary.lines[n]);
-        }
-        return {
-          active: null as LyricLine | null,
-          activeKey: -1,
-          prev: [] as LyricLine[],
-          next: upcoming,
-          trans: null as LyricLine | null,
-          roma: null as LyricLine | null,
-        };
-      }
-      const active = primary.lines[idx];
-      const prev: LyricLine[] = [];
-      for (let p = idx - 1; p >= 0 && prev.length < 2; p--) {
-        if (primary.lines[p].text.trim()) prev.unshift(primary.lines[p]);
-      }
-      const next: LyricLine[] = [];
-      for (let n = idx + 1; n < primary.lines.length && next.length < 2; n++) {
-        if (primary.lines[n].text.trim()) next.push(primary.lines[n]);
-      }
+  // Resolve active, prev, next, translation, and roma lines
+  const activeIdx = hasFullLines ? findActiveIndex(primaryLines, livePos) : -1;
+  const activeLine: LyricLine | null =
+    hasFullLines && activeIdx >= 0
+      ? primaryLines[activeIdx]
+      : nowPlaying?.lyric_now?.now ?? null;
 
-      const isBlank = !active.text.trim();
-      const trans = isBlank ? null : findAlignedAuxLine(transTrack, primary.lines, idx);
+  const prev1: LyricLine | null =
+    hasFullLines && activeIdx > 0
+      ? primaryLines[activeIdx - 1]
+      : nowPlaying?.lyric_now?.prev?.[nowPlaying.lyric_now.prev.length - 1] ?? null;
+  const prev2: LyricLine | null =
+    hasFullLines && activeIdx > 1
+      ? primaryLines[activeIdx - 2]
+      : nowPlaying?.lyric_now?.prev && nowPlaying.lyric_now.prev.length >= 2
+        ? nowPlaying.lyric_now.prev[nowPlaying.lyric_now.prev.length - 2]
+        : null;
+  const next1: LyricLine | null =
+    hasFullLines && activeIdx >= 0 && activeIdx + 1 < primaryLines.length
+      ? primaryLines[activeIdx + 1]
+      : nowPlaying?.lyric_now?.next?.[0] ?? null;
+  const next2: LyricLine | null =
+    hasFullLines && activeIdx >= 0 && activeIdx + 2 < primaryLines.length
+      ? primaryLines[activeIdx + 2]
+      : nowPlaying?.lyric_now?.next?.[1] ?? null;
 
-      let roma: LyricLine | null = null;
-      if (!isBlank) {
-        if (active.roma_words && active.roma_words.length > 0) {
-          const joined = active.roma_words.map((w) => w.text).join("").trim();
-          if (joined) {
-            roma = {
-              time: active.time,
-              end_time: active.end_time,
-              text: joined,
-              words: active.roma_words,
-              roma_words: active.roma_words,
-            };
-          }
-        }
-        if (!roma) {
-          roma = findAlignedAuxLine(romaTrack, primary.lines, idx);
-        }
+  const transLine: LyricLine | null =
+    hasFullLines && activeIdx >= 0
+      ? findAlignedAuxLine(transTrack, primaryLines, activeIdx)
+      : nowPlaying?.lyric_trans ?? null;
+  const romaLine: LyricLine | null =
+    hasFullLines && activeIdx >= 0
+      ? findAlignedAuxLine(romaTrack, primaryLines, activeIdx)
+      : nowPlaying?.lyric_roma ?? null;
+
+  const activeLineKey = activeLine
+    ? `${trackId ?? "demo"}:${activeIdx}:${activeLine.time.toFixed(2)}`
+    : "idle";
+
+  // Track line transitions for Canvas 2D shockwaves/slashes & K-02 ghost-exit float-up
+  useEffect(() => {
+    if (activeLineKey !== prevKeyRef.current) {
+      if (prevTextRef.current && prevKeyRef.current && prevKeyRef.current !== "idle") {
+        setExitedLine({ key: `${prevKeyRef.current}-${lineSeqRef.current}`, text: prevTextRef.current });
       }
-
-      return { active, activeKey: idx, prev, next, trans, roma };
+      prevKeyRef.current = activeLineKey;
+      prevTextRef.current = activeLine?.text ?? "";
+      lineSeqRef.current += 1;
     }
+  }, [activeLineKey, activeLine?.text]);
 
-    const ctx = nowPlaying?.lyric_now;
-    const active = ctx?.now ?? null;
-    return {
-      active,
-      activeKey: ctx?.index ?? 0,
-      prev: ctx?.prev ?? [],
-      next: ctx?.next ?? [],
-      trans: nowPlaying?.lyric_trans ?? null,
-      roma: nowPlaying?.lyric_roma ?? null,
+  useEffect(() => {
+    if (!exitedLine) return;
+    const t = window.setTimeout(() => setExitedLine(null), 540);
+    return () => window.clearTimeout(t);
+  }, [exitedLine]);
+
+  // Measure K-10 vinyl disc exact center relative to stageRootRef so 360° sound ring locks pixel-perfectly
+  useEffect(() => {
+    if (effectStyle !== "vinyl_marquee") {
+      vinylAnchorRef.current = null;
+      return;
+    }
+    const measureVinyl = () => {
+      const rootEl = stageRootRef.current;
+      const discEl = vinylDiscRef.current;
+      if (!rootEl || !discEl) return;
+      const rr = rootEl.getBoundingClientRect();
+      const dr = discEl.getBoundingClientRect();
+      if (rr.width <= 0 || rr.height <= 0 || dr.width <= 0) return;
+      const invX = rootEl.offsetWidth > 0 ? rootEl.offsetWidth / rr.width : 1;
+      const invY = rootEl.offsetHeight > 0 ? rootEl.offsetHeight / rr.height : 1;
+      vinylAnchorRef.current = {
+        cx: (dr.left + dr.width * 0.5 - rr.left) * invX,
+        cy: (dr.top + dr.height * 0.5 - rr.top) * invY,
+        radius: (dr.width * 0.5) * invX,
+      };
     };
-  }, [nowPlaying, lyricTime, demoClockLoop]);
+    measureVinyl();
+    const rafId = window.requestAnimationFrame(measureVinyl);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && stageRootRef.current) {
+      ro = new ResizeObserver(measureVinyl);
+      ro.observe(stageRootRef.current);
+      if (vinylDiscRef.current) ro.observe(vinylDiscRef.current);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [effectStyle, lTheme, cardPadding, lWidth, lFontScale, activeLineKey]);
 
-  const activeLine = resolved.active;
-  const curText = activeLine?.text ?? "";
-  const prevCount = isDesktopTeleprompter
-    ? clamp(Math.round(teleprompter?.prevCount ?? 0), 0, 2)
-    : showPrevNext
-    ? effectStyle === "apple_depth"
-      ? 2
-      : 1
-    : 0;
-  const nextCount = isDesktopTeleprompter
-    ? clamp(Math.round(teleprompter?.nextCount ?? 2), 0, 2)
-    : showPrevNext
-    ? effectStyle === "apple_depth"
-      ? 2
-      : 1
-    : 0;
-  const prevLines = prevCount > 0 ? resolved.prev.slice(-prevCount) : [];
-  const nextLines =
-    nextCount > 0
-      ? resolved.next.slice(0, nextCount)
-      : !curText && resolved.next.length > 0
-      ? resolved.next.slice(0, 1)
-      : [];
-  const romaLine = showRoma && curText.trim() ? resolved.roma : null;
-  const transText = showTranslation && curText.trim() ? resolved.trans?.text || "" : "";
+  // Compute overall line progress 0..1
+  const lineProgress = useMemo(() => {
+    if (!activeLine) return 0;
+    const words = activeLine.words ?? [];
+    if (words.length > 0) {
+      const s0 = words[0].start;
+      const last = words[words.length - 1];
+      const e0 = last.start + Math.max(0.15, last.duration);
+      return clamp((livePos - s0) / Math.max(0.25, e0 - s0), 0, 1);
+    }
+    const nextStart = next1 ? lineDisplayStart(next1) : activeLine.end_time ?? activeLine.time + 4.0;
+    const dur = Math.max(0.6, nextStart - activeLine.time);
+    return clamp((livePos - activeLine.time) / dur, 0, 1);
+  }, [activeLine, livePos, next1]);
 
-  const isEmpty = !nowPlaying || (!curText && prevLines.length === 0 && nextLines.length === 0);
+  const songTitle = nowPlaying?.item.media.title || "歌匣 · 实时舞台";
+  const songArtist = nowPlaying?.item.media.artist || "";
+  const durationSecs = nowPlaying?.duration_secs ?? 0;
+  const songPct = durationSecs > 0 ? clamp((livePos / durationSecs) * 100, 0, 100) : lineProgress * 100;
 
-  if (isEmpty) {
-    if (isLiveObs) return null;
-    const emptyInner = (
-      <div
-        className={`select-none ${alignCls} ${
-          isTransparent ? "px-4 py-2" : `relative overflow-hidden border px-6 py-4 ${surfaceClassName}`
-        }`}
-        style={{
-          width: isDesktopTeleprompter ? "100%" : `${lWidth}px`,
-          opacity: lOpacity,
-          borderRadius: isTransparent ? undefined : lRadius,
-          background: isTransparent ? "transparent" : undefined,
-          fontFamily,
-        }}
-      >
-        <div
-          className="font-semibold text-slate-200/80"
-          style={{
-            fontSize: fs(24),
-            filter: buildOutlineFilter(strokeWidth, null),
-          }}
-        >
-          等待歌曲歌词滚动中 ♪
+  // Empty / idle handling
+  if (!activeLine) {
+    if (isLiveObs || isDesktopTeleprompter) {
+      return null;
+    }
+    return (
+      <ScaledStageBox widthPx={lWidth} scale={lScale} fitViewport={false}>
+        <div style={{ width: `${lWidth}px`, fontFamily }}>
+          <LyricPlaqueSkin
+            theme={lTheme}
+            accentColor={lAccent}
+            secondaryColor={lSecondary}
+            bgColor={lyricsCfg.bg_color}
+            bgOpacity={bgOpacity}
+            backdropBlur={backdropBlur}
+            cornerRadius={cornerRadius}
+            cardPadding={cardPadding}
+            enableAnimations={enableAnimations}
+            isLiveObs={isLiveObs}
+            align={align}
+          >
+            <div
+              className="py-6 text-center text-sm"
+              style={{ color: lText, opacity: textOpacity * 0.65 }}
+            >
+              播放歌曲或开启演示数据后，这里将实时呈现 60fps 逐字舞台歌词
+            </div>
+          </LyricPlaqueSkin>
         </div>
-      </div>
-    );
-    return isDesktopTeleprompter ? (
-      emptyInner
-    ) : (
-      <ScaledStageBox widthPx={lWidth} scale={lScale} fitViewport={isLiveObs}>
-        {emptyInner}
       </ScaledStageBox>
     );
   }
 
-  const { pieces, hasWordTimings } = activeLine
-    ? buildRenderPieces(activeLine, showFurigana)
-    : { pieces: [], hasWordTimings: false };
+  const subShadow = buildTextShadow(lStrokeColor, textShadowStrength * 0.85);
+  const auxStrokeCss =
+    strokeWidth > 0.05 ? `${Math.max(0.5, strokeWidth * 0.55).toFixed(1)}px ${lStrokeColor}` : "0px transparent";
+  const contextColor = isLightPlaque ? "rgba(42, 33, 24, 0.55)" : hexToRgba(lText, 0.52);
 
-  const unfilledColor =
-    effectStyle === "clean_broadcast"
-      ? hexToRgba(lText, 0.94)
-      : effectStyle === "neon_stroke"
-      ? hexToRgba(lText, 0.72)
-      : hexToRgba(lText, 0.48);
-
-  const glowColor = activeGlow
-    ? effectStyle === "neon_stroke"
-      ? hexToRgba(lAccent, 0.85)
-      : hexToRgba(lAccent, 0.45)
-    : null;
-
-  const activeFilter = buildOutlineFilter(
-    effectStyle === "clean_broadcast" ? Math.max(2, strokeWidth) : strokeWidth,
-    glowColor,
-  );
-  const subFilter = buildOutlineFilter(Math.max(1, Math.min(strokeWidth, 3)), null);
-
-  const renderKaraokeWord = (
-    p: RenderPiece,
-    isRomaWord = false,
-  ): React.ReactNode => {
-    const progress = clamp((lyricTime - p.start) / Math.max(0.04, p.duration), 0, 1);
-    const pct = Math.round(progress * 1000) / 10;
-    const isActiveWord = progress > 0 && progress < 1;
-    const isSung = progress >= 1;
-
-    // Effect-specific per-word transforms & glow
-    let transform: string | undefined;
-    let extraFilter: string | undefined;
-    if (!isRomaWord && lAnim) {
-      if (effectStyle === "spring_glow" && isActiveWord) {
-        const bell = Math.sin(progress * Math.PI);
-        const lift = -(bell * 4.5);
-        const sc = 1 + bell * 0.085;
-        transform = `translateY(${lift.toFixed(2)}px) scale(${sc.toFixed(3)})`;
-        if (activeGlow) {
-          extraFilter = `drop-shadow(0 0 ${(6 + bell * 10).toFixed(1)}px ${hexToRgba(lAccent, 0.75)})`;
-        }
-      } else if (effectStyle === "neon_stroke" && (isActiveWord || isSung)) {
-        if (activeGlow) {
-          extraFilter = `drop-shadow(0 0 ${isActiveWord ? 14 : 7}px ${hexToRgba(lAccent, isActiveWord ? 0.95 : 0.55)})`;
-        }
-      }
-    }
-
-    const fillColor = isRomaWord ? hexToRgba(lAccent, 0.95) : lAccent;
-    const baseColor = isRomaWord ? hexToRgba(lText, 0.52) : unfilledColor;
-
-    const sweepStyle: React.CSSProperties =
-      effectStyle === "neon_stroke" && !isRomaWord
-        ? {
-            backgroundImage: `linear-gradient(90deg, #ffffff 0%, ${fillColor} ${pct}%, ${baseColor} ${pct}%)`,
-            WebkitBackgroundClip: "text",
-            backgroundClip: "text",
-            color: "transparent",
-          }
-        : {
-            backgroundImage: `linear-gradient(90deg, ${fillColor} ${pct}%, ${baseColor} ${pct}%)`,
-            WebkitBackgroundClip: "text",
-            backgroundClip: "text",
-            color: "transparent",
-          };
-
-    const inner = (
-      <span
-        style={{
-          display: "inline-block",
-          whiteSpace: "pre-wrap",
-          ...sweepStyle,
-          transform,
-          filter: extraFilter,
-          transition: isActiveWord ? undefined : "transform 160ms ease-out",
-          willChange: isActiveWord ? "transform" : undefined,
-        }}
-      >
-        {p.text}
-      </span>
-    );
-
-    if (p.ruby) {
-      return (
-        <ruby key={p.key} className="firefly-ruby">
-          {inner}
-          <rt
-            style={{
-              color: progress > 0.05 ? lAccent : hexToRgba(lText, 0.72),
-              transition: "color 140ms ease",
-            }}
-          >
-            {p.ruby}
-          </rt>
-        </ruby>
-      );
-    }
-
-    return <React.Fragment key={p.key}>{inner}</React.Fragment>;
-  };
-
-  const renderRoma = () => {
-    if (!romaLine || !romaLine.text.trim()) return null;
-    const rWords: LyricWord[] = romaLine.words ?? [];
-    if (rWords.length > 0) {
-      return (
-        <div
-          className={`relative mt-1.5 flex flex-wrap gap-y-0.5 ${justifyCls} font-semibold tracking-wide`}
-          style={{
-            fontSize: fs(16),
-            lineHeight: 1.4,
-            filter: subFilter,
-          }}
-        >
-          {rWords.map((rw, idx) =>
-            renderKaraokeWord(
-              {
-                key: `rw-${idx}`,
-                text: rw.text,
-                start: rw.start,
-                duration: Math.max(0.04, rw.duration),
-              },
-              true,
-            ),
-          )}
-        </div>
-      );
-    }
+  // Shared roma + translation sub-tracks renderer
+  const renderRomaTrack = (overrideAlign?: "left" | "center" | "right", compact = false) => {
+    if (!showRoma || !romaLine || !romaLine.text.trim()) return null;
+    const romaWords = romaLine.roma_words ?? romaLine.words ?? [];
+    const targetAlign = overrideAlign ?? align;
     return (
       <div
-        className="relative mt-1 font-medium tracking-wide opacity-80"
+        className="leading-snug"
         style={{
-          color: hexToRgba(lText, 0.85),
-          fontSize: fs(15),
-          lineHeight: 1.35,
-          filter: subFilter,
+          fontSize: `${compact ? Math.max(10, romaFontPx - 1) : romaFontPx}px`,
+          textAlign: targetAlign,
+          letterSpacing: `${Math.max(0, letterSpacing * 0.45)}px`,
+          paintOrder: "stroke fill",
+          WebkitTextStroke: auxStrokeCss,
+          textShadow: subShadow,
         }}
       >
-        {romaLine.text}
+        {romaWords.length > 0 ? (
+          romaWords.map((rw, idx) => {
+            const p = clamp((livePos - rw.start) / Math.max(0.06, rw.duration || 0.2), 0, 1);
+            return (
+              <span
+                key={idx}
+                style={{
+                  color: p > 0.15 ? lRoma : hexToRgba(lRoma, 0.55),
+                  transition: "color 120ms linear",
+                }}
+              >
+                {rw.text}
+              </span>
+            );
+          })
+        ) : (
+          <span style={{ color: lRoma, opacity: 0.88 }}>{romaLine.text}</span>
+        )}
       </div>
     );
   };
 
-  const hasFuriganaOnActive = Boolean(showFurigana && activeLine?.furigana?.length);
-  const activeLineHeight = hasFuriganaOnActive
-    ? 1.95
-    : effectStyle === "spring_glow"
-    ? 1.55
-    : 1.42;
-
-  const stageNode = (
-    <div
-      className={`relative select-none ${alignCls} ${
-        isTransparent ? "px-4 py-2.5" : `overflow-hidden border px-6 py-4 ${surfaceClassName}`
-      }`}
-      style={{
-        width: isDesktopTeleprompter ? "100%" : `${lWidth}px`,
-        opacity: lOpacity,
-        borderRadius: isTransparent ? undefined : lRadius,
-        background: isTransparent ? "transparent" : undefined,
-        fontFamily,
-      }}
-    >
-      {!isTransparent && lTheme === "cyber" && (
-        <div className="cyber-scanlines pointer-events-none absolute inset-0 opacity-70" />
-      )}
-      {!isTransparent && lTheme === "sakura" && lAnim && (
-        <span className="animate-petal pointer-events-none absolute right-8 top-2 h-2 w-3 rounded-full bg-pink-300/75" />
-      )}
-      {!isTransparent && lTheme === "firefly" && lAnim && (
-        <span
-          className="animate-firefly pointer-events-none absolute right-6 top-3 h-1.5 w-1.5 rounded-full"
-          style={{ backgroundColor: lAccent }}
-        />
-      )}
-
-      {/* Previous context line(s) */}
-      {prevLines.map((pl, idx) => {
-        const useDepth = !isDesktopTeleprompter && effectStyle === "apple_depth";
-        const isFar = useDepth && prevLines.length === 2 && idx === 0;
-        return (
-          <div
-            key={`prev-${pl.time}-${idx}`}
-            className="relative mb-1 truncate font-medium transition-all duration-300"
-            style={{
-              color: lText,
-              fontSize: fs(isDesktopTeleprompter ? 15 : isFar ? 14 : 16),
-              lineHeight: 1.45,
-              opacity: isDesktopTeleprompter
-                ? 0.56
-                : useDepth
-                ? isFar
-                  ? 0.28
-                  : 0.56
-                : 0.58,
-              filter: [
-                subFilter,
-                useDepth ? `blur(${isFar ? 1.8 : 0.6}px)` : "",
-              ]
-                .filter(Boolean)
-                .join(" "),
-              transform: useDepth ? `scale(${isFar ? 0.9 : 0.95})` : undefined,
-            }}
-          >
-            {pl.text}
-          </div>
-        );
-      })}
-
-      {/* Active Karaoke / Furigana Line */}
+  const renderTransTrack = (
+    overrideAlign?: "left" | "center" | "right",
+    extraStyle?: React.CSSProperties,
+  ) => {
+    if (!showTranslation || !transLine || !transLine.text.trim()) return null;
+    return (
       <div
-        key={`${nowPlaying.item.id}-${resolved.activeKey}`}
-        className={`relative mt-1.5 py-1 font-extrabold tracking-wide ${
-          lAnim ? "animate-track-enter" : ""
-        }`}
+        className="leading-snug"
         style={{
-          fontSize: fs(effectStyle === "apple_depth" ? 32 : 30),
-          lineHeight: activeLineHeight,
-          filter: activeFilter,
+          fontSize: `${subFontPx}px`,
+          fontWeight: Math.min(600, Math.max(400, fontWeight - 200)),
+          color: hexToRgba(lText, 0.88),
+          textAlign: overrideAlign ?? align,
+          letterSpacing: `${Math.max(0, letterSpacing * 0.4)}px`,
+          paintOrder: "stroke fill",
+          WebkitTextStroke: auxStrokeCss,
+          textShadow: subShadow,
+          ...extraStyle,
         }}
       >
-        {!curText ? (
-          <span style={{ color: lAccent }}>
-            {(() => {
-              const firstNext = nextLines[0];
-              const remain =
-                isDesktopTeleprompter && firstNext
-                  ? Math.ceil(firstNext.time - lyricTime)
-                  : 0;
-              const isIntro = resolved.prev.length === 0 && nextLines.length > 0;
-              if (isDesktopTeleprompter && remain >= 1 && remain <= 60) {
-                return isIntro
-                  ? `♪ 前奏 · ${remain}s 后开唱 ♪`
-                  : `♪ 间奏 · ${remain}s 后进唱 ♪`;
-              }
-              return isIntro ? "♪ 前奏 · 即将开唱 ♪" : "♪ 间奏中 ♪";
-            })()}
-          </span>
-        ) : hasWordTimings && pieces.length > 0 ? (
-          <div className={`flex flex-wrap items-baseline ${justifyCls}`}>
-            {pieces.map((p) => renderKaraokeWord(p, false))}
-          </div>
-        ) : pieces.length > 0 ? (
-          <div className={`flex flex-wrap items-baseline ${justifyCls}`} style={{ color: lAccent }}>
-            {pieces.map((p) =>
-              p.ruby ? (
-                <ruby key={p.key} className="firefly-ruby">
-                  <span>{p.text}</span>
-                  <rt style={{ color: hexToRgba(lText, 0.86) }}>{p.ruby}</rt>
-                </ruby>
-              ) : (
-                <span key={p.key}>{p.text}</span>
-              ),
-            )}
-          </div>
-        ) : (
-          <span style={{ color: lAccent }}>{curText}</span>
-        )}
+        {transLine.text}
       </div>
+    );
+  };
 
-      {/* Romanization / Word-Level Pronunciation Track */}
-      {renderRoma()}
+  const renderContextText = (
+    line: LyricLine | null,
+    opacityMul: number,
+    overrideAlign?: "left" | "center" | "right",
+    extraStyle?: React.CSSProperties,
+  ) => {
+    if (!line || !line.text.trim()) return null;
+    return (
+      <div
+        className="truncate leading-snug transition-all duration-300"
+        style={{
+          fontSize: `${contextFontPx}px`,
+          fontWeight: Math.max(400, fontWeight - 200),
+          color: contextColor,
+          opacity: opacityMul,
+          textAlign: overrideAlign ?? align,
+          letterSpacing: `${Math.max(0, letterSpacing * 0.5)}px`,
+          paintOrder: "stroke fill",
+          WebkitTextStroke: auxStrokeCss,
+          textShadow: subShadow,
+          ...extraStyle,
+        }}
+      >
+        {line.text}
+      </div>
+    );
+  };
 
-      {/* Bilingual Chinese Translation Track */}
-      {transText && (
-        <div
-          className="relative mt-1 font-semibold opacity-95"
-          style={{
-            color: lText,
-            fontSize: fs(19),
-            lineHeight: 1.4,
-            filter: subFilter,
-          }}
-        >
-          {transText}
+  const sharedWordProps = {
+    line: activeLine,
+    lineKey: activeLineKey,
+    lineSeq: lineSeqRef.current,
+    positionSecs: livePos,
+    lineProgress,
+    wordMotion,
+    accentColor: lAccent,
+    secondaryColor: lSecondary,
+    unfilledColor: lUnfilled,
+    romaColor: lRoma,
+    strokeColor: lStrokeColor,
+    strokeWidth,
+    textShadowStrength,
+    activeGlow,
+    glowIntensity,
+    motionIntensity,
+    enableAnimations,
+    showFurigana,
+    fontSizePx: mainFontPx,
+    fontWeight,
+    letterSpacingPx: letterSpacing,
+    lineHeight,
+    stageRootRef,
+    frontierRef,
+    drivesFrontier: true,
+  };
+
+  // =========================================================================
+  // TELEPROMPTER FAST PATH (Always clean multi-line readability)
+  // =========================================================================
+  if (isDesktopTeleprompter) {
+    const pCount = teleprompter?.prevCount ?? 0;
+    const nCount = teleprompter?.nextCount ?? 2;
+    return (
+      <div
+        ref={stageRootRef}
+        className="relative w-full select-none"
+        style={{ fontFamily, opacity: textOpacity }}
+      >
+        <div className="flex flex-col" style={{ gap: `${contextLineGap}px` }}>
+          {pCount >= 2 && renderContextText(prev2, 0.45)}
+          {pCount >= 1 && renderContextText(prev1, 0.7)}
+          <LyricWordTrack {...sharedWordProps} align={align} drivesFrontier={false} />
+          {renderRomaTrack(align)}
+          {renderTransTrack(align)}
+          {nCount >= 1 && renderContextText(next1, 0.76)}
+          {nCount >= 2 && renderContextText(next2, 0.48)}
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {/* Next context line(s) */}
-      {nextLines.map((nl, idx) => {
-        if (isDesktopTeleprompter) {
-          const isImmediateNext = idx === 0;
-          return (
-            <div
-              key={`next-${nl.time}-${idx}`}
-              className={`relative transition-all duration-200 ${
-                isImmediateNext
-                  ? "mt-2 flex flex-wrap items-center justify-center gap-1.5 break-words font-semibold"
-                  : "mt-1 truncate font-medium"
-              }`}
-              style={{
-                color: lText,
-                fontSize: fs(isImmediateNext ? 20 : 15),
-                lineHeight: 1.4,
-                opacity: isImmediateNext ? 0.92 : 0.62,
-                filter: subFilter,
-              }}
-            >
-              {isImmediateNext && (
-                <span
-                  className="inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase"
-                  style={{
-                    color: lAccent,
-                    borderColor: hexToRgba(lAccent, 0.45),
-                    backgroundColor: "rgba(15, 23, 42, 0.68)",
-                  }}
-                >
-                  下一句
-                </span>
-              )}
-              <span>{nl.text}</span>
-            </div>
-          );
-        }
-
-        const isFar = effectStyle === "apple_depth" && idx === 1;
+  // =========================================================================
+  // 10 BOLD, ARCHITECTURALLY DISTINCT STAGE COMPOSITIONS (K-01..K-10)
+  // =========================================================================
+  const renderStageComposition = () => {
+    switch (effectStyle) {
+      // K-01: 蓝闪舞台 (Blue Morpho Stage Main)
+      case "morpho_stage": {
         return (
-          <div
-            key={`next-${nl.time}-${idx}`}
-            className="relative mt-1.5 truncate font-medium transition-all duration-300"
-            style={{
-              color: lText,
-              fontSize: fs(isFar ? 14 : 16),
-              lineHeight: 1.45,
-              opacity: effectStyle === "apple_depth" ? (isFar ? 0.28 : 0.56) : 0.68,
-              filter: [
-                subFilter,
-                effectStyle === "apple_depth" ? `blur(${isFar ? 1.8 : 0.6}px)` : "",
-              ]
-                .filter(Boolean)
-                .join(" "),
-              transform: effectStyle === "apple_depth" ? `scale(${isFar ? 0.9 : 0.95})` : undefined,
-            }}
-          >
-            {nl.text}
+          <div className="relative flex flex-col pt-9 pb-3" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+            {/* Minimal architectural top telemetry bar */}
+            {stageFxIntensity > 0.01 && (
+              <div
+                className="canto-mono flex items-center justify-between px-3 text-[10px] tracking-[0.16em]"
+                style={{ color: hexToRgba(lAccent, 0.78) }}
+              >
+                <span className="max-w-[60%] truncate uppercase">
+                  {songTitle}
+                  {songArtist ? ` // ${songArtist}` : ""}
+                </span>
+                <span className="tabular-nums opacity-85">
+                  {formatTime(livePos)}
+                  {durationSecs > 0 ? ` / ${formatTime(durationSecs)}` : ""}
+                </span>
+              </div>
+            )}
+
+            {/* Main lyric with line-switch cyan/magenta RGB glitch ghosts */}
+            <div className="relative px-4 pt-3 pb-2">
+              {enableAnimations && stageFxIntensity > 0.01 && (
+                <>
+                  <div
+                    key={`ga-${lineSeqRef.current}`}
+                    aria-hidden="true"
+                    className="canto-lyric-rgb-glitch pointer-events-none absolute inset-x-4 top-3 select-none break-words"
+                    style={{
+                      fontSize: `${mainFontPx}px`,
+                      fontWeight,
+                      lineHeight,
+                      letterSpacing: `${letterSpacing}px`,
+                      textAlign: align,
+                      color: "#00fff9",
+                      mixBlendMode: "screen",
+                    }}
+                  >
+                    {activeLine.text}
+                  </div>
+                  <div
+                    key={`gb-${lineSeqRef.current}`}
+                    aria-hidden="true"
+                    className="canto-lyric-rgb-glitch pointer-events-none absolute inset-x-4 top-3 select-none break-words"
+                    style={{
+                      fontSize: `${mainFontPx}px`,
+                      fontWeight,
+                      lineHeight,
+                      letterSpacing: `${letterSpacing}px`,
+                      textAlign: align,
+                      color: "#ff00c1",
+                      mixBlendMode: "screen",
+                      animationDelay: "35ms",
+                    }}
+                  >
+                    {activeLine.text}
+                  </div>
+                </>
+              )}
+              <LyricWordTrack {...sharedWordProps} align={align} />
+            </div>
+
+            <div className="flex flex-col gap-1 px-4 pt-2">
+              {renderRomaTrack(align)}
+              {renderTransTrack(align)}
+              {showPrevNext && renderContextText(next1, 0.56)}
+            </div>
           </div>
         );
-      })}
-    </div>
-  );
+      }
 
-  return isDesktopTeleprompter ? (
-    stageNode
-  ) : (
+      // K-02: 蝶影逐字 (Blue Morpho Origami Drift + Floating Ghost Exit)
+      case "morpho_drift": {
+        return (
+          <div className="relative flex flex-col pt-12 pb-4" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+            {/* Exiting ghost lyric drifting upward */}
+            {enableAnimations && exitedLine && (
+              <div
+                key={exitedLine.key}
+                aria-hidden="true"
+                className="canto-lyric-ghost-exit pointer-events-none absolute inset-x-4 top-4 truncate"
+                style={{
+                  fontSize: `${Math.round(mainFontPx * 0.74)}px`,
+                  fontWeight: Math.max(500, fontWeight - 100),
+                  color: hexToRgba(lAccent, 0.72),
+                  textAlign: align,
+                  letterSpacing: `${letterSpacing * 0.7}px`,
+                }}
+              >
+                {exitedLine.text}
+              </div>
+            )}
+
+            <div className="px-4 py-1">
+              <LyricWordTrack {...sharedWordProps} align={align} />
+            </div>
+
+            <div className="flex flex-col gap-1 px-4 pt-2">
+              {renderRomaTrack(align)}
+              {renderTransTrack(align)}
+              {showPrevNext && renderContextText(next1, 0.52)}
+            </div>
+          </div>
+        );
+      }
+
+      // K-03: 双行接唱 (Interleaved Upper-Left / Lower-Right Broadcast KTV Duet)
+      case "ktv_duet": {
+        const isEvenActive = Math.max(0, activeIdx) % 2 === 0;
+        const upperLine = isEvenActive ? activeLine : next1;
+        const lowerLine = isEvenActive ? next1 : activeLine;
+
+        return (
+          <div className="relative flex flex-col py-2" style={{ gap: `${Math.max(10, contextLineGap + 6)}px` }}>
+            {/* Upper-Left Lane */}
+            <div className="flex flex-col items-start pr-12">
+              {isEvenActive ? (
+                <>
+                  <LyricWordTrack {...sharedWordProps} align="left" />
+                  <div className="mt-1 flex flex-col gap-0.5">
+                    {renderRomaTrack("left", true)}
+                    {renderTransTrack("left")}
+                  </div>
+                </>
+              ) : (
+                <div
+                  className="max-w-full truncate"
+                  style={{
+                    fontSize: `${Math.round(mainFontPx * 0.84)}px`,
+                    fontWeight: Math.max(500, fontWeight - 100),
+                    color: lUnfilled,
+                    opacity: 0.62,
+                    letterSpacing: `${letterSpacing}px`,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: auxStrokeCss,
+                    textShadow: subShadow,
+                  }}
+                >
+                  {upperLine?.text || ""}
+                </div>
+              )}
+            </div>
+
+            {/* Lower-Right Lane */}
+            <div className="flex flex-col items-end pl-12">
+              {!isEvenActive ? (
+                <>
+                  <LyricWordTrack {...sharedWordProps} align="right" />
+                  <div className="mt-1 flex flex-col items-end gap-0.5">
+                    {renderRomaTrack("right", true)}
+                    {renderTransTrack("right")}
+                  </div>
+                </>
+              ) : (
+                <div
+                  className="max-w-full truncate"
+                  style={{
+                    fontSize: `${Math.round(mainFontPx * 0.84)}px`,
+                    fontWeight: Math.max(500, fontWeight - 100),
+                    color: lUnfilled,
+                    opacity: 0.62,
+                    letterSpacing: `${letterSpacing}px`,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: auxStrokeCss,
+                    textShadow: subShadow,
+                  }}
+                >
+                  {lowerLine?.text || ""}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // K-04: 竖排诗笺 (True Vertical Calligraphy Scroll `writing-mode: vertical-rl`)
+      case "vertical_scroll": {
+        const scrollMaxH = Math.round(clamp(380 * Math.max(0.85, lFontScale * 0.82), 300, 560));
+        return (
+          <div
+            className="relative flex flex-row-reverse items-start justify-center gap-4 px-3 py-4"
+            style={{ minHeight: `${Math.min(scrollMaxH, 340)}px`, maxHeight: `${scrollMaxH}px` }}
+          >
+            {/* Rightmost: Previous faded vertical column */}
+            {showPrevNext && prev1 && prev1.text.trim() && (
+              <div
+                className="overflow-hidden"
+                style={{
+                  writingMode: "vertical-rl",
+                  textOrientation: "mixed",
+                  maxHeight: `${scrollMaxH - 36}px`,
+                  fontSize: `${contextFontPx}px`,
+                  fontWeight: Math.max(400, fontWeight - 200),
+                  color: contextColor,
+                  opacity: 0.56,
+                  letterSpacing: `${Math.max(1, letterSpacing * 0.8)}px`,
+                  textShadow: subShadow,
+                }}
+              >
+                {prev1.text}
+              </div>
+            )}
+
+            {/* Center Hero: Active Vertical Calligraphy Track (sweeps top -> bottom!) */}
+            <div className="flex shrink-0 items-start" style={{ maxHeight: `${scrollMaxH - 28}px` }}>
+              <LyricWordTrack
+                {...sharedWordProps}
+                vertical={true}
+                letterSpacingPx={Math.max(1.5, letterSpacing)}
+                lineHeight={Math.max(1.3, lineHeight)}
+              />
+            </div>
+
+            {/* Translation Vertical Sub-Column */}
+            {showTranslation && transLine && transLine.text.trim() && (
+              <div
+                className="overflow-hidden pt-5"
+                style={{
+                  writingMode: "vertical-rl",
+                  textOrientation: "mixed",
+                  maxHeight: `${scrollMaxH - 52}px`,
+                  fontSize: `${subFontPx}px`,
+                  color: hexToRgba(lText, 0.82),
+                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.5)}px`,
+                  textShadow: subShadow,
+                  WebkitTextStroke: auxStrokeCss,
+                  paintOrder: "stroke fill",
+                }}
+              >
+                {transLine.text}
+              </div>
+            )}
+
+            {/* Next Vertical Whisper Column */}
+            {showPrevNext && next1 && next1.text.trim() && (
+              <div
+                className="overflow-hidden pt-3"
+                style={{
+                  writingMode: "vertical-rl",
+                  textOrientation: "mixed",
+                  maxHeight: `${scrollMaxH - 44}px`,
+                  fontSize: `${contextFontPx}px`,
+                  fontWeight: Math.max(400, fontWeight - 200),
+                  color: contextColor,
+                  opacity: 0.62,
+                  letterSpacing: `${Math.max(1, letterSpacing * 0.75)}px`,
+                  textShadow: subShadow,
+                }}
+              >
+                {next1.text}
+              </div>
+            )}
+
+            {/* Far Left: Traditional Vertical Title Colophon & Seal Stamp */}
+            <div className="flex shrink-0 flex-col items-center gap-2.5 self-end pb-1 pl-1">
+              <span
+                className="rounded-[4px] border px-1 py-0.5 text-[10px] font-bold leading-none"
+                style={{
+                  borderColor: hexToRgba(lAccent, 0.8),
+                  backgroundColor: hexToRgba(lAccent, 0.2),
+                  color: lAccent,
+                }}
+              >
+                歌
+              </span>
+              <div
+                className="max-h-[160px] overflow-hidden text-[11px] tracking-[0.22em]"
+                style={{
+                  writingMode: "vertical-rl",
+                  color: hexToRgba(lText, 0.68),
+                  textShadow: subShadow,
+                }}
+              >
+                {songTitle}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // K-05: 杂志分栏 (Asymmetric Editorial Magazine Split + Giant Track Index)
+      case "editorial_split": {
+        const lineNum = String(Math.max(1, activeIdx + 1)).padStart(2, "0");
+        return (
+          <div className="relative grid grid-cols-[minmax(0,1.45fr)_1px_minmax(0,0.95fr)] items-center gap-4 pl-6 pr-2 py-2.5">
+            {/* Left Primary Headline Column */}
+            <div className="relative flex min-w-0 flex-col gap-1.5">
+              <div className="flex items-baseline gap-2.5">
+                <span
+                  className="canto-mono shrink-0 text-[22px] font-bold leading-none tracking-tighter"
+                  style={{ color: hexToRgba(lAccent, 0.72) }}
+                >
+                  {lineNum}
+                </span>
+                <span
+                  className="canto-mono truncate text-[9.5px] uppercase tracking-[0.18em]"
+                  style={{ color: hexToRgba(lText, 0.52) }}
+                >
+                  {songTitle}
+                </span>
+              </div>
+              <LyricWordTrack {...sharedWordProps} align="left" />
+              {renderRomaTrack("left", true)}
+            </div>
+
+            {/* Center Architectural Divider */}
+            <div
+              aria-hidden="true"
+              className="h-full min-h-[64px] w-[1px]"
+              style={{
+                backgroundImage: `linear-gradient(180deg, transparent, ${hexToRgba(lAccent, 0.65)}, transparent)`,
+              }}
+            />
+
+            {/* Right Editorial Companion Rail */}
+            <div className="flex min-w-0 flex-col justify-center gap-1.5">
+              <div
+                className="canto-mono text-[9px] uppercase tracking-[0.2em]"
+                style={{ color: hexToRgba(lSecondary, 0.72) }}
+              >
+                {songArtist || "CANTO EDITORIAL"}
+              </div>
+              {renderTransTrack("left", { fontStyle: "italic" })}
+              {showPrevNext && next1 && (
+                <div className="mt-1 border-t border-white/10 pt-1">
+                  {renderContextText(next1, 0.64, "left")}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      }
+
+      // K-06: 剧场宽幕 (2.35:1 Widescreen Cinema Subtitle + Timecode Progress Needle)
+      case "cinema_scope": {
+        return (
+          <div className="relative flex flex-col px-5 py-3.5" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+            {showPrevNext && renderContextText(prev1, 0.45)}
+            <div className="py-1">
+              <LyricWordTrack
+                {...sharedWordProps}
+                align={align}
+                letterSpacingPx={letterSpacing + 0.8}
+              />
+            </div>
+            {renderRomaTrack(align)}
+            {renderTransTrack(align)}
+            {showPrevNext && renderContextText(next1, 0.5)}
+
+            {/* Widescreen Timecode & Micro Progress Needle */}
+            <div className="mt-1.5 flex items-center gap-3 pt-1">
+              <span
+                className="canto-mono shrink-0 text-[9.5px] tabular-nums tracking-wider"
+                style={{ color: hexToRgba(lText, 0.6) }}
+              >
+                {formatTime(livePos)}
+              </span>
+              <div className="relative h-[2px] flex-1 overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${songPct.toFixed(1)}%`,
+                    backgroundImage: `linear-gradient(90deg, ${lAccent}, ${lSecondary})`,
+                  }}
+                />
+              </div>
+              <span
+                className="canto-mono max-w-[160px] shrink-0 truncate text-[9.5px] tracking-wider"
+                style={{ color: hexToRgba(lAccent, 0.78) }}
+              >
+                {songTitle}
+              </span>
+            </div>
+          </div>
+        );
+      }
+
+      // K-07: 声波地平 (Active Lyric Above Real FFT Bezier Horizon + Reflected Translation Below)
+      case "waveform_horizon": {
+        return (
+          <div className="relative flex flex-col px-4 py-2">
+            {/* Upper Sky: Active Lyric & Roma */}
+            <div className="flex flex-col gap-1 pb-2">
+              {showPrevNext && renderContextText(prev1, 0.42)}
+              <LyricWordTrack {...sharedWordProps} align={align} />
+              {renderRomaTrack(align, true)}
+            </div>
+
+            {/* Dedicated 44px Acoustic Horizon Band (painted live by LyricStageFxCanvas) */}
+            <div
+              aria-hidden="true"
+              className="relative my-0.5 flex h-[38px] items-center justify-center"
+            >
+              <div
+                className="h-[1px] w-full opacity-35"
+                style={{
+                  backgroundImage: `linear-gradient(90deg, transparent, ${lAccent}, transparent)`,
+                }}
+              />
+            </div>
+
+            {/* Lower Water Reflection: Translation & Upcoming */}
+            <div className="flex flex-col gap-0.5 pt-1">
+              {renderTransTrack(align)}
+              {showPrevNext && renderContextText(next1, 0.56)}
+            </div>
+          </div>
+        );
+      }
+
+      // K-08: 景深阶梯 (5-Line 3D Perspective Depth Theater + Volumetric Spotlights)
+      case "depth_cascade": {
+        const depthStepGap = Math.max(4, contextLineGap);
+        return (
+          <div
+            className="relative flex flex-col px-4 py-3"
+            style={{ gap: `${depthStepGap}px`, perspective: "820px" }}
+          >
+            {renderContextText(prev2, 0.26, align, {
+              transform: "scale(0.84) rotateX(12deg)",
+              filter: enableAnimations ? "blur(1.4px)" : undefined,
+            })}
+            {renderContextText(prev1, 0.5, align, {
+              transform: "scale(0.92) rotateX(6deg)",
+              filter: enableAnimations ? "blur(0.6px)" : undefined,
+            })}
+            <div className="py-1" style={{ transform: "translateZ(12px)" }}>
+              <LyricWordTrack {...sharedWordProps} align={align} />
+              <div className="mt-1 flex flex-col gap-0.5">
+                {renderRomaTrack(align)}
+                {renderTransTrack(align)}
+              </div>
+            </div>
+            {renderContextText(next1, 0.54, align, {
+              transform: "scale(0.92) rotateX(-6deg)",
+              filter: enableAnimations ? "blur(0.5px)" : undefined,
+            })}
+            {renderContextText(next2, 0.28, align, {
+              transform: "scale(0.84) rotateX(-12deg)",
+              filter: enableAnimations ? "blur(1.3px)" : undefined,
+            })}
+          </div>
+        );
+      }
+
+      // K-09: 斜切律动 (-3.5° Kinetic Slant + Giant Offset Watermark Echo)
+      case "kinetic_slant": {
+        return (
+          <div className="relative overflow-visible px-6 py-4">
+            {/* Giant offset translucent echo watermark */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 select-none truncate font-black uppercase"
+              style={{
+                fontSize: `${Math.round(mainFontPx * 1.95)}px`,
+                color: hexToRgba(lAccent, 0.11),
+                letterSpacing: `${letterSpacing + 4}px`,
+                transform: "translate3d(18px, -54%, 0) skewX(-10deg) rotate(-3deg)",
+                textAlign: align,
+              }}
+            >
+              {activeLine.text}
+            </div>
+
+            <div
+              key={`slant-${lineSeqRef.current}`}
+              className={`relative flex flex-col ${enableAnimations ? "canto-lyric-slant-enter" : ""}`}
+              style={{
+                gap: `${Math.max(4, contextLineGap)}px`,
+                transform: "skewX(-5deg) rotate(-2deg)",
+              }}
+            >
+              <LyricWordTrack {...sharedWordProps} align={align} />
+              <div className="flex flex-col gap-0.5 pl-2">
+                {renderRomaTrack(align)}
+                {renderTransTrack(align)}
+                {showPrevNext && renderContextText(next1, 0.52)}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // K-10: 黑胶唱针 (Flagship Hi-Fi Precision Turntable + Right Dual-Track Lyrics)
+      case "vinyl_marquee": {
+        const spinning = isPlaying || demoClockLoop;
+        return (
+          <div className="relative flex items-center gap-5 px-4 py-3">
+            {/* Left Flagship Hi-Fi Turntable Bay */}
+            <MiniHiFiTurntable
+              coverUrl={resolvedCoverUrl}
+              accentColor={lAccent}
+              secondaryColor={lSecondary}
+              isPlaying={spinning}
+              enableAnimations={enableAnimations}
+              discRef={vinylDiscRef}
+            />
+
+            {/* Subtle Vertical Studio Hairline Divider */}
+            <div
+              aria-hidden="true"
+              className="my-2 w-[1px] shrink-0 self-stretch"
+              style={{
+                background: `linear-gradient(180deg, transparent, ${hexToRgba(lAccent, 0.32)} 28%, ${hexToRgba(lSecondary, 0.24)} 72%, transparent)`,
+              }}
+            />
+
+            {/* Right Lyric Rail */}
+            <div className="flex min-w-0 flex-1 flex-col" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor: spinning ? lAccent : "rgba(160,150,140,0.45)",
+                    boxShadow: spinning ? `0 0 8px ${hexToRgba(lAccent, 0.8)}` : undefined,
+                  }}
+                />
+                <span
+                  className="canto-mono shrink-0 text-[9px] uppercase tracking-[0.18em]"
+                  style={{ color: hexToRgba(lAccent, 0.72) }}
+                >
+                  33⅓ RPM
+                </span>
+                <span
+                  className="canto-mono truncate text-[10px] tracking-[0.1em]"
+                  style={{ color: hexToRgba(lText, 0.72) }}
+                >
+                  {songTitle}
+                  {songArtist ? ` · ${songArtist}` : ""}
+                </span>
+              </div>
+              <LyricWordTrack {...sharedWordProps} align="left" />
+              {renderRomaTrack("left", true)}
+              {renderTransTrack("left")}
+              {showPrevNext && renderContextText(next1, 0.52, "left")}
+            </div>
+          </div>
+        );
+      }
+    }
+  };
+
+  return (
     <ScaledStageBox widthPx={lWidth} scale={lScale} fitViewport={isLiveObs}>
-      {stageNode}
+      <div
+        ref={stageRootRef}
+        className="relative select-none"
+        style={{ width: `${lWidth}px`, fontFamily }}
+      >
+        <LyricPlaqueSkin
+          theme={lTheme}
+          accentColor={lAccent}
+          secondaryColor={lSecondary}
+          bgColor={lyricsCfg.bg_color}
+          bgOpacity={bgOpacity}
+          backdropBlur={backdropBlur}
+          cornerRadius={cornerRadius}
+          cardPadding={cardPadding}
+          enableAnimations={enableAnimations}
+          isLiveObs={isLiveObs}
+          align={align}
+        >
+          {/* Independent typography opacity wrapper (never affects plaque bgOpacity!) */}
+          <div className="relative z-20" style={{ opacity: textOpacity }}>
+            {renderStageComposition()}
+          </div>
+        </LyricPlaqueSkin>
+
+        {/* 60fps Hardware-Accelerated Canvas 2D Live Stage FX Layer */}
+        <LyricStageFxCanvas
+          effectStyle={effectStyle}
+          accentColor={lAccent}
+          secondaryColor={lSecondary}
+          stageFxIntensity={stageFxIntensity}
+          glowIntensity={glowIntensity}
+          audioReactive={audioReactive}
+          isPlayingOrDemo={isPlaying || demoClockLoop}
+          frontierRef={frontierRef}
+          spectrumFrameRef={spectrumFrameRef}
+          lastSpectrumPerfRef={lastRecvPerfRef}
+          vinylAnchorRef={vinylAnchorRef}
+          layerClassName={
+            effectStyle === "depth_cascade" ||
+            effectStyle === "waveform_horizon" ||
+            effectStyle === "editorial_split" ||
+            effectStyle === "vinyl_marquee"
+              ? "z-[5]"
+              : "z-30"
+          }
+        />
+      </div>
     </ScaledStageBox>
   );
 };

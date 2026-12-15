@@ -514,19 +514,66 @@ impl Default for VideoWidgetConfig {
 /// Independent style & layout config for the standalone Scrolling Lyrics OBS source (`?widget=lyrics`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LyricsWidgetConfig {
-    /// Theme skin: "transparent" | "pill" | "firefly" | "glass" | "vinyl" | "cyber" | "sakura"
+    /// Theme skin: "transparent" | "stage_ribbon" | "playbill" | "glass" | "vinyl" | "firefly" | "sakura" | "cyber" | "pill" | "custom_card"
     #[serde(default = "default_lyrics_theme")]
     pub theme: String,
+    /// Color source mode: "custom" | "cover_auto" (syncs sung primary/secondary colors from track OKLab cover palette)
+    #[serde(default = "default_lyrics_color_mode")]
+    pub color_mode: String,
+    /// Sung primary highlight color (start of gradient)
     #[serde(default = "default_lyrics_accent")]
     pub accent_color: String,
+    /// Optional sung secondary gradient color (empty = auto-derive luminous companion from `accent_color`)
+    #[serde(default)]
+    pub accent_secondary_color: String,
+    /// Optional unsung lyrics text color (empty = auto soft translucent `text_color`)
+    #[serde(default)]
+    pub unfilled_color: String,
+    /// Translation and prev/next context lyrics color
     #[serde(default = "default_lyrics_text_color")]
     pub text_color: String,
+    /// Optional romanization & Japanese furigana `<rt>` color (empty = auto harmonize)
+    #[serde(default)]
+    pub roma_color: String,
+    /// Text outline / drop-shadow color (default `#000000`, customizable for light/pastel rooms)
+    #[serde(default = "default_lyrics_stroke_color")]
+    pub stroke_color: String,
+    /// Optional custom plaque background color for non-transparent themes (empty = skin default)
+    #[serde(default)]
+    pub bg_color: String,
+    /// Plaque background opacity (`0.0..=1.0`, completely independent of text opacity)
+    #[serde(default = "default_lyrics_bg_opacity")]
+    pub bg_opacity: f32,
+    /// Independent lyric typography opacity (`0.2..=1.0`, never affects plaque background)
+    #[serde(default = "default_lyrics_text_opacity")]
+    pub text_opacity: f32,
+    /// Plaque frosted backdrop blur in px (`0..=24`)
+    #[serde(default = "default_lyrics_backdrop_blur")]
+    pub backdrop_blur: u8,
+    /// Plaque inner padding multiplier (`0.6..=1.6`)
+    #[serde(default = "default_lyrics_card_padding")]
+    pub card_padding: f32,
     #[serde(default = "default_lyrics_width")]
     pub width: u16,
     #[serde(default = "default_scale")]
     pub scale: f32,
     #[serde(default = "default_lyrics_font_scale")]
     pub font_scale: f32,
+    /// Translation & romanization relative size multiplier (`0.55..=1.35`)
+    #[serde(default = "default_lyrics_sub_font_scale")]
+    pub sub_font_scale: f32,
+    /// Main lyrics letter spacing in px (`-2.0..=16.0`)
+    #[serde(default = "default_lyrics_letter_spacing")]
+    pub letter_spacing: f32,
+    /// Active line-height multiplier (`1.0..=2.2`)
+    #[serde(default = "default_lyrics_line_height")]
+    pub line_height: f32,
+    /// Gap between active/prev/next context lines in px (`0..=24`)
+    #[serde(default = "default_lyrics_context_line_gap")]
+    pub context_line_gap: u8,
+    /// Active lyrics font weight (`300..=900`, e.g. 400 / 600 / 700 / 800 / 900)
+    #[serde(default = "default_lyrics_font_weight")]
+    pub font_weight: u16,
     #[serde(default = "default_lyrics_opacity")]
     pub opacity: f32,
     #[serde(default = "default_lyrics_radius")]
@@ -543,28 +590,98 @@ pub struct LyricsWidgetConfig {
     /// Custom system installed font family for standalone lyrics (empty = default system stack)
     #[serde(default)]
     pub font_family: String,
-    /// Visual effect preset: "karaoke_sweep" | "spring_glow" | "apple_depth" | "neon_stroke" | "clean_broadcast"
+    /// Stage composition & Canvas 2D FX architecture (K-01..K-10):
+    /// "morpho_stage" | "morpho_drift" | "ktv_duet" | "vertical_scroll" | "editorial_split" |
+    /// "cinema_scope" | "waveform_horizon" | "depth_cascade" | "kinetic_slant" | "vinyl_marquee"
     #[serde(default = "default_lyrics_effect_style")]
     pub effect_style: String,
+    /// Decoupled word-by-word fill & motion style (freely combinable with any K-01..K-10 stage):
+    /// "sweep" | "bounce" | "float" | "focus" | "ink" | "neon" | "flicker" | "none"
+    /// (Empty on legacy JSON triggers automatic lossless migration in `sanitize()`.)
+    #[serde(default)]
+    pub word_motion: String,
+    /// Canvas 2D stage particles / beams / waveform intensity (`0.0..=1.8`, `0.0` = pure typography)
+    #[serde(default = "default_lyrics_stage_fx_intensity")]
+    pub stage_fx_intensity: f32,
+    /// Connect Canvas 2D stage FX to live Rust `/ws/spectrum` FFT & beat tracker
+    #[serde(default = "default_true")]
+    pub audio_reactive: bool,
     /// Show romanization / pronunciation line (supports word-level karaoke sweep when available)
     #[serde(default = "default_true")]
     pub show_roma: bool,
     /// Show Japanese `<ruby>` furigana annotations above kanji (from QQ QRC `[kana:]`)
     #[serde(default = "default_true")]
     pub show_furigana: bool,
-    /// Text outline / stroke width in px (`0..=6`)
+    /// Text outline / stroke width in px (`0.0..=6.0`)
     #[serde(default = "default_lyrics_stroke_width")]
-    pub stroke_width: u8,
+    pub stroke_width: f32,
+    /// Text drop-shadow depth multiplier (`0.0..=1.5`)
+    #[serde(default = "default_lyrics_text_shadow_strength")]
+    pub text_shadow_strength: f32,
     /// Enable active-line / active-word soft glow halo
     #[serde(default = "default_true")]
     pub active_glow: bool,
+    /// Continuous active-word glow halo intensity (`0.0..=2.0`)
+    #[serde(default = "default_lyrics_glow_intensity")]
+    pub glow_intensity: f32,
+    /// Motion amplitude multiplier for jump/focus/blur/pulse effects (`0.2..=1.8`)
+    #[serde(default = "default_lyrics_motion_intensity")]
+    pub motion_intensity: f32,
 }
 
 fn default_lyrics_effect_style() -> String {
-    "karaoke_sweep".into()
+    "morpho_stage".into()
 }
-fn default_lyrics_stroke_width() -> u8 {
-    2
+fn default_lyrics_word_motion() -> String {
+    "sweep".into()
+}
+fn default_lyrics_color_mode() -> String {
+    "custom".into()
+}
+fn default_lyrics_stroke_width() -> f32 {
+    2.0
+}
+fn default_lyrics_stroke_color() -> String {
+    "#000000".into()
+}
+fn default_lyrics_bg_opacity() -> f32 {
+    0.78
+}
+fn default_lyrics_text_opacity() -> f32 {
+    1.0
+}
+fn default_lyrics_stage_fx_intensity() -> f32 {
+    1.0
+}
+fn default_lyrics_backdrop_blur() -> u8 {
+    12
+}
+fn default_lyrics_card_padding() -> f32 {
+    1.0
+}
+fn default_lyrics_sub_font_scale() -> f32 {
+    0.85
+}
+fn default_lyrics_letter_spacing() -> f32 {
+    1.0
+}
+fn default_lyrics_line_height() -> f32 {
+    1.45
+}
+fn default_lyrics_context_line_gap() -> u8 {
+    6
+}
+fn default_lyrics_font_weight() -> u16 {
+    800
+}
+fn default_lyrics_text_shadow_strength() -> f32 {
+    0.85
+}
+fn default_lyrics_glow_intensity() -> f32 {
+    1.0
+}
+fn default_lyrics_motion_intensity() -> f32 {
+    1.0
 }
 
 fn default_lyrics_theme() -> String {
@@ -589,15 +706,171 @@ fn default_lyrics_align() -> String {
     "center".into()
 }
 
+fn sanitize_hex_color(raw: &str, fallback: &str, allow_empty: bool) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return if allow_empty {
+            String::new()
+        } else {
+            fallback.to_string()
+        };
+    }
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    let valid_len = matches!(hex.len(), 3 | 6 | 8);
+    if valid_len && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        format!("#{}", hex.to_ascii_lowercase())
+    } else if allow_empty {
+        String::new()
+    } else {
+        fallback.to_string()
+    }
+}
+
+impl LyricsWidgetConfig {
+    pub fn sanitize(&mut self) {
+        let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                def
+            }
+        };
+        let theme = self.theme.trim().to_ascii_lowercase();
+        self.theme = match theme.as_str() {
+            "transparent" | "stage_ribbon" | "playbill" | "glass" | "vinyl" | "firefly"
+            | "sakura" | "cyber" | "pill" | "custom_card" => theme,
+            _ => default_lyrics_theme(),
+        };
+        let mode = self.color_mode.trim().to_ascii_lowercase();
+        self.color_mode = match mode.as_str() {
+            "custom" | "cover_auto" => mode,
+            _ => default_lyrics_color_mode(),
+        };
+        let effect = self.effect_style.trim().to_ascii_lowercase();
+        let (canonical_effect, migrated_motion) = match effect.as_str() {
+            "morpho_stage" | "morpho_drift" | "ktv_duet" | "vertical_scroll"
+            | "editorial_split" | "cinema_scope" | "waveform_horizon" | "depth_cascade"
+            | "kinetic_slant" | "vinyl_marquee" => (effect, None),
+            // Lossless migration from legacy v1.1 / v1.2-beta.1 effect_style IDs
+            "karaoke_sweep" => ("cinema_scope".to_string(), Some("sweep")),
+            "canto_cinema" => ("cinema_scope".to_string(), Some("focus")),
+            "clean_broadcast" => ("cinema_scope".to_string(), Some("none")),
+            "spring_glow" => ("morpho_drift".to_string(), Some("bounce")),
+            "apple_depth" => ("depth_cascade".to_string(), Some("focus")),
+            "neon_stroke" => ("morpho_stage".to_string(), Some("neon")),
+            "cyber_glitch" => ("morpho_stage".to_string(), Some("flicker")),
+            "ink_wash" => ("vertical_scroll".to_string(), Some("ink")),
+            "prism_shimmer" => ("waveform_horizon".to_string(), Some("sweep")),
+            "vinyl_gold" => ("vinyl_marquee".to_string(), Some("sweep")),
+            _ => (default_lyrics_effect_style(), None),
+        };
+        self.effect_style = canonical_effect;
+
+        let raw_motion = self.word_motion.trim().to_ascii_lowercase();
+        self.word_motion = if raw_motion.is_empty() {
+            migrated_motion
+                .map(str::to_string)
+                .unwrap_or_else(default_lyrics_word_motion)
+        } else {
+            match raw_motion.as_str() {
+                "sweep" | "bounce" | "float" | "focus" | "ink" | "neon" | "flicker" | "none" => {
+                    raw_motion
+                }
+                _ => default_lyrics_word_motion(),
+            }
+        };
+        let align = self.align.trim().to_ascii_lowercase();
+        self.align = match align.as_str() {
+            "left" | "center" | "right" => align,
+            _ => default_lyrics_align(),
+        };
+
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_lyrics_accent(), false);
+        self.accent_secondary_color = sanitize_hex_color(&self.accent_secondary_color, "", true);
+        self.unfilled_color = sanitize_hex_color(&self.unfilled_color, "", true);
+        self.text_color = sanitize_hex_color(&self.text_color, &default_lyrics_text_color(), false);
+        self.roma_color = sanitize_hex_color(&self.roma_color, "", true);
+        self.stroke_color =
+            sanitize_hex_color(&self.stroke_color, &default_lyrics_stroke_color(), false);
+        self.bg_color = sanitize_hex_color(&self.bg_color, "", true);
+
+        self.width = self.width.clamp(360, 1400);
+        self.scale = clamp_f32(self.scale, 0.5, 2.0, default_scale());
+        self.font_scale = clamp_f32(self.font_scale, 0.65, 2.4, default_lyrics_font_scale());
+        self.sub_font_scale = clamp_f32(
+            self.sub_font_scale,
+            0.55,
+            1.35,
+            default_lyrics_sub_font_scale(),
+        );
+        self.letter_spacing = clamp_f32(
+            self.letter_spacing,
+            -2.0,
+            16.0,
+            default_lyrics_letter_spacing(),
+        );
+        self.line_height = clamp_f32(self.line_height, 1.0, 2.2, default_lyrics_line_height());
+        self.context_line_gap = self.context_line_gap.min(24);
+        let rounded_weight = ((self.font_weight.clamp(300, 900) + 50) / 100) * 100;
+        self.font_weight = rounded_weight.clamp(300, 900);
+        self.opacity = clamp_f32(self.opacity, 0.2, 1.0, default_lyrics_opacity());
+        self.text_opacity = clamp_f32(self.text_opacity, 0.2, 1.0, default_lyrics_text_opacity());
+        self.bg_opacity = clamp_f32(self.bg_opacity, 0.0, 1.0, default_lyrics_bg_opacity());
+        self.stage_fx_intensity = clamp_f32(
+            self.stage_fx_intensity,
+            0.0,
+            1.8,
+            default_lyrics_stage_fx_intensity(),
+        );
+        self.backdrop_blur = self.backdrop_blur.min(24);
+        self.card_padding = clamp_f32(self.card_padding, 0.6, 1.6, default_lyrics_card_padding());
+        self.corner_radius = self.corner_radius.min(48);
+        self.stroke_width = clamp_f32(self.stroke_width, 0.0, 6.0, default_lyrics_stroke_width());
+        self.text_shadow_strength = clamp_f32(
+            self.text_shadow_strength,
+            0.0,
+            1.5,
+            default_lyrics_text_shadow_strength(),
+        );
+        self.glow_intensity = clamp_f32(
+            self.glow_intensity,
+            0.0,
+            2.0,
+            default_lyrics_glow_intensity(),
+        );
+        self.motion_intensity = clamp_f32(
+            self.motion_intensity,
+            0.2,
+            1.8,
+            default_lyrics_motion_intensity(),
+        );
+    }
+}
+
 impl Default for LyricsWidgetConfig {
     fn default() -> Self {
         Self {
             theme: default_lyrics_theme(),
+            color_mode: default_lyrics_color_mode(),
             accent_color: default_lyrics_accent(),
+            accent_secondary_color: String::new(),
+            unfilled_color: String::new(),
             text_color: default_lyrics_text_color(),
+            roma_color: String::new(),
+            stroke_color: default_lyrics_stroke_color(),
+            bg_color: String::new(),
+            bg_opacity: default_lyrics_bg_opacity(),
+            text_opacity: default_lyrics_text_opacity(),
+            backdrop_blur: default_lyrics_backdrop_blur(),
+            card_padding: default_lyrics_card_padding(),
             width: default_lyrics_width(),
             scale: default_scale(),
             font_scale: default_lyrics_font_scale(),
+            sub_font_scale: default_lyrics_sub_font_scale(),
+            letter_spacing: default_lyrics_letter_spacing(),
+            line_height: default_lyrics_line_height(),
+            context_line_gap: default_lyrics_context_line_gap(),
+            font_weight: default_lyrics_font_weight(),
             opacity: default_lyrics_opacity(),
             corner_radius: default_lyrics_radius(),
             align: default_lyrics_align(),
@@ -606,10 +879,16 @@ impl Default for LyricsWidgetConfig {
             enable_animations: true,
             font_family: String::new(),
             effect_style: default_lyrics_effect_style(),
+            word_motion: default_lyrics_word_motion(),
+            stage_fx_intensity: default_lyrics_stage_fx_intensity(),
+            audio_reactive: true,
             show_roma: true,
             show_furigana: true,
             stroke_width: default_lyrics_stroke_width(),
+            text_shadow_strength: default_lyrics_text_shadow_strength(),
             active_glow: true,
+            glow_intensity: default_lyrics_glow_intensity(),
+            motion_intensity: default_lyrics_motion_intensity(),
         }
     }
 }
@@ -963,6 +1242,9 @@ fn default_video_quality() -> String {
 
 fn default_video_playback_rate() -> f32 {
     1.0
+}
+fn default_video_volume() -> f32 {
+    0.75
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1645,6 +1927,10 @@ pub struct AppConfig {
     pub room_id: Option<u64>,
     pub auto_connect_room: bool,
     pub volume: f32,
+    /// Independent Bilibili video playback volume (`0.0..=1.0`, default `0.75`) so cranking
+    /// up a quiet video never blasts music when switching back to songs.
+    #[serde(default = "default_video_volume")]
+    pub video_volume: f32,
     pub muted: bool,
     /// Preferred audio output device name (`None` = system default; e.g. "CABLE Input (VB-Audio Virtual Cable)")
     #[serde(default)]
@@ -1752,6 +2038,11 @@ impl AppConfig {
         } else {
             0.75
         };
+        self.video_volume = if self.video_volume.is_finite() {
+            self.video_volume.clamp(0.0, 1.0)
+        } else {
+            default_video_volume()
+        };
         self.video_playback_rate = if self.video_playback_rate.is_finite() {
             (self.video_playback_rate.clamp(0.5, 2.0) * 100.0).round() / 100.0
         } else {
@@ -1799,6 +2090,7 @@ impl AppConfig {
         self.yinliang.min_volume = min_v;
         self.yinliang.max_volume = max_v;
         self.yinliang.step = step;
+        self.overlay.lyrics.sanitize();
         self.overlay.effect.sanitize();
         self.spout.sanitize();
         if self.playercap_compat.port < 1024 || self.playercap_compat.port == self.server_port {
@@ -2184,6 +2476,7 @@ impl Default for AppConfig {
             room_id: None,
             auto_connect_room: false,
             volume: 0.75,
+            video_volume: default_video_volume(),
             muted: false,
             audio_output_device: None,
             play_order_mode: PlayOrderMode::Sequential,
@@ -2428,5 +2721,101 @@ mod effect_config_tests {
         assert!(cfg.spout.stage_composite.enabled);
         assert!(!cfg.spout.effect.enabled && !cfg.spout.board.enabled);
         assert!(!cfg.spout.apply_preset("unknown_preset"));
+    }
+
+    #[test]
+    fn lyrics_widget_config_backward_compat_and_sanitize() {
+        // Legacy v1.1.1 payload with integer stroke_width and none of the new v1.2 fields
+        let legacy_json = r##"{
+            "theme": "firefly",
+            "accent_color": "#f5b95f",
+            "text_color": "#ffffff",
+            "width": 780,
+            "scale": 1.0,
+            "font_scale": 1.2,
+            "opacity": 0.98,
+            "corner_radius": 18,
+            "align": "center",
+            "show_prev_next": true,
+            "show_translation": true,
+            "enable_animations": true,
+            "effect_style": "spring_glow",
+            "stroke_width": 2,
+            "active_glow": true
+        }"##;
+        let mut parsed: LyricsWidgetConfig =
+            serde_json::from_str(legacy_json).expect("legacy lyrics json parses");
+        parsed.sanitize();
+        assert_eq!(parsed.theme, "firefly");
+        assert_eq!(parsed.effect_style, "morpho_drift");
+        assert_eq!(parsed.word_motion, "bounce");
+        assert_eq!(parsed.color_mode, "custom");
+        assert_eq!(parsed.text_opacity, 1.0);
+        assert_eq!(parsed.stage_fx_intensity, 1.0);
+        assert!(parsed.audio_reactive);
+        assert_eq!(parsed.stroke_width, 2.0);
+        assert_eq!(parsed.stroke_color, "#000000");
+        assert_eq!(parsed.letter_spacing, 1.0);
+        assert_eq!(parsed.line_height, 1.45);
+        assert_eq!(parsed.font_weight, 800);
+        assert_eq!(parsed.glow_intensity, 1.0);
+        assert_eq!(parsed.motion_intensity, 1.0);
+
+        // New Canto 2.0 decoupled stage layouts, word motions, independent opacities & sanitize
+        let mut cfg = AppConfig::default();
+        cfg.overlay.lyrics.theme = "playbill".into();
+        cfg.overlay.lyrics.effect_style = "vertical_scroll".into();
+        cfg.overlay.lyrics.word_motion = "ink".into();
+        cfg.overlay.lyrics.color_mode = "cover_auto".into();
+        cfg.overlay.lyrics.accent_secondary_color = "#FF99CC".into();
+        cfg.overlay.lyrics.stroke_color = "not-a-hex".into();
+        cfg.overlay.lyrics.text_opacity = 0.05;
+        cfg.overlay.lyrics.bg_opacity = 0.0;
+        cfg.overlay.lyrics.stage_fx_intensity = 3.5;
+        cfg.overlay.lyrics.letter_spacing = 99.0;
+        cfg.overlay.lyrics.line_height = f32::NAN;
+        cfg.overlay.lyrics.font_weight = 540;
+        cfg.overlay.lyrics.stroke_width = 2.5;
+        cfg.overlay.lyrics.glow_intensity = 5.0;
+        cfg.overlay.lyrics.motion_intensity = -1.0;
+        cfg.overlay.lyrics.backdrop_blur = 60;
+        cfg.sanitize();
+
+        assert_eq!(cfg.overlay.lyrics.theme, "playbill");
+        assert_eq!(cfg.overlay.lyrics.effect_style, "vertical_scroll");
+        assert_eq!(cfg.overlay.lyrics.word_motion, "ink");
+        assert_eq!(cfg.overlay.lyrics.color_mode, "cover_auto");
+        assert_eq!(cfg.overlay.lyrics.accent_secondary_color, "#ff99cc");
+        assert_eq!(cfg.overlay.lyrics.stroke_color, "#000000");
+        assert_eq!(cfg.overlay.lyrics.text_opacity, 0.2);
+        assert_eq!(cfg.overlay.lyrics.bg_opacity, 0.0);
+        assert_eq!(cfg.overlay.lyrics.stage_fx_intensity, 1.8);
+        assert_eq!(cfg.overlay.lyrics.letter_spacing, 16.0);
+        assert_eq!(cfg.overlay.lyrics.line_height, 1.45);
+        assert_eq!(cfg.overlay.lyrics.font_weight, 500);
+        assert_eq!(cfg.overlay.lyrics.stroke_width, 2.5);
+        assert_eq!(cfg.overlay.lyrics.glow_intensity, 2.0);
+        assert_eq!(cfg.overlay.lyrics.motion_intensity, 0.2);
+        assert_eq!(cfg.overlay.lyrics.backdrop_blur, 24);
+    }
+
+    #[test]
+    fn video_volume_defaults_cleanly_on_legacy_json_and_sanitizes_bounds() {
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("video_volume");
+        let mut parsed: AppConfig = serde_json::from_value(legacy).unwrap();
+        assert!((parsed.video_volume - 0.75).abs() < 1e-6);
+
+        parsed.video_volume = 1.9;
+        parsed.sanitize();
+        assert_eq!(parsed.video_volume, 1.0);
+
+        parsed.video_volume = -0.25;
+        parsed.sanitize();
+        assert_eq!(parsed.video_volume, 0.0);
+
+        parsed.video_volume = f32::NAN;
+        parsed.sanitize();
+        assert!((parsed.video_volume - 0.75).abs() < 1e-6);
     }
 }

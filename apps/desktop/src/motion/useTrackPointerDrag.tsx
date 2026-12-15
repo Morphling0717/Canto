@@ -26,18 +26,29 @@ interface UseTrackPointerDragOptions<T> {
   onDrop: (targetId: string, payload: T, dropRect: RectSnapshot) => void;
 }
 
+interface CachedDropZone {
+  id: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  area: number;
+}
+
 /**
- * Tauri v2 / WebView2-immune 60fps Physical Vinyl-Sleeve Pointer Drag Engine.
+ * Tauri v2 / WebView2-immune 120fps Zero-Rerender Physical Vinyl-Sleeve Pointer Drag Engine.
  *
- * Replaces HTML5 `draggable` (which Tauri v2's default native OS file-drop target
- * swallows on Windows WebView2) with pointer events + a hardware-accelerated
- * floating miniature vinyl sleeve carrier and `elementsFromPoint` magnetic hit-testing.
+ * Replaces HTML5 `draggable` (which Tauri v2's native file-drop target swallows on Windows WebView2):
+ * - Direct GPU `transform` mutation in `requestAnimationFrame` (0 React re-renders during pointer move!)
+ * - Cached drop-zone bounding rects with O(N) pure-math hit-testing (0 `elementsFromPoint` layout flushes)
+ * - React state updates ONLY on drag start, drop-zone enter/leave transitions, and drag end
  */
 export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   const [activeDrag, setActiveDrag] = useState<ActiveTrackDrag<T> | null>(null);
+  const ghostElRef = useRef<HTMLDivElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -47,19 +58,50 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
     };
   }, []);
 
-  const hitTestTarget = useCallback(
-    (clientX: number, clientY: number, payload: T): { id: string; label: string } | null => {
+  const collectDropZones = useCallback((): CachedDropZone[] => {
+    const opts = optionsRef.current;
+    const nodes = document.querySelectorAll<HTMLElement>(opts.dropSelector);
+    const zones: CachedDropZone[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const id = opts.getTargetId(node);
+      if (!id) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      zones.push({
+        id,
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+        area: r.width * r.height,
+      });
+    }
+    // Smallest area first so nested/innermost drop targets take precedence cleanly
+    zones.sort((a, b) => a.area - b.area);
+    return zones;
+  }, []);
+
+  const hitTestCachedZones = useCallback(
+    (
+      zones: CachedDropZone[],
+      clientX: number,
+      clientY: number,
+      payload: T,
+    ): { id: string; label: string } | null => {
       const opts = optionsRef.current;
-      const els = document.elementsFromPoint(clientX, clientY);
-      for (const node of els) {
-        if (!(node instanceof HTMLElement)) continue;
-        const zone = node.closest<HTMLElement>(opts.dropSelector);
-        if (!zone) continue;
-        const id = opts.getTargetId(zone);
-        if (!id) continue;
-        const label = opts.resolveTargetLabel(id, payload);
-        if (label) {
-          return { id, label };
+      for (let i = 0; i < zones.length; i++) {
+        const z = zones[i];
+        if (
+          clientX >= z.left &&
+          clientX <= z.right &&
+          clientY >= z.top &&
+          clientY <= z.bottom
+        ) {
+          const label = opts.resolveTargetLabel(z.id, payload);
+          if (label) {
+            return { id: z.id, label };
+          }
         }
       }
       return null;
@@ -79,17 +121,57 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
 
       const startX = e.clientX;
       const startY = e.clientY;
+      let curX = startX;
+      let curY = startY;
       let lastX = startX;
+      let targetTiltDeg = 0;
+      let displayTiltDeg = 0;
       let activated = false;
+      let rafId = 0;
+      let zonesDirty = false;
+      let cachedZones: CachedDropZone[] = [];
       let currentHover: { id: string; label: string } | null = null;
       let prevUserSelect = "";
       let prevCursor = "";
 
+      const applyGhostTransform = () => {
+        const el = ghostElRef.current;
+        if (!el) return;
+        el.style.transform = `translate3d(${(curX - 30).toFixed(1)}px, ${(curY - 28).toFixed(1)}px, 0) rotate(${displayTiltDeg.toFixed(1)}deg)`;
+      };
+
+      const paintFrame = () => {
+        if (!activated) {
+          rafId = 0;
+          return;
+        }
+        if (zonesDirty) {
+          zonesDirty = false;
+          cachedZones = collectDropZones();
+        }
+        // Smooth physical spring damping on sleeve tilt so it returns gracefully to 0deg at rest
+        displayTiltDeg += (targetTiltDeg - displayTiltDeg) * 0.28;
+        targetTiltDeg *= 0.8;
+        if (Math.abs(targetTiltDeg) < 0.05) targetTiltDeg = 0;
+        applyGhostTransform();
+        rafId = window.requestAnimationFrame(paintFrame);
+      };
+
+      const onLayoutShift = () => {
+        zonesDirty = true;
+      };
+
       const finishListeners = () => {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
         window.removeEventListener("pointermove", onMove, true);
         window.removeEventListener("pointerup", onUp, true);
         window.removeEventListener("pointercancel", onCancel, true);
         window.removeEventListener("keydown", onKeyDown, true);
+        window.removeEventListener("scroll", onLayoutShift, true);
+        window.removeEventListener("resize", onLayoutShift);
         if (activated) {
           document.body.style.userSelect = prevUserSelect;
           document.body.style.cursor = prevCursor;
@@ -103,29 +185,62 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
         if (!activated) {
           if (Math.hypot(dx, dy) < 7) return;
           activated = true;
+          curX = ev.clientX;
+          curY = ev.clientY;
+          lastX = ev.clientX;
           prevUserSelect = document.body.style.userSelect;
           prevCursor = document.body.style.cursor;
           document.body.style.userSelect = "none";
           document.body.style.cursor = "grabbing";
           window.getSelection()?.removeAllRanges();
+
+          cachedZones = collectDropZones();
+          window.addEventListener("scroll", onLayoutShift, { capture: true, passive: true });
+          window.addEventListener("resize", onLayoutShift, { passive: true });
+
+          const initialHit = hitTestCachedZones(cachedZones, curX, curY, payload);
+          currentHover = initialHit;
+
+          setActiveDrag({
+            payload,
+            media,
+            x: curX,
+            y: curY,
+            tiltDeg: 0,
+            hoverTargetId: initialHit?.id ?? null,
+            hoverLabel: initialHit?.label ?? null,
+          });
+          // Re-measure zones on next frame in case entering drag state shifted drop targets
+          zonesDirty = true;
+          rafId = window.requestAnimationFrame(paintFrame);
+          return;
         }
 
         ev.preventDefault();
-        const vx = ev.clientX - lastX;
-        lastX = ev.clientX;
-        const tiltDeg = Math.max(-10, Math.min(10, vx * 0.55));
-        const hit = hitTestTarget(ev.clientX, ev.clientY, payload);
-        currentHover = hit;
+        curX = ev.clientX;
+        curY = ev.clientY;
+        const vx = curX - lastX;
+        lastX = curX;
+        targetTiltDeg = Math.max(-10, Math.min(10, vx * 0.55));
 
-        setActiveDrag({
-          payload,
-          media,
-          x: ev.clientX,
-          y: ev.clientY,
-          tiltDeg,
-          hoverTargetId: hit?.id ?? null,
-          hoverLabel: hit?.label ?? null,
-        });
+        const hit = hitTestCachedZones(cachedZones, curX, curY, payload);
+        const prevId = currentHover?.id ?? null;
+        const prevLabel = currentHover?.label ?? null;
+        const nextId = hit?.id ?? null;
+        const nextLabel = hit?.label ?? null;
+
+        if (nextId !== prevId || nextLabel !== prevLabel) {
+          currentHover = hit;
+          setActiveDrag((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  hoverTargetId: nextId,
+                  hoverLabel: nextLabel,
+                }
+              : null,
+          );
+        }
       };
 
       const suppressNextClick = () => {
@@ -140,7 +255,12 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
       const onUp = (ev: PointerEvent) => {
         const wasActivated = activated;
         const finalHit = wasActivated
-          ? hitTestTarget(ev.clientX, ev.clientY, payload) ?? currentHover
+          ? hitTestCachedZones(
+              zonesDirty ? collectDropZones() : cachedZones,
+              ev.clientX,
+              ev.clientY,
+              payload,
+            ) ?? currentHover
           : null;
         finishListeners();
         setActiveDrag(null);
@@ -175,13 +295,14 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
       window.addEventListener("keydown", onKeyDown, true);
       cleanupRef.current = finishListeners;
     },
-    [hitTestTarget],
+    [collectDropZones, hitTestCachedZones],
   );
 
   const ghostPortal =
     activeDrag && typeof document !== "undefined"
       ? createPortal(
           <div
+            ref={ghostElRef}
             aria-hidden="true"
             style={{
               transform: `translate3d(${activeDrag.x - 30}px, ${activeDrag.y - 28}px, 0) rotate(${activeDrag.tiltDeg.toFixed(1)}deg)`,
@@ -189,10 +310,10 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
             className="pointer-events-none fixed left-0 top-0 z-[9995] will-change-transform"
           >
             <div
-              className={`flex max-w-[270px] items-center gap-2.5 rounded-2xl border px-2.5 py-2 shadow-[0_24px_56px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors ${
+              className={`flex max-w-[270px] items-center gap-2.5 rounded-2xl border px-2.5 py-2 shadow-[0_22px_48px_rgba(0,0,0,0.48)] transition-colors ${
                 activeDrag.hoverLabel
                   ? "border-[var(--canto-accent)] bg-[var(--canto-bg-elevated)] ring-2 ring-[var(--canto-accent)]/35"
-                  : "border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)]/95"
+                  : "border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)]"
               }`}
             >
               {/* Miniature Vinyl Jacket + Peeking Grooved Disc */}
@@ -211,6 +332,7 @@ export function useTrackPointerDrag<T>(options: UseTrackPointerDragOptions<T>) {
                   <CoverImage
                     src={activeDrag.media.cover.url}
                     alt=""
+                    eager={true}
                     serverPort={options.serverPort}
                     className="h-full w-full object-cover"
                     fallback={

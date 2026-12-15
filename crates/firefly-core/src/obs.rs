@@ -691,28 +691,60 @@ pub async fn inject_firefly_sources(
             }
             "lyrics" => {
                 let lcfg = &cfg.overlay.lyrics;
-                let lw = ((lcfg.width as f32) * lcfg.scale.max(0.5))
-                    .round()
-                    .clamp(420.0, 1600.0) as u32
-                    + 40;
-                // Compute dynamic lyrics box height based on effect style, font_scale, scale, and
-                // extra tracks so ScaledStageBox never shrinks enlarged lyrics back into a 260px strip!
-                let mut base_lh: f32 = if lcfg.effect_style == "apple_depth" {
-                    320.0
-                } else if lcfg.show_prev_next {
-                    230.0
+                let eff = lcfg.effect_style.as_str();
+                let is_vertical = eff == "vertical_scroll" || eff == "ink_wash";
+                let (lw, lh, pos_x, pos_y) = if is_vertical {
+                    let vw = (420.0 * lcfg.scale.clamp(0.5, 2.0)).round().clamp(300.0, 680.0) as u32;
+                    let vh = (560.0 * lcfg.font_scale.clamp(0.75, 1.8) * lcfg.scale.clamp(0.5, 2.0))
+                        .round()
+                        .clamp(420.0, 960.0) as u32;
+                    (
+                        vw,
+                        vh,
+                        (base_w - vw as f64 - 48.0).max(24.0),
+                        ((base_h - vh as f64) / 2.0).max(24.0),
+                    )
                 } else {
-                    160.0
+                    let lw = ((lcfg.width as f32) * lcfg.scale.max(0.5))
+                        .round()
+                        .clamp(420.0, 1600.0) as u32
+                        + 40;
+                    // Compute dynamic lyrics box height based on stage architecture, font_scale,
+                    // scale, and extra tracks so particles/waveforms/butterflies never clip!
+                    let mut base_lh: f32 = match eff {
+                        "depth_cascade" | "apple_depth" => 340.0,
+                        "morpho_stage" | "morpho_drift" | "waveform_horizon" | "ktv_duet" => {
+                            if lcfg.show_prev_next {
+                                300.0
+                            } else {
+                                260.0
+                            }
+                        }
+                        "kinetic_slant" | "vinyl_marquee" | "editorial_split" => 260.0,
+                        _ if lcfg.show_prev_next => 240.0,
+                        _ => 190.0,
+                    };
+                    let sub_scale = lcfg.sub_font_scale.clamp(0.55, 1.35);
+                    if lcfg.show_translation {
+                        base_lh += (44.0 * sub_scale).round();
+                    }
+                    if lcfg.show_roma || lcfg.show_furigana {
+                        base_lh += (42.0 * sub_scale).round();
+                    }
+                    let lh_scale = (lcfg.line_height / 1.45).clamp(0.85, 1.45);
+                    let lh = (base_lh
+                        * lh_scale
+                        * lcfg.font_scale.clamp(0.7, 2.0)
+                        * lcfg.scale.clamp(0.5, 2.0))
+                        .round()
+                        .clamp(240.0, 820.0) as u32;
+                    (
+                        lw,
+                        lh,
+                        ((base_w - lw as f64) / 2.0).max(0.0),
+                        (base_h - lh as f64 - 120.0).max(36.0),
+                    )
                 };
-                if lcfg.show_translation {
-                    base_lh += 44.0;
-                }
-                if lcfg.show_roma || lcfg.show_furigana {
-                    base_lh += 42.0;
-                }
-                let lh = (base_lh * lcfg.font_scale.clamp(0.7, 2.0) * lcfg.scale.clamp(0.5, 2.0))
-                    .round()
-                    .clamp(220.0, 720.0) as u32;
                 planned.push(PlannedSource {
                     input_name: SOURCE_NAME_LYRICS,
                     url: append_source(format!("{base_url}?widget=lyrics"), explicit_source),
@@ -720,8 +752,8 @@ pub async fn inject_firefly_sources(
                     height: lh,
                     fps: 60,
                     reroute_audio: false,
-                    pos_x: ((base_w - lw as f64) / 2.0).max(0.0),
-                    pos_y: (base_h - lh as f64 - 140.0).max(36.0),
+                    pos_x,
+                    pos_y,
                     fit_canvas_bounds: false,
                 });
             }

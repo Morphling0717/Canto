@@ -831,9 +831,13 @@ impl FireflyEngine {
                         }
                     };
                     st.last_idle_index = Some(chosen_idx);
+                    let source_pl_id = st.saved_playlists[pl_idx].id.clone();
+                    let source_item_id = st.saved_playlists[pl_idx].items[chosen_idx].id.clone();
                     let mut item = st.saved_playlists[pl_idx].items[chosen_idx].clone();
                     item.id = Uuid::new_v4().to_string();
                     item.is_idle = true;
+                    item.source_playlist_id = Some(source_pl_id);
+                    item.source_playlist_item_id = Some(source_item_id);
                     Some((item, 0.0))
                 } else {
                     None
@@ -1268,6 +1272,44 @@ impl FireflyEngine {
         };
         // Broadcast lightweight `ConfigUpdated` instead of a full ~145KB snapshot on every slider step,
         // and debounce SQLite persistence off the write-lock hot path so 60-120Hz drags stay silky smooth!
+        self.events.publish(EngineEvent::ConfigUpdated(cfg.clone()));
+        let my_seq = self
+            .volume_save_seq
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .wrapping_add(1);
+        let seq_arc = Arc::clone(&self.volume_save_seq);
+        let storage = Arc::clone(&self.storage);
+        self.rt_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(220)).await;
+            if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = storage.save_config(&cfg);
+                })
+                .await;
+            }
+        });
+    }
+
+    /// Independent Bilibili video playback volume (`0.0..=1.0`).
+    /// Never alters music `volume` or native Rust audio playback so songs never blast ears afterward.
+    pub fn set_video_volume(&self, volume: f32) {
+        if !volume.is_finite() {
+            return;
+        }
+        let v = volume.clamp(0.0, 1.0);
+        let cfg = {
+            let mut st = self.state.write();
+            st.config.video_volume = v;
+            let on_video = st
+                .now_playing
+                .as_ref()
+                .is_some_and(|np| np.effective_mode == PlaybackMode::VideoStage);
+            if v > 0.0 && st.config.muted && on_video {
+                st.config.muted = false;
+                self.audio.set_volume(st.config.volume);
+            }
+            st.config.clone()
+        };
         self.events.publish(EngineEvent::ConfigUpdated(cfg.clone()));
         let my_seq = self
             .volume_save_seq

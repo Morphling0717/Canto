@@ -72,10 +72,10 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
     if (activeChannel === "lyrics") {
       return LYRICS_EFFECT_PRESETS.map((ef, i) => ({
         id: ef.id,
-        code: `K-0${i + 1}`,
+        code: `K-${String(i + 1).padStart(2, "0")}`,
         name: ef.name,
         desc: ef.desc,
-        badge: ef.needsWordTiming ? "逐字" : "全曲",
+        badge: ef.badge,
         accent: ef.accent,
       }));
     }
@@ -164,7 +164,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       : activeChannel === "video"
       ? "FRAME REEL // 视频源影院框体"
       : activeChannel === "lyrics"
-      ? "MOTION REEL // 60FPS 卡拉OK动效"
+      ? "STAGE REEL // 10 套舞台排版引擎"
       : activeChannel === "spectrum"
       ? "WAVE REEL // 真 FFT 声纹波形"
       : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;

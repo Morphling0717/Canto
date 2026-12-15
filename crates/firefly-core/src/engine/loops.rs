@@ -232,6 +232,13 @@ impl FireflyEngine {
                             engine.publish_full_snapshot();
                         }
                     }
+                    PlayerBackendEvent::OutputDeviceAutoSwitched { device_name } => {
+                        engine.emit_toast(
+                            "info",
+                            "输出设备已自动切换",
+                            format!("已跟随系统默认切换至：{device_name}"),
+                        );
+                    }
                 }
             }
         });

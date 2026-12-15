@@ -233,7 +233,7 @@ const ObsOverlayApp: React.FC = () => {
         composite={snapshot.config.spout?.composite_options}
         diange={snapshot.config.diange}
         qiege={snapshot.config.qiege}
-        volume={snapshot.config.volume}
+        volume={snapshot.config.video_volume ?? snapshot.config.volume}
         muted={forceMuted || snapshot.config.muted}
         pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
         pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
@@ -284,7 +284,7 @@ const ObsOverlayApp: React.FC = () => {
         overlay={snapshot.config.overlay}
         diange={snapshot.config.diange}
         qiege={snapshot.config.qiege}
-        volume={snapshot.config.volume}
+        volume={snapshot.config.video_volume ?? snapshot.config.volume}
         muted={forceMuted || snapshot.config.muted}
         pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
         pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}

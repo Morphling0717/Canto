@@ -11,6 +11,8 @@ interface StageDashboardProps {
   onSelectStageView: (next: StageViewMode) => void;
   onOpenSearch?: () => void;
   onOpenRackDrawer?: () => void;
+  onLocateNowPlaying?: () => void;
+  onOpenVideoInBrowser?: () => void;
 }
 
 /**
@@ -25,6 +27,8 @@ export const StageDashboard: React.FC<StageDashboardProps> = ({
   onSelectStageView,
   onOpenSearch,
   onOpenRackDrawer,
+  onLocateNowPlaying,
+  onOpenVideoInBrowser,
 }) => {
   const stageView = useStageThemeStore((s) => s.stageView);
 
@@ -47,6 +51,8 @@ export const StageDashboard: React.FC<StageDashboardProps> = ({
       onOpenCarousel={() => onSelectStageView("carousel")}
       onOpenSearch={onOpenSearch}
       onOpenRackDrawer={onOpenRackDrawer}
+      onLocateNowPlaying={onLocateNowPlaying}
+      onOpenVideoInBrowser={onOpenVideoInBrowser}
     />
   );
 };

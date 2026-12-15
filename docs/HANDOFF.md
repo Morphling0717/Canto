@@ -1,6 +1,6 @@
 # 歌匣 · Canto（原 萤幕 FireflyStage）项目交接与维护手册（HANDOFF）
 
-> 本文档面向 **项目维护者** 与 **后续接手开发的开发者 / AI 助手**，全面对齐截至 **`v1.1.1`** 的真实代码架构、纯矢量品牌资产、双通道更新迁移、运行路径、验证门禁与工程红线。  
+> 本文档面向 **项目维护者** 与 **后续接手开发的开发者 / AI 助手**，全面对齐截至 **`v1.2.0`** 的真实代码架构、纯矢量品牌资产、双通道更新迁移、运行路径、验证门禁与工程红线。  
 > 建议新开协作会话时，先阅读本文件与 [DEVLOG.md](./DEVLOG.md)。
 
 ---
@@ -9,10 +9,10 @@
 
 - **项目名称**：歌匣 · Canto（原名 萤幕 FireflyStage）
 - **Git 仓库**：https://github.com/Morphling0717/Canto（旧地址 `Morphling0717/FireflyStage` 由 GitHub 永久 301 重定向）
-- **主分支与最新正式版**：`main` · **`v1.1.1`**（Tag `v1.1.1`）
+- **主分支与最新正式版**：`main` · **`v1.2.0`**（Tag `v1.2.0`）
 - **开源协议**：`v0.5.0` 起采用 **GNU AGPL-3.0**（历史 `v0.4.0` 及更早版本保持发布当时的 MIT License）
 - **核心架构规模**：
-  - **6 个纯 Rust Workspace Crates + 1 个 Tauri v2 桌面壳**（100% 纯 Rust，零 Node / 零 Electron / 零 Sidecar 二进制）
+  - **7 个纯 Rust Workspace Crates + 1 个 Tauri v2 桌面壳**（新增 `firefly-spout`，100% 纯 Rust，零 Node / 零 Electron / 零 Sidecar 二进制）
   - **86 个 Tauri IPC 命令**（`apps/desktop/src-tauri/src/commands.rs`，含手机无线遥控扫码配对/网卡切换/防火墙放行/设备吊销与 `clear_album_queue` / `reset_developer_priority` / `resync_video_now`），前后端经 `bridge.ts` 自动适配 Tauri IPC 与局域网 HTTP+WS 双模通信
   - **5 个物理隔离的前端构建入口**：`index.html`（歌匣剧场主控台）、`overlay.html`（OBS 4 路轻量源 + 6 套独立点歌板）、`desktop-lyrics.html`（独立动效穿透提词窗）、`effect.html`（18 套文字 PV 特效字幕源 + 第三方 Folium/PixiJS 8 模组宿主）、`remote.html`（零 Pixi/Three/Motion 隔离手机无线遥控台与低延迟无线提词台 PWA）
   - **品牌与升级体系**：`brand/*.svg`（B2 声匣出碟纯黑 `#000` / 纯白 `#FFF` / 信号红 `#E62E26`）+ `scripts/generate-brand-icons.py` 一键派生 7 层 `icon.ico`；`tauri.conf.json` `productName = "Canto"` 配合 `nsis/hooks.nsh` 静默清理旧 `FireflyStage` 程序并 100% 保留 `%LOCALAPPDATA%\io.github.Morphling0717.FireflyStage` 数据；中国镜像同步发布新版 `canto-latest.json` 与 v0.5.x 桥接 `latest.json`
@@ -27,13 +27,13 @@
 
 ```text
 FireflyStage/
-├── Cargo.toml                                # Workspace 根配置（v1.1.1, Rust 2021, AGPL-3.0-only）
+├── Cargo.toml                                # Workspace 根配置（v1.2.0, Rust 2021, AGPL-3.0-only）
 ├── .github/workflows/release.yml             # CI：Ubuntu rust-tests -> Windows NSIS/MSI 打包 -> GitHub Release -> 中国镜像同步
 ├── scripts/
 │   ├── verify-effect-bundle-isolation.mjs    # 硬守卫：确保 index/overlay/desktop-lyrics 绝不引入 Pixi/Three/Motion
 │   └── generate-update-manifest.mjs          # 生成中国高速镜像 latest.json（Ed25519 签名）与 SHA256SUMS.txt
 ├── docs/
-│   ├── DEVLOG.md                             # 完整开发日志（v0.1.0 ~ v0.5.1）
+│   ├── DEVLOG.md                             # 完整开发日志（v0.1.0 ~ v1.2.0）
 │   ├── HANDOFF.md                            # 本交接与维护手册
 │   ├── NEXT_GEN_ROADMAP.md                   # v0.3.0 ~ v0.5.0 架构演进蓝图（已全量落地）
 │   └── PLAYERCAP_ANALYSIS.md                 # PlayerCap v4 协议与外源采集调研文档

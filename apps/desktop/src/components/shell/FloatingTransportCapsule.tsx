@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Film,
   Lock,
   Music2,
   Pause,
@@ -55,11 +56,16 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
 }) => {
   const [inTauri] = useState(() => isTauriRuntime());
   const [localVol, setLocalVol] = useState(() => Math.round(snapshot.config.volume * 100));
+  const [localVideoVol, setLocalVideoVol] = useState(() =>
+    Math.round((snapshot.config.video_volume ?? snapshot.config.volume) * 100),
+  );
   const [volOpen, setVolOpen] = useState(false);
   const [hoverFrac, setHoverFrac] = useState<number | null>(null);
   const [draggingSecs, setDraggingSecs] = useState<number | null>(null);
   const volTimerRef = useRef<number | null>(null);
   const lastVolSendRef = useRef(0);
+  const videoVolTimerRef = useRef<number | null>(null);
+  const lastVideoVolSendRef = useRef(0);
   const railRef = useRef<HTMLDivElement | null>(null);
   const coverRef = useRef<HTMLButtonElement | null>(null);
 
@@ -68,8 +74,14 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   }, [snapshot.config.volume, snapshot.config.muted]);
 
   useEffect(() => {
+    const raw = snapshot.config.video_volume ?? snapshot.config.volume;
+    setLocalVideoVol(snapshot.config.muted ? 0 : Math.round(raw * 100));
+  }, [snapshot.config.video_volume, snapshot.config.volume, snapshot.config.muted]);
+
+  useEffect(() => {
     return () => {
       if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
+      if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
     };
   }, []);
 
@@ -129,6 +141,32 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
       }, 45);
     }
   };
+
+  const handleVideoVolumeChange = (nextVolPct: number) => {
+    const clampedPct = Math.max(0, Math.min(100, nextVolPct));
+    const volFloat = clampedPct / 100;
+    setLocalVideoVol(clampedPct);
+    const now = Date.now();
+    if (now - lastVideoVolSendRef.current >= 45) {
+      lastVideoVolSendRef.current = now;
+      if (snapshot.config.muted && clampedPct > 0) {
+        fireflyApi.setMuted(false).catch(() => {});
+      }
+      fireflyApi.setVideoVolume(volFloat).catch(() => {});
+    } else {
+      if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
+      videoVolTimerRef.current = window.setTimeout(() => {
+        lastVideoVolSendRef.current = Date.now();
+        if (snapshot.config.muted && clampedPct > 0) {
+          fireflyApi.setMuted(false).catch(() => {});
+        }
+        fireflyApi.setVideoVolume(volFloat).catch(() => {});
+      }, 45);
+    }
+  };
+
+  const isVideoStage = !isExternalActive && np?.effective_mode === "video_stage";
+  const activeChannelVol = isVideoStage ? localVideoVol : localVol;
 
   const cyclePlayOrder = () => {
     const order: PlayOrderMode[] = ["sequential", "shuffle", "repeat_one"];
@@ -313,7 +351,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             )}
           </button>
 
-          {/* Compact Volume Pill with Expandable Slider */}
+          {/* Dual-Channel Independent Volume Pill (Music + Bilibili Video) */}
           <div
             className="relative flex items-center"
             onMouseEnter={() => setVolOpen(true)}
@@ -322,33 +360,116 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             <button
               type="button"
               onClick={() => fireflyApi.setMuted(!snapshot.config.muted).catch(() => {})}
-              title={`音量 ${localVol}%（点击静音）`}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+              title={`音乐 ${localVol}% · 视频 ${localVideoVol}%（点击静音，悬停分别调节）`}
+              className={`relative flex h-7 items-center gap-1 rounded-full px-1.5 transition-colors ${
+                isVideoStage
+                  ? "text-[var(--canto-accent)] hover:bg-[var(--canto-surface-hover)]"
+                  : "text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+              }`}
             >
-              {snapshot.config.muted || localVol === 0 ? (
+              {snapshot.config.muted || activeChannelVol === 0 ? (
                 <VolumeX className="h-3.5 w-3.5" />
               ) : (
                 <Volume2 className="h-3.5 w-3.5" />
               )}
-            </button>
-            <div
-              className={`flex items-center overflow-hidden transition-all duration-200 ${
-                volOpen ? "ml-1 w-20 opacity-100" : "w-0 opacity-0"
-              }`}
-            >
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={localVol}
-                onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                className="h-1 w-14 cursor-pointer accent-[var(--canto-accent)]"
-                aria-label="主输出音量"
-              />
-              <span className="canto-mono ml-1 text-[9px] text-[var(--canto-ink-muted)]">
-                {localVol}
+              <span className="canto-mono text-[9.5px] font-medium opacity-85">
+                {snapshot.config.muted ? "静音" : `${activeChannelVol}%`}
               </span>
-            </div>
+            </button>
+
+            {/* Hover-Bridged Upward Dual-Volume Micro-Mixer */}
+            {volOpen && (
+              <div className="absolute bottom-full right-0 z-50 pb-3">
+                <div className="canto-glass-sheet w-[224px] rounded-2xl border border-[var(--canto-hairline-strong)] p-3 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold text-[var(--canto-ink)]">
+                      独立音量混音
+                    </span>
+                    <span className="canto-mono text-[9px] text-[var(--canto-ink-muted)]">
+                      Alt+↑/↓ 随当前通道
+                    </span>
+                  </div>
+
+                  {/* Music Channel */}
+                  <div
+                    className={`rounded-xl border px-2.5 py-2 transition-colors ${
+                      !isVideoStage
+                        ? "border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)]/55"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/50"
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between text-[10.5px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--canto-ink)]">
+                        <Music2
+                          className={`h-3 w-3 ${
+                            !isVideoStage
+                              ? "text-[var(--canto-accent)]"
+                              : "text-[var(--canto-ink-muted)]"
+                          }`}
+                        />
+                        音乐音量
+                        {!isVideoStage && (
+                          <span className="rounded bg-[var(--canto-accent)]/20 px-1 py-0.2 text-[8.5px] text-[var(--canto-accent)]">
+                            当前
+                          </span>
+                        )}
+                      </span>
+                      <span className="canto-mono text-[10px] font-semibold text-[var(--canto-ink-secondary)]">
+                        {localVol}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={localVol}
+                      onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-[var(--canto-accent)]"
+                      aria-label="音乐输出音量"
+                    />
+                  </div>
+
+                  {/* Bilibili Video Channel */}
+                  <div
+                    className={`mt-2 rounded-xl border px-2.5 py-2 transition-colors ${
+                      isVideoStage
+                        ? "border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)]/55"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/50"
+                    }`}
+                  >
+                    <div className="mb-1 flex items-center justify-between text-[10.5px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--canto-ink)]">
+                        <Film
+                          className={`h-3 w-3 ${
+                            isVideoStage
+                              ? "text-[var(--canto-accent)]"
+                              : "text-[var(--canto-ink-muted)]"
+                          }`}
+                        />
+                        视频音量
+                        {isVideoStage && (
+                          <span className="rounded bg-[var(--canto-accent)]/20 px-1 py-0.2 text-[8.5px] text-[var(--canto-accent)]">
+                            当前
+                          </span>
+                        )}
+                      </span>
+                      <span className="canto-mono text-[10px] font-semibold text-[var(--canto-ink-secondary)]">
+                        {localVideoVol}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={localVideoVol}
+                      onChange={(e) => handleVideoVolumeChange(Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-[var(--canto-accent)]"
+                      aria-label="B站视频独立音量"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Desktop Teleprompter (`词`) */}

@@ -13,7 +13,7 @@ import {
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
 import { MobileRemoteModal } from "./components/MobileRemoteModal";
 import { OverlayStudio } from "./components/OverlayStudio";
-import { PlaylistsPanel } from "./components/PlaylistsPanel";
+import { PlaylistsPanel, type LocateTrackRequest } from "./components/PlaylistsPanel";
 import { RoomAccountPanel } from "./components/RoomAccountPanel";
 import { RulesPanel } from "./components/RulesPanel";
 import { SearchRequestPanel } from "./components/SearchRequestPanel";
@@ -37,7 +37,10 @@ import { useCoverColors } from "./utils/coverColor";
 import { applyEngineEvent } from "./utils/engineEvents";
 import { resolveLocalAssetUrl } from "./utils/videoFade";
 import {
+  extractBilibiliVideoUrl,
+  formatTime,
   getAutoPlayMode,
+  locateNowPlayingInPlaylists,
   type DesktopLyricsStatus,
   type EngineEvent,
   type StageSnapshot,
@@ -96,6 +99,8 @@ export const App: React.FC = () => {
     trackId: string;
     secs: number;
   } | null>(null);
+  const [locateRequest, setLocateRequest] = useState<LocateTrackRequest | null>(null);
+  const locateSeqRef = useRef(0);
   const snapshotRef = useRef<StageSnapshot | null>(null);
   snapshotRef.current = snapshot;
 
@@ -235,7 +240,85 @@ export const App: React.FC = () => {
     };
   }, [inTauri]);
 
-  // Global Shortcuts: Ctrl+K Bokeh Commander, Ctrl+B Mosaic Morph, Ctrl+D Backstage Pass, Ctrl+1..6, Space, Alt+Arrows
+  const pushLocalToast = useCallback(
+    (level: ToastNotice["level"], title: string, detail = "") => {
+      const notice: ToastNotice = {
+        id: `upd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        level,
+        title,
+        detail,
+        timestamp_ms: Date.now(),
+      };
+      setToasts((prev) => [...prev.slice(-3), notice]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== notice.id));
+      }, 4500);
+    },
+    [],
+  );
+
+  const handleOpenRoomAuth = useCallback(() => {
+    setTab("room");
+  }, []);
+
+  const handleLocateNowPlaying = useCallback(() => {
+    const snap = snapshotRef.current;
+    const loc = locateNowPlayingInPlaylists(snap);
+    if (!loc) {
+      pushLocalToast(
+        "info",
+        "当前歌曲不在曲目册中",
+        snap?.now_playing
+          ? `《${snap.now_playing.item.media.title}》来自观众点播或临时曲目`
+          : "目前没有正在播放的歌曲",
+      );
+      return;
+    }
+    locateSeqRef.current += 1;
+    setLocateRequest({
+      seq: locateSeqRef.current,
+      playlistId: loc.playlistId,
+      itemId: loc.itemId,
+    });
+    setTab("playlists");
+  }, [pushLocalToast]);
+
+  const handleOpenCurrentVideoInBrowser = useCallback(async () => {
+    const snap = snapshotRef.current;
+    const np = snap?.now_playing;
+    if (!snap || !np) return;
+    const videoEl = previewVideoRef.current;
+    const liveSecs =
+      np.effective_mode === "video_stage" &&
+      videoEl &&
+      Number.isFinite(videoEl.currentTime) &&
+      videoEl.currentTime > 0
+        ? videoEl.currentTime
+        : np.position_secs ?? 0;
+    const url = extractBilibiliVideoUrl(np.item, liveSecs);
+    if (!url) {
+      pushLocalToast("warning", "当前曲目不是 B 站视频", "无法生成浏览器跳转链接");
+      return;
+    }
+    // Auto-pause Canto playback before handing off to browser so there is zero double-audio echo
+    const pausedCanto = snap.status === "playing";
+    if (pausedCanto) {
+      await fireflyApi.togglePause().catch(() => {});
+    }
+    try {
+      await fireflyApi.openExternalUrl(url);
+      const stamp = liveSecs >= 1 ? `从 ${formatTime(liveSecs)} 续播` : "从头播放";
+      pushLocalToast(
+        "success",
+        "已在浏览器打开 B 站视频",
+        pausedCanto ? `${stamp}，已自动暂停歌匣防止回音` : stamp,
+      );
+    } catch (e) {
+      pushLocalToast("error", "打开浏览器失败", String(e));
+    }
+  }, [pushLocalToast]);
+
+  // Global Shortcuts: Ctrl+K Bokeh Commander, Ctrl+B Mosaic Morph, Ctrl+D Backstage Pass, Ctrl+1..6, Space, Alt+Arrows, Alt+L
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
@@ -326,10 +409,23 @@ export const App: React.FC = () => {
         fireflyApi.playNext().catch(() => {});
       } else if (e.altKey && e.code === "ArrowUp") {
         e.preventDefault();
-        fireflyApi.setVolume(Math.min(1, snap.config.volume + 0.05)).catch(() => {});
+        if (snap.now_playing?.effective_mode === "video_stage") {
+          const cur = snap.config.video_volume ?? snap.config.volume;
+          fireflyApi.setVideoVolume(Math.min(1, cur + 0.05)).catch(() => {});
+        } else {
+          fireflyApi.setVolume(Math.min(1, snap.config.volume + 0.05)).catch(() => {});
+        }
       } else if (e.altKey && e.code === "ArrowDown") {
         e.preventDefault();
-        fireflyApi.setVolume(Math.max(0, snap.config.volume - 0.05)).catch(() => {});
+        if (snap.now_playing?.effective_mode === "video_stage") {
+          const cur = snap.config.video_volume ?? snap.config.volume;
+          fireflyApi.setVideoVolume(Math.max(0, cur - 0.05)).catch(() => {});
+        } else {
+          fireflyApi.setVolume(Math.max(0, snap.config.volume - 0.05)).catch(() => {});
+        }
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyL") {
+        e.preventDefault();
+        handleLocateNowPlaying();
       } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         fireflyApi.setMuted(!snap.config.muted).catch(() => {});
@@ -337,21 +433,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleStageView, handleSelectStageView]);
-
-  const pushLocalToast = (level: ToastNotice["level"], title: string, detail = "") => {
-    const notice: ToastNotice = {
-      id: `upd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      level,
-      title,
-      detail,
-      timestamp_ms: Date.now(),
-    };
-    setToasts((prev) => [...prev.slice(-3), notice]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== notice.id));
-    }, 4500);
-  };
+  }, [handleToggleStageView, handleSelectStageView, handleLocateNowPlaying]);
 
   const handleCheckUpdate = async () => {
     const currentUpd = snapshotRef.current?.last_update_check;
@@ -529,6 +611,8 @@ export const App: React.FC = () => {
                   onSelectStageView={handleSelectStageView}
                   onOpenSearch={() => setTab("search")}
                   onOpenRackDrawer={() => setDrawerOpen(true)}
+                  onLocateNowPlaying={handleLocateNowPlaying}
+                  onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
                 />
               </StagePageTransition>
             </div>
@@ -544,7 +628,12 @@ export const App: React.FC = () => {
                     />
                   )}
                   {tab === "playlists" && (
-                    <PlaylistsPanel snapshot={snapshot} onOpenRoomAuth={() => setTab("room")} />
+                    <PlaylistsPanel
+                      snapshot={snapshot}
+                      onOpenRoomAuth={handleOpenRoomAuth}
+                      locateRequest={locateRequest}
+                      onLocateNowPlaying={handleLocateNowPlaying}
+                    />
                   )}
                   {tab === "overlay" && <OverlayStudio snapshot={snapshot} />}
                   {tab === "room" && (
@@ -616,6 +705,8 @@ export const App: React.FC = () => {
             onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
             onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
             onCheckUpdate={handleCheckUpdate}
+            onLocateNowPlaying={handleLocateNowPlaying}
+            onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
           />
 
           {/* Mobile Wireless Remote Pairing & Device Management Modal */}

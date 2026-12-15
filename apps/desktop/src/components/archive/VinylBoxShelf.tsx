@@ -29,7 +29,7 @@ interface VinylBoxShelfProps {
  * - Each saved playlist stands as a physical collector's box-set with 3 peeking album sleeves
  * - Supports direct pointer-based drag-and-drop re-filing of tracks from the lower Gatefold Folio
  */
-export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = ({
+export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(({
   playlists,
   selectedId,
   activePlaylistId,
@@ -184,7 +184,7 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = ({
 
               {/* LOWER SCULPTED BOX-SET SLIPCASE POCKET */}
               <div
-                className={`relative z-20 overflow-hidden rounded-2xl border p-3 pl-4 backdrop-blur-2xl transition-all duration-200 ${
+                className={`relative z-20 overflow-hidden rounded-2xl border p-3 pl-4 backdrop-blur-md transition-all duration-200 ${
                   isDropTarget
                     ? "canto-drop-zone-active border-dashed"
                     : isSelected
@@ -316,4 +316,6 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = ({
       </div>
     </section>
   );
-};
+});
+
+VinylBoxShelf.displayName = "VinylBoxShelf";

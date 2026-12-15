@@ -51,11 +51,8 @@ import {
   type EffectEngineFilter,
 } from "./darkroom/FilmstripReelDock";
 import { GradingConsoleDeck } from "./darkroom/GradingConsoleDeck";
-import {
-  ObsPatchbaySheet,
-  type PatchbaySourceCard,
-} from "./darkroom/ObsPatchbaySheet";
-import { Spout2StudioSheet } from "./darkroom/Spout2StudioSheet";
+import type { PatchbaySourceCard } from "./darkroom/ObsOutputPanel";
+import { StageOutputModal, type StageOutputTab } from "./darkroom/StageOutputModal";
 
 interface OverlayStudioProps {
   snapshot: StageSnapshot;
@@ -108,8 +105,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const [useDemoData, setUseDemoData] = useState(true);
   const [backdrop, setBackdrop] = useState<DarkroomBackdrop>("checker");
   const [cinemaExpanded, setCinemaExpanded] = useState(false);
-  const [patchbayOpen, setPatchbayOpen] = useState(false);
-  const [spoutSheetOpen, setSpoutSheetOpen] = useState(false);
+  const [outputModalTab, setOutputModalTab] = useState<StageOutputTab | null>(null);
   const [spoutStatus, setSpoutStatus] = useState<SpoutStatusSnapshot | null>(null);
   const [urlSourceMode, setUrlSourceMode] = useState<ObsSourceParam>("auto");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -693,68 +689,104 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const lyricsSeparate = overlay.lyrics_mode === "separate";
 
   const sourceCards: PatchbaySourceCard[] = useMemo(() => {
-    const lw =
-      Math.round(Math.max(420, Math.min(1600, lyricsCfg.width * Math.max(0.5, lyricsCfg.scale)))) +
-      40;
-    let baseLh =
-      lyricsCfg.effect_style === "apple_depth"
-        ? 320
-        : lyricsCfg.show_prev_next
-        ? 230
-        : 160;
-    if (lyricsCfg.show_translation) baseLh += 44;
-    if (lyricsCfg.show_roma || lyricsCfg.show_furigana) baseLh += 42;
-    const lh = Math.round(
-      Math.max(
-        220,
-        Math.min(
-          720,
-          baseLh *
-            Math.max(0.7, Math.min(2.0, lyricsCfg.font_scale)) *
-            Math.max(0.5, Math.min(2.0, lyricsCfg.scale)),
+    const eff = lyricsCfg.effect_style || "morpho_stage";
+    const isVert = eff === "vertical_scroll";
+    let lw: number;
+    let lh: number;
+    if (isVert) {
+      lw = Math.round(Math.max(300, Math.min(680, 420 * Math.max(0.5, lyricsCfg.scale))));
+      lh = Math.round(
+        Math.max(
+          420,
+          Math.min(
+            960,
+            560 *
+              Math.max(0.75, Math.min(1.8, lyricsCfg.font_scale)) *
+              Math.max(0.5, Math.min(2.0, lyricsCfg.scale)),
+          ),
         ),
-      ),
-    );
+      );
+    } else {
+      lw =
+        Math.round(Math.max(420, Math.min(1600, lyricsCfg.width * Math.max(0.5, lyricsCfg.scale)))) +
+        40;
+      let baseLh =
+        eff === "depth_cascade"
+          ? 340
+          : eff === "morpho_stage" ||
+              eff === "morpho_drift" ||
+              eff === "waveform_horizon" ||
+              eff === "ktv_duet"
+            ? lyricsCfg.show_prev_next
+              ? 300
+              : 260
+            : eff === "kinetic_slant" || eff === "vinyl_marquee" || eff === "editorial_split"
+              ? 260
+              : lyricsCfg.show_prev_next
+                ? 240
+                : 190;
+      const subScale = Math.max(0.55, Math.min(1.35, lyricsCfg.sub_font_scale ?? 0.85));
+      if (lyricsCfg.show_translation) baseLh += Math.round(44 * subScale);
+      if (lyricsCfg.show_roma || lyricsCfg.show_furigana) baseLh += Math.round(42 * subScale);
+      const lhScale = Math.max(0.85, Math.min(1.45, (lyricsCfg.line_height ?? 1.45) / 1.45));
+      lh = Math.round(
+        Math.max(
+          240,
+          Math.min(
+            820,
+            baseLh *
+              lhScale *
+              Math.max(0.7, Math.min(2.0, lyricsCfg.font_scale)) *
+              Math.max(0.5, Math.min(2.0, lyricsCfg.scale)),
+          ),
+        ),
+      );
+    }
     return [
       {
         key: "board",
         code: "CH-01",
-        title: "点歌板源（核心）",
-        desc: `推荐画布 ${Math.round((overlay.card_width ?? 540) * (overlay.scale || 1) + 40)} × 700 · 独立主题 / 封面流光 / 真频谱微条`,
+        title: "透明点歌板",
+        sizeHint: `${Math.round((overlay.card_width ?? 540) * (overlay.scale || 1) + 40)} × 700`,
+        desc: "显示当前歌名、待播队列与弹幕点歌提示",
         url: separateVideo ? boardUrl : combinedUrl,
         accent: "#f5b95f",
       },
       {
         key: "video",
         code: "CH-02",
-        title: "独立 BV 视频源（联动）",
-        desc: videoCfg.fill_canvas
-          ? "推荐画布 1280 × 720（铺满适配）· 勾选「通过 OBS 控制音频」"
-          : `固定宽度 ${Math.round(videoCfg.width * videoCfg.scale + 40)}px · 独立边框/HUD`,
+        title: "B 站视频画面",
+        sizeHint: videoCfg.fill_canvas
+          ? "1280 × 720"
+          : `${Math.round(videoCfg.width * videoCfg.scale + 40)} × 720`,
+        desc: "观众点视频时自动切出画面，建议在 OBS 勾选「通过 OBS 控制音频」",
         url: videoUrl,
         accent: "#38bdf8",
       },
       {
         key: "lyrics",
         code: "CH-03",
-        title: "一般歌词源（轻量）",
-        desc: `推荐画布 ${lw} × ${lh} · 5 套轻量卡拉OK字幕`,
+        title: "逐字歌词",
+        sizeHint: `${lw} × ${lh}`,
+        desc: "10 套舞台排版 × 8 种独立逐字动效 × 10 套底板皮肤，支持真频谱联动",
         url: lyricsUrl,
         accent: "#34d399",
       },
       {
         key: "spectrum",
         code: "CH-04",
-        title: "真音频 FFT 频谱源",
-        desc: `推荐画布 ${Math.round(spectrumCfg.width * spectrumCfg.scale + 32)} × ${Math.round(spectrumCfg.height * spectrumCfg.scale + 32)} · 2048 点实时频谱`,
+        title: "音频频谱",
+        sizeHint: `${Math.round(spectrumCfg.width * spectrumCfg.scale + 32)} × ${Math.round(spectrumCfg.height * spectrumCfg.scale + 32)}`,
+        desc: "随歌声实时跳动的透明声波条",
         url: spectrumUrl,
         accent: "#e879f9",
       },
       {
         key: "effect",
         code: "CH-05",
-        title: "特效字幕源（18套文字 PV）",
-        desc: `独立入口 /effect.html · 画布 ${effW} × ${effH} · 请勾选 OBS「自定义帧率 = 60」`,
+        title: "特效歌词字幕",
+        sizeHint: `${effW} × ${effH}`,
+        desc: "18 套文字 PV 动效，在 OBS 里勾选「自定义帧率 60」效果最顺滑",
         url: effectUrl,
         accent: "#fb7185",
       },
@@ -851,7 +883,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       : activeChannel === "video"
       ? videoCfg.theme
       : activeChannel === "lyrics"
-      ? lyricsCfg.effect_style || "karaoke_sweep"
+      ? lyricsCfg.effect_style || "morpho_stage"
       : activeChannel === "spectrum"
       ? spectrumCfg.style || "mirror"
       : effectCfg.mode;
@@ -991,50 +1023,43 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
 
             <button
               type="button"
-              onClick={() => setSpoutSheetOpen(true)}
-              title="打开 Spout2 通用显存输出控制台（支持 Shoost / VTS / OBS / Warudo / VNyan）"
-              className={`canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all hover:border-[var(--canto-accent)] ${
-                spoutStatus?.running
-                  ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-300"
-                  : "text-[var(--canto-ink)]"
-              }`}
+              onClick={() => setOutputModalTab("spout")}
+              title="用 Spout2 把透明画面直接送进 Shoost、VTS 工作流或 OBS"
+              className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)]"
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   spoutStatus?.running
-                    ? "animate-pulse bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                    ? "animate-pulse bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]"
                     : "bg-[var(--canto-hairline-strong)]"
                 }`}
               />
-              <Zap
-                className={`h-3 w-3 ${
-                  spoutStatus?.running ? "text-emerald-400" : "text-[var(--canto-accent)]"
-                }`}
-              />
+              <Zap className="h-3 w-3 text-[var(--canto-accent)]" />
               <span>
                 {spoutStatus?.running
-                  ? `Spout2 · ${spoutStatus.active_sender_count}路`
-                  : "Spout2 输出"}
+                  ? `直连中 · ${spoutStatus.active_sender_count}路`
+                  : "画面直连"}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => setPatchbayOpen(true)}
+              onClick={() => setOutputModalTab("obs")}
+              title="一键把画面加进 OBS，或复制链接给 OBS / B 站直播姬"
               className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)]"
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   obsStatus?.ws_authenticated
-                    ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                    ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]"
                     : obsStatus?.obs_running
-                    ? "bg-amber-400"
+                    ? "bg-[var(--canto-accent)]"
                     : "bg-[var(--canto-hairline-strong)]"
                 }`}
               />
               <Radio className="h-3 w-3 text-[var(--canto-accent)]" />
               <span>
-                {obsStatus?.ws_authenticated ? "OBS 已连 · 接线台" : "OBS 接线台"}
+                {obsStatus?.ws_authenticated ? "OBS 已连接" : "接到 OBS"}
               </span>
             </button>
 
@@ -1196,7 +1221,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                         overlay={overlay}
                         diange={snapshot.config.diange}
                         qiege={snapshot.config.qiege}
-                        volume={snapshot.config.volume}
+                        volume={snapshot.config.video_volume ?? snapshot.config.volume}
                         muted={true}
                         pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
                         pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
@@ -1273,76 +1298,75 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
         </div>
       </div>
 
-      {/* SLIDE-OVER ANODIZED OBS PATCHBAY & AUTO-INJECT DRAWER */}
-      <ObsPatchbaySheet
-        open={patchbayOpen}
-        onClose={() => setPatchbayOpen(false)}
-        activeChannel={activeChannel}
-        onSelectChannel={(ch) => setActiveChannel(ch)}
-        sourceCards={sourceCards}
-        copiedKey={copiedKey}
-        onCopyUrl={(key, url) => void copyUrl(key, url)}
-        separateVideo={separateVideo}
-        lyricsSeparate={lyricsSeparate}
-        urlSourceMode={urlSourceMode}
-        onToggleSeparateVideo={(v) => updateBoard({ separate_video_source: v })}
-        onChangeLyricsMode={(mode) => updateBoard({ lyrics_mode: mode })}
-        onChangeUrlSourceMode={setUrlSourceMode}
-        obsHost={obsHost}
-        obsPort={obsPort}
-        obsPassword={obsPassword}
-        obsHasSavedPw={obsHasSavedPw}
-        obsPwCleared={obsPwCleared}
-        showObsPw={showObsPw}
-        obsStatus={obsStatus}
-        probingObs={probingObs}
-        selectedScene={selectedScene}
-        injectBoard={injectBoard}
-        injectVideo={injectVideo}
-        injectLyrics={injectLyrics}
-        injectSpectrum={injectSpectrum}
-        injectEffect={injectEffect}
-        injectingObs={injectingObs}
-        refreshingObs={refreshingObs}
-        obsActionMsg={obsActionMsg}
-        onChangeObsHost={setObsHost}
-        onChangeObsPort={setObsPort}
-        onChangeObsPassword={(v) => {
-          setObsPassword(v);
-          setObsPwCleared(false);
+      {/* UNIFIED CANTO STAGE OUTPUT STUDIO (OBS / LIVE + SPOUT2) */}
+      <StageOutputModal
+        tab={outputModalTab}
+        onChangeTab={setOutputModalTab}
+        onClose={() => setOutputModalTab(null)}
+        obsProps={{
+          activeChannel,
+          onSelectChannel: (ch) => setActiveChannel(ch),
+          sourceCards,
+          copiedKey,
+          onCopyUrl: (key, url) => void copyUrl(key, url),
+          separateVideo,
+          lyricsSeparate,
+          urlSourceMode,
+          onToggleSeparateVideo: (v) => updateBoard({ separate_video_source: v }),
+          onChangeLyricsMode: (mode) => updateBoard({ lyrics_mode: mode }),
+          onChangeUrlSourceMode: setUrlSourceMode,
+          obsHost,
+          obsPort,
+          obsPassword,
+          obsHasSavedPw,
+          obsPwCleared,
+          showObsPw,
+          obsStatus,
+          probingObs,
+          selectedScene,
+          injectBoard,
+          injectVideo,
+          injectLyrics,
+          injectSpectrum,
+          injectEffect,
+          injectingObs,
+          refreshingObs,
+          obsActionMsg,
+          onChangeObsHost: setObsHost,
+          onChangeObsPort: setObsPort,
+          onChangeObsPassword: (v) => {
+            setObsPassword(v);
+            setObsPwCleared(false);
+          },
+          onClearObsPw: () => setObsPwCleared(true),
+          onToggleShowObsPw: () => setShowObsPw((v) => !v),
+          onProbeObs: () => void runProbeObs(),
+          onChangeSelectedScene: setSelectedScene,
+          onToggleInject: (key, v) => {
+            if (key === "board") setInjectBoard(v);
+            else if (key === "video") setInjectVideo(v);
+            else if (key === "lyrics") setInjectLyrics(v);
+            else if (key === "spectrum") setInjectSpectrum(v);
+            else setInjectEffect(v);
+          },
+          onInjectObs: () => void handleInjectObs(),
+          onRefreshObs: () => void handleRefreshObs(),
+          config: snapshot.config,
+          onUpdatePlayerCapConfig: handleUpdatePlayerCap,
         }}
-        onClearObsPw={() => setObsPwCleared(true)}
-        onToggleShowObsPw={() => setShowObsPw((v) => !v)}
-        onProbeObs={() => void runProbeObs()}
-        onChangeSelectedScene={setSelectedScene}
-        onToggleInject={(key, v) => {
-          if (key === "board") setInjectBoard(v);
-          else if (key === "video") setInjectVideo(v);
-          else if (key === "lyrics") setInjectLyrics(v);
-          else if (key === "spectrum") setInjectSpectrum(v);
-          else setInjectEffect(v);
-        }}
-        onInjectObs={() => void handleInjectObs()}
-        onRefreshObs={() => void handleRefreshObs()}
-        config={snapshot.config}
-        onUpdatePlayerCapConfig={handleUpdatePlayerCap}
-      />
-
-      {/* SLIDE-OVER DARKROOM SPOUT2 UNIVERSAL GPU OUTPUT STUDIO */}
-      <Spout2StudioSheet
-        open={spoutSheetOpen}
-        onClose={() => setSpoutSheetOpen(false)}
-        config={snapshot.config}
-        effectCanvasWidth={effW}
-        effectCanvasHeight={effH}
-        status={spoutStatus}
-        onStatusChange={setSpoutStatus}
-        onSwitchVideoAudioToDesktop={async () => {
-          const next: AppConfig = {
-            ...cfgRef.current,
-            video_audio_output: "desktop_preview",
-          };
-          await fireflyApi.updateConfig(next);
+        spoutProps={{
+          config: snapshot.config,
+          effectCanvasWidth: effW,
+          effectCanvasHeight: effH,
+          status: spoutStatus,
+          onStatusChange: setSpoutStatus,
+          onSwitchVideoAudioToDesktop: async () => {
+            const next: AppConfig = {
+              ...cfgRef.current,
+              video_audio_output: "desktop_preview",
+            };
+            await fireflyApi.updateConfig(next);
+          },
         }}
       />
     </div>

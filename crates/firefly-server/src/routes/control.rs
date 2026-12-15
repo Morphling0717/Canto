@@ -69,6 +69,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/player/stop", post(api_stop))
         .route("/api/player/seek", post(api_seek))
         .route("/api/player/volume", post(api_set_volume))
+        .route("/api/player/video_volume", post(api_set_video_volume))
         .route("/api/player/order_mode", post(api_set_order_mode))
         .route("/api/player/video_toggle", post(api_set_video_enabled))
         .route("/api/player/video_rate", post(api_set_video_rate))
@@ -185,6 +186,7 @@ struct VideoEndedBody {
 #[derive(Deserialize)]
 struct VolumeBody {
     volume: Option<f32>,
+    video_volume: Option<f32>,
     muted: Option<bool>,
 }
 
@@ -554,8 +556,21 @@ async fn api_set_volume(
     if let Some(v) = body.volume {
         engine.set_volume(v);
     }
+    if let Some(vv) = body.video_volume {
+        engine.set_video_volume(vv);
+    }
     if let Some(m) = body.muted {
         engine.set_muted(m);
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn api_set_video_volume(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<VolumeBody>,
+) -> impl IntoResponse {
+    if let Some(v) = body.video_volume.or(body.volume) {
+        engine.set_video_volume(v);
     }
     StatusCode::NO_CONTENT
 }

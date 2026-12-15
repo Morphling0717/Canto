@@ -157,6 +157,12 @@ pub struct QueueItem {
     /// SuperChat amount in CNY when requested / promoted via SC priority jump.
     #[serde(default)]
     pub sc_price_cny: Option<u64>,
+    /// Source saved-playlist ID when picked from an idle/saved playlist (for exact 1-click SongBook locate).
+    #[serde(default)]
+    pub source_playlist_id: Option<String>,
+    /// Original `PlaylistItem.id` inside `source_playlist_id` before a fresh play UUID was assigned.
+    #[serde(default)]
+    pub source_playlist_item_id: Option<String>,
 }
 
 impl QueueItem {
@@ -178,6 +184,8 @@ impl QueueItem {
             is_album: false,
             album_request_title: None,
             sc_price_cny: None,
+            source_playlist_id: None,
+            source_playlist_item_id: None,
         }
     }
 }

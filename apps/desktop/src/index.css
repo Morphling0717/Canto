@@ -678,6 +678,43 @@ html[data-canto-theme="playbill"] .canto-deck option {
   animation: track-enter 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes canto-lyric-cinema-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+    filter: blur(2.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.canto-lyric-cinema-enter {
+  animation: canto-lyric-cinema-enter 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes canto-lyric-ink-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.canto-lyric-ink-enter {
+  animation: canto-lyric-ink-enter 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-canto-motion="off"] .canto-lyric-cinema-enter,
+html[data-canto-motion="off"] .canto-lyric-ink-enter {
+  animation: none !important;
+}
+
 @keyframes petal-drift {
   0% {
     transform: translate(0px, -6px) rotate(0deg);
@@ -1089,6 +1126,67 @@ html[data-desktop-lyrics="true"] button:focus-visible {
 
 .canto-dock-ripple {
   animation: canto-dock-ripple 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes canto-lyric-ghost-exit {
+  0% {
+    opacity: 0.48;
+    transform: translate3d(0, 0, 0) scale(0.98);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -34px, 0) scale(0.94);
+    filter: blur(2px);
+  }
+}
+
+@keyframes canto-lyric-rgb-glitch {
+  0% {
+    opacity: 0.85;
+    transform: translate3d(-4px, 0, 0);
+  }
+  28% {
+    opacity: 0.25;
+    transform: translate3d(3px, 0, 0);
+  }
+  58% {
+    opacity: 0.65;
+    transform: translate3d(-2px, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes canto-lyric-slant-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(-22px, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.canto-lyric-ghost-exit {
+  animation: canto-lyric-ghost-exit 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.canto-lyric-rgb-glitch {
+  animation: canto-lyric-rgb-glitch 320ms steps(4, end) forwards;
+}
+
+.canto-lyric-slant-enter {
+  animation: canto-lyric-slant-enter 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+html[data-canto-motion="off"] .canto-lyric-ghost-exit,
+html[data-canto-motion="off"] .canto-lyric-rgb-glitch,
+html[data-canto-motion="off"] .canto-lyric-slant-enter {
+  animation: none !important;
 }
 
 html[data-canto-eco="true"] .canto-turntable-spin,

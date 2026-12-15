@@ -1075,14 +1075,17 @@ use std::time::Duration;
             lyrics_obj.remove("active_glow");
         }
 
-        let upgraded: AppConfig = serde_json::from_value(val).expect("deserialize v0.2.0 config");
+        let mut upgraded: AppConfig = serde_json::from_value(val).expect("deserialize v0.2.0 config");
+        upgraded.sanitize();
         assert!(upgraded.auto_enrich_lyrics);
         assert!(upgraded.upgrade_lrc_to_karaoke);
         assert_eq!(upgraded.lyric_offset_ms, 0);
-        assert_eq!(upgraded.overlay.lyrics.effect_style, "karaoke_sweep");
+        assert_eq!(upgraded.overlay.lyrics.effect_style, "morpho_stage");
+        assert_eq!(upgraded.overlay.lyrics.word_motion, "sweep");
+        assert_eq!(upgraded.overlay.lyrics.text_opacity, 1.0);
         assert!(upgraded.overlay.lyrics.show_roma);
         assert!(upgraded.overlay.lyrics.show_furigana);
-        assert_eq!(upgraded.overlay.lyrics.stroke_width, 2);
+        assert_eq!(upgraded.overlay.lyrics.stroke_width, 2.0);
         assert!(upgraded.overlay.lyrics.active_glow);
         assert_eq!(upgraded.overlay.spectrum.style, "mirror");
         assert!(upgraded.overlay.cover_ambient_glow);
@@ -1860,6 +1863,145 @@ use std::time::Duration;
         // Let debounced tasks settle briefly and verify volume updated cleanly
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!((engine.snapshot().config.volume - 0.63).abs() < 0.001);
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn video_volume_is_independent_and_danmaku_routes_by_active_mode() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_video_vol_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new(Some(dir.clone())).expect("init engine");
+
+        // 1. Set music volume and video volume independently -> neither alters the other
+        engine.set_volume(0.35);
+        engine.set_video_volume(0.88);
+        let snap = engine.snapshot();
+        assert!((snap.config.volume - 0.35).abs() < 1e-4);
+        assert!((snap.config.video_volume - 0.88).abs() < 1e-4);
+
+        // 2. Danmaku `yinliang` during AudioOnly adjusts music volume ONLY
+        let admin = LiveUser {
+            uid: "777".into(),
+            name: "房管".into(),
+            is_anchor: false,
+            is_admin: true,
+            guard_level: 0,
+            medal: None,
+        };
+        {
+            let mut st = engine.state.write();
+            st.config.yinliang.enabled = true;
+            st.now_playing = Some(NowPlaying {
+                item: QueueItem::new(
+                    MediaInfo {
+                        title: "音乐曲目".into(),
+                        artist: "歌手".into(),
+                        artists: vec!["歌手".into()],
+                        album: String::new(),
+                        cover: Picture::default(),
+                        duration_secs: Some(180),
+                        media_kind: MediaKind::Audio,
+                        meta: MediaMeta::new("netease", "1001"),
+                    },
+                    LiveUser::host(),
+                    PlaybackMode::AudioOnly,
+                    RequestPriority::Normal,
+                    false,
+                ),
+                effective_mode: PlaybackMode::AudioOnly,
+                stream_token: None,
+                proxy_url: None,
+                duration_secs: 180.0,
+                position_secs: 10.0,
+                position_at_ms: 0,
+                video_quality_label: None,
+                initial_seek_secs: 0.0,
+                measured_lufs: None,
+                loudness_gain_db: None,
+                lyrics: vec![],
+                lyric_now: None,
+                lyric_trans: None,
+                lyric_roma: None,
+            });
+        }
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                text: "音量 50%".into(),
+                user: admin.clone(),
+                timestamp_ms: 10,
+                sc_price_cny: None,
+            })
+            .await;
+        let snap_audio = engine.snapshot();
+        assert!((snap_audio.config.volume - 0.50).abs() < 1e-4);
+        assert!(
+            (snap_audio.config.video_volume - 0.88).abs() < 1e-4,
+            "AudioOnly danmaku volume must not mutate video_volume"
+        );
+
+        // 3. Danmaku `yinliang` during VideoStage adjusts video_volume ONLY (music volume untouched!)
+        {
+            let mut st = engine.state.write();
+            if let Some(np) = st.now_playing.as_mut() {
+                np.effective_mode = PlaybackMode::VideoStage;
+            }
+        }
+        engine
+            .handle_danmaku(DanmakuMessage {
+                room_id: 1,
+                text: "音量 40%".into(),
+                user: admin,
+                timestamp_ms: 20,
+                sc_price_cny: None,
+            })
+            .await;
+        let snap_video = engine.snapshot();
+        assert!(
+            (snap_video.config.volume - 0.50).abs() < 1e-4,
+            "VideoStage danmaku volume must not mutate music volume"
+        );
+        assert!(
+            (snap_video.config.video_volume - 0.40).abs() < 1e-4,
+            "VideoStage danmaku volume should adjust video_volume to 0.40"
+        );
+
+        // 4. Playlist provenance stamps source_playlist_id + source_playlist_item_id on picked items
+        let pl = engine.create_playlist("晚安闲时歌单".into());
+        engine.add_media_to_playlist(
+            Some(&pl.id),
+            MediaInfo {
+                title: "夜航星".into(),
+                artist: "不才".into(),
+                artists: vec!["不才".into()],
+                album: String::new(),
+                cover: Picture::default(),
+                duration_secs: Some(210),
+                media_kind: MediaKind::Audio,
+                meta: MediaMeta::new("netease", "998877"),
+            },
+        );
+        let pl_item_id = engine
+            .snapshot()
+            .saved_playlists
+            .iter()
+            .find(|p| p.id == pl.id)
+            .and_then(|p| p.items.first())
+            .map(|i| i.id.clone())
+            .expect("playlist item id");
+        engine
+            .play_playlist_item_nowait(&pl.id, &pl_item_id)
+            .expect("play playlist item");
+        let np_after = engine.snapshot().now_playing.expect("now playing");
+        assert_eq!(np_after.item.source_playlist_id.as_deref(), Some(pl.id.as_str()));
+        assert_eq!(
+            np_after.item.source_playlist_item_id.as_deref(),
+            Some(pl_item_id.as_str())
+        );
 
         engine.prepare_shutdown();
         let _ = std::fs::remove_dir_all(&dir);

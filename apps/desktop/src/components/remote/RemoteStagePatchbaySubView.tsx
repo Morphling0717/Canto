@@ -76,7 +76,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         method: "POST",
         body: JSON.stringify({ device_name: name || null }),
       });
-      onToast("success", "已切换输出声卡", name || "系统默认输出设备");
+      onToast("success", "已切换输出声卡", name || "系统默认输出设备（插拔自动切换）");
     } catch (e) {
       void refreshSnapshot(true);
       onToast("error", "切换声卡失败", e instanceof Error ? e.message : String(e));
@@ -256,7 +256,9 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
           className="h-11 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] focus:border-[var(--canto-accent)] focus:outline-none"
         >
           <option value="">
-            {loadingDevices && devices.length === 0 ? "正在探测主机声卡..." : "系统默认输出设备"}
+            {loadingDevices && devices.length === 0
+              ? "正在探测主机声卡..."
+              : "系统默认输出设备（插拔自动切换）"}
           </option>
           {savedDeviceMissing && (
             <option value={savedDevice}>{savedDevice}（当前未连接）</option>

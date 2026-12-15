@@ -349,6 +349,11 @@ pub fn set_volume(state: State<'_, AppState>, volume: f32) {
 }
 
 #[tauri::command]
+pub fn set_video_volume(state: State<'_, AppState>, volume: f32) {
+    state.engine.set_video_volume(volume);
+}
+
+#[tauri::command]
 pub fn set_muted(state: State<'_, AppState>, muted: bool) {
     state.engine.set_muted(muted);
 }

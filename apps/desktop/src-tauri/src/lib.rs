@@ -485,6 +485,7 @@ pub fn run() {
             commands::stop_playback,
             commands::seek_playback,
             commands::set_volume,
+            commands::set_video_volume,
             commands::set_muted,
             commands::set_global_video_enabled,
             commands::toggle_item_mode,

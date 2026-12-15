@@ -1,4 +1,5 @@
 pub mod dsp;
+pub mod endpoint_watch;
 pub mod helper;
 pub mod protocol;
 pub mod tap;
@@ -9,6 +10,7 @@ pub use dsp::{
     fft_radix2, freq_to_band_index, LinearAudioFrame, SpectrumAnalyzer, SpectrumFrame, FFT_SIZE,
     LINEAR_SPECTRUM_BINS, SPECTRUM_BANDS,
 };
+pub use endpoint_watch::DefaultRenderEndpointWatcher;
 pub use helper::ExternalLoopbackManager;
 pub use protocol::{parse_audio_helper_args, EXIT_UNSUPPORTED_OS};
 pub use tap::{SpectrumHub, SpectrumSubscription};
@@ -343,5 +345,12 @@ mod tests {
         assert_eq!(decayed.beat_pulse, 0);
         assert_eq!(decayed.downbeat_pulse, 0);
         assert_eq!(decayed.beat_seq, seq_after_hit);
+    }
+
+    #[test]
+    fn default_render_endpoint_watcher_starts_and_drops_cleanly() {
+        let watcher = DefaultRenderEndpointWatcher::start(std::sync::Arc::new(|_id| {}));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(watcher);
     }
 }

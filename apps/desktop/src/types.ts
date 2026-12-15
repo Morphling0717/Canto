@@ -302,6 +302,8 @@ export interface QueueItem {
   priority: RequestPriority;
   requested_at_ms: number;
   is_idle: boolean;
+  source_playlist_id?: string | null;
+  source_playlist_item_id?: string | null;
   is_album?: boolean;
   album_request_title?: string | null;
   sc_price_cny?: number | null;
@@ -421,19 +423,63 @@ export interface VideoWidgetConfig {
 }
 
 export type LyricEffectStyle =
-  | "karaoke_sweep"
-  | "spring_glow"
-  | "apple_depth"
-  | "neon_stroke"
-  | "clean_broadcast";
+  | "morpho_stage"
+  | "morpho_drift"
+  | "ktv_duet"
+  | "vertical_scroll"
+  | "editorial_split"
+  | "cinema_scope"
+  | "waveform_horizon"
+  | "depth_cascade"
+  | "kinetic_slant"
+  | "vinyl_marquee";
+
+export type LyricWordMotion =
+  | "sweep"
+  | "bounce"
+  | "float"
+  | "focus"
+  | "ink"
+  | "neon"
+  | "flicker"
+  | "none";
+
+export type LyricThemeSkin =
+  | "transparent"
+  | "stage_ribbon"
+  | "playbill"
+  | "glass"
+  | "vinyl"
+  | "firefly"
+  | "sakura"
+  | "cyber"
+  | "pill"
+  | "custom_card";
+
+export type LyricColorMode = "custom" | "cover_auto";
 
 export interface LyricsWidgetConfig {
-  theme: "transparent" | "pill" | "firefly" | "glass" | "vinyl" | "cyber" | "sakura" | string;
+  theme: LyricThemeSkin | string;
+  color_mode?: LyricColorMode | string;
   accent_color: string;
+  accent_secondary_color?: string;
+  unfilled_color?: string;
   text_color: string;
+  roma_color?: string;
+  stroke_color?: string;
+  bg_color?: string;
+  bg_opacity?: number;
+  text_opacity?: number;
+  backdrop_blur?: number;
+  card_padding?: number;
   width: number;
   scale: number;
   font_scale: number;
+  sub_font_scale?: number;
+  letter_spacing?: number;
+  line_height?: number;
+  context_line_gap?: number;
+  font_weight?: number;
   opacity: number;
   corner_radius: number;
   align: "left" | "center" | "right" | string;
@@ -442,10 +488,16 @@ export interface LyricsWidgetConfig {
   enable_animations: boolean;
   font_family?: string;
   effect_style?: LyricEffectStyle | string;
+  word_motion?: LyricWordMotion | string;
+  stage_fx_intensity?: number;
+  audio_reactive?: boolean;
   show_roma?: boolean;
   show_furigana?: boolean;
   stroke_width?: number;
+  text_shadow_strength?: number;
   active_glow?: boolean;
+  glow_intensity?: number;
+  motion_intensity?: number;
 }
 
 export type SpectrumStyle = "mirror" | "bars" | "wave" | "ring";
@@ -633,24 +685,136 @@ export const DEFAULT_VIDEO_WIDGET: VideoWidgetConfig = {
 
 export const DEFAULT_LYRICS_WIDGET: LyricsWidgetConfig = {
   theme: "transparent",
+  color_mode: "custom",
   accent_color: "#f5b95f",
+  accent_secondary_color: "",
+  unfilled_color: "",
   text_color: "#ffffff",
+  roma_color: "",
+  stroke_color: "#000000",
+  bg_color: "",
+  bg_opacity: 0.78,
+  text_opacity: 1.0,
+  backdrop_blur: 12,
+  card_padding: 1.0,
   width: 780,
   scale: 1.0,
   font_scale: 1.2,
-  opacity: 0.98,
+  sub_font_scale: 0.85,
+  letter_spacing: 1.0,
+  line_height: 1.45,
+  context_line_gap: 6,
+  font_weight: 800,
+  opacity: 1.0,
   corner_radius: 18,
   align: "center",
   show_prev_next: true,
   show_translation: true,
   enable_animations: true,
   font_family: "",
-  effect_style: "karaoke_sweep",
+  effect_style: "morpho_stage",
+  word_motion: "sweep",
+  stage_fx_intensity: 1.0,
+  audio_reactive: true,
   show_roma: true,
   show_furigana: true,
-  stroke_width: 2,
+  stroke_width: 2.0,
+  text_shadow_strength: 0.85,
   active_glow: true,
+  glow_intensity: 1.0,
+  motion_intensity: 1.0,
 };
+
+const VALID_LYRIC_STAGE_STYLES = new Set<string>([
+  "morpho_stage",
+  "morpho_drift",
+  "ktv_duet",
+  "vertical_scroll",
+  "editorial_split",
+  "cinema_scope",
+  "waveform_horizon",
+  "depth_cascade",
+  "kinetic_slant",
+  "vinyl_marquee",
+]);
+
+const VALID_LYRIC_WORD_MOTIONS = new Set<string>([
+  "sweep",
+  "bounce",
+  "float",
+  "focus",
+  "ink",
+  "neon",
+  "flicker",
+  "none",
+]);
+
+/** Lossless frontend normalization mirroring Rust `LyricsWidgetConfig::sanitize()`. */
+export function normalizeLyricsStyleAndMotion(raw: Partial<LyricsWidgetConfig> | undefined): {
+  effectStyle: LyricEffectStyle;
+  wordMotion: LyricWordMotion;
+} {
+  const eff = (raw?.effect_style ?? "").trim().toLowerCase();
+  let effectStyle: LyricEffectStyle = "morpho_stage";
+  let migratedMotion: LyricWordMotion | null = null;
+
+  if (VALID_LYRIC_STAGE_STYLES.has(eff)) {
+    effectStyle = eff as LyricEffectStyle;
+  } else {
+    switch (eff) {
+      case "karaoke_sweep":
+        effectStyle = "cinema_scope";
+        migratedMotion = "sweep";
+        break;
+      case "canto_cinema":
+        effectStyle = "cinema_scope";
+        migratedMotion = "focus";
+        break;
+      case "clean_broadcast":
+        effectStyle = "cinema_scope";
+        migratedMotion = "none";
+        break;
+      case "spring_glow":
+        effectStyle = "morpho_drift";
+        migratedMotion = "bounce";
+        break;
+      case "apple_depth":
+        effectStyle = "depth_cascade";
+        migratedMotion = "focus";
+        break;
+      case "neon_stroke":
+        effectStyle = "morpho_stage";
+        migratedMotion = "neon";
+        break;
+      case "cyber_glitch":
+        effectStyle = "morpho_stage";
+        migratedMotion = "flicker";
+        break;
+      case "ink_wash":
+        effectStyle = "vertical_scroll";
+        migratedMotion = "ink";
+        break;
+      case "prism_shimmer":
+        effectStyle = "waveform_horizon";
+        migratedMotion = "sweep";
+        break;
+      case "vinyl_gold":
+        effectStyle = "vinyl_marquee";
+        migratedMotion = "sweep";
+        break;
+      default:
+        effectStyle = "morpho_stage";
+        break;
+    }
+  }
+
+  const rawMotion = (raw?.word_motion ?? "").trim().toLowerCase();
+  const wordMotion: LyricWordMotion = VALID_LYRIC_WORD_MOTIONS.has(rawMotion)
+    ? (rawMotion as LyricWordMotion)
+    : migratedMotion ?? "sweep";
+
+  return { effectStyle, wordMotion };
+}
 
 export const DEFAULT_SPECTRUM_WIDGET: SpectrumWidgetConfig = {
   style: "mirror",
@@ -676,11 +840,15 @@ export function resolveVideoWidget(overlay: OverlayConfig): VideoWidgetConfig {
 }
 
 export function resolveLyricsWidget(overlay: OverlayConfig): LyricsWidgetConfig {
-  return {
+  const merged: LyricsWidgetConfig = {
     ...DEFAULT_LYRICS_WIDGET,
     width: overlay.lyrics?.width ?? overlay.lyrics_width ?? DEFAULT_LYRICS_WIDGET.width,
     ...(overlay.lyrics ?? {}),
   };
+  const { effectStyle, wordMotion } = normalizeLyricsStyleAndMotion(overlay.lyrics);
+  merged.effect_style = effectStyle;
+  merged.word_motion = wordMotion;
+  return merged;
 }
 
 export const DEFAULT_EFFECT_WIDGET: EffectWidgetConfig = {
@@ -927,6 +1095,7 @@ export interface AppConfig {
   room_id?: number | null;
   auto_connect_room: boolean;
   volume: number;
+  video_volume?: number;
   muted: boolean;
   pause_fade_enabled?: boolean;
   pause_fade_ms?: number;
@@ -1405,11 +1574,7 @@ export function providerBadge(
   }
 }
 
-/**
- * Extract a direct Bilibili video browser URL (`https://www.bilibili.com/video/BV...`)
- * if this queue item represents a BV/av video request, or `null` for normal songs.
- */
-export function extractBilibiliVideoUrl(item: QueueItem): string | null {
+function extractBilibiliVideoBaseUrl(item: QueueItem): string | null {
   const id = (item.media.meta.identifier || "").trim();
   const provider = item.media.meta.provider;
 
@@ -1427,5 +1592,126 @@ export function extractBilibiliVideoUrl(item: QueueItem): string | null {
   if (titleBv && (provider === "manual" || provider === "bilibili-video")) {
     return `https://www.bilibili.com/video/${titleBv[1]}`;
   }
+  return null;
+}
+
+/**
+ * Extract a direct Bilibili video browser URL (`https://www.bilibili.com/video/BV...`)
+ * if this queue item represents a BV/av video request, or `null` for normal songs.
+ * When `resumeAtSecs >= 1`, appends `?t=N` (or `&t=N` if `?p=N` is already present)
+ * so the browser opens directly at the current playback timestamp.
+ */
+export function extractBilibiliVideoUrl(
+  item: QueueItem,
+  resumeAtSecs?: number | null,
+): string | null {
+  const base = extractBilibiliVideoBaseUrl(item);
+  if (!base) return null;
+  const secs =
+    typeof resumeAtSecs === "number" && Number.isFinite(resumeAtSecs)
+      ? Math.floor(resumeAtSecs)
+      : 0;
+  if (secs >= 1) {
+    const sep = base.includes("?") ? "&" : "?";
+    return `${base}${sep}t=${secs}`;
+  }
+  return base;
+}
+
+export interface PlaylistTrackLocation {
+  playlistId: string;
+  playlistName: string;
+  itemId: string;
+  index: number;
+}
+
+/**
+ * Locate the currently playing track inside `saved_playlists` using exact backend provenance
+ * (`source_playlist_id` + `source_playlist_item_id`) first, then active playlist, then all playlists.
+ */
+export function locateNowPlayingInPlaylists(
+  snapshot: StageSnapshot | null | undefined,
+): PlaylistTrackLocation | null {
+  const item = snapshot?.now_playing?.item;
+  const playlists = snapshot?.saved_playlists ?? [];
+  if (!item || playlists.length === 0) return null;
+
+  const matchesMeta = (x: QueueItem) =>
+    x.media.meta.provider === item.media.meta.provider &&
+    x.media.meta.identifier === item.media.meta.identifier;
+
+  if (item.source_playlist_id) {
+    const pl = playlists.find((p) => p.id === item.source_playlist_id);
+    if (pl) {
+      if (item.source_playlist_item_id) {
+        const idx = pl.items.findIndex((x) => x.id === item.source_playlist_item_id);
+        if (idx >= 0) {
+          return {
+            playlistId: pl.id,
+            playlistName: pl.name,
+            itemId: pl.items[idx].id,
+            index: idx,
+          };
+        }
+      }
+      const idxByMeta = pl.items.findIndex(matchesMeta);
+      if (idxByMeta >= 0) {
+        return {
+          playlistId: pl.id,
+          playlistName: pl.name,
+          itemId: pl.items[idxByMeta].id,
+          index: idxByMeta,
+        };
+      }
+    }
+  }
+
+  if (snapshot?.active_playlist_id) {
+    const activePl = playlists.find((p) => p.id === snapshot.active_playlist_id);
+    if (activePl) {
+      const idx = activePl.items.findIndex(matchesMeta);
+      if (idx >= 0) {
+        return {
+          playlistId: activePl.id,
+          playlistName: activePl.name,
+          itemId: activePl.items[idx].id,
+          index: idx,
+        };
+      }
+    }
+  }
+
+  for (const pl of playlists) {
+    const idx = pl.items.findIndex(matchesMeta);
+    if (idx >= 0) {
+      return {
+        playlistId: pl.id,
+        playlistName: pl.name,
+        itemId: pl.items[idx].id,
+        index: idx,
+      };
+    }
+  }
+
+  const normTitle = item.media.title.trim().toLowerCase();
+  const normArtist = item.media.artist.trim().toLowerCase();
+  if (normTitle) {
+    for (const pl of playlists) {
+      const idx = pl.items.findIndex(
+        (x) =>
+          x.media.title.trim().toLowerCase() === normTitle &&
+          (!normArtist || x.media.artist.trim().toLowerCase() === normArtist),
+      );
+      if (idx >= 0) {
+        return {
+          playlistId: pl.id,
+          playlistName: pl.name,
+          itemId: pl.items[idx].id,
+          index: idx,
+        };
+      }
+    }
+  }
+
   return null;
 }

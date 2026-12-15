@@ -641,7 +641,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     className="min-w-0 flex-1 truncate bg-transparent text-[11px] text-[var(--canto-ink)] outline-none"
                   >
                     <option value="" className="bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]">
-                      系统默认输出设备
+                      系统默认输出设备（插拔自动切换）
                     </option>
                     {audioDevices.map((d) => (
                       <option

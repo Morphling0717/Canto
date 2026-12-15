@@ -1,9 +1,10 @@
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpToLine,
   Check,
   Copy,
+  Crosshair,
   Disc3,
   ExternalLink,
   Film,
@@ -31,6 +32,7 @@ import {
   formatTime,
   getAutoPlayMode,
   getPriorityBadge,
+  locateNowPlayingInPlaylists,
   providerBadge,
   resolveCaptureConfig,
   type QueueItem,
@@ -48,6 +50,8 @@ interface CinemaStageViewProps {
   onOpenCarousel: () => void;
   onOpenSearch?: () => void;
   onOpenRackDrawer?: () => void;
+  onLocateNowPlaying?: () => void;
+  onOpenVideoInBrowser?: () => void;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -77,6 +81,8 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
   onOpenCarousel,
   onOpenSearch,
   onOpenRackDrawer,
+  onLocateNowPlaying,
+  onOpenVideoInBrowser,
 }) => {
   const [stripTab, setStripTab] = useState<"queue" | "idle" | "history">("queue");
   const [dragItemId, setDragItemId] = useState<string | null>(null);
@@ -100,6 +106,14 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
   const resolvedProxyUrl = resolveMediaProxyUrl(np?.proxy_url);
   const isVideoActive =
     Boolean(np) && np?.effective_mode === "video_stage" && Boolean(resolvedProxyUrl);
+  const playingPlaylistLoc = useMemo(
+    () => locateNowPlayingInPlaylists(snapshot),
+    [snapshot.now_playing?.item, snapshot.saved_playlists, snapshot.active_playlist_id],
+  );
+  const nowPlayingBvUrl = useMemo(
+    () => (np && !isExternalActive ? extractBilibiliVideoUrl(np.item) : null),
+    [np?.item, isExternalActive],
+  );
 
   const autoPlayMode = getAutoPlayMode(snapshot.config.diange);
   const manualOnly = autoPlayMode === "manual_all";
@@ -261,6 +275,30 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                     </span>
                   );
                 })()}
+                {playingPlaylistLoc && onLocateNowPlaying && (
+                  <button
+                    type="button"
+                    onClick={onLocateNowPlaying}
+                    title={`点击定位到曲目册「${playingPlaylistLoc.playlistName}」中的这首歌（快捷键 Alt+L）`}
+                    className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[var(--canto-accent)] transition-colors hover:border-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
+                  >
+                    <Crosshair className="h-2.5 w-2.5" />
+                    <span>定位曲目册 · {playingPlaylistLoc.playlistName}</span>
+                  </button>
+                )}
+                {nowPlayingBvUrl && !isVideoActive && onOpenVideoInBrowser && (
+                  <button
+                    type="button"
+                    onClick={() => void onOpenVideoInBrowser()}
+                    title="在浏览器打开此 B 站视频并从当前进度续播（同时自动暂停歌匣防回音）"
+                    className="canto-mono inline-flex items-center gap-1 rounded-full border border-sky-400/50 bg-sky-500/15 px-2.5 py-0.5 text-sky-300 transition-colors hover:border-sky-400 hover:bg-sky-500/25"
+                  >
+                    <ExternalLink className="h-2.5 w-2.5" />
+                    <span>
+                      浏览器续播{np.position_secs >= 1 ? ` (${formatTime(np.position_secs)})` : ""}
+                    </span>
+                  </button>
+                )}
               </>
             )}
 
@@ -325,6 +363,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                   np={np}
                   videoSeekSignal={videoSeekSignal}
                   previewVideoRef={previewVideoRef}
+                  onOpenVideoInBrowser={onOpenVideoInBrowser}
                 />
               </div>
               <div className="mt-4 flex items-baseline justify-between gap-4">

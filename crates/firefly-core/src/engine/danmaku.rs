@@ -132,22 +132,38 @@ impl FireflyEngine {
         }
 
         // 0. Check danmaku volume control (`音量调大` / `音量调小` / `音量 60`)
-        let vol_decision = {
+        // Smartly routes to `video_volume` during BV video playback so music volume is never polluted.
+        let (is_video_stage, vol_decision) = {
             let st = self.state.read();
-            yinliang::evaluate_volume_command_with_privilege(
+            let is_video = st
+                .now_playing
+                .as_ref()
+                .is_some_and(|np| np.effective_mode == PlaybackMode::VideoStage);
+            let current_vol = if is_video {
+                st.config.video_volume
+            } else {
+                st.config.volume
+            };
+            let dec = yinliang::evaluate_volume_command_with_privilege(
                 &st.config.yinliang,
                 &dm.text,
                 &effective_user,
-                st.config.volume,
+                current_vol,
                 is_privileged,
-            )
+            );
+            (is_video, dec)
         };
         if let yinliang::VolumeDecision::SetVolume { new_volume, reason } = vol_decision {
             if is_privileged {
-                tracing::info!(uid = %dm.user.uid, name = %dm.user.name, text = %dm.text, new_volume, "Privileged UID adjusted volume");
+                tracing::info!(uid = %dm.user.uid, name = %dm.user.name, text = %dm.text, new_volume, is_video_stage, "Privileged UID adjusted volume");
             }
-            self.set_volume(new_volume);
-            self.emit_toast("info", "弹幕调音量", reason);
+            if is_video_stage {
+                self.set_video_volume(new_volume);
+                self.emit_toast("info", "弹幕调视频音量", reason);
+            } else {
+                self.set_volume(new_volume);
+                self.emit_toast("info", "弹幕调音量", reason);
+            }
             return;
         }
 

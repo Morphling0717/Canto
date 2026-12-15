@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Copy,
+  Crosshair,
   Disc3,
   Edit3,
   FolderInput,
@@ -26,10 +27,12 @@ import { useTrackPointerDrag } from "../motion/useTrackPointerDrag";
 import { derivePosterGradient, deriveSpineAccentColor } from "../theme/stageTheme";
 import {
   formatTime,
+  locateNowPlayingInPlaylists,
   providerBadge,
   type MediaInfo,
   type PlayOrderMode,
   type ProviderAuthStatus,
+  type QueueItem,
   type SavedPlaylist,
   type StageSnapshot,
 } from "../types";
@@ -38,12 +41,30 @@ import { CoverImage } from "./CoverImage";
 import { ArchiveIntakeModal } from "./archive/ArchiveIntakeModal";
 import { VinylBoxShelf } from "./archive/VinylBoxShelf";
 
+export interface LocateTrackRequest {
+  seq: number;
+  playlistId: string;
+  itemId: string;
+}
+
 interface PlaylistsPanelProps {
   snapshot: StageSnapshot;
   onOpenRoomAuth?: () => void;
+  locateRequest?: LocateTrackRequest | null;
+  onLocateNowPlaying?: () => void;
 }
 
 type FolioTrackViewMode = "spines" | "grid" | "list";
+
+const SPINE_BASE_H = 46;
+const SPINE_GAP = 6;
+const SPINE_STRIDE = SPINE_BASE_H + SPINE_GAP; // 52px
+const SPINE_EXPANDED_H = 82;
+const SPINE_EXTRA = SPINE_EXPANDED_H - SPINE_BASE_H; // 36px
+const LIST_ROW_H = 44;
+const LIST_GAP = 4;
+const LIST_STRIDE = LIST_ROW_H + LIST_GAP; // 48px
+const GRID_GAP = 12;
 
 function formatTotalRuntime(totalSecs: number): string {
   if (!Number.isFinite(totalSecs) || totalSecs <= 0) return "00:00";
@@ -57,16 +78,489 @@ function formatTotalRuntime(totalSecs: number): string {
   return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
+interface TrackRowSharedProps {
+  playlistId: string;
+  item: QueueItem;
+  idx: number;
+  serverPort: number;
+  isNowPlaying: boolean;
+  isHighlighted: boolean;
+  onPointerDownDrag: (
+    e: React.PointerEvent,
+    payload: { fromPlaylistId: string; media: MediaInfo },
+    media: MediaInfo,
+  ) => void;
+  onPlayTrack: (
+    playlistId: string,
+    itemId: string,
+    media: MediaInfo,
+    coverEl?: HTMLElement | null,
+  ) => void;
+}
+
+interface SpineTrackRowProps extends TrackRowSharedProps {
+  rowKey: string;
+  topY: number;
+  isHovered: boolean;
+  onHoverEnter: (rowKey: string) => void;
+  onHoverLeave: (rowKey: string) => void;
+}
+
+const SpineTrackRow: React.FC<SpineTrackRowProps> = React.memo(
+  ({
+    playlistId,
+    item,
+    idx,
+    rowKey,
+    topY,
+    isHovered,
+    isNowPlaying,
+    isHighlighted,
+    serverPort,
+    onHoverEnter,
+    onHoverLeave,
+    onPointerDownDrag,
+    onPlayTrack,
+  }) => {
+    const badge = providerBadge(item.media.meta.provider);
+    const spineColor = deriveSpineAccentColor(`${item.id}-${idx}`);
+
+    return (
+      <div
+        onPointerDown={(e) =>
+          onPointerDownDrag(e, { fromPlaylistId: playlistId, media: item.media }, item.media)
+        }
+        onMouseEnter={() => onHoverEnter(rowKey)}
+        onMouseLeave={() => onHoverLeave(rowKey)}
+        onDoubleClick={(e) => {
+          const coverEl = e.currentTarget.querySelector<HTMLElement>("[data-folio-cover]");
+          onPlayTrack(playlistId, item.id, item.media, coverEl);
+        }}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 8,
+          right: 0,
+          height: isHovered ? SPINE_EXPANDED_H : SPINE_BASE_H,
+          transform: `translate3d(${isHovered ? -6 : 0}px, ${topY}px, 0)`,
+          transition:
+            "height 220ms cubic-bezier(0.22,1,0.36,1), transform 220ms cubic-bezier(0.22,1,0.36,1), background-color 180ms ease, border-color 180ms ease, box-shadow 220ms ease",
+          willChange: isHovered ? "transform, height" : "transform",
+        }}
+        className={`group cursor-grab overflow-hidden rounded-xl border select-none active:cursor-grabbing ${
+          isHighlighted
+            ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] shadow-[0_0_0_2px_var(--canto-accent),0_12px_28px_rgba(0,0,0,0.28)]"
+            : isHovered
+            ? "border-[var(--canto-accent)]/70 bg-[var(--canto-bg-elevated)] shadow-lg"
+            : isNowPlaying
+            ? "border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)]/40"
+            : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]"
+        }`}
+      >
+        {/* Color-Coded Archival Spine Strip */}
+        <span
+          aria-hidden="true"
+          style={{
+            backgroundColor:
+              isHovered || isNowPlaying || isHighlighted ? "var(--canto-accent)" : spineColor,
+          }}
+          className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full"
+        />
+
+        {!isHovered ? (
+          /* Calm Resting Spine */
+          <div className="flex h-full items-center justify-between gap-3 pl-4 pr-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className={`canto-mono w-6 shrink-0 text-[10px] ${
+                  isNowPlaying
+                    ? "font-bold text-[var(--canto-accent)]"
+                    : "text-[var(--canto-ink-muted)]"
+                }`}
+              >
+                {String(idx + 1).padStart(2, "0")}
+              </span>
+              {isNowPlaying && (
+                <span
+                  title="正在播放"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--canto-accent)] shadow-[0_0_8px_var(--canto-accent)]"
+                />
+              )}
+              <span
+                className={`truncate text-[13px] font-medium ${
+                  isNowPlaying ? "text-[var(--canto-accent)]" : "text-[var(--canto-ink)]"
+                }`}
+              >
+                {item.media.title}
+              </span>
+              <span className="hidden truncate text-[11px] text-[var(--canto-ink-muted)] sm:inline">
+                {item.media.artist}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2.5">
+              {isNowPlaying && (
+                <span className="canto-mono hidden rounded-full bg-[var(--canto-accent)]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--canto-accent)] md:inline">
+                  正在播放
+                </span>
+              )}
+              {item.media.duration_secs ? (
+                <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
+                  {formatTime(item.media.duration_secs)}
+                </span>
+              ) : null}
+              {/* Vertical Jacket Sliver peeking at far right */}
+              <div
+                className="h-[32px] w-7 shrink-0 overflow-hidden rounded border border-white/10"
+                style={{ background: derivePosterGradient(item.media.title + idx) }}
+              >
+                <CoverImage
+                  src={item.media.cover.url}
+                  alt=""
+                  serverPort={serverPort}
+                  className="h-full w-full object-cover opacity-85"
+                  fallback={null}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Pulled-Out Vinyl Sleeve Drawer State */
+          <div className="flex h-full items-center justify-between gap-3 pl-3.5 pr-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+              <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-[var(--canto-ink-muted)] opacity-60" />
+
+              {/* Square Cover + Peeking Grooved Vinyl */}
+              <div className="relative flex shrink-0 items-center pr-3">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-0 top-1/2 h-[54px] w-[54px] -translate-y-1/2 rounded-full border border-white/15 bg-[#101217]"
+                  style={{
+                    backgroundImage:
+                      "repeating-radial-gradient(circle at center, rgba(255,255,255,0.09) 0px, rgba(255,255,255,0.09) 1px, transparent 1.5px, transparent 4px)",
+                  }}
+                />
+                <div
+                  data-folio-cover
+                  className="relative z-10 h-[62px] w-[62px] overflow-hidden rounded-lg border border-white/20 shadow-md"
+                  style={{ background: derivePosterGradient(item.media.title + idx) }}
+                >
+                  <CoverImage
+                    src={item.media.cover.url}
+                    alt={item.media.title}
+                    eager={true}
+                    serverPort={serverPort}
+                    className="h-full w-full object-cover"
+                    fallback={null}
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="canto-mono text-[10px] font-bold text-[var(--canto-accent)]">
+                    {String(idx + 1).padStart(2, "0")}
+                  </span>
+                  <span className="truncate text-[14px] font-semibold text-[var(--canto-ink)]">
+                    {item.media.title}
+                  </span>
+                  <span
+                    className={`canto-mono shrink-0 rounded border px-1.5 py-0 text-[9px] ${badge.color}`}
+                  >
+                    {badge.label}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--canto-ink-secondary)]">
+                  <span className="truncate">{item.media.artist || "未知歌手"}</span>
+                  {item.media.album && (
+                    <>
+                      <span className="opacity-35">·</span>
+                      <span className="truncate text-[var(--canto-ink-muted)]">
+                        {item.media.album}
+                      </span>
+                    </>
+                  )}
+                  {item.media.duration_secs ? (
+                    <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
+                      · {formatTime(item.media.duration_secs)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Surgical Pulled-Out Controls */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  const coverEl = e.currentTarget
+                    .closest(".group")
+                    ?.querySelector<HTMLElement>("[data-folio-cover]");
+                  onPlayTrack(playlistId, item.id, item.media, coverEl);
+                }}
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--canto-cta-bg)] px-3 text-[11px] font-semibold text-[var(--canto-cta-ink)] shadow transition-transform hover:scale-105"
+              >
+                <Play className="h-3 w-3 fill-current" /> 播放
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void fireflyApi.enqueueMedia(item.media, item.playback_mode, false)
+                }
+                title="加入待播队列"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--canto-hairline-strong)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void fireflyApi.removePlaylistItem(playlistId, item.id)}
+                title="从本盒匣移出"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:bg-[var(--canto-on-air)]/15 hover:text-[var(--canto-on-air)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  },
+);
+SpineTrackRow.displayName = "SpineTrackRow";
+
+const GridTrackCard: React.FC<TrackRowSharedProps> = React.memo(
+  ({
+    playlistId,
+    item,
+    idx,
+    serverPort,
+    isNowPlaying,
+    isHighlighted,
+    onPointerDownDrag,
+    onPlayTrack,
+  }) => {
+    return (
+      <div
+        onPointerDown={(e) =>
+          onPointerDownDrag(e, { fromPlaylistId: playlistId, media: item.media }, item.media)
+        }
+        className={`group flex cursor-grab flex-col overflow-hidden rounded-xl border p-2.5 transition-colors select-none active:cursor-grabbing ${
+          isHighlighted
+            ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] shadow-[0_0_0_2px_var(--canto-accent)]"
+            : isNowPlaying
+            ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)]/35"
+            : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-accent)]/60 hover:bg-[var(--canto-surface-hover)]"
+        }`}
+      >
+        <div
+          data-folio-cover
+          className="relative aspect-square w-full overflow-hidden rounded-lg border border-[var(--canto-hairline-strong)]"
+          style={{ background: derivePosterGradient(item.media.title + idx) }}
+        >
+          <CoverImage
+            src={item.media.cover.url}
+            alt={item.media.title}
+            serverPort={serverPort}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            fallback={
+              <div className="flex h-full w-full items-center justify-center text-white/60">
+                <Disc3 className="h-8 w-8" />
+              </div>
+            }
+          />
+          {isNowPlaying && (
+            <span className="canto-mono absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--canto-accent)]">
+              ON AIR
+            </span>
+          )}
+          <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={(e) => {
+                const coverEl = e.currentTarget
+                  .closest(".group")
+                  ?.querySelector<HTMLElement>("[data-folio-cover]");
+                onPlayTrack(playlistId, item.id, item.media, coverEl);
+              }}
+              title="立即播放"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow-lg transition-transform hover:scale-110"
+            >
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void fireflyApi.enqueueMedia(item.media, item.playback_mode, false)
+              }
+              title="加入待播队列"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/55 text-white transition-transform hover:scale-110"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void fireflyApi.removePlaylistItem(playlistId, item.id)}
+              title="从盒匣移出"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/55 text-rose-300 transition-transform hover:scale-110"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+        <div className="mt-2 min-w-0">
+          <div
+            className={`truncate text-xs font-semibold ${
+              isNowPlaying ? "text-[var(--canto-accent)]" : "text-[var(--canto-ink)]"
+            }`}
+          >
+            {item.media.title}
+          </div>
+          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-[var(--canto-ink-muted)]">
+            <span className="truncate">{item.media.artist || "未知歌手"}</span>
+            {item.media.duration_secs ? (
+              <span className="canto-mono shrink-0">{formatTime(item.media.duration_secs)}</span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+GridTrackCard.displayName = "GridTrackCard";
+
+interface CompactTrackRowProps extends TrackRowSharedProps {
+  topY: number;
+}
+
+const CompactTrackRow: React.FC<CompactTrackRowProps> = React.memo(
+  ({
+    playlistId,
+    item,
+    idx,
+    topY,
+    serverPort,
+    isNowPlaying,
+    isHighlighted,
+    onPointerDownDrag,
+    onPlayTrack,
+  }) => {
+    const badge = providerBadge(item.media.meta.provider);
+    return (
+      <div
+        onPointerDown={(e) =>
+          onPointerDownDrag(e, { fromPlaylistId: playlistId, media: item.media }, item.media)
+        }
+        onDoubleClick={(e) => {
+          const coverEl = e.currentTarget.querySelector<HTMLElement>("[data-folio-cover]");
+          onPlayTrack(playlistId, item.id, item.media, coverEl);
+        }}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          height: LIST_ROW_H,
+          transform: `translate3d(0, ${topY}px, 0)`,
+        }}
+        className={`group flex cursor-grab items-center gap-3 rounded-lg border px-2.5 transition-colors select-none active:cursor-grabbing ${
+          isHighlighted
+            ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] shadow-[0_0_0_2px_var(--canto-accent)]"
+            : isNowPlaying
+            ? "border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)]/35"
+            : "border-transparent hover:border-[var(--canto-hairline)] hover:bg-[var(--canto-surface)]"
+        }`}
+      >
+        <span
+          className={`canto-mono w-6 shrink-0 text-center text-[10px] ${
+            isNowPlaying ? "font-bold text-[var(--canto-accent)]" : "text-[var(--canto-ink-muted)]"
+          }`}
+        >
+          {String(idx + 1).padStart(2, "0")}
+        </span>
+        <div
+          data-folio-cover
+          className="h-8 w-8 shrink-0 overflow-hidden rounded-md border border-[var(--canto-hairline)]"
+          style={{ background: derivePosterGradient(item.media.title + idx) }}
+        >
+          <CoverImage
+            src={item.media.cover.url}
+            alt={item.media.title}
+            serverPort={serverPort}
+            className="h-full w-full object-cover"
+            fallback={null}
+          />
+        </div>
+        <div
+          className={`min-w-0 flex-1 truncate text-xs font-medium ${
+            isNowPlaying ? "text-[var(--canto-accent)]" : "text-[var(--canto-ink)]"
+          }`}
+        >
+          {item.media.title}
+        </div>
+        <div className="hidden w-32 shrink-0 truncate text-[11px] text-[var(--canto-ink-secondary)] sm:block">
+          {item.media.artist || "未知"}
+        </div>
+        <div className="hidden w-32 shrink-0 truncate text-[11px] text-[var(--canto-ink-muted)] xl:block">
+          {item.media.album || "—"}
+        </div>
+        <span
+          className={`canto-mono hidden shrink-0 rounded border px-1.5 py-0 text-[9px] md:inline ${badge.color}`}
+        >
+          {badge.label}
+        </span>
+        <span className="canto-mono w-10 shrink-0 text-right text-[10px] text-[var(--canto-ink-muted)]">
+          {item.media.duration_secs ? formatTime(item.media.duration_secs) : "--:--"}
+        </span>
+        <div className="flex shrink-0 items-center gap-1 opacity-75 transition-opacity group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={(e) => {
+              const coverEl = e.currentTarget
+                .closest(".group")
+                ?.querySelector<HTMLElement>("[data-folio-cover]");
+              onPlayTrack(playlistId, item.id, item.media, coverEl);
+            }}
+            title="立即播放"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+          >
+            <Play className="ml-0.5 h-3 w-3 fill-current" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void fireflyApi.enqueueMedia(item.media, item.playback_mode, false)}
+            title="加入队列"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--canto-hairline)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void fireflyApi.removePlaylistItem(playlistId, item.id)}
+            title="移出"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:text-[var(--canto-on-air)]"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    );
+  },
+);
+CompactTrackRow.displayName = "CompactTrackRow";
+
 /**
  * 『03 曲目册 · 黑胶盒匣陈列柜与对开活页册 (Vinyl Box-Set Cabinet & Open Gatefold Folio)』
  * - Top: Horizontal 3D Vinyl Box-Set Shelf with 3-cover peeking fan + drag-to-file drop targets
- * - Bottom: Full-width Open Gatefold Folio (Left pinned 3-sleeve Liner Notes with live OKLab halo
- *   & inline controls; Right Tri-Mode Track Gallery: Pull-Out Spines / Jacket Wall / Compact Index)
- * - Off-stage play actions fly covers cleanly in a parabolic arc into bottom FloatingTransportCapsule
+ * - Bottom: Full-width Open Gatefold Folio with zero-dependency virtualized 120fps track deck
+ *   (Pull-Out Spines / Jacket Wall / Compact Index), scroll-safe spine hover intent,
+ *   4Hz progress-tick isolation, and direct locate-now-playing support (`Alt+L`)
  */
-export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
+const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
   snapshot,
   onOpenRoomAuth,
+  locateRequest = null,
+  onLocateNowPlaying,
 }) => {
   const playlists = snapshot.saved_playlists ?? [];
   const [selectedId, setSelectedId] = useState<string>(
@@ -86,13 +580,38 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
   const [trackFilter, setTrackFilter] = useState("");
   const [trackViewMode, setTrackViewMode] = useState<FolioTrackViewMode>("spines");
   const [hoveredSpineKey, setHoveredSpineKey] = useState<string | null>(null);
+  const [highlightedItemKey, setHighlightedItemKey] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<{
     tone: "ok" | "err" | "info";
     text: string;
   } | null>(null);
   const [copiedUri, setCopiedUri] = useState(false);
+
+  // Virtual scroller state
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
+    width: 780,
+    height: 540,
+  });
+  const scrollRafRef = useRef<number>(0);
+  const isScrollingRef = useRef<boolean>(false);
+  const scrollIdleTimerRef = useRef<number | null>(null);
+  const hoverIntentTimerRef = useRef<number | null>(null);
+  const hoveredSpineKeyRef = useRef<string | null>(null);
+  hoveredSpineKeyRef.current = hoveredSpineKey;
+  const isDraggingRef = useRef<boolean>(false);
+
   const pendingSelectIdRef = useRef<string | null>(null);
+  const pendingScrollTargetRef = useRef<{ playlistId: string; itemId: string } | null>(null);
+  const lastLocateSeqRef = useRef<number>(0);
+  const highlightTimerRef = useRef<number | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
+
+  const playingLocation = useMemo(
+    () => locateNowPlayingInPlaylists(snapshot),
+    [snapshot.now_playing?.item, snapshot.saved_playlists, snapshot.active_playlist_id],
+  );
 
   useEffect(() => {
     if (playlists.length === 0) return;
@@ -106,8 +625,7 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
     }
     if (!playlists.some((p) => p.id === selectedId)) {
       const fallback =
-        playlists.find((p) => p.id === snapshot.active_playlist_id)?.id ??
-        playlists[0].id;
+        playlists.find((p) => p.id === snapshot.active_playlist_id)?.id ?? playlists[0].id;
       setSelectedId(fallback);
     }
   }, [playlists, selectedId, snapshot.active_playlist_id]);
@@ -125,8 +643,34 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
       .catch(() => {});
     return () => {
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+      if (scrollIdleTimerRef.current) window.clearTimeout(scrollIdleTimerRef.current);
+      if (hoverIntentTimerRef.current) window.clearTimeout(hoverIntentTimerRef.current);
+      if (scrollRafRef.current) window.cancelAnimationFrame(scrollRafRef.current);
     };
   }, []);
+
+  // Measure virtual scroll viewport cleanly via ResizeObserver
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const sync = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w > 0 && h > 0) {
+        setViewportSize((prev) =>
+          Math.abs(prev.width - w) > 2 || Math.abs(prev.height - h) > 2
+            ? { width: w, height: h }
+            : prev,
+        );
+      }
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [selectedId]);
 
   const neteaseAuth = authStatuses.find((a) => a.provider === "netease");
   const neteaseLoggedIn = Boolean(neteaseAuth?.logged_in);
@@ -183,11 +727,101 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
     snapshot.config.server_port,
   );
 
-  const showBanner = (tone: "ok" | "err" | "info", text: string) => {
+  // Virtual geometry constants for grid mode
+  const gridCols = viewportSize.width >= 840 ? 4 : viewportSize.width >= 540 ? 3 : 2;
+  const gridCardWidth = Math.max(120, (viewportSize.width - 8 - GRID_GAP * (gridCols - 1)) / gridCols);
+  const gridCardHeight = Math.ceil(gridCardWidth + 46);
+  const gridRowStride = gridCardHeight + GRID_GAP;
+
+  const showBanner = useCallback((tone: "ok" | "err" | "info", text: string) => {
     setStatusBanner({ tone, text });
     if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 4200);
-  };
+  }, []);
+
+  const triggerLocateTo = useCallback(
+    (playlistId: string, itemId: string, playlistName?: string) => {
+      pendingSelectIdRef.current = null;
+      pendingScrollTargetRef.current = { playlistId, itemId };
+      setSelectedId(playlistId);
+      setTrackFilter("");
+      setHoveredSpineKey(null);
+      const key = `${playlistId}:${itemId}`;
+      setHighlightedItemKey(key);
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightedItemKey((cur) => (cur === key ? null : cur));
+      }, 2400);
+      if (playlistName) {
+        showBanner("info", `已定位至盒匣「${playlistName}」正在播放的曲目`);
+      }
+    },
+    [showBanner],
+  );
+
+  // Consume external locate requests (from Alt+L, CinemaStageView badge, or CommandPalette)
+  useEffect(() => {
+    if (!locateRequest || locateRequest.seq === lastLocateSeqRef.current) return;
+    lastLocateSeqRef.current = locateRequest.seq;
+    const pl = playlists.find((p) => p.id === locateRequest.playlistId);
+    triggerLocateTo(locateRequest.playlistId, locateRequest.itemId, pl?.name);
+  }, [locateRequest, playlists, triggerLocateTo]);
+
+  // Scroll virtual scroller to center target track once playlist & filteredTracks settle
+  useEffect(() => {
+    const target = pendingScrollTargetRef.current;
+    if (!target || !selectedPlaylist || selectedPlaylist.id !== target.playlistId) return;
+    const idx = filteredTracks.findIndex((it) => it.id === target.itemId);
+    pendingScrollTargetRef.current = null;
+    if (idx < 0) return;
+
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const vh = el.clientHeight || viewportSize.height;
+    let itemTop = 0;
+    let itemH = SPINE_BASE_H;
+    if (trackViewMode === "spines") {
+      itemTop = idx * SPINE_STRIDE;
+      itemH = SPINE_BASE_H;
+    } else if (trackViewMode === "grid") {
+      itemTop = Math.floor(idx / gridCols) * gridRowStride;
+      itemH = gridCardHeight;
+    } else {
+      itemTop = idx * LIST_STRIDE;
+      itemH = LIST_ROW_H;
+    }
+    const desiredTop = Math.max(0, Math.round(itemTop - (vh - itemH) * 0.45));
+    setScrollTop(desiredTop);
+    window.requestAnimationFrame(() => {
+      el.scrollTo({ top: desiredTop, behavior: "smooth" });
+    });
+  }, [selectedPlaylist?.id, filteredTracks, trackViewMode, gridCols, gridRowStride, gridCardHeight, viewportSize.height]);
+
+  // Reset scroll to top on manual playlist/filter/view-mode switch (unless locating a track)
+  useEffect(() => {
+    if (pendingScrollTargetRef.current) return;
+    setHoveredSpineKey(null);
+    setScrollTop(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [selectedId, trackViewMode, trackFilter]);
+
+  const handleLocateButtonClick = useCallback(() => {
+    if (onLocateNowPlaying) {
+      onLocateNowPlaying();
+      return;
+    }
+    if (playingLocation) {
+      triggerLocateTo(
+        playingLocation.playlistId,
+        playingLocation.itemId,
+        playingLocation.playlistName,
+      );
+    } else {
+      showBanner("info", "当前播放的曲目不在任何曲目册盒匣中");
+    }
+  }, [onLocateNowPlaying, playingLocation, triggerLocateTo, showBanner]);
 
   const selectPlaylistPending = (id: string) => {
     pendingSelectIdRef.current = playlists.some((p) => p.id === id) ? null : id;
@@ -220,30 +854,34 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
     }
   };
 
-  const handleSyncNetEaseDaily = async () => {
+  const handleSyncNetEaseDaily = useCallback(async () => {
     setSyncingDaily(true);
     try {
       const count = await fireflyApi.syncNetEaseDaily();
-      selectPlaylistPending("netease_daily_recommend");
+      pendingSelectIdRef.current = "netease_daily_recommend";
+      setSelectedId("netease_daily_recommend");
       showBanner("ok", `已同步今日「网易云每日推荐」（${count} 首）`);
     } catch (e) {
       showBanner("err", `同步日推失败：${String(e)}`);
     } finally {
       setSyncingDaily(false);
     }
-  };
+  }, [showBanner]);
 
-  const handleRefreshPlaylist = async (pl: SavedPlaylist) => {
-    setRefreshingId(pl.id);
-    try {
-      const count = await fireflyApi.refreshPlaylist(pl.id);
-      showBanner("ok", `盒匣「${pl.name}」已重新同步，共 ${count} 首`);
-    } catch (e) {
-      showBanner("err", `刷新同步失败：${String(e)}`);
-    } finally {
-      setRefreshingId(null);
-    }
-  };
+  const handleRefreshPlaylist = useCallback(
+    async (pl: SavedPlaylist) => {
+      setRefreshingId(pl.id);
+      try {
+        const count = await fireflyApi.refreshPlaylist(pl.id);
+        showBanner("ok", `盒匣「${pl.name}」已重新同步，共 ${count} 首`);
+      } catch (e) {
+        showBanner("err", `刷新同步失败：${String(e)}`);
+      } finally {
+        setRefreshingId(null);
+      }
+    },
+    [showBanner],
+  );
 
   const handleCreatePlaylist = async () => {
     const name = newPlaylistName.trim();
@@ -301,32 +939,33 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
     }
   };
 
-  const handlePlayTrack = (
-    playlistId: string,
-    itemId: string,
-    media: MediaInfo,
-    coverEl?: HTMLElement | null,
-  ) => {
-    if (media.cover.url && coverEl) {
-      launchCoverFlight({
-        src: media.cover.url,
-        title: media.title,
-        fromElement: coverEl,
-        targetSelector: '[data-stage-flight-target="transport-cover"]',
-        targetBorderRadius: "9999px",
-      });
-    }
-    void fireflyApi.playPlaylistItem(playlistId, itemId);
-  };
+  const handlePlayTrack = useCallback(
+    (playlistId: string, itemId: string, media: MediaInfo, coverEl?: HTMLElement | null) => {
+      if (media.cover.url && coverEl) {
+        launchCoverFlight({
+          src: media.cover.url,
+          title: media.title,
+          fromElement: coverEl,
+          targetSelector: '[data-stage-flight-target="transport-cover"]',
+          targetBorderRadius: "9999px",
+        });
+      }
+      void fireflyApi.playPlaylistItem(playlistId, itemId);
+    },
+    [],
+  );
 
-  const handleDropTrackIntoPlaylist = async (targetPl: SavedPlaylist, media: MediaInfo) => {
-    try {
-      await fireflyApi.addMediaToPlaylist(targetPl.id, media);
-      showBanner("ok", `已将「${media.title}」装入盒匣「${targetPl.name}」`);
-    } catch (e) {
-      showBanner("err", `跨盒匣装入失败：${String(e)}`);
-    }
-  };
+  const handleDropTrackIntoPlaylist = useCallback(
+    async (targetPl: SavedPlaylist, media: MediaInfo) => {
+      try {
+        await fireflyApi.addMediaToPlaylist(targetPl.id, media);
+        showBanner("ok", `已将「${media.title}」装入盒匣「${targetPl.name}」`);
+      } catch (e) {
+        showBanner("err", `跨盒匣装入失败：${String(e)}`);
+      }
+    },
+    [showBanner],
+  );
 
   const {
     activeDrag: activeTrackDrag,
@@ -349,6 +988,71 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
       }
     },
   });
+
+  isDraggingRef.current = Boolean(activeTrackDrag);
+
+  // Scroll-safe hover handlers for Mode 1 (`spines`):
+  // - Never expands while scrolling or dragging
+  // - 90ms stationary hover intent avoids jitter when sweeping cursor vertically
+  const handleSpineHoverEnter = useCallback((rowKey: string) => {
+    if (isScrollingRef.current || isDraggingRef.current) return;
+    if (hoverIntentTimerRef.current) {
+      window.clearTimeout(hoverIntentTimerRef.current);
+    }
+    hoverIntentTimerRef.current = window.setTimeout(() => {
+      hoverIntentTimerRef.current = null;
+      if (!isScrollingRef.current && !isDraggingRef.current) {
+        setHoveredSpineKey(rowKey);
+      }
+    }, 90);
+  }, []);
+
+  const handleSpineHoverLeave = useCallback((rowKey: string) => {
+    if (hoverIntentTimerRef.current) {
+      window.clearTimeout(hoverIntentTimerRef.current);
+      hoverIntentTimerRef.current = null;
+    }
+    if (!isDraggingRef.current) {
+      setHoveredSpineKey((cur) => (cur === rowKey ? null : cur));
+    }
+  }, []);
+
+  const handleDeckScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    isScrollingRef.current = true;
+    if (hoverIntentTimerRef.current) {
+      window.clearTimeout(hoverIntentTimerRef.current);
+      hoverIntentTimerRef.current = null;
+    }
+    if (hoveredSpineKeyRef.current !== null) {
+      setHoveredSpineKey(null);
+    }
+    if (scrollIdleTimerRef.current) {
+      window.clearTimeout(scrollIdleTimerRef.current);
+    }
+    scrollIdleTimerRef.current = window.setTimeout(() => {
+      scrollIdleTimerRef.current = null;
+      isScrollingRef.current = false;
+    }, 140);
+
+    if (!scrollRafRef.current) {
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = 0;
+        const el = scrollContainerRef.current;
+        setScrollTop(el ? el.scrollTop : nextTop);
+      });
+    }
+  }, []);
+
+  const handleShelfSelect = useCallback((id: string) => {
+    pendingSelectIdRef.current = null;
+    setSelectedId(id);
+    setTrackFilter("");
+  }, []);
+
+  const handleOpenIntake = useCallback(() => {
+    setIntakeOpen(true);
+  }, []);
 
   const copySourceUri = async (uri: string) => {
     let ok = false;
@@ -384,6 +1088,94 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
 
   const isSelectedActive = selectedPlaylist?.id === snapshot.active_playlist_id;
 
+  // Compute virtual window slice for the active view mode
+  const virtualSpines = useMemo(() => {
+    if (!selectedPlaylist || trackViewMode !== "spines") return null;
+    const count = filteredTracks.length;
+    let hoveredIdx = -1;
+    if (hoveredSpineKey) {
+      for (let i = 0; i < count; i++) {
+        if (`${selectedPlaylist.id}-${filteredTracks[i].id}-${i}` === hoveredSpineKey) {
+          hoveredIdx = i;
+          break;
+        }
+      }
+    }
+    const totalHeight =
+      count > 0 ? count * SPINE_STRIDE - SPINE_GAP + (hoveredIdx >= 0 ? SPINE_EXTRA : 0) : 0;
+    const startIdx = Math.max(0, Math.floor((scrollTop - SPINE_EXTRA) / SPINE_STRIDE) - 6);
+    const endIdx = Math.min(
+      count,
+      Math.ceil((scrollTop + viewportSize.height) / SPINE_STRIDE) + 6,
+    );
+    const rows: Array<{
+      item: QueueItem;
+      idx: number;
+      rowKey: string;
+      topY: number;
+      isHovered: boolean;
+    }> = [];
+    for (let i = startIdx; i < endIdx; i++) {
+      const item = filteredTracks[i];
+      const topY = i * SPINE_STRIDE + (hoveredIdx >= 0 && i > hoveredIdx ? SPINE_EXTRA : 0);
+      rows.push({
+        item,
+        idx: i,
+        rowKey: `${selectedPlaylist.id}-${item.id}-${i}`,
+        topY,
+        isHovered: i === hoveredIdx,
+      });
+    }
+    return { totalHeight, rows };
+  }, [selectedPlaylist, trackViewMode, filteredTracks, hoveredSpineKey, scrollTop, viewportSize.height]);
+
+  const virtualGrid = useMemo(() => {
+    if (!selectedPlaylist || trackViewMode !== "grid") return null;
+    const count = filteredTracks.length;
+    const totalRows = Math.ceil(count / gridCols);
+    const totalHeight = totalRows > 0 ? totalRows * gridRowStride - GRID_GAP : 0;
+    const startRow = Math.max(0, Math.floor(scrollTop / gridRowStride) - 3);
+    const endRow = Math.min(
+      totalRows,
+      Math.ceil((scrollTop + viewportSize.height) / gridRowStride) + 3,
+    );
+    const rows: Array<{ rowIdx: number; topY: number; items: Array<{ item: QueueItem; idx: number }> }> =
+      [];
+    for (let r = startRow; r < endRow; r++) {
+      const slice: Array<{ item: QueueItem; idx: number }> = [];
+      const base = r * gridCols;
+      for (let c = 0; c < gridCols && base + c < count; c++) {
+        slice.push({ item: filteredTracks[base + c], idx: base + c });
+      }
+      rows.push({ rowIdx: r, topY: r * gridRowStride, items: slice });
+    }
+    return { totalHeight, rows };
+  }, [
+    selectedPlaylist,
+    trackViewMode,
+    filteredTracks,
+    gridCols,
+    gridRowStride,
+    scrollTop,
+    viewportSize.height,
+  ]);
+
+  const virtualList = useMemo(() => {
+    if (!selectedPlaylist || trackViewMode !== "list") return null;
+    const count = filteredTracks.length;
+    const totalHeight = count > 0 ? count * LIST_STRIDE - LIST_GAP : 0;
+    const startIdx = Math.max(0, Math.floor(scrollTop / LIST_STRIDE) - 8);
+    const endIdx = Math.min(
+      count,
+      Math.ceil((scrollTop + viewportSize.height) / LIST_STRIDE) + 8,
+    );
+    const rows: Array<{ item: QueueItem; idx: number; topY: number }> = [];
+    for (let i = startIdx; i < endIdx; i++) {
+      rows.push({ item: filteredTracks[i], idx: i, topY: i * LIST_STRIDE });
+    }
+    return { totalHeight, rows };
+  }, [selectedPlaylist, trackViewMode, filteredTracks, scrollTop, viewportSize.height]);
+
   return (
     <div className="relative flex h-full w-full flex-col gap-3.5 overflow-hidden pl-[64px] pr-5 pt-11 pb-[86px] sm:pl-[74px] sm:pr-7">
       <div className="mx-auto flex h-full w-full max-w-[1440px] flex-col gap-3.5">
@@ -400,15 +1192,11 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
           isDraggingTrack={Boolean(activeTrackDrag)}
           draggingFromPlaylistId={activeTrackDrag?.payload.fromPlaylistId ?? null}
           hoverDropId={activeTrackDrag?.hoverTargetId ?? null}
-          onSelect={(id) => {
-            pendingSelectIdRef.current = null;
-            setSelectedId(id);
-            setTrackFilter("");
-          }}
-          onRefreshPlaylist={(pl) => void handleRefreshPlaylist(pl)}
-          onSyncDaily={() => void handleSyncNetEaseDaily()}
+          onSelect={handleShelfSelect}
+          onRefreshPlaylist={handleRefreshPlaylist}
+          onSyncDaily={handleSyncNetEaseDaily}
           onOpenRoomAuth={onOpenRoomAuth}
-          onOpenIntake={() => setIntakeOpen(true)}
+          onOpenIntake={handleOpenIntake}
         />
 
         {/* Transient Floating Status Ribbon */}
@@ -501,6 +1289,7 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
                     <CoverImage
                       src={linerCovers[0]}
                       alt={selectedPlaylist.name}
+                      eager={true}
                       serverPort={snapshot.config.server_port}
                       className="h-full w-full object-cover"
                       fallback={
@@ -708,11 +1497,11 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
               </div>
             </aside>
 
-            {/* RIGHT GATEFOLD TRACK GALLERY PAGE (~68% Width, Tri-Mode Curated Deck) */}
+            {/* RIGHT GATEFOLD TRACK GALLERY PAGE (~68% Width, Virtualized Tri-Mode Curated Deck) */}
             <section className="relative z-10 flex min-h-0 flex-col p-4 sm:p-5 lg:col-span-8">
-              {/* Minimal Search Filter + Tri-Mode View Switcher (`侧脊 / 封套 / 清单`) */}
-              <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2.5">
-                <div className="relative min-w-[180px] flex-1">
+              {/* Search Filter + Locate Now-Playing Button + Tri-Mode View Switcher */}
+              <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+                <div className="relative min-w-[160px] flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--canto-ink-muted)]" />
                   <input
                     value={trackFilter}
@@ -730,6 +1519,29 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
                     </button>
                   )}
                 </div>
+
+                {/* Locate Currently Playing Track in SongBook (`Alt+L`) */}
+                <button
+                  type="button"
+                  onClick={handleLocateButtonClick}
+                  disabled={!playingLocation}
+                  title={
+                    playingLocation
+                      ? `快速定位到正在播放的歌（${playingLocation.playlistName} · Alt+L）`
+                      : "当前播放的曲目不在曲目册中（快捷键 Alt+L）"
+                  }
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors select-none ${
+                    playingLocation
+                      ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
+                      : "cursor-not-allowed border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)] opacity-55"
+                  }`}
+                >
+                  <Crosshair className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+                  <span>定位当前</span>
+                  <span className="canto-mono hidden text-[9.5px] opacity-65 sm:inline">
+                    Alt+L
+                  </span>
+                </button>
 
                 {/* Tri-Mode Switcher */}
                 <div className="inline-flex h-9 shrink-0 items-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px] select-none">
@@ -760,8 +1572,13 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
                 </div>
               </div>
 
-              {/* Scrollable Track Deck Body */}
-              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              {/* Scrollable Virtualized Track Deck Body */}
+              <div
+                ref={scrollContainerRef}
+                onScroll={handleDeckScroll}
+                style={{ overflowAnchor: "none" }}
+                className="min-h-0 flex-1 overflow-y-auto pr-1 [scrollbar-width:thin]"
+              >
                 {filteredTracks.length === 0 ? (
                   <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 text-center text-xs text-[var(--canto-ink-muted)]">
                     <Music2 className="h-9 w-9 opacity-35" />
@@ -784,385 +1601,111 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
                       "没有匹配当前关键词的曲目"
                     )}
                   </div>
-                ) : trackViewMode === "spines" ? (
-                  /* MODE 1: PULL-OUT ARCHIVAL VINYL SPINES (Signature Canto Tactile Drawer Pull) */
-                  <div className="space-y-1.5 pl-2">
-                    {filteredTracks.map((item, idx) => {
-                      const rowKey = `${selectedPlaylist.id}-${item.id}-${idx}`;
-                      const isHovered = hoveredSpineKey === rowKey;
-                      const badge = providerBadge(item.media.meta.provider);
-                      const spineColor = deriveSpineAccentColor(`${item.id}-${idx}`);
-
+                ) : trackViewMode === "spines" && virtualSpines ? (
+                  /* MODE 1: VIRTUALIZED PULL-OUT ARCHIVAL VINYL SPINES */
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${virtualSpines.totalHeight}px` }}
+                  >
+                    {virtualSpines.rows.map(({ item, idx, rowKey, topY, isHovered }) => {
+                      const isNowPlaying =
+                        playingLocation?.playlistId === selectedPlaylist.id &&
+                        playingLocation?.itemId === item.id;
+                      const isHighlighted =
+                        highlightedItemKey === `${selectedPlaylist.id}:${item.id}`;
                       return (
-                        <div
+                        <SpineTrackRow
                           key={rowKey}
-                          onPointerDown={(e) =>
-                            startPointerDrag(
-                              e,
-                              { fromPlaylistId: selectedPlaylist.id, media: item.media },
-                              item.media,
-                            )
-                          }
-                          onMouseEnter={() => {
-                            if (!activeTrackDrag) setHoveredSpineKey(rowKey);
-                          }}
-                          onMouseLeave={() => {
-                            if (!activeTrackDrag) {
-                              setHoveredSpineKey((cur) => (cur === rowKey ? null : cur));
-                            }
-                          }}
-                          onDoubleClick={(e) => {
-                            const coverEl =
-                              e.currentTarget.querySelector<HTMLElement>("[data-folio-cover]");
-                            handlePlayTrack(selectedPlaylist.id, item.id, item.media, coverEl);
-                          }}
-                          style={{
-                            transition:
-                              "height 260ms cubic-bezier(0.22,1,0.36,1), transform 260ms cubic-bezier(0.22,1,0.36,1), background-color 200ms ease, border-color 200ms ease",
-                          }}
-                          className={`group relative cursor-grab overflow-hidden rounded-xl border select-none active:cursor-grabbing ${
-                            isHovered
-                              ? "h-[82px] -translate-x-1.5 border-[var(--canto-accent)]/70 bg-[var(--canto-bg-elevated)] shadow-lg"
-                              : "h-[46px] border-[var(--canto-hairline)] bg-[var(--canto-surface)]"
-                          }`}
-                        >
-                          {/* Color-Coded Archival Spine Strip */}
-                          <span
-                            aria-hidden="true"
-                            style={{ backgroundColor: isHovered ? "var(--canto-accent)" : spineColor }}
-                            className="absolute bottom-1.5 left-1 top-1.5 w-[3px] rounded-full"
-                          />
-
-                          {!isHovered ? (
-                            /* Calm Resting Spine */
-                            <div className="flex h-full items-center justify-between gap-3 pl-4 pr-2.5">
-                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                                <span className="canto-mono w-6 shrink-0 text-[10px] text-[var(--canto-ink-muted)]">
-                                  {String(idx + 1).padStart(2, "0")}
-                                </span>
-                                <span className="truncate text-[13px] font-medium text-[var(--canto-ink)]">
-                                  {item.media.title}
-                                </span>
-                                <span className="hidden truncate text-[11px] text-[var(--canto-ink-muted)] sm:inline">
-                                  {item.media.artist}
-                                </span>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-2.5">
-                                {item.media.duration_secs ? (
-                                  <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
-                                    {formatTime(item.media.duration_secs)}
-                                  </span>
-                                ) : null}
-                                {/* Vertical Jacket Sliver peeking at far right */}
-                                <div
-                                  className="h-[32px] w-7 shrink-0 overflow-hidden rounded border border-white/10"
-                                  style={{ background: derivePosterGradient(item.media.title + idx) }}
-                                >
-                                  <CoverImage
-                                    src={item.media.cover.url}
-                                    alt=""
-                                    serverPort={snapshot.config.server_port}
-                                    className="h-full w-full object-cover opacity-85"
-                                    fallback={null}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            /* Pulled-Out Vinyl Sleeve Drawer State */
-                            <div className="flex h-full items-center justify-between gap-3 pl-3.5 pr-3">
-                              <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                                <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-[var(--canto-ink-muted)] opacity-60" />
-
-                                {/* Square Cover + Peeking Grooved Vinyl */}
-                                <div className="relative flex shrink-0 items-center pr-3">
-                                  <div
-                                    aria-hidden="true"
-                                    className="pointer-events-none absolute right-0 top-1/2 h-[54px] w-[54px] -translate-y-1/2 rounded-full border border-white/15 bg-[#101217]"
-                                    style={{
-                                      backgroundImage:
-                                        "repeating-radial-gradient(circle at center, rgba(255,255,255,0.09) 0px, rgba(255,255,255,0.09) 1px, transparent 1.5px, transparent 4px)",
-                                    }}
-                                  />
-                                  <div
-                                    data-folio-cover
-                                    className="relative z-10 h-[62px] w-[62px] overflow-hidden rounded-lg border border-white/20 shadow-md"
-                                    style={{ background: derivePosterGradient(item.media.title + idx) }}
-                                  >
-                                    <CoverImage
-                                      src={item.media.cover.url}
-                                      alt={item.media.title}
-                                      serverPort={snapshot.config.server_port}
-                                      className="h-full w-full object-cover"
-                                      fallback={null}
-                                    />
-                                  </div>
-                                </div>
-
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className="canto-mono text-[10px] font-bold text-[var(--canto-accent)]">
-                                      {String(idx + 1).padStart(2, "0")}
-                                    </span>
-                                    <span className="truncate text-[14px] font-semibold text-[var(--canto-ink)]">
-                                      {item.media.title}
-                                    </span>
-                                    <span
-                                      className={`canto-mono shrink-0 rounded border px-1.5 py-0 text-[9px] ${badge.color}`}
-                                    >
-                                      {badge.label}
-                                    </span>
-                                  </div>
-                                  <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--canto-ink-secondary)]">
-                                    <span className="truncate">{item.media.artist || "未知歌手"}</span>
-                                    {item.media.album && (
-                                      <>
-                                        <span className="opacity-35">·</span>
-                                        <span className="truncate text-[var(--canto-ink-muted)]">
-                                          {item.media.album}
-                                        </span>
-                                      </>
-                                    )}
-                                    {item.media.duration_secs ? (
-                                      <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
-                                        · {formatTime(item.media.duration_secs)}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              </div>
-
-                              {/* Surgical Pulled-Out Controls */}
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    const coverEl = e.currentTarget
-                                      .closest(".group")
-                                      ?.querySelector<HTMLElement>("[data-folio-cover]");
-                                    handlePlayTrack(selectedPlaylist.id, item.id, item.media, coverEl);
-                                  }}
-                                  className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--canto-cta-bg)] px-3 text-[11px] font-semibold text-[var(--canto-cta-ink)] shadow transition-transform hover:scale-105"
-                                >
-                                  <Play className="h-3 w-3 fill-current" /> 播放
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void fireflyApi.enqueueMedia(
-                                      item.media,
-                                      item.playback_mode,
-                                      false,
-                                    )
-                                  }
-                                  title="加入待播队列"
-                                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--canto-hairline-strong)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void fireflyApi.removePlaylistItem(selectedPlaylist.id, item.id)
-                                  }
-                                  title="从本盒匣移出"
-                                  className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:bg-[var(--canto-on-air)]/15 hover:text-[var(--canto-on-air)]"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
+                          playlistId={selectedPlaylist.id}
+                          item={item}
+                          idx={idx}
+                          rowKey={rowKey}
+                          topY={topY}
+                          isHovered={isHovered}
+                          isNowPlaying={isNowPlaying}
+                          isHighlighted={isHighlighted}
+                          serverPort={snapshot.config.server_port}
+                          onHoverEnter={handleSpineHoverEnter}
+                          onHoverLeave={handleSpineHoverLeave}
+                          onPointerDownDrag={startPointerDrag}
+                          onPlayTrack={handlePlayTrack}
+                        />
                       );
                     })}
                   </div>
-                ) : trackViewMode === "grid" ? (
-                  /* MODE 2: CONTACT-SHEET SQUARE VINYL JACKET WALL */
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                    {filteredTracks.map((item, idx) => (
+                ) : trackViewMode === "grid" && virtualGrid ? (
+                  /* MODE 2: VIRTUALIZED CONTACT-SHEET SQUARE VINYL JACKET WALL */
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${virtualGrid.totalHeight}px` }}
+                  >
+                    {virtualGrid.rows.map(({ rowIdx, topY, items }) => (
                       <div
-                        key={`${selectedPlaylist.id}-grid-${item.id}-${idx}`}
-                        onPointerDown={(e) =>
-                          startPointerDrag(
-                            e,
-                            { fromPlaylistId: selectedPlaylist.id, media: item.media },
-                            item.media,
-                          )
-                        }
-                        className="group flex cursor-grab flex-col overflow-hidden rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5 transition-all select-none hover:border-[var(--canto-accent)]/60 hover:bg-[var(--canto-surface-hover)] active:cursor-grabbing"
+                        key={`${selectedPlaylist.id}-grow-${rowIdx}`}
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: `${gridCardHeight}px`,
+                          transform: `translate3d(0, ${topY}px, 0)`,
+                          display: "grid",
+                          gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+                          gap: `${GRID_GAP}px`,
+                        }}
                       >
-                        <div
-                          data-folio-cover
-                          className="relative aspect-square w-full overflow-hidden rounded-lg border border-[var(--canto-hairline-strong)]"
-                          style={{ background: derivePosterGradient(item.media.title + idx) }}
-                        >
-                          <CoverImage
-                            src={item.media.cover.url}
-                            alt={item.media.title}
-                            serverPort={snapshot.config.server_port}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            fallback={
-                              <div className="flex h-full w-full items-center justify-center text-white/60">
-                                <Disc3 className="h-8 w-8" />
-                              </div>
-                            }
-                          />
-                          <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/45 opacity-0 backdrop-blur-[2px] transition-opacity group-hover:opacity-100">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                const coverEl = e.currentTarget
-                                  .closest(".group")
-                                  ?.querySelector<HTMLElement>("[data-folio-cover]");
-                                handlePlayTrack(selectedPlaylist.id, item.id, item.media, coverEl);
-                              }}
-                              title="立即播放"
-                              className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow-lg transition-transform hover:scale-110"
-                            >
-                              <Play className="ml-0.5 h-4 w-4 fill-current" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void fireflyApi.enqueueMedia(
-                                  item.media,
-                                  item.playback_mode,
-                                  false,
-                                )
-                              }
-                              title="加入待播队列"
-                              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/55 text-white transition-transform hover:scale-110"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void fireflyApi.removePlaylistItem(selectedPlaylist.id, item.id)
-                              }
-                              title="从盒匣移出"
-                              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/55 text-rose-300 transition-transform hover:scale-110"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="mt-2 min-w-0">
-                          <div className="truncate text-xs font-semibold text-[var(--canto-ink)]">
-                            {item.media.title}
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] text-[var(--canto-ink-muted)]">
-                            <span className="truncate">{item.media.artist || "未知歌手"}</span>
-                            {item.media.duration_secs ? (
-                              <span className="canto-mono shrink-0">
-                                {formatTime(item.media.duration_secs)}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
+                        {items.map(({ item, idx }) => {
+                          const isNowPlaying =
+                            playingLocation?.playlistId === selectedPlaylist.id &&
+                            playingLocation?.itemId === item.id;
+                          const isHighlighted =
+                            highlightedItemKey === `${selectedPlaylist.id}:${item.id}`;
+                          return (
+                            <GridTrackCard
+                              key={`${selectedPlaylist.id}-grid-${item.id}-${idx}`}
+                              playlistId={selectedPlaylist.id}
+                              item={item}
+                              idx={idx}
+                              serverPort={snapshot.config.server_port}
+                              isNowPlaying={isNowPlaying}
+                              isHighlighted={isHighlighted}
+                              onPointerDownDrag={startPointerDrag}
+                              onPlayTrack={handlePlayTrack}
+                            />
+                          );
+                        })}
                       </div>
                     ))}
                   </div>
-                ) : (
-                  /* MODE 3: HIGH-DENSITY COMPACT ARCHIVAL INDEX */
-                  <div className="space-y-1">
-                    {filteredTracks.map((item, idx) => {
-                      const badge = providerBadge(item.media.meta.provider);
+                ) : virtualList ? (
+                  /* MODE 3: VIRTUALIZED HIGH-DENSITY COMPACT ARCHIVAL INDEX */
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${virtualList.totalHeight}px` }}
+                  >
+                    {virtualList.rows.map(({ item, idx, topY }) => {
+                      const isNowPlaying =
+                        playingLocation?.playlistId === selectedPlaylist.id &&
+                        playingLocation?.itemId === item.id;
+                      const isHighlighted =
+                        highlightedItemKey === `${selectedPlaylist.id}:${item.id}`;
                       return (
-                        <div
+                        <CompactTrackRow
                           key={`${selectedPlaylist.id}-list-${item.id}-${idx}`}
-                          onPointerDown={(e) =>
-                            startPointerDrag(
-                              e,
-                              { fromPlaylistId: selectedPlaylist.id, media: item.media },
-                              item.media,
-                            )
-                          }
-                          onDoubleClick={(e) => {
-                            const coverEl =
-                              e.currentTarget.querySelector<HTMLElement>("[data-folio-cover]");
-                            handlePlayTrack(selectedPlaylist.id, item.id, item.media, coverEl);
-                          }}
-                          className="group flex cursor-grab items-center gap-3 rounded-lg border border-transparent px-2.5 py-1.5 transition-colors select-none hover:border-[var(--canto-hairline)] hover:bg-[var(--canto-surface)] active:cursor-grabbing"
-                        >
-                          <span className="canto-mono w-6 shrink-0 text-center text-[10px] text-[var(--canto-ink-muted)]">
-                            {String(idx + 1).padStart(2, "0")}
-                          </span>
-                          <div
-                            data-folio-cover
-                            className="h-8 w-8 shrink-0 overflow-hidden rounded-md border border-[var(--canto-hairline)]"
-                            style={{ background: derivePosterGradient(item.media.title + idx) }}
-                          >
-                            <CoverImage
-                              src={item.media.cover.url}
-                              alt={item.media.title}
-                              serverPort={snapshot.config.server_port}
-                              className="h-full w-full object-cover"
-                              fallback={null}
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--canto-ink)]">
-                            {item.media.title}
-                          </div>
-                          <div className="hidden w-32 shrink-0 truncate text-[11px] text-[var(--canto-ink-secondary)] sm:block">
-                            {item.media.artist || "未知"}
-                          </div>
-                          <div className="hidden w-32 shrink-0 truncate text-[11px] text-[var(--canto-ink-muted)] xl:block">
-                            {item.media.album || "—"}
-                          </div>
-                          <span
-                            className={`canto-mono hidden shrink-0 rounded border px-1.5 py-0 text-[9px] md:inline ${badge.color}`}
-                          >
-                            {badge.label}
-                          </span>
-                          <span className="canto-mono w-10 shrink-0 text-right text-[10px] text-[var(--canto-ink-muted)]">
-                            {item.media.duration_secs ? formatTime(item.media.duration_secs) : "--:--"}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1 opacity-75 transition-opacity group-hover:opacity-100">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                const coverEl = e.currentTarget
-                                  .closest(".group")
-                                  ?.querySelector<HTMLElement>("[data-folio-cover]");
-                                handlePlayTrack(selectedPlaylist.id, item.id, item.media, coverEl);
-                              }}
-                              title="立即播放"
-                              className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
-                            >
-                              <Play className="ml-0.5 h-3 w-3 fill-current" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void fireflyApi.enqueueMedia(
-                                  item.media,
-                                  item.playback_mode,
-                                  false,
-                                )
-                              }
-                              title="加入队列"
-                              className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--canto-hairline)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void fireflyApi.removePlaylistItem(selectedPlaylist.id, item.id)
-                              }
-                              title="移出"
-                              className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:text-[var(--canto-on-air)]"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        </div>
+                          playlistId={selectedPlaylist.id}
+                          item={item}
+                          idx={idx}
+                          topY={topY}
+                          serverPort={snapshot.config.server_port}
+                          isNowPlaying={isNowPlaying}
+                          isHighlighted={isHighlighted}
+                          onPointerDownDrag={startPointerDrag}
+                          onPlayTrack={handlePlayTrack}
+                        />
                       );
                     })}
                   </div>
-                )}
+                ) : null}
               </div>
             </section>
           </div>
@@ -1194,3 +1737,30 @@ export const PlaylistsPanel: React.FC<PlaylistsPanelProps> = ({
     </div>
   );
 };
+
+function arePlaylistsPropsEqual(
+  prev: PlaylistsPanelProps,
+  next: PlaylistsPanelProps,
+): boolean {
+  if (
+    prev.onOpenRoomAuth !== next.onOpenRoomAuth ||
+    prev.onLocateNowPlaying !== next.onLocateNowPlaying ||
+    prev.locateRequest !== next.locateRequest
+  ) {
+    return false;
+  }
+  const ps = prev.snapshot;
+  const ns = next.snapshot;
+  if (ps === ns) return true;
+  return (
+    ps.saved_playlists === ns.saved_playlists &&
+    ps.active_playlist_id === ns.active_playlist_id &&
+    ps.config.server_port === ns.config.server_port &&
+    ps.config.play_order_mode === ns.config.play_order_mode &&
+    ps.config.use_idle_playlist === ns.config.use_idle_playlist &&
+    ps.now_playing?.item === ns.now_playing?.item
+  );
+}
+
+export const PlaylistsPanel = React.memo(PlaylistsPanelInner, arePlaylistsPropsEqual);
+PlaylistsPanel.displayName = "PlaylistsPanel";

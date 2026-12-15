@@ -1,7 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Ban, EyeOff, Film, RefreshCw, SkipForward, Volume2, VolumeX } from "lucide-react";
+import {
+  Ban,
+  ExternalLink,
+  EyeOff,
+  Film,
+  RefreshCw,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { fireflyApi } from "../../api/bridge";
-import type { NowPlaying, StageSnapshot } from "../../types";
+import {
+  extractBilibiliVideoUrl,
+  formatTime,
+  type NowPlaying,
+  type StageSnapshot,
+} from "../../types";
 import { resolveMediaProxyUrl, VideoFadeController } from "../../utils/videoFade";
 import { useVideoSyncGuard } from "../../utils/videoSyncGuard";
 
@@ -18,6 +32,7 @@ interface StageBackstageMonitorProps {
   np: NowPlaying;
   videoSeekSignal?: { seq: number; trackId: string; secs: number } | null;
   previewVideoRef: React.RefObject<HTMLVideoElement | null>;
+  onOpenVideoInBrowser?: () => void;
 }
 
 /**
@@ -30,8 +45,15 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
   np,
   videoSeekSignal = null,
   previewVideoRef,
+  onOpenVideoInBrowser,
 }) => {
   const [switchingQuality, setSwitchingQuality] = useState(false);
+  const rawVideoVol = snapshot.config.video_volume ?? snapshot.config.volume;
+  const [localVideoVolPct, setLocalVideoVolPct] = useState(() =>
+    Math.round(Math.max(0, Math.min(1, Number(rawVideoVol) || 0)) * 100),
+  );
+  const videoVolTimerRef = useRef<number | null>(null);
+  const lastVideoVolSendRef = useRef(0);
   const fadeCtrlRef = useRef<VideoFadeController>(new VideoFadeController());
   const prevStatusRef = useRef(snapshot.status);
   const appliedInitialSeekRef = useRef<string | null>(null);
@@ -70,8 +92,17 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
   });
 
   useEffect(() => {
+    setLocalVideoVolPct(
+      snapshot.config.muted
+        ? 0
+        : Math.round(Math.max(0, Math.min(1, Number(rawVideoVol) || 0)) * 100),
+    );
+  }, [rawVideoVol, snapshot.config.muted]);
+
+  useEffect(() => {
     return () => {
       if (endedFallbackTimerRef.current) window.clearTimeout(endedFallbackTimerRef.current);
+      if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
       fadeCtrlRef.current.cancel();
     };
   }, []);
@@ -104,7 +135,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
     const v = previewVideoRef.current;
     if (!v) return;
     const wantMuted = !desktopOutputsVideoAudio || snapshot.config.muted;
-    const clampedVol = Math.max(0, Math.min(1, Number(snapshot.config.volume) || 0));
+    const clampedVol = Math.max(0, Math.min(1, Number(rawVideoVol) || 0));
     fadeCtrlRef.current.setTargetVolume(v, clampedVol, wantMuted);
     if (Math.abs(v.playbackRate - videoPlaybackRate) > 0.01) {
       v.playbackRate = videoPlaybackRate;
@@ -112,7 +143,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
   }, [
     desktopOutputsVideoAudio,
     snapshot.config.muted,
-    snapshot.config.volume,
+    rawVideoVol,
     videoPlaybackRate,
     resolvedProxyUrl,
   ]);
@@ -123,7 +154,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
     prevStatusRef.current = snapshot.status;
     if (!v) return;
     const wantMuted = !desktopOutputsVideoAudio || snapshot.config.muted;
-    const clampedVol = Math.max(0, Math.min(1, Number(snapshot.config.volume) || 0));
+    const clampedVol = Math.max(0, Math.min(1, Number(rawVideoVol) || 0));
     if (snapshot.status === "paused") {
       fadeCtrlRef.current.fadeOutAndPause(v, desktopOutputsVideoAudio ? pauseFadeMs : 0);
     } else if (snapshot.status === "playing") {
@@ -168,6 +199,55 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
     }
   };
 
+  const handleVideoVolChange = (nextPct: number) => {
+    const clamped = Math.max(0, Math.min(100, nextPct));
+    setLocalVideoVolPct(clamped);
+    const val = clamped / 100;
+    const now = Date.now();
+    if (now - lastVideoVolSendRef.current >= 45) {
+      lastVideoVolSendRef.current = now;
+      if (snapshot.config.muted && clamped > 0) {
+        fireflyApi.setMuted(false).catch(() => {});
+      }
+      fireflyApi.setVideoVolume(val).catch(() => {});
+    } else {
+      if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
+      videoVolTimerRef.current = window.setTimeout(() => {
+        lastVideoVolSendRef.current = Date.now();
+        if (snapshot.config.muted && clamped > 0) {
+          fireflyApi.setMuted(false).catch(() => {});
+        }
+        fireflyApi.setVideoVolume(val).catch(() => {});
+      }, 45);
+    }
+  };
+
+  const handleOpenInBrowserFallback = async () => {
+    if (onOpenVideoInBrowser) {
+      onOpenVideoInBrowser();
+      return;
+    }
+    const videoEl = previewVideoRef.current;
+    const liveSecs =
+      videoEl && Number.isFinite(videoEl.currentTime) && videoEl.currentTime > 0
+        ? videoEl.currentTime
+        : np.position_secs ?? 0;
+    const url = extractBilibiliVideoUrl(np.item, liveSecs);
+    if (!url) return;
+    if (snapshot.status === "playing") {
+      await fireflyApi.togglePause().catch(() => {});
+    }
+    await fireflyApi.openExternalUrl(url).catch(() => {});
+  };
+
+  const canOpenInBrowser = Boolean(extractBilibiliVideoUrl(np.item));
+  const livePosSecs =
+    previewVideoRef.current &&
+    Number.isFinite(previewVideoRef.current.currentTime) &&
+    previewVideoRef.current.currentTime > 0
+      ? previewVideoRef.current.currentTime
+      : np.position_secs ?? 0;
+
   return (
     <div className="w-full border border-[var(--canto-hairline-strong)] border-t-2 border-t-[var(--canto-accent)] bg-[var(--canto-bg-elevated)]">
       {/* Viewfinder Header */}
@@ -178,7 +258,20 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
             BACKSTAGE MONITOR · 后台审片窗
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canOpenInBrowser && (
+            <button
+              type="button"
+              onClick={() => void handleOpenInBrowserFallback()}
+              className="inline-flex items-center gap-1 border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
+              title="在浏览器打开此视频并从当前进度续播（同时自动暂停歌匣，防止双重出声回音）"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>
+                浏览器续播{livePosSecs >= 1 ? ` (${formatTime(livePosSecs)})` : ""}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => fireflyApi.resyncVideoNow().catch(() => {})}
@@ -317,8 +410,29 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
         </span>
       </div>
 
-      {/* Speed & Quality Ledger */}
+      {/* Video Volume, Speed & Quality Ledger */}
       <div className="space-y-1.5 border-t border-[var(--canto-hairline)] px-3 py-2 text-[11px]">
+        <div className="flex items-center justify-between gap-3">
+          <span className="canto-mono shrink-0 text-[10px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
+            VIDEO VOL · 视频音量
+          </span>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={localVideoVolPct}
+              onChange={(e) => handleVideoVolChange(Number(e.target.value))}
+              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--canto-accent)]"
+              aria-label="视频独立音量"
+              title="独立控制 B站视频音量，不影响音乐播放音量"
+            />
+            <span className="canto-mono w-9 shrink-0 text-right text-[10px] font-semibold text-[var(--canto-accent)]">
+              {snapshot.config.muted ? "静音" : `${localVideoVolPct}%`}
+            </span>
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="canto-mono text-[10px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
             SPEED · 倍速
