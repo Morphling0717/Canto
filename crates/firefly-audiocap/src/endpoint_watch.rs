@@ -196,6 +196,10 @@ mod imp {
             Self
         }
     }
+
+    impl Drop for DefaultRenderEndpointWatcher {
+        fn drop(&mut self) {}
+    }
 }
 
 pub use imp::DefaultRenderEndpointWatcher;
