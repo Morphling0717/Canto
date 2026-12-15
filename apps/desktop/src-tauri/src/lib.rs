@@ -5,7 +5,8 @@ mod smtc;
 
 use commands::{
     current_desktop_lyrics_status, set_desktop_lyrics_click_through_state,
-    toggle_desktop_lyrics_window, AppState, DESKTOP_LYRICS_LABEL, DESKTOP_LYRICS_STATE_EVENT,
+    to_spout_runtime_config, toggle_desktop_lyrics_window, AppState, DESKTOP_LYRICS_LABEL,
+    DESKTOP_LYRICS_STATE_EVENT,
 };
 use firefly_core::event::EngineEvent;
 use firefly_core::logging::DailyLogWriter;
@@ -74,7 +75,7 @@ pub fn run() {
         .with_writer(move || log_writer.make_guard())
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info,canto_remote_diag=info,firefly_stage_desktop=info".into()
+                "firefly_core=info,firefly_server=info,firefly_liveroom=info,firefly_miaosic=info,firefly_capture=info,firefly_audiocap=info,firefly_spout=info,canto_remote_diag=info,firefly_stage_desktop=info".into()
             }),
         )
         .init();
@@ -138,6 +139,13 @@ pub fn run() {
             );
             let server_remote_hub = Arc::clone(&remote_hub);
 
+            let spout = Arc::new(firefly_spout::SpoutManager::new(
+                engine.data_dir().to_path_buf(),
+                Arc::clone(&engine.spectrum),
+                port,
+            ));
+            spout.set_external_spectrum(Arc::clone(&engine.external_spectrum));
+
             tauri::async_runtime::spawn(async move {
                 firefly_server::spawn_server_with_remote(
                     server_engine,
@@ -149,12 +157,41 @@ pub fn run() {
                 );
             });
 
+            // Auto-start configured Spout2 channels once local Axum server has bound its port
+            let last_spout_cfg = Arc::new(parking_lot::Mutex::new(snap.config.spout.clone()));
+            if snap.config.spout.master_enabled && snap.config.spout.any_channel_enabled() {
+                let boot_spout = Arc::clone(&spout);
+                let boot_cfg = to_spout_runtime_config(&snap.config.spout);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    let res = tokio::task::spawn_blocking(move || boot_spout.apply_config(boot_cfg))
+                        .await;
+                    match res {
+                        Ok(Ok(status)) => {
+                            tracing::info!(
+                                senders = status.active_sender_count,
+                                webviews = status.active_webview_count,
+                                "Spout2 auto-started successfully"
+                            );
+                        }
+                        Ok(Err(err)) => {
+                            tracing::warn!(%err, "Spout2 auto-start failed");
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, "Spout2 auto-start task panicked");
+                        }
+                    }
+                });
+            }
+
             let desktop_lyrics_click_through = Arc::new(AtomicBool::new(false));
             let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
 
-            // Forward core EngineEvents directly to the Tauri frontend window
+            // Forward core EngineEvents directly to the Tauri frontend window & sync SpoutManager
             let app_handle = app.handle().clone();
             let ev_engine = Arc::clone(&engine);
+            let ev_spout = Arc::clone(&spout);
+            let ev_last_spout = Arc::clone(&last_spout_cfg);
             let ev_ct = Arc::clone(&desktop_lyrics_click_through);
             let ev_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
             let mut ev_rx = engine.events.subscribe();
@@ -179,6 +216,73 @@ pub fn run() {
                             });
                         }
                         Ok(ev) => {
+                            // Keep SpoutManager idle/playing state & config synchronized
+                            match &ev {
+                                EngineEvent::NowPlayingChanged(Some(np)) => {
+                                    ev_spout.set_track_palette_seed(&format!(
+                                        "{}|{}",
+                                        np.item.media.title, np.item.media.artist
+                                    ));
+                                }
+                                EngineEvent::StatusChanged(status) => {
+                                    ev_spout.notify_playback_active(*status == PlayerStatus::Playing);
+                                }
+                                EngineEvent::Snapshot(s) => {
+                                    if let Some(ref np) = s.now_playing {
+                                        ev_spout.set_track_palette_seed(&format!(
+                                            "{}|{}",
+                                            np.item.media.title, np.item.media.artist
+                                        ));
+                                    }
+                                    let ext_playing = s
+                                        .stage_output
+                                        .as_ref()
+                                        .is_some_and(|v| v.status == PlayerStatus::Playing);
+                                    ev_spout.notify_playback_active(
+                                        s.status == PlayerStatus::Playing || ext_playing,
+                                    );
+                                }
+                                EngineEvent::StageOutputChanged { auto_view, .. } => {
+                                    if let Some(ref view) = auto_view {
+                                        if !view.title.is_empty() {
+                                            ev_spout.set_track_palette_seed(&format!(
+                                                "{}|{}",
+                                                view.title, view.artist
+                                            ));
+                                        }
+                                    }
+                                    let ext_playing = auto_view
+                                        .as_ref()
+                                        .is_some_and(|v| v.status == PlayerStatus::Playing);
+                                    let int_playing =
+                                        ev_engine.snapshot().status == PlayerStatus::Playing;
+                                    ev_spout.notify_playback_active(int_playing || ext_playing);
+                                }
+                                EngineEvent::ConfigUpdated(cfg) => {
+                                    let changed = {
+                                        let mut guard = ev_last_spout.lock();
+                                        if *guard != cfg.spout {
+                                            *guard = cfg.spout.clone();
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    };
+                                    if changed {
+                                        let mgr = Arc::clone(&ev_spout);
+                                        let rcfg = to_spout_runtime_config(&cfg.spout);
+                                        tauri::async_runtime::spawn(async move {
+                                            let _ = tokio::task::spawn_blocking(move || {
+                                                if let Err(err) = mgr.apply_config(rcfg) {
+                                                    tracing::warn!(%err, "Spout2 sync after ConfigUpdated failed");
+                                                }
+                                            })
+                                            .await;
+                                        });
+                                    }
+                                }
+                                _ => {}
+                            }
                             // Emit exclusively to `"main"` — `"desktop-lyrics"` consumes events directly
                             // via local WebSocket `/ws` (same zero-stall transport as OBS, avoiding UI-thread
                             // WebView2 ExecuteScript contention across windows!).
@@ -308,6 +412,9 @@ pub fn run() {
                         if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
                             let _ = w.destroy();
                         }
+                        if let Some(state) = app.try_state::<AppState>() {
+                            state.spout.shutdown();
+                        }
                         tray_engine.prepare_shutdown();
                         app.exit(0);
                     }
@@ -335,6 +442,7 @@ pub fn run() {
             let taken_guard = single_instance_slot.lock().ok().and_then(|mut g| g.take());
             app.manage(AppState {
                 engine,
+                spout,
                 playercap_rt,
                 remote_hub,
                 desktop_lyrics_click_through,
@@ -363,6 +471,7 @@ pub fn run() {
                     if let Some(w) = window.app_handle().get_webview_window(DESKTOP_LYRICS_LABEL) {
                         let _ = w.destroy();
                     }
+                    state.spout.shutdown();
                     state.engine.prepare_shutdown();
                 }
             }
@@ -454,6 +563,12 @@ pub fn run() {
             commands::revoke_remote_device,
             commands::rename_remote_device,
             commands::repair_windows_firewall,
+            commands::get_spout_status,
+            commands::apply_spout_config,
+            commands::list_spout_gpu_adapters,
+            commands::list_active_spout_senders,
+            commands::apply_spout_preset,
+            commands::open_windows_graphics_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireflyStage desktop application")
@@ -463,6 +578,7 @@ pub fn run() {
                     let _ = w.destroy();
                 }
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.spout.shutdown();
                     state.engine.prepare_shutdown();
                 }
             }

@@ -11,6 +11,7 @@ import {
   Music2,
   Radio,
   Sparkles,
+  Zap,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../api/bridge";
 import {
@@ -31,6 +32,7 @@ import {
   type OverlayConfig,
   type PlayerStatus,
   type SpectrumWidgetConfig,
+  type SpoutStatusSnapshot,
   type StageSnapshot,
   type VideoWidgetConfig,
 } from "../types";
@@ -53,6 +55,7 @@ import {
   ObsPatchbaySheet,
   type PatchbaySourceCard,
 } from "./darkroom/ObsPatchbaySheet";
+import { Spout2StudioSheet } from "./darkroom/Spout2StudioSheet";
 
 interface OverlayStudioProps {
   snapshot: StageSnapshot;
@@ -106,6 +109,8 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const [backdrop, setBackdrop] = useState<DarkroomBackdrop>("checker");
   const [cinemaExpanded, setCinemaExpanded] = useState(false);
   const [patchbayOpen, setPatchbayOpen] = useState(false);
+  const [spoutSheetOpen, setSpoutSheetOpen] = useState(false);
+  const [spoutStatus, setSpoutStatus] = useState<SpoutStatusSnapshot | null>(null);
   const [urlSourceMode, setUrlSourceMode] = useState<ObsSourceParam>("auto");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -173,6 +178,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
 
   const cfgRef = useRef<AppConfig>(snapshot.config);
   cfgRef.current = snapshot.config;
+
+  // Fetch initial Spout2 status once on desktop mount & keep synced when `config.spout` changes
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    fireflyApi
+      .getSpoutStatus()
+      .then(setSpoutStatus)
+      .catch(() => {});
+  }, [snapshot.config.spout?.master_enabled]);
 
   useEffect(() => {
     const host = previewHostRef.current;
@@ -977,6 +991,35 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
 
             <button
               type="button"
+              onClick={() => setSpoutSheetOpen(true)}
+              title="打开 Spout2 通用显存输出控制台（支持 Shoost / VTS / OBS / Warudo / VNyan）"
+              className={`canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all hover:border-[var(--canto-accent)] ${
+                spoutStatus?.running
+                  ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-300"
+                  : "text-[var(--canto-ink)]"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  spoutStatus?.running
+                    ? "animate-pulse bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                    : "bg-[var(--canto-hairline-strong)]"
+                }`}
+              />
+              <Zap
+                className={`h-3 w-3 ${
+                  spoutStatus?.running ? "text-emerald-400" : "text-[var(--canto-accent)]"
+                }`}
+              />
+              <span>
+                {spoutStatus?.running
+                  ? `Spout2 · ${spoutStatus.active_sender_count}路`
+                  : "Spout2 输出"}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setPatchbayOpen(true)}
               className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)]"
             >
@@ -1283,6 +1326,24 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
         onRefreshObs={() => void handleRefreshObs()}
         config={snapshot.config}
         onUpdatePlayerCapConfig={handleUpdatePlayerCap}
+      />
+
+      {/* SLIDE-OVER DARKROOM SPOUT2 UNIVERSAL GPU OUTPUT STUDIO */}
+      <Spout2StudioSheet
+        open={spoutSheetOpen}
+        onClose={() => setSpoutSheetOpen(false)}
+        config={snapshot.config}
+        effectCanvasWidth={effW}
+        effectCanvasHeight={effH}
+        status={spoutStatus}
+        onStatusChange={setSpoutStatus}
+        onSwitchVideoAudioToDesktop={async () => {
+          const next: AppConfig = {
+            ...cfgRef.current,
+            video_audio_output: "desktop_preview",
+          };
+          await fireflyApi.updateConfig(next);
+        }}
       />
     </div>
   );

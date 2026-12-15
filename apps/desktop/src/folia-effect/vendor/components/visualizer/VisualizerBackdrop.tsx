@@ -106,6 +106,8 @@ interface VisualizerBackdropProps {
     transition?: LayerTransition | null;
     /** The style switch waits for the new style's first frame: a background change made now waits with it. */
     waits?: boolean;
+    /** Optional override for Spout2 BG/FG split (`true` forces backdrop on, `false` disables it). */
+    renderBackgroundOverride?: boolean;
     children: React.ReactNode;
 }
 
@@ -114,7 +116,14 @@ interface VisualizerBackdropProps {
  * The box is the one the style's shell had (full size, clipped), so the layers sit and paint where they
  * did inside it.
  */
-const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, transition, waits, children }) => {
+const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({
+    entry,
+    props,
+    transition,
+    waits,
+    renderBackgroundOverride,
+    children,
+}) => {
     const [pointerArea, setPointerArea] = useState<HTMLDivElement | null>(null);
     const frame = useMemo<VisualizerBackdropFrame>(() => ({ pointerArea }), [pointerArea]);
     // Folium stage layers exist on the real player page only, never in previews.
@@ -123,6 +132,16 @@ const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, t
     // A source's picture shows under the player page (playback.surface): the background is left out over it,
     // and the lyrics, the subtitles and the stage layers stay on top. Previews draw their own as ever.
     const surfaceShowing = useSurfaceShowing() && !props.isPreviewMode && !props.staticMode;
+    const shouldRenderBg =
+        renderBackgroundOverride !== undefined
+            ? renderBackgroundOverride
+            : entry.background !== false && !surfaceShowing;
+    const backdropSharedProps =
+        renderBackgroundOverride === true
+            ? props
+            : entry.background
+            ? { ...props, background: entry.background(props) }
+            : props;
 
     return (
         <div ref={setPointerArea} className="relative w-full h-full overflow-hidden" style={{ opacity: props.visualizerOpacity ?? 1 }}>
@@ -130,8 +149,8 @@ const VisualizerBackdrop: React.FC<VisualizerBackdropProps> = ({ entry, props, t
                 theme={props.theme}
                 audioPower={props.audioPower}
                 audioBands={props.audioBands}
-                sharedProps={entry.background ? { ...props, background: entry.background(props) } : props}
-                renderBackground={entry.background !== false && !surfaceShowing}
+                sharedProps={backdropSharedProps}
+                renderBackground={shouldRenderBg}
                 transition={transition}
                 waits={waits}
             />

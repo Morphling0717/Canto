@@ -48,12 +48,22 @@ jobs:
           pnpm build
       - name: Verify effect bundle isolation
         run: node scripts/verify-effect-bundle-isolation.mjs
+      - name: Detect pre-release (beta) version
+        id: ver
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          $isPre = if ($version -match '-') { 'true' } else { 'false' }
+          "is_pre=$isPre" >> $env:GITHUB_OUTPUT
+          Write-Host "version=$version is_pre=$isPre"
       - name: Build Tauri v2 Windows installer (.exe / .msi)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
+          # WiX/MSI rejects non-numeric pre-release tags (e.g. -beta.1); betas ship the NSIS installer only.
+          args: ${{ steps.ver.outputs.is_pre == 'true' && '--bundles nsis' || '' }}
           tagName: v__VERSION__
           releaseName: "歌匣 · Canto v__VERSION__"
           releaseBody: |
@@ -67,19 +77,22 @@ jobs:
 
             ### 本次 __VERSION__ 更新亮点
 
-            - **紧急修复：桌面端点击播放 / 切歌偶发闪退**
-              - 修复了在 v1.1.0 桌面端直接点击播放、切歌、从队列/歌单点播或连接直播间时可能触发闪退的问题；
-              - 同步优化了桌面端音量拖动响应与多设备切出时的稳定性，长时间直播开播更安心。
-            - **异常诊断日志增强**
-              - 内置崩溃现场日志自动记录，如极端环境再遇异常可直接通过「打开日志目录」一键导出给开发者快速定位。
-            - **手机无线遥控台衔接体验打磨**
-              - 进一步优化了手机遥控台跨端口接入时的无缝会话接力、台前首屏排版与暗房监视视图细节。
+            > [!WARNING]
+            > 这是 **1.2.0 公测版（Beta）**，用于抢先体验 Spout2 输出并收集反馈；**不会**通过软件内「检查更新」推送给正式版用户，如遇问题可随时回退安装 v1.1.1。
+
+            - **全新 Spout2 通用显存输出（Shoost / VTube Studio 工作流 / OBS / Warudo / VNyan / Resolume / TouchDesigner）**
+              - 放映室顶栏新增「Spout2 输出」控制台：特效 PV、点歌板、逐字歌词、音频频谱、BV 视频可单路总合成，也可 7 路独立输出，全程显存直连（无 CPU 回读）、任意屏幕比例与 30/60/120fps；
+              - 一键预设：极简单路舞台、**Shoost 三层景深夹心**（特效背景 / 皮套 / 特效前景分层）、轻量透明三件套、OBS 高刷直连；
+              - 纯 GPU 动态舞台光（极光幕 / 舞台轮廓光 / 节拍柔光）、0.1ms Dual-Kawase 辉光与低音 RGB 色散，实时拖动生效；
+              - 内置多显卡 LUID 诊断与同显卡检测，并附 Shoost / VTS / OBS 接线速查。
+            - **其他**
+              - 配置向后兼容，旧版本升级后 Spout2 默认关闭，不占用任何显存。
 
             ---
 
             本项目基于 **GNU AGPL-3.0** 开源；18 套内置文字 PV 特效字幕移植并适配自开源项目 [Folia](https://github.com/chthollyphile/folia-major)。遇到任何问题欢迎前往 [Issues](https://github.com/Morphling0717/Canto/issues) 反馈！
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ steps.ver.outputs.is_pre == 'true' }}
 
       - name: Generate SHA256SUMS.txt and upload legacy bridge copy to GitHub Release
         shell: pwsh
@@ -109,6 +122,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Sign and publish dual China mirror feeds (canto-latest.json + v0.5.x bridge latest.json)
+        # Betas must NEVER overwrite the stable auto-update feeds.
+        if: steps.ver.outputs.is_pre != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

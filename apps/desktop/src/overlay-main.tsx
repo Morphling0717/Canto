@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { ObsOverlayView, type ObsWidgetMode } from "./components/ObsOverlayView";
+import { StageCompositeView } from "./components/StageCompositeView";
 import { applyEngineEvent } from "./utils/engineEvents";
 import {
   resolveLyricsWidget,
@@ -13,22 +14,34 @@ import {
 } from "./types";
 import "./index.css";
 
-function parseWidgetParam(): ObsWidgetMode {
+type OverlaySurfaceWidget = ObsWidgetMode | "composite";
+
+function parseOverlayParams(): {
+  widgetMode: OverlaySurfaceWidget;
+  sourceParam: ObsSourceParam;
+  isSpout: boolean;
+  forceMuted: boolean;
+  hudOnly: boolean;
+  demoWhenIdle: boolean;
+} {
   const params = new URLSearchParams(window.location.search);
   const w = (params.get("widget") || "").trim().toLowerCase();
-  if (w === "board" || w === "video" || w === "lyrics" || w === "spectrum" || w === "all") {
-    return w;
-  }
-  return "auto";
-}
-
-function parseSourceParam(): ObsSourceParam {
-  const params = new URLSearchParams(window.location.search);
+  const widgetMode: OverlaySurfaceWidget =
+    w === "board" ||
+    w === "video" ||
+    w === "lyrics" ||
+    w === "spectrum" ||
+    w === "all" ||
+    w === "composite"
+      ? w
+      : "auto";
   const s = (params.get("source") || "").trim().toLowerCase();
-  if (s === "internal" || s === "wesing") {
-    return s;
-  }
-  return "auto";
+  const sourceParam: ObsSourceParam = s === "internal" || s === "wesing" ? s : "auto";
+  const isSpout = params.get("spout") === "1";
+  const forceMuted = params.get("muted") === "1" || isSpout;
+  const hudOnly = params.get("hud_only") === "1";
+  const demoWhenIdle = params.get("demo") === "1";
+  return { widgetMode, sourceParam, isSpout, forceMuted, hudOnly, demoWhenIdle };
 }
 
 const ObsOverlayApp: React.FC = () => {
@@ -41,8 +54,10 @@ const ObsOverlayApp: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const resyncTimerRef = useRef<number | null>(null);
   const hasWsSnapshotRef = useRef(false);
-  const widgetMode = useMemo(() => parseWidgetParam(), []);
-  const sourceParam = useMemo(() => parseSourceParam(), []);
+  const { widgetMode, sourceParam, isSpout, forceMuted, hudOnly, demoWhenIdle } = useMemo(
+    () => parseOverlayParams(),
+    [],
+  );
 
   const fetchFreshSnapshot = async () => {
     try {
@@ -146,10 +161,12 @@ const ObsOverlayApp: React.FC = () => {
     }
   };
 
+  const isComposite = widgetMode === "composite";
   const isVideoOnly = widgetMode === "video";
   const isLyricsOnly = widgetMode === "lyrics";
   const isSpectrumOnly = widgetMode === "spectrum";
   const videoFillCanvas = resolveVideoWidget(snapshot.config.overlay).fill_canvas;
+  const allowVideoAudio = !forceMuted && snapshot.config.video_audio_output === "obs_overlay";
 
   // Select routed stage output based on `?widget=` and `?source=auto|internal|wesing`:
   // - Video widget ALWAYS stays bound to internal BV VideoStage.
@@ -203,6 +220,48 @@ const ObsOverlayApp: React.FC = () => {
       ? "justify-end"
       : "justify-center";
 
+  if (isComposite) {
+    return (
+      <StageCompositeView
+        stageSource={sourceParam}
+        status={effectiveStatus}
+        nowPlaying={effectiveNowPlaying}
+        videoNowPlaying={snapshot.now_playing ?? null}
+        videoStatus={snapshot.status}
+        queue={snapshot.queue}
+        overlay={snapshot.config.overlay}
+        composite={snapshot.config.spout?.composite_options}
+        diange={snapshot.config.diange}
+        qiege={snapshot.config.qiege}
+        volume={snapshot.config.volume}
+        muted={forceMuted || snapshot.config.muted}
+        pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
+        pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
+        videoPlaybackRate={effectiveRate}
+        lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
+        serverPort={snapshot.config.server_port}
+        videoSeekSignal={videoSeekSignal}
+        hudOnly={hudOnly}
+        demoWhenIdle={demoWhenIdle}
+        audioEnabled={allowVideoAudio}
+        onVideoProgress={
+          isSpout
+            ? undefined
+            : (trackId, pos, dur) =>
+                sendWs({
+                  cmd: "video_progress",
+                  track_id: trackId,
+                  position_secs: pos,
+                  duration_secs: dur,
+                })
+        }
+        onVideoEnded={
+          isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
+        }
+      />
+    );
+  }
+
   return (
     <div
       className={
@@ -226,24 +285,30 @@ const ObsOverlayApp: React.FC = () => {
         diange={snapshot.config.diange}
         qiege={snapshot.config.qiege}
         volume={snapshot.config.volume}
-        muted={snapshot.config.muted}
+        muted={forceMuted || snapshot.config.muted}
         pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
         pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
         videoPlaybackRate={effectiveRate}
         lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
         serverPort={snapshot.config.server_port}
+        demoClockLoop={demoWhenIdle && effectiveStatus === "idle"}
         videoSeekSignal={videoSeekSignal}
         isLiveObs={true}
-        audioEnabled={snapshot.config.video_audio_output === "obs_overlay"}
-        onVideoProgress={(trackId, pos, dur) =>
-          sendWs({
-            cmd: "video_progress",
-            track_id: trackId,
-            position_secs: pos,
-            duration_secs: dur,
-          })
+        audioEnabled={allowVideoAudio}
+        onVideoProgress={
+          isSpout
+            ? undefined
+            : (trackId, pos, dur) =>
+                sendWs({
+                  cmd: "video_progress",
+                  track_id: trackId,
+                  position_secs: pos,
+                  duration_secs: dur,
+                })
         }
-        onVideoEnded={(trackId) => sendWs({ cmd: "video_ended", track_id: trackId })}
+        onVideoEnded={
+          isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
+        }
       />
     </div>
   );

@@ -31,6 +31,7 @@ pub struct DesktopLyricsStatus {
 
 pub struct AppState {
     pub engine: Arc<FireflyEngine>,
+    pub spout: Arc<firefly_spout::SpoutManager>,
     pub playercap_rt: Arc<firefly_server::playercap::PlayerCapRuntime>,
     pub remote_hub: Arc<firefly_server::remote::RemoteHub>,
     pub desktop_lyrics_click_through: Arc<AtomicBool>,
@@ -39,6 +40,83 @@ pub struct AppState {
     pub desktop_lyrics_lock: Arc<parking_lot::Mutex<()>>,
     /// Held for the process lifetime and released cleanly before `restart_as_admin` relaunches.
     pub single_instance: parking_lot::Mutex<Option<crate::single_instance::SingleInstanceGuard>>,
+}
+
+/// Convert persisted `firefly-core` `SpoutConfig` into `firefly-spout` runtime config.
+pub fn to_spout_runtime_config(
+    cfg: &firefly_core::config::SpoutConfig,
+) -> firefly_spout::SpoutRuntimeConfig {
+    let map_alpha = |a: firefly_core::config::SpoutAlphaMode| match a {
+        firefly_core::config::SpoutAlphaMode::Straight => firefly_spout::SpoutAlphaMode::Straight,
+        firefly_core::config::SpoutAlphaMode::Premultiplied => {
+            firefly_spout::SpoutAlphaMode::Premultiplied
+        }
+    };
+    let map_fx = |fx: &firefly_core::config::SpoutFxConfig| firefly_spout::PostFxParams {
+        alpha_mode: map_alpha(fx.alpha_mode),
+        flip_y: fx.flip_y,
+        gamma: fx.gamma,
+        saturation: fx.saturation,
+        brightness: fx.brightness,
+        opacity: fx.opacity,
+        edge_feather: fx.edge_feather,
+        bloom_intensity: fx.bloom_intensity,
+        bloom_threshold: fx.bloom_threshold,
+        bass_chromatic: fx.bass_chromatic,
+    };
+    let map_ch =
+        |ch: &firefly_core::config::SpoutChannelConfig| firefly_spout::SpoutChannelRuntimeConfig {
+            enabled: ch.enabled,
+            sender_name: ch.sender_name.clone(),
+            width: ch.width,
+            height: ch.height,
+            target_fps: ch.target_fps,
+            source_route: ch.source_route.clone(),
+            test_pattern: ch.test_pattern,
+            demo_when_idle: ch.demo_when_idle,
+            fx: map_fx(&ch.fx),
+        };
+
+    firefly_spout::SpoutRuntimeConfig {
+        master_enabled: cfg.master_enabled,
+        gpu_adapter_luid: cfg.gpu_adapter_luid,
+        gpu_adapter_name: cfg.gpu_adapter_name.clone(),
+        effect_layer_mode: match cfg.effect_layer_mode {
+            firefly_core::config::SpoutEffectLayerMode::Full => {
+                firefly_spout::SpoutEffectLayerMode::Full
+            }
+            firefly_core::config::SpoutEffectLayerMode::SplitBgFg => {
+                firefly_spout::SpoutEffectLayerMode::SplitBgFg
+            }
+        },
+        stage_light_style: match cfg.stage_light_style {
+            firefly_core::config::SpoutStageLightStyle::Aurora => {
+                firefly_spout::SpoutStageLightStyle::Aurora
+            }
+            firefly_core::config::SpoutStageLightStyle::StageRim => {
+                firefly_spout::SpoutStageLightStyle::StageRim
+            }
+            firefly_core::config::SpoutStageLightStyle::PulseWash => {
+                firefly_spout::SpoutStageLightStyle::PulseWash
+            }
+        },
+        composite_options: firefly_spout::SpoutCompositeConfig {
+            include_effect: cfg.composite_options.include_effect,
+            include_lyrics: cfg.composite_options.include_lyrics,
+            include_board: cfg.composite_options.include_board,
+            include_spectrum: cfg.composite_options.include_spectrum,
+            include_video: cfg.composite_options.include_video,
+            board_corner: cfg.composite_options.board_corner.clone(),
+            board_scale: cfg.composite_options.board_scale,
+        },
+        stage_composite: map_ch(&cfg.stage_composite),
+        board: map_ch(&cfg.board),
+        video: map_ch(&cfg.video),
+        lyrics: map_ch(&cfg.lyrics),
+        spectrum: map_ch(&cfg.spectrum),
+        effect: map_ch(&cfg.effect),
+        stage_light: map_ch(&cfg.stage_light),
+    }
 }
 
 pub fn current_desktop_lyrics_status(
@@ -1028,4 +1106,97 @@ pub async fn repair_windows_firewall(state: State<'_, AppState>) -> Result<Strin
     tokio::task::spawn_blocking(move || firefly_server::remote::repair_windows_firewall_rule(port))
         .await
         .map_err(|e| format!("防火墙放行任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_spout_status(
+    state: State<'_, AppState>,
+) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
+    let spout = Arc::clone(&state.spout);
+    tokio::task::spawn_blocking(move || spout.status())
+        .await
+        .map_err(|e| format!("获取 Spout2 状态失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn apply_spout_config(
+    state: State<'_, AppState>,
+    mut spout: firefly_core::config::SpoutConfig,
+) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
+    spout.sanitize();
+    let mut cfg = state.engine.snapshot().config;
+    cfg.spout = spout.clone();
+    state
+        .engine
+        .update_config(cfg)
+        .map_err(|e| format!("保存 Spout2 配置失败: {e}"))?;
+
+    let mgr = Arc::clone(&state.spout);
+    let runtime_cfg = to_spout_runtime_config(&spout);
+    tokio::task::spawn_blocking(move || mgr.apply_config(runtime_cfg))
+        .await
+        .map_err(|e| format!("应用 Spout2 配置任务异常: {e}"))?
+        .map_err(|e| format!("启动或更新 Spout2 输出失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn list_spout_gpu_adapters(
+    state: State<'_, AppState>,
+) -> Result<Vec<firefly_spout::GpuAdapterInfo>, String> {
+    let spout = Arc::clone(&state.spout);
+    tokio::task::spawn_blocking(move || spout.list_gpu_adapters())
+        .await
+        .map_err(|e| format!("枚举 DXGI 显卡失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn list_active_spout_senders(
+    state: State<'_, AppState>,
+) -> Result<Vec<firefly_spout::ExternalSpoutSenderInfo>, String> {
+    let spout = Arc::clone(&state.spout);
+    tokio::task::spawn_blocking(move || spout.list_active_senders())
+        .await
+        .map_err(|e| format!("探测系统 Spout2 活跃源失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn apply_spout_preset(
+    state: State<'_, AppState>,
+    preset: String,
+) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
+    let mut cfg = state.engine.snapshot().config;
+    if !cfg.spout.apply_preset(&preset) {
+        return Err(format!("未知的 Spout2 场景预设: {preset}"));
+    }
+    let updated_spout = cfg.spout.clone();
+    state
+        .engine
+        .update_config(cfg)
+        .map_err(|e| format!("保存 Spout2 预设失败: {e}"))?;
+
+    let mgr = Arc::clone(&state.spout);
+    let runtime_cfg = to_spout_runtime_config(&updated_spout);
+    tokio::task::spawn_blocking(move || mgr.apply_config(runtime_cfg))
+        .await
+        .map_err(|e| format!("应用 Spout2 预设任务异常: {e}"))?
+        .map_err(|e| format!("应用 Spout2 预设失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn open_windows_graphics_settings() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", "ms-settings:display-advancedgraphics"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("无法打开 Windows 图形性能设置页: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("图形性能设置仅在 Windows 10/11 上可用".into())
+    }
 }

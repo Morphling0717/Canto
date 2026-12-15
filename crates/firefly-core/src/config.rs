@@ -1201,6 +1201,443 @@ impl Default for TextInfoConfig {
     }
 }
 
+/// Alpha blending convention written into the Spout2 DX11 shared texture.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpoutAlphaMode {
+    /// Unpremultiplied straight alpha (`rgb / max(a, 1e-4)`); verified clean for Shoost `正常` blend mode & OBS Default.
+    #[default]
+    Straight,
+    /// Native premultiplied alpha directly from WGC / DirectComposition.
+    Premultiplied,
+}
+
+/// Effect PV Spout2 channel split mode.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpoutEffectLayerMode {
+    /// Single unified `Canto - Effect` sender (default).
+    #[default]
+    Full,
+    /// Dual-sender Shoost depth sandwich: `Canto - Effect BG` (behind avatar) + `Canto - Effect FG` (in front of avatar).
+    SplitBgFg,
+}
+
+/// Pure-GPU `Canto - Stage Light` shader field style (zero WebView2 overhead).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpoutStageLightStyle {
+    #[default]
+    Aurora,
+    StageRim,
+    PulseWash,
+}
+
+fn default_board_corner() -> String {
+    "top_right".to_string()
+}
+
+fn default_board_scale() -> f32 {
+    0.85
+}
+
+fn default_spout_fps() -> u32 {
+    60
+}
+
+fn default_source_route() -> String {
+    "auto".to_string()
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+fn default_bloom_threshold() -> f32 {
+    0.65
+}
+
+/// Layer composition toggles for single-channel `Canto - Stage`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpoutCompositeConfig {
+    /// Include 18 Folia Effect PV modes underneath via 0.05ms D3D11 GPU compositor.
+    #[serde(default = "default_true")]
+    pub include_effect: bool,
+    /// Include lightweight scrolling lyrics (rendered when `include_effect == false`).
+    #[serde(default = "default_true")]
+    pub include_lyrics: bool,
+    /// Include Song Board HUD card.
+    #[serde(default = "default_true")]
+    pub include_board: bool,
+    /// Include bottom real-time audio spectrum bar.
+    #[serde(default = "default_true")]
+    pub include_spectrum: bool,
+    /// Auto-show BV Video stage whenever a video track is active.
+    #[serde(default = "default_true")]
+    pub include_video: bool,
+    /// Song board anchor corner: `"top_right"` | `"top_left"` | `"bottom_right"` | `"bottom_left"`.
+    #[serde(default = "default_board_corner")]
+    pub board_corner: String,
+    /// Song board scale multiplier (`0.5..=1.5`, default `0.85`).
+    #[serde(default = "default_board_scale")]
+    pub board_scale: f32,
+}
+
+impl Default for SpoutCompositeConfig {
+    fn default() -> Self {
+        Self {
+            include_effect: true,
+            include_lyrics: true,
+            include_board: true,
+            include_spectrum: true,
+            include_video: true,
+            board_corner: default_board_corner(),
+            board_scale: default_board_scale(),
+        }
+    }
+}
+
+impl SpoutCompositeConfig {
+    pub fn sanitize(&mut self) {
+        let valid_corner = matches!(
+            self.board_corner.as_str(),
+            "top_right" | "top_left" | "bottom_right" | "bottom_left"
+        );
+        if !valid_corner {
+            self.board_corner = default_board_corner();
+        }
+        self.board_scale = if self.board_scale.is_finite() {
+            (self.board_scale.clamp(0.5, 1.5) * 100.0).round() / 100.0
+        } else {
+            default_board_scale()
+        };
+    }
+}
+
+/// Per-channel GPU-resident HLSL post-processing & compatibility parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpoutFxConfig {
+    #[serde(default)]
+    pub alpha_mode: SpoutAlphaMode,
+    #[serde(default)]
+    pub flip_y: bool,
+    #[serde(default = "default_one_f32")]
+    pub gamma: f32,
+    #[serde(default)]
+    pub bloom_intensity: f32,
+    #[serde(default = "default_bloom_threshold")]
+    pub bloom_threshold: f32,
+    #[serde(default)]
+    pub bass_chromatic: f32,
+    #[serde(default)]
+    pub edge_feather: f32,
+    #[serde(default = "default_one_f32")]
+    pub saturation: f32,
+    #[serde(default = "default_one_f32")]
+    pub brightness: f32,
+    #[serde(default = "default_one_f32")]
+    pub opacity: f32,
+}
+
+impl Default for SpoutFxConfig {
+    fn default() -> Self {
+        Self {
+            alpha_mode: SpoutAlphaMode::Straight,
+            flip_y: false,
+            gamma: 1.0,
+            bloom_intensity: 0.0,
+            bloom_threshold: default_bloom_threshold(),
+            bass_chromatic: 0.0,
+            edge_feather: 0.0,
+            saturation: 1.0,
+            brightness: 1.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+impl SpoutFxConfig {
+    pub fn sanitize(&mut self) {
+        let clamp_f = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+        self.gamma = clamp_f(self.gamma, 0.4, 2.5, 1.0);
+        self.bloom_intensity = clamp_f(self.bloom_intensity, 0.0, 2.0, 0.0);
+        self.bloom_threshold = clamp_f(self.bloom_threshold, 0.1, 1.0, default_bloom_threshold());
+        self.bass_chromatic = clamp_f(self.bass_chromatic, 0.0, 1.0, 0.0);
+        self.edge_feather = clamp_f(self.edge_feather, 0.0, 1.0, 0.0);
+        self.saturation = clamp_f(self.saturation, 0.0, 2.5, 1.0);
+        self.brightness = clamp_f(self.brightness, 0.2, 2.5, 1.0);
+        self.opacity = clamp_f(self.opacity, 0.0, 1.0, 1.0);
+    }
+}
+
+/// Sanitize a Spout2 sender name to safe visible ASCII (`0x20..=0x7E`, `<= 128` bytes),
+/// stripping Win32 object namespace separators (`\`, `/`, `:`, `*`, `?`, `"`, `<`, `>`, `|`).
+pub fn sanitize_spout_sender_name(raw: &str, fallback: &str) -> String {
+    let mut out = String::with_capacity(raw.len().min(128));
+    for ch in raw.trim().chars() {
+        if out.len() >= 128 {
+            break;
+        }
+        if ch.is_ascii()
+            && !ch.is_ascii_control()
+            && !matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        {
+            out.push(ch);
+        }
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Configuration for a single Spout2 output channel.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpoutChannelConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    pub sender_name: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default = "default_spout_fps")]
+    pub target_fps: u32,
+    /// `"auto"` | `"internal"` | `"wesing"`
+    #[serde(default = "default_source_route")]
+    pub source_route: String,
+    /// Show built-in transparent alignment & alpha calibration pattern instead of live WebView2.
+    #[serde(default)]
+    pub test_pattern: bool,
+    /// Show demo lyrics/effects while backend is idle (real playing song always takes 100% priority).
+    #[serde(default)]
+    pub demo_when_idle: bool,
+    #[serde(default)]
+    pub fx: SpoutFxConfig,
+}
+
+impl SpoutChannelConfig {
+    fn preset(sender_name: &str, width: u32, height: u32, enabled: bool) -> Self {
+        Self {
+            enabled,
+            sender_name: sender_name.to_string(),
+            width,
+            height,
+            target_fps: default_spout_fps(),
+            source_route: default_source_route(),
+            test_pattern: false,
+            demo_when_idle: false,
+            fx: SpoutFxConfig::default(),
+        }
+    }
+
+    pub fn sanitize(&mut self, fallback_name: &str) {
+        self.sender_name = sanitize_spout_sender_name(&self.sender_name, fallback_name);
+        self.width = (self.width.clamp(256, 5120) & !1).max(256);
+        self.height = (self.height.clamp(256, 3840) & !1).max(256);
+        self.target_fps = self.target_fps.clamp(15, 120);
+        if !matches!(self.source_route.as_str(), "auto" | "internal" | "wesing") {
+            self.source_route = default_source_route();
+        }
+        self.fx.sanitize();
+    }
+}
+
+fn default_spout_stage_composite() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Stage", 1920, 1080, true)
+}
+
+fn default_spout_board() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Board", 640, 820, false)
+}
+
+fn default_spout_video() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Video", 1920, 1080, false)
+}
+
+fn default_spout_lyrics() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Lyrics", 1280, 320, false)
+}
+
+fn default_spout_spectrum() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Spectrum", 1280, 240, false)
+}
+
+fn default_spout_effect() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Effect", 1920, 1080, false)
+}
+
+fn default_spout_stage_light() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Stage Light", 1920, 1080, false)
+}
+
+/// Universal Pure-Rust Spout2.007 GPU texture output configuration (Shoost / OBS / VTS / Warudo / VNyan).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SpoutConfig {
+    #[serde(default)]
+    pub master_enabled: bool,
+    /// Optional 64-bit DXGI Adapter LUID (`None` = auto High-Performance GPU).
+    #[serde(default)]
+    pub gpu_adapter_luid: Option<u64>,
+    /// Display helper for the user's selected GPU adapter name.
+    #[serde(default)]
+    pub gpu_adapter_name: Option<String>,
+    /// Single unified Effect sender vs Shoost depth sandwich (`Effect BG` + `Effect FG`).
+    #[serde(default)]
+    pub effect_layer_mode: SpoutEffectLayerMode,
+    /// Pure-GPU `Canto - Stage Light` shader style.
+    #[serde(default)]
+    pub stage_light_style: SpoutStageLightStyle,
+    #[serde(default)]
+    pub composite_options: SpoutCompositeConfig,
+    #[serde(default = "default_spout_stage_composite")]
+    pub stage_composite: SpoutChannelConfig,
+    #[serde(default = "default_spout_board")]
+    pub board: SpoutChannelConfig,
+    #[serde(default = "default_spout_video")]
+    pub video: SpoutChannelConfig,
+    #[serde(default = "default_spout_lyrics")]
+    pub lyrics: SpoutChannelConfig,
+    #[serde(default = "default_spout_spectrum")]
+    pub spectrum: SpoutChannelConfig,
+    #[serde(default = "default_spout_effect")]
+    pub effect: SpoutChannelConfig,
+    #[serde(default = "default_spout_stage_light")]
+    pub stage_light: SpoutChannelConfig,
+}
+
+impl Default for SpoutConfig {
+    fn default() -> Self {
+        Self {
+            master_enabled: false,
+            gpu_adapter_luid: None,
+            gpu_adapter_name: None,
+            effect_layer_mode: SpoutEffectLayerMode::Full,
+            stage_light_style: SpoutStageLightStyle::Aurora,
+            composite_options: SpoutCompositeConfig::default(),
+            stage_composite: default_spout_stage_composite(),
+            board: default_spout_board(),
+            video: default_spout_video(),
+            lyrics: default_spout_lyrics(),
+            spectrum: default_spout_spectrum(),
+            effect: default_spout_effect(),
+            stage_light: default_spout_stage_light(),
+        }
+    }
+}
+
+impl SpoutConfig {
+    pub fn any_channel_enabled(&self) -> bool {
+        self.stage_composite.enabled
+            || self.board.enabled
+            || self.video.enabled
+            || self.lyrics.enabled
+            || self.spectrum.enabled
+            || self.effect.enabled
+            || self.stage_light.enabled
+    }
+
+    pub fn sanitize(&mut self) {
+        if let Some(ref mut name) = self.gpu_adapter_name {
+            let trimmed = name.trim().to_string();
+            if trimmed.is_empty() {
+                self.gpu_adapter_name = None;
+            } else {
+                *name = trimmed;
+            }
+        }
+        self.composite_options.sanitize();
+        self.stage_composite.sanitize("Canto - Stage");
+        self.board.sanitize("Canto - Board");
+        self.video.sanitize("Canto - Video");
+        self.lyrics.sanitize("Canto - Lyrics");
+        self.spectrum.sanitize("Canto - Spectrum");
+        self.effect.sanitize("Canto - Effect");
+        self.stage_light.sanitize("Canto - Stage Light");
+    }
+
+    /// Apply one of the 4 curated VTuber/Streamer one-click Spout2 presets.
+    /// Returns `true` if `preset_id` was recognized.
+    pub fn apply_preset(&mut self, preset_id: &str) -> bool {
+        match preset_id.trim().to_ascii_lowercase().as_str() {
+            "stage_simple" => {
+                self.master_enabled = true;
+                self.effect_layer_mode = SpoutEffectLayerMode::Full;
+                self.composite_options = SpoutCompositeConfig::default();
+                self.stage_composite.enabled = true;
+                self.stage_composite.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.board.enabled = false;
+                self.video.enabled = false;
+                self.lyrics.enabled = false;
+                self.spectrum.enabled = false;
+                self.effect.enabled = false;
+                self.stage_light.enabled = false;
+                self.sanitize();
+                true
+            }
+            "shoost_sandwich" => {
+                self.master_enabled = true;
+                self.effect_layer_mode = SpoutEffectLayerMode::SplitBgFg;
+                self.stage_light_style = SpoutStageLightStyle::Aurora;
+                self.stage_composite.enabled = false;
+                self.board.enabled = true;
+                self.board.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.video.enabled = false;
+                self.lyrics.enabled = false;
+                self.spectrum.enabled = false;
+                self.effect.enabled = true;
+                self.effect.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.effect.fx.bloom_intensity = 0.25;
+                self.stage_light.enabled = true;
+                self.stage_light.width = self.effect.width;
+                self.stage_light.height = self.effect.height;
+                self.stage_light.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.sanitize();
+                true
+            }
+            "vts_light" => {
+                self.master_enabled = true;
+                self.effect_layer_mode = SpoutEffectLayerMode::Full;
+                self.stage_composite.enabled = false;
+                self.board.enabled = true;
+                self.board.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.video.enabled = false;
+                self.lyrics.enabled = true;
+                self.lyrics.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.spectrum.enabled = true;
+                self.spectrum.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.effect.enabled = false;
+                self.stage_light.enabled = false;
+                self.sanitize();
+                true
+            }
+            "obs_high_fps" => {
+                self.master_enabled = true;
+                self.effect_layer_mode = SpoutEffectLayerMode::Full;
+                self.stage_composite.enabled = false;
+                self.board.enabled = true;
+                self.board.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.video.enabled = true;
+                self.video.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.lyrics.enabled = false;
+                self.spectrum.enabled = false;
+                self.effect.enabled = true;
+                self.effect.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.stage_light.enabled = false;
+                self.sanitize();
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub server_port: u16,
@@ -1289,6 +1726,8 @@ pub struct AppConfig {
     pub capture: CaptureRouterConfig,
     #[serde(default)]
     pub playercap_compat: PlayerCapCompatConfig,
+    #[serde(default)]
+    pub spout: SpoutConfig,
     pub textinfo: TextInfoConfig,
 }
 
@@ -1361,6 +1800,7 @@ impl AppConfig {
         self.yinliang.max_volume = max_v;
         self.yinliang.step = step;
         self.overlay.effect.sanitize();
+        self.spout.sanitize();
         if self.playercap_compat.port < 1024 || self.playercap_compat.port == self.server_port {
             self.playercap_compat.port = if self.server_port == default_playercap_port() {
                 8766
@@ -1778,6 +2218,7 @@ impl Default for AppConfig {
             obs_ws: ObsWebSocketConfig::default(),
             capture: CaptureRouterConfig::default(),
             playercap_compat: PlayerCapCompatConfig::default(),
+            spout: SpoutConfig::default(),
             textinfo: TextInfoConfig::default(),
         }
     }
@@ -1933,5 +2374,59 @@ mod effect_config_tests {
         // Second load must see already-persisted clean text (no further repair needed)
         let mut reloaded = storage.load_config();
         assert!(!reloaded.repair_mojibake());
+    }
+
+    #[test]
+    fn spout_config_defaults_backward_compat_sanitize_and_presets() {
+        // Legacy JSON missing `spout` must deserialize cleanly with safe defaults
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("spout");
+        let mut cfg: AppConfig = serde_json::from_value(legacy).unwrap();
+        assert!(!cfg.spout.master_enabled);
+        assert_eq!(cfg.spout.stage_composite.sender_name, "Canto - Stage");
+        assert_eq!(cfg.spout.stage_composite.fx.alpha_mode, SpoutAlphaMode::Straight);
+        assert_eq!(cfg.spout.effect_layer_mode, SpoutEffectLayerMode::Full);
+
+        // Adversarial bounds & non-ASCII sender names
+        cfg.spout.stage_composite.sender_name = "歌匣\\舞台:1".into();
+        cfg.spout.stage_composite.width = 5121;
+        cfg.spout.stage_composite.height = 101;
+        cfg.spout.stage_composite.target_fps = 500;
+        cfg.spout.stage_composite.fx.gamma = f32::NAN;
+        cfg.spout.stage_composite.fx.bloom_intensity = 9.0;
+        cfg.spout.composite_options.board_corner = "invalid".into();
+        cfg.spout.composite_options.board_scale = f32::INFINITY;
+        cfg.spout.board.sender_name = "全中文点歌板".into();
+        cfg.sanitize();
+
+        assert_eq!(cfg.spout.stage_composite.sender_name, "1");
+        assert_eq!(cfg.spout.board.sender_name, "Canto - Board");
+        assert_eq!(cfg.spout.stage_composite.width, 5120);
+        assert_eq!(cfg.spout.stage_composite.height, 256);
+        assert_eq!(cfg.spout.stage_composite.target_fps, 120);
+        assert_eq!(cfg.spout.stage_composite.fx.gamma, 1.0);
+        assert_eq!(cfg.spout.stage_composite.fx.bloom_intensity, 2.0);
+        assert_eq!(cfg.spout.composite_options.board_corner, "top_right");
+        assert_eq!(cfg.spout.composite_options.board_scale, 0.85);
+
+        // Multi-aspect resolutions pass untouched (even-aligned)
+        for (w, h) in [(1920, 1080), (2560, 1600), (3440, 1440), (5120, 1440), (1080, 1920), (1440, 2560)] {
+            cfg.spout.effect.width = w;
+            cfg.spout.effect.height = h;
+            cfg.sanitize();
+            assert_eq!((cfg.spout.effect.width, cfg.spout.effect.height), (w, h));
+        }
+
+        // One-click presets
+        assert!(cfg.spout.apply_preset("shoost_sandwich"));
+        assert!(cfg.spout.master_enabled);
+        assert_eq!(cfg.spout.effect_layer_mode, SpoutEffectLayerMode::SplitBgFg);
+        assert!(cfg.spout.effect.enabled && cfg.spout.stage_light.enabled && cfg.spout.board.enabled);
+        assert!(!cfg.spout.stage_composite.enabled);
+
+        assert!(cfg.spout.apply_preset("stage_simple"));
+        assert!(cfg.spout.stage_composite.enabled);
+        assert!(!cfg.spout.effect.enabled && !cfg.spout.board.enabled);
+        assert!(!cfg.spout.apply_preset("unknown_preset"));
     }
 }

@@ -255,11 +255,11 @@ mod win_seh {
     }
 
     unsafe fn write_minidump(dmp_path: &Path, exc_ptrs: *mut ExceptionPointers, tid: Dword) -> bool {
-        let dbghelp = LoadLibraryA(b"dbghelp.dll\0".as_ptr() as *const c_char);
+        let dbghelp = LoadLibraryA(c"dbghelp.dll".as_ptr());
         if dbghelp.is_null() {
             return false;
         }
-        let proc = GetProcAddress(dbghelp, b"MiniDumpWriteDump\0".as_ptr() as *const c_char);
+        let proc = GetProcAddress(dbghelp, c"MiniDumpWriteDump".as_ptr());
         if proc.is_null() {
             FreeLibrary(dbghelp);
             return false;

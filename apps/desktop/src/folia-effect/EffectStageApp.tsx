@@ -119,6 +119,8 @@ class EffectErrorBoundary extends React.Component<
 function parseQueryParams(): {
   source: ObsSourceParam;
   preview: boolean;
+  spout: boolean;
+  layer: "full" | "bg" | "fg";
   forceDemo: boolean;
   previewMode: string | null;
   previewTransparent: boolean | null;
@@ -131,6 +133,10 @@ function parseQueryParams(): {
   const source: ObsSourceParam =
     s === "internal" || s === "wesing" ? s : "auto";
   const preview = params.get("preview") === "1";
+  const spout = params.get("spout") === "1";
+  const rawLayer = (params.get("layer") || "").trim().toLowerCase();
+  const layer: "full" | "bg" | "fg" =
+    rawLayer === "bg" || rawLayer === "fg" ? rawLayer : "full";
   const forceDemo = params.get("demo") === "1";
   const previewMode = preview ? (params.get("mode") || "").trim() || null : null;
   const rawTrans = preview ? params.get("transparent") : null;
@@ -152,6 +158,8 @@ function parseQueryParams(): {
   return {
     source,
     preview,
+    spout,
+    layer,
     forceDemo,
     previewMode,
     previewTransparent,
@@ -410,10 +418,12 @@ export const EffectStageApp: React.FC = () => {
         ? effectCfg.antialias
         : "auto") as LyricAntialias,
     };
+    const effectiveTransparent =
+      query.layer === "bg" ? false : query.layer === "fg" ? true : Boolean(effectCfg.transparent);
     useVisualizerSettingsStore.setState({
       visualizerMode: effectCfg.mode as VisualizerMode,
       visualizerOpacity: effectCfg.opacity,
-      effectTransparent: Boolean(effectCfg.transparent),
+      effectTransparent: effectiveTransparent,
       lyricRenderQuality: rq,
       smartBeat: {
         mode: effectCfg.audio_reactive ? "on" : "off",
@@ -486,10 +496,10 @@ export const EffectStageApp: React.FC = () => {
     return routed;
   }, [snapshot, query.source]);
 
-  // Only show demo lyrics when user explicitly checked "演示数据" AND no real song is playing
-  // (or when forced via `?demo=1` with idle backend), matching the other 4 Studio widgets!
+  // Only show demo lyrics when explicitly enabled via Studio preview OR `?spout=1&demo=1`
+  // AND no real song is playing (real playing tracks always take 100% priority!).
   const useDemo =
-    query.preview &&
+    (query.preview || query.spout) &&
     previewDemoFlag &&
     (!activeView || activeView.status === "idle");
 
@@ -915,10 +925,13 @@ export const EffectStageApp: React.FC = () => {
     });
   }, [baseTheme, effectCfg.font_family, effectCfg.font_weight, effectCfg.mode, resolvedFontMeta]);
 
+  const effectiveTransparent =
+    query.layer === "bg" ? false : query.layer === "fg" ? true : effectCfg.transparent;
+
   const backgroundConfig: VisualizerBackgroundConfig = useMemo(
     () => ({
       mode: (effectCfg.background_mode || "latent") as VisualizerBackgroundMode,
-      transparent: effectCfg.transparent,
+      transparent: effectiveTransparent,
       common: {
         useCoverColorBg: effectCfg.color_mode !== "custom",
         opacity: 1,
@@ -926,7 +939,7 @@ export const EffectStageApp: React.FC = () => {
         disableVignette: false,
       },
     }),
-    [effectCfg.background_mode, effectCfg.transparent, effectCfg.color_mode],
+    [effectCfg.background_mode, effectiveTransparent, effectCfg.color_mode],
   );
 
   const renderQuality: LyricRenderQuality = useMemo(
@@ -1007,7 +1020,7 @@ export const EffectStageApp: React.FC = () => {
     <div
       className="relative h-full w-full overflow-hidden select-none"
       style={{
-        backgroundColor: effectCfg.transparent ? "transparent" : visualizerTheme.backgroundColor,
+        backgroundColor: effectiveTransparent ? "transparent" : visualizerTheme.backgroundColor,
         color: visualizerTheme.primaryColor,
       }}
     >
@@ -1016,6 +1029,7 @@ export const EffectStageApp: React.FC = () => {
           <LyricRenderQualityGlobalContext.Provider value={renderQuality}>
             <VisualizerRenderer
               mode={effectiveMode}
+              renderLayer={query.layer}
               visualizerTunings={effectCfg.mode_tunings}
               classicTuning={classicTuning}
               partitaTuning={partitaTuning}
@@ -1057,7 +1071,7 @@ export const EffectStageApp: React.FC = () => {
           </LyricRenderQualityGlobalContext.Provider>
         </EffectErrorBoundary>
       )}
-      {!isIdleHidden && effectCfg.show_now_playing_card && songTitle && (
+      {!isIdleHidden && query.layer !== "bg" && effectCfg.show_now_playing_card && songTitle && (
         <div
           className="pointer-events-none absolute left-5 top-5 z-30 flex max-w-[min(86%,24rem)] items-center gap-3 rounded-2xl border px-3.5 py-2.5 backdrop-blur-md"
           style={{

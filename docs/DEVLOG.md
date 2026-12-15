@@ -592,3 +592,13 @@
 2. **根因定位与全量非 Tokio 线程同步调度修复**：
    - 黑匣子实机捕获桌面端主线程同步 `#[tauri::command]` 调用 `play_next_nowait` 触发 `there is no reactor running` panic 进而跨 WebView2 回调触发 `0xc0000409`（`BEX64`）闪退；
    - 在 `FireflyEngine`、`AudioController` 与 `LiveRoomManager` 统一持有 `tokio::runtime::Handle`，根除所有同步命令（点歌/切歌/队列歌单播放/音量后台防抖/连直播间/切换 mpv/超时强切）依赖线程局部 Tokio 上下文的隐患；补齐纯 OS 线程回归测试 `sync_engine_commands_from_non_tokio_os_thread_never_panic`，封版 **`v1.1.1`**。
+
+
+---
+
+## 2026-12-15 — v1.2.0-beta.1 Spout2 通用显存输出（公测）
+
+1. **新增 `crates/firefly-spout`（纯 Rust Spout2.007.018 / DX11 共享纹理）**：协议层、DXGI 多显卡 LUID 诊断、跨 UAC 安全描述符、Framecount 三态兼容；HLSL 后处理（Straight/Premultiplied、Flip-Y、Dual-Kawase Bloom、低音 RGB 色散、调色）；离屏 WebView2 + WGC 采集特效 PV（5 引擎 × 多纵横比像素级验证）；7 路通道 + 单路总合成（GPU Porter-Duff SrcOver）；Shoost 三层景深（`?layer=bg|fg`）与纯 GPU `Canto - Stage Light`。
+2. **桌面端**：放映室新增 `Spout2StudioSheet`（4 套一键预设、LUID/跨卡诊断、活跃源探测、接线速查）；Tauri 新增 6 个 spout 命令；导出 `NvOptimusEnablement` / `AmdPowerXpressRequestHighPerformance` 偏好独显。配置 `spout` 字段向后兼容，默认关闭。
+3. **发布流程**：`release.yml` 对带预发布后缀（如 `-beta.1`）的版本自动标记 GitHub Pre-release、仅打 NSIS（WiX 不支持非数字预发布号）、且**不**覆盖中国镜像自动更新源；`/releases/latest` 亦不会推送预发布版。
+4. **验证**：8 crate clippy `-D warnings` 零告警、105 项单元测试、真机 Phase 2-4 门禁及 Shoost v0.17.2 端到端联调通过。

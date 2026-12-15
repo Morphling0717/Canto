@@ -1,6 +1,16 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// Hint NVIDIA Optimus & AMD Switchable Graphics drivers to run Canto on the discrete high-performance
+// GPU by default so DX11 Spout2 shared textures match Shoost / VTube Studio / OBS on dual-GPU laptops.
+#[cfg(target_os = "windows")]
+#[no_mangle]
+pub static NvOptimusEnablement: u32 = 1;
+
+#[cfg(target_os = "windows")]
+#[no_mangle]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
 fn main() {
     // Self-spawned Process Loopback WASAPI helper fast-path:
     // skips Tauri GUI, WebView2, and single-instance lock completely (~4 MiB RAM, zero window).

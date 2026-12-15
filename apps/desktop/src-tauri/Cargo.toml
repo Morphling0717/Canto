@@ -33,5 +33,6 @@ base64.workspace = true
 firefly-miaosic.workspace = true
 firefly-liveroom.workspace = true
 firefly-audiocap.workspace = true
+firefly-spout.workspace = true
 firefly-core.workspace = true
 firefly-server.workspace = true

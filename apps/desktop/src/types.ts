@@ -961,7 +961,199 @@ export interface AppConfig {
   obs_ws?: ObsWebSocketConfig;
   capture?: CaptureRouterConfig;
   playercap_compat?: PlayerCapCompatConfig;
+  spout?: SpoutConfig;
   textinfo: TextInfoConfig;
+}
+
+export type SpoutAlphaMode = "straight" | "premultiplied";
+export type SpoutEffectLayerMode = "full" | "split_bg_fg";
+export type SpoutStageLightStyle = "aurora" | "stage_rim" | "pulse_wash";
+export type SpoutBoardCorner = "top_right" | "top_left" | "bottom_right" | "bottom_left";
+
+export interface SpoutCompositeConfig {
+  include_effect: boolean;
+  include_lyrics: boolean;
+  include_board: boolean;
+  include_spectrum: boolean;
+  include_video: boolean;
+  board_corner: SpoutBoardCorner | string;
+  board_scale: number;
+}
+
+export interface SpoutFxConfig {
+  alpha_mode: SpoutAlphaMode;
+  flip_y: boolean;
+  gamma: number;
+  bloom_intensity: number;
+  bloom_threshold: number;
+  bass_chromatic: number;
+  edge_feather: number;
+  saturation: number;
+  brightness: number;
+  opacity: number;
+}
+
+export interface SpoutChannelConfig {
+  enabled: boolean;
+  sender_name: string;
+  width: number;
+  height: number;
+  target_fps: number;
+  source_route: ObsSourceParam | string;
+  test_pattern: boolean;
+  demo_when_idle: boolean;
+  fx: SpoutFxConfig;
+}
+
+export interface SpoutConfig {
+  master_enabled: boolean;
+  gpu_adapter_luid?: number | null;
+  gpu_adapter_name?: string | null;
+  effect_layer_mode: SpoutEffectLayerMode;
+  stage_light_style: SpoutStageLightStyle;
+  composite_options: SpoutCompositeConfig;
+  stage_composite: SpoutChannelConfig;
+  board: SpoutChannelConfig;
+  video: SpoutChannelConfig;
+  lyrics: SpoutChannelConfig;
+  spectrum: SpoutChannelConfig;
+  effect: SpoutChannelConfig;
+  stage_light: SpoutChannelConfig;
+}
+
+export interface SpoutGpuAdapterInfo {
+  name: string;
+  luid: number;
+  luid_hex: string;
+  dedicated_vram_mb: number;
+  vendor_id: number;
+  device_id: number;
+  is_high_performance_default: boolean;
+}
+
+export interface ExternalSpoutSenderInfo {
+  name: string;
+  width: number;
+  height: number;
+  format: number;
+  share_handle_hex: string;
+  description: string;
+  partner_id: number;
+  adapter_luid?: number | null;
+  adapter_name?: string | null;
+  compatible_with_active_gpu?: boolean | null;
+  probe_error?: string | null;
+}
+
+export interface SpoutChannelStatus {
+  channel_id: string;
+  sender_name: string;
+  enabled: boolean;
+  running: boolean;
+  width: number;
+  height: number;
+  fps: number;
+  frames_published: number;
+  uses_webview: boolean;
+  reused_effect_surface: boolean;
+  last_error?: string | null;
+}
+
+export interface SpoutStatusSnapshot {
+  supported: boolean;
+  master_enabled: boolean;
+  running: boolean;
+  active_adapter?: SpoutGpuAdapterInfo | null;
+  active_webview_count: number;
+  active_sender_count: number;
+  is_elevated_admin: boolean;
+  framecount_registry_enabled?: boolean | null;
+  channels: SpoutChannelStatus[];
+  last_error?: string | null;
+}
+
+export const DEFAULT_SPOUT_FX: SpoutFxConfig = {
+  alpha_mode: "straight",
+  flip_y: false,
+  gamma: 1.0,
+  bloom_intensity: 0.0,
+  bloom_threshold: 0.65,
+  bass_chromatic: 0.0,
+  edge_feather: 0.0,
+  saturation: 1.0,
+  brightness: 1.0,
+  opacity: 1.0,
+};
+
+export const DEFAULT_SPOUT_COMPOSITE: SpoutCompositeConfig = {
+  include_effect: true,
+  include_lyrics: true,
+  include_board: true,
+  include_spectrum: true,
+  include_video: true,
+  board_corner: "top_right",
+  board_scale: 0.85,
+};
+
+function makeDefaultSpoutChannel(
+  sender_name: string,
+  width: number,
+  height: number,
+  enabled: boolean,
+): SpoutChannelConfig {
+  return {
+    enabled,
+    sender_name,
+    width,
+    height,
+    target_fps: 60,
+    source_route: "auto",
+    test_pattern: false,
+    demo_when_idle: false,
+    fx: { ...DEFAULT_SPOUT_FX },
+  };
+}
+
+export const DEFAULT_SPOUT_CONFIG: SpoutConfig = {
+  master_enabled: false,
+  gpu_adapter_luid: null,
+  gpu_adapter_name: null,
+  effect_layer_mode: "full",
+  stage_light_style: "aurora",
+  composite_options: { ...DEFAULT_SPOUT_COMPOSITE },
+  stage_composite: makeDefaultSpoutChannel("Canto - Stage", 1920, 1080, true),
+  board: makeDefaultSpoutChannel("Canto - Board", 640, 820, false),
+  video: makeDefaultSpoutChannel("Canto - Video", 1920, 1080, false),
+  lyrics: makeDefaultSpoutChannel("Canto - Lyrics", 1280, 320, false),
+  spectrum: makeDefaultSpoutChannel("Canto - Spectrum", 1280, 240, false),
+  effect: makeDefaultSpoutChannel("Canto - Effect", 1920, 1080, false),
+  stage_light: makeDefaultSpoutChannel("Canto - Stage Light", 1280, 720, false),
+};
+
+export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConfig {
+  const mergeCh = (
+    fallback: SpoutChannelConfig,
+    ch?: Partial<SpoutChannelConfig> | null,
+  ): SpoutChannelConfig => ({
+    ...fallback,
+    ...(ch ?? {}),
+    fx: { ...DEFAULT_SPOUT_FX, ...(ch?.fx ?? {}) },
+  });
+  return {
+    ...DEFAULT_SPOUT_CONFIG,
+    ...(raw ?? {}),
+    composite_options: {
+      ...DEFAULT_SPOUT_COMPOSITE,
+      ...(raw?.composite_options ?? {}),
+    },
+    stage_composite: mergeCh(DEFAULT_SPOUT_CONFIG.stage_composite, raw?.stage_composite),
+    board: mergeCh(DEFAULT_SPOUT_CONFIG.board, raw?.board),
+    video: mergeCh(DEFAULT_SPOUT_CONFIG.video, raw?.video),
+    lyrics: mergeCh(DEFAULT_SPOUT_CONFIG.lyrics, raw?.lyrics),
+    spectrum: mergeCh(DEFAULT_SPOUT_CONFIG.spectrum, raw?.spectrum),
+    effect: mergeCh(DEFAULT_SPOUT_CONFIG.effect, raw?.effect),
+    stage_light: mergeCh(DEFAULT_SPOUT_CONFIG.stage_light, raw?.stage_light),
+  };
 }
 
 export interface ToastNotice {

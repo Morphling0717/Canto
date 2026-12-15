@@ -9,6 +9,7 @@ import type {
   DesktopLyricsStatus,
   EffectModInfo,
   EngineEvent,
+  ExternalSpoutSenderInfo,
   FireflyBackupBundle,
   MediaInfo,
   MpvProbeResult,
@@ -25,6 +26,9 @@ import type {
   RemotePairingInfo,
   SavedPlaylist,
   SavedRoomProfile,
+  SpoutConfig,
+  SpoutGpuAdapterInfo,
+  SpoutStatusSnapshot,
   StageSnapshot,
   UpdateCheckResult,
 } from "../types";
@@ -773,6 +777,48 @@ export const fireflyApi = {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
     return invoke<string>("repair_windows_firewall");
+  },
+
+  async getSpoutStatus(): Promise<SpoutStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<SpoutStatusSnapshot>("get_spout_status");
+  },
+
+  async applySpoutConfig(spout: SpoutConfig): Promise<SpoutStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<SpoutStatusSnapshot>("apply_spout_config", { spout });
+  },
+
+  async listSpoutGpuAdapters(): Promise<SpoutGpuAdapterInfo[]> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<SpoutGpuAdapterInfo[]>("list_spout_gpu_adapters");
+  },
+
+  async listActiveSpoutSenders(): Promise<ExternalSpoutSenderInfo[]> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<ExternalSpoutSenderInfo[]>("list_active_spout_senders");
+  },
+
+  async applySpoutPreset(preset: string): Promise<SpoutStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<SpoutStatusSnapshot>("apply_spout_preset", { preset });
+  },
+
+  async openWindowsGraphicsSettings(): Promise<void> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<void>("open_windows_graphics_settings");
   },
 
   subscribeEvents(onEvent: (ev: EngineEvent) => void): () => void {
