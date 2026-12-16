@@ -129,6 +129,28 @@ impl Default for PostFxParams {
     }
 }
 
+impl PostFxParams {
+    /// True when no color grading, alpha unpremultiplication, flip, feather, bloom, or
+    /// chromatic aberration is needed — allowing a pure GPU DMA copy fast-path.
+    pub fn is_premultiplied_identity(&self) -> bool {
+        self.alpha_mode == SpoutAlphaMode::Premultiplied
+            && !self.flip_y
+            && (self.gamma - 1.0).abs() <= 1e-4
+            && (self.saturation - 1.0).abs() <= 1e-4
+            && (self.brightness - 1.0).abs() <= 1e-4
+            && (self.opacity - 1.0).abs() <= 1e-4
+            && self.edge_feather.abs() <= 1e-4
+            && self.bloom_intensity.abs() <= 1e-4
+            && self.bass_chromatic.abs() <= 1e-4
+    }
+
+    /// True when the multi-pass Bloom or Bass RGB Split shader paths are required.
+    pub fn requires_multipass_fx(&self) -> bool {
+        (self.bloom_intensity.is_finite() && self.bloom_intensity > 1e-4)
+            || (self.bass_chromatic.is_finite() && self.bass_chromatic > 1e-4)
+    }
+}
+
 /// Effect PV Spout2 channel split mode.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

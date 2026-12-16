@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { useStageViewport } from "../utils/stageViewport";
 
 export interface ScaledStageBoxProps {
   /** Explicit unscaled CSS width (px) for the inner widget content */
@@ -44,11 +45,7 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
     w: widthPx,
     h: heightPx ?? 0,
   });
-  const [viewport, setViewport] = useState<{ w: number; h: number }>(() =>
-    typeof window !== "undefined"
-      ? { w: window.innerWidth, h: window.innerHeight }
-      : { w: 1920, h: 1080 },
-  );
+  const viewport = useStageViewport(fitViewport);
 
   useLayoutEffect(() => {
     const el = innerRef.current;
@@ -66,16 +63,6 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [widthPx, heightPx]);
-
-  useEffect(() => {
-    if (!fitViewport || typeof window === "undefined") return;
-    const onResize = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
-    };
-    onResize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [fitViewport]);
 
   const safeUserScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
   const natW = Math.max(1, naturalSize.w || widthPx);

@@ -1,3 +1,4 @@
+import "./utils/spoutFrameLimiter";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import EffectStageApp from "./folia-effect/EffectStageApp";

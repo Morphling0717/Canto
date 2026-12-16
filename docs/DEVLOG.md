@@ -20,6 +20,24 @@
 
 ---
 
+## v1.2.1（2026-12-16）— Spout2 七路全开极限减负与 WGC / 跨进程同步加固
+
+`v1.2.0` 发布后立刻有用户反馈：七路 Spout2 全开时显卡吃得太重。查了一圈账，根因不是单次 Shader 慢，而是架构上跑了太多重复引擎（七路全开最多起了 6～8 个离屏 Chromium WebView2 + 各自一套 WGC 捕获 + 各自的中间纹理拷贝，高刷屏上还按 144Hz/240Hz 空跑）。这次在不砍一像素分辨率、不降一帧目标 FPS、不缩水任何特效的前提下，把七路管线从头榨到硬件下限，并顺手把 WGC 帧生命周期和跨进程同步的几个底层隐患彻底焊死。
+
+### 1. 七路全开减负（WebView2 进程数 6～8 → 2～3）
+- **`SpoutHudAtlas` 图集合批**（`crates/firefly-spout/src/manager.rs` + `overlay-main.tsx` + `ScaledStageBox.tsx`）：用确定性 Shelf Bin-Packer（上限 `4096×4096`，每块四周留 `4px` 透明隔离带）把 `stage_composite` HUD、`board`、`lyrics`、`spectrum` 4 路轻量挂件塞进 **1 个** WebView2 + **1 个** WGC 会话；HLSL 采样端做半像素内缩裁剪（`UvCropRect`），最大 Bloom + 最大色散实测跨格 0 像素渗色；对外仍保持 4 个独立尺寸、独立帧率、独立调色的 Spout2 发送源。
+- **`Canto - Video` 零 WebView2 持久句柄待机 + 单解码复用**：绝大多数直播时间都在放纯音乐，之前一直挂着一个空视频 WebView2 很浪费。现在无视频播放/排队时自动切入 `StandbySenderSlot`（0 WebView2、0 WGC、0% GPU，只挂一个纯透明的 DX11 共享纹理）；有视频时直接复用同一个 DX11 `shareHandle` 热唤醒，Shoost/OBS 不会断流，放完 15 秒冷却自动回收；同时 `Canto - Stage` 直接在 D3D11 里复用 `video` 纹理并带 `&no_video=1`，消除双 `<video>` 硬解。
+- **`SplitBgFg` 双层复用与特殊模式守卫**：14 套正交 Folia 模式下 `Canto - Stage` 直接合成 `effect_bg + effect_fg`，省掉第 3 套 WebGL/PixiJS 引擎；但 `machi`、`metaphor`、`nebbia`、`still` 这 4 个模式在分层时的画面和单层不严格等价，遇到它们自动拉起 `_stage_effect_underlay` 兜底，宁可多花一点算力也绝不漏词少特效。
+- **管线融合与高刷屏精准限帧**：`SpoutSender` 缓存 `shared_rtv` 直写，砍掉中间 `output_tex` 拷贝；新增 `MULTI_COMPOSITE_POST_FX_PS_HLSL` 单 Pass 融合 1～4 层 SrcOver + Post-FX；`Premultiplied` 恒等路径走硬件 DMA `CopySubresourceRegion`；前端入口第一行注入 `?spout=1` 专属 Bresenham 分数相位 `rAF` 限帧器（`spoutFrameLimiter.ts`），把 144Hz/165Hz/240Hz 显示器上 2.4×～4× 的冗余 WebGL 渲染彻底掐掉；顺手做了 `/ws/spectrum` 引用计数共享和频谱 Canvas2D 单路径合批。
+
+### 2. WGC 生命周期与跨进程同步加固（实打实踩过和挖出来的坑）
+- **教训一：不要妄想同显卡跨 `ID3D11Device` 只靠 `Flush()` 保序**：优化中途我一度尝试删掉 `D3D11_QUERY_EVENT` 栅栏，结果在自己写的 10 轮同卡双设备压测里第 1 轮和第 3 轮就当场复现了跨设备读到旧帧/黑屏——因为 Spout2.007 用的是传统 `D3D11_RESOURCE_MISC_SHARED`（没有 `IDXGIKeyedMutex`），两个 `ID3D11Device` 在 WDDM 里走独立队列。老老实实恢复了 `EVENT Query`，并改用 `D3D11_ASYNC_GETDATA_DONOTFLUSH` + 图集四路合批共用 1 个栅栏 + 释放 `shared.lock` 后再等（三段退避 `spin_loop -> yield_now -> sleep(1ms)`，软超时 200ms 且区分 `DXGI_ERROR_DEVICE_REMOVED / RESET` 硬错误，超时绝不误递增 FrameCount）。
+- **教训二：WGC `frame.Close()` 必须在 GPU Fence 之后（连旧版 `v1.2.0` 都中招）**：复查代码时发现，不仅直读分支，连原本的 `CopyResource` 分支都是在 `Flush()` 和 `wait_gpu_event_query()` 之前就调用了 `frame_to_close.Close()`！而且七路全开时所有活跃 WebView2 都有合成依赖，直读分支一次都没省到带宽还每帧 `CreateSRV`。最终干脆撤掉直读分支，统一持久化 `owned_capture_rt`，并定死铁律：**只要拷贝了 WGC 帧（哪怕本帧无到期输出），就必须 `End(fence) -> Flush() -> 释放 shared.lock -> wait_gpu_event_query()` 完成后才能 `Close()`**。
+- **跨进程互斥锁全面移出 `shared.lock`**：之前图集和 `PureGpuLightWorker` 在全局 `shared.lock` 里面去抢 67ms 的 `SpoutAccessMutex`，外部软件卡一路就会连坐全通道。现在全 crate 12 处 `shared.lock` 统一遵守 `SpoutAccessMutex(字典序, 8ms 短超时) -> shared.lock(微秒级录制) -> 释放 shared.lock -> 等 GPU Fence -> 条件发帧并解锁`；单路接收端卡死时按 8ms 熔断跳过该路本帧、记录 `mutex_stall_skips`，绝不拖垮兄弟通道。
+- **真双进程硬件验收**：新增 `crates/firefly-spout/tests/cross_process_spout_sync_gate.rs`（真正拉起独立 Windows 子进程作为接收端）和 `phase5_7ch_extreme_perf_gate.rs`——5 轮双进程累计 1,604 帧 720p 全屏着色压测 **0 撕裂、0 黑屏、0 锁错误**，覆盖 `WAIT_ABANDONED` 接收端崩溃自愈、40 帧连续 WGC 采帧防闪黑与暂停态 Post-FX 滑块 200ms 瞬时生效。
+
+---
+
 ## v1.2.0（2026-12-16）— Spout2 显存直连、逐字歌词重写与 6 项实测体验修补
 
 这是目前改动最大的一个版本，包含了 `v1.2.0-beta.1` 的 Spout2 底层能力，以及随后根据实际试播反馈做的输出台 UX 重写、轻量逐字歌词重构和 6 项高频体验修补。

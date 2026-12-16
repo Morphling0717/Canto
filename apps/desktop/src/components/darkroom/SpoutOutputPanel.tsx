@@ -992,6 +992,15 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                                 智能省资源
                               </span>
                             )}
+                            {meta.key === "video" &&
+                              isLive &&
+                              telPrimary &&
+                              !telPrimary.uses_webview &&
+                              liveFps === 0 && (
+                                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0 text-[9.5px] text-emerald-600 dark:text-emerald-300">
+                                  待机零占用
+                                </span>
+                              )}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--canto-ink-muted)]">
                             <span className="truncate">{meta.subtitle}</span>

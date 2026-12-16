@@ -204,7 +204,7 @@ export function useInterpolatedPosition(
 
     const advance = (now: number) => {
       const next = advanceClockFrame(clockRef.current, now);
-      setLivePos(next);
+      setLivePos((prev) => (Math.abs(next - prev) < 1e-4 ? prev : next));
     };
 
     const tick = (now: number) => {

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { ObsOverlayView } from "./ObsOverlayView";
+import { useStageViewport } from "../utils/stageViewport";
 import {
   DEFAULT_SPOUT_COMPOSITE,
   type DiangeConfig,
@@ -34,6 +35,8 @@ export interface StageCompositeViewProps {
   videoSeekSignal?: { seq: number; trackId: string; secs: number } | null;
   /** When true (`&hud_only=1`), lightweight lyrics are omitted because Folia Effect PV renders underneath in D3D11 GPU Compositor. */
   hudOnly?: boolean;
+  /** When true (`&no_video=1`), skip duplicate `<video>` decode because standalone `Canto - Video` is composited directly in D3D11. */
+  disableVideo?: boolean;
   demoWhenIdle?: boolean;
   audioEnabled?: boolean;
   onVideoProgress?: (trackId: string, pos: number, dur: number) => void;
@@ -67,27 +70,13 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   serverPort = 29580,
   videoSeekSignal = null,
   hudOnly = false,
+  disableVideo = false,
   demoWhenIdle = false,
   audioEnabled = false,
   onVideoProgress,
   onVideoEnded,
 }) => {
-  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
-    w: typeof window !== "undefined" ? Math.max(1, window.innerWidth) : 1920,
-    h: typeof window !== "undefined" ? Math.max(1, window.innerHeight) : 1080,
-  }));
-
-  useEffect(() => {
-    const sync = () => {
-      setViewport({
-        w: Math.max(1, window.innerWidth || 1920),
-        h: Math.max(1, window.innerHeight || 1080),
-      });
-    };
-    sync();
-    window.addEventListener("resize", sync);
-    return () => window.removeEventListener("resize", sync);
-  }, []);
+  const viewport = useStageViewport(true);
 
   const cfg: SpoutCompositeConfig = useMemo(
     () => ({
@@ -109,6 +98,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   const effectiveVideoNp = videoNowPlaying ?? nowPlaying ?? null;
   const effectiveVideoStatus = videoStatus ?? status;
   const hasActiveVideo =
+    !disableVideo &&
     cfg.include_video &&
     Boolean(effectiveVideoNp) &&
     effectiveVideoNp?.effective_mode === "video_stage" &&
@@ -213,7 +203,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
 
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden select-none"
+      className="relative h-full w-full overflow-hidden select-none"
       style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
     >
       {/* Layer 1: BV Video Stage (auto-appears ONLY during active video_stage playback; 100% transparent otherwise) */}

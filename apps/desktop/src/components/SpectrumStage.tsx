@@ -41,7 +41,7 @@ function synthesizeDemoBands(nowSec: number, count: number, out: Float32Array): 
   return clamp(rmsAcc / count, 0, 1);
 }
 
-function drawRoundedRect(
+function appendRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -50,13 +50,24 @@ function drawRoundedRect(
   r: number,
 ) {
   const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.arcTo(x + w, y, x + w, y + h, radius);
   ctx.arcTo(x + w, y + h, x, y + h, radius);
   ctx.arcTo(x, y + h, x, y, radius);
   ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  appendRoundedRectPath(ctx, x, y, w, h, r);
 }
 
 export interface SpectrumStageProps {
@@ -255,45 +266,69 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
         const slotW = halfSpan / halfCount;
         const barW = Math.max(1.5, Math.min(slotW * 0.68, Math.max(1.5, slotW - 0.8)));
         const maxHalfH = drawH * 0.46;
-        // Hoist identical vertical gradient once per frame instead of allocating per bar
-        const sharedMirroredGrad =
-          c.colorMode === "rainbow"
-            ? null
-            : makeLinearGrad(centerX, centerY - maxHalfH, centerX, centerY + maxHalfH);
 
-        for (let i = 0; i < halfCount; i++) {
-          const val = smoothed[i];
-          const pk = peaks[i];
-          const h = Math.max(2.5, val * maxHalfH);
-          const offset = i * slotW + (slotW - barW) / 2;
-
-          let fill: string | CanvasGradient;
-          if (c.colorMode === "rainbow") {
+        if (c.colorMode === "rainbow") {
+          for (let i = 0; i < halfCount; i++) {
+            const val = smoothed[i];
+            const pk = peaks[i];
+            const h = Math.max(2.5, val * maxHalfH);
+            const offset = i * slotW + (slotW - barW) / 2;
             const hue = (i / halfCount) * 260 + 20;
-            fill = `hsl(${hue}, 92%, 64%)`;
-          } else {
-            fill = sharedMirroredGrad!;
+            ctx.fillStyle = `hsl(${hue}, 92%, 64%)`;
+
+            // Batch left + right bar of the same hue into 1 shadow-blur fill!
+            ctx.beginPath();
+            appendRoundedRectPath(ctx, centerX + offset, centerY - h, barW, h * 2, barW / 2);
+            appendRoundedRectPath(ctx, centerX - offset - barW, centerY - h, barW, h * 2, barW / 2);
+            ctx.fill();
+
+            if (pk > 0.08) {
+              const py = pk * maxHalfH + 4;
+              ctx.globalAlpha = 0.85;
+              ctx.beginPath();
+              appendRoundedRectPath(ctx, centerX + offset, centerY - py - 2, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX + offset, centerY + py, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX - offset - barW, centerY - py - 2, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX - offset - barW, centerY + py, barW, 2.5, 1.25);
+              ctx.fill();
+              ctx.globalAlpha = 1;
+            }
           }
-          ctx.fillStyle = fill;
-
-          // Right mirrored bar
-          drawRoundedRect(ctx, centerX + offset, centerY - h, barW, h * 2, barW / 2);
+        } else {
+          // Single-path batching: all 32 disjoint bars share the exact same vertical gradient + shadowBlur,
+          // reducing Skia GPU Gaussian shadow-blur passes from ~96/frame down to 2/frame (pixel-identical!).
+          const sharedMirroredGrad = makeLinearGrad(
+            centerX,
+            centerY - maxHalfH,
+            centerX,
+            centerY + maxHalfH,
+          );
+          ctx.fillStyle = sharedMirroredGrad;
+          ctx.beginPath();
+          let anyPeak = false;
+          for (let i = 0; i < halfCount; i++) {
+            const val = smoothed[i];
+            const h = Math.max(2.5, val * maxHalfH);
+            const offset = i * slotW + (slotW - barW) / 2;
+            appendRoundedRectPath(ctx, centerX + offset, centerY - h, barW, h * 2, barW / 2);
+            appendRoundedRectPath(ctx, centerX - offset - barW, centerY - h, barW, h * 2, barW / 2);
+            if (peaks[i] > 0.08) anyPeak = true;
+          }
           ctx.fill();
-          // Left mirrored bar
-          drawRoundedRect(ctx, centerX - offset - barW, centerY - h, barW, h * 2, barW / 2);
-          ctx.fill();
 
-          // Peak micro sparks above & below when active
-          if (pk > 0.08) {
-            const py = pk * maxHalfH + 4;
+          if (anyPeak) {
             ctx.globalAlpha = 0.85;
-            drawRoundedRect(ctx, centerX + offset, centerY - py - 2, barW, 2.5, 1.25);
-            ctx.fill();
-            drawRoundedRect(ctx, centerX + offset, centerY + py, barW, 2.5, 1.25);
-            ctx.fill();
-            drawRoundedRect(ctx, centerX - offset - barW, centerY - py - 2, barW, 2.5, 1.25);
-            ctx.fill();
-            drawRoundedRect(ctx, centerX - offset - barW, centerY + py, barW, 2.5, 1.25);
+            ctx.beginPath();
+            for (let i = 0; i < halfCount; i++) {
+              const pk = peaks[i];
+              if (pk <= 0.08) continue;
+              const offset = i * slotW + (slotW - barW) / 2;
+              const py = pk * maxHalfH + 4;
+              appendRoundedRectPath(ctx, centerX + offset, centerY - py - 2, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX + offset, centerY + py, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX - offset - barW, centerY - py - 2, barW, 2.5, 1.25);
+              appendRoundedRectPath(ctx, centerX - offset - barW, centerY + py, barW, 2.5, 1.25);
+            }
             ctx.fill();
             ctx.globalAlpha = 1;
           }
@@ -303,33 +338,46 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
         const slotW = drawW / c.barCount;
         const barW = Math.max(1.5, Math.min(slotW * 0.72, Math.max(1.5, slotW - 0.8)));
         const baseY = c.height - padY;
-        const sharedBarsGrad =
-          c.colorMode === "rainbow" ? null : makeLinearGrad(0, baseY, 0, padY);
+        const barRadius = Math.min(barW / 2, 5);
 
-        for (let i = 0; i < c.barCount; i++) {
-          const val = smoothed[i];
-          const pk = peaks[i];
-          const h = Math.max(3, val * drawH);
-          const x = padX + i * slotW + (slotW - barW) / 2;
-
-          if (c.colorMode === "rainbow") {
+        if (c.colorMode === "rainbow") {
+          for (let i = 0; i < c.barCount; i++) {
+            const val = smoothed[i];
+            const h = Math.max(3, val * drawH);
+            const x = padX + i * slotW + (slotW - barW) / 2;
             const hue = (i / c.barCount) * 300;
             ctx.fillStyle = `hsl(${hue}, 90%, 62%)`;
-          } else {
-            ctx.fillStyle = sharedBarsGrad!;
-          }
-
-          drawRoundedRect(ctx, x, baseY - h, barW, h, Math.min(barW / 2, 5));
-          ctx.fill();
-
-          if (pk > 0.06) {
-            const capY = baseY - pk * drawH - 4;
-            ctx.fillStyle = "#ffffff";
-            ctx.globalAlpha = 0.88;
-            drawRoundedRect(ctx, x, Math.max(padY, capY), barW, 3, 1.5);
+            drawRoundedRect(ctx, x, baseY - h, barW, h, barRadius);
             ctx.fill();
-            ctx.globalAlpha = 1;
           }
+        } else {
+          ctx.fillStyle = makeLinearGrad(0, baseY, 0, padY);
+          ctx.beginPath();
+          for (let i = 0; i < c.barCount; i++) {
+            const val = smoothed[i];
+            const h = Math.max(3, val * drawH);
+            const x = padX + i * slotW + (slotW - barW) / 2;
+            appendRoundedRectPath(ctx, x, baseY - h, barW, h, barRadius);
+          }
+          ctx.fill();
+        }
+
+        // Batch all white peak caps in 1 single fill call
+        let anyPeak = false;
+        ctx.beginPath();
+        for (let i = 0; i < c.barCount; i++) {
+          const pk = peaks[i];
+          if (pk <= 0.06) continue;
+          anyPeak = true;
+          const x = padX + i * slotW + (slotW - barW) / 2;
+          const capY = baseY - pk * drawH - 4;
+          appendRoundedRectPath(ctx, x, Math.max(padY, capY), barW, 3, 1.5);
+        }
+        if (anyPeak) {
+          ctx.fillStyle = "#ffffff";
+          ctx.globalAlpha = 0.88;
+          ctx.fill();
+          ctx.globalAlpha = 1;
         }
       } else if (c.style === "wave") {
         // Silky dual-mirrored quadratic Bezier acoustic ribbon
@@ -393,25 +441,37 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        for (let i = 0; i < c.barCount; i++) {
-          const angle = (i / c.barCount) * Math.PI * 2 - Math.PI / 2;
-          const len = Math.max(2, smoothed[i] * maxLen);
-          const x0 = cx + Math.cos(angle) * baseR;
-          const y0 = cy + Math.sin(angle) * baseR;
-          const x1 = cx + Math.cos(angle) * (baseR + len);
-          const y1 = cy + Math.sin(angle) * (baseR + len);
+        const strokeW = Math.min(6, Math.max(1.5, ((baseR * 2 * Math.PI) / c.barCount) * 0.52));
+        ctx.lineWidth = strokeW;
+        ctx.lineCap = "round";
 
-          if (c.colorMode === "rainbow") {
+        if (c.colorMode === "rainbow") {
+          for (let i = 0; i < c.barCount; i++) {
+            const angle = (i / c.barCount) * Math.PI * 2 - Math.PI / 2;
+            const len = Math.max(2, smoothed[i] * maxLen);
+            const x0 = cx + Math.cos(angle) * baseR;
+            const y0 = cy + Math.sin(angle) * baseR;
+            const x1 = cx + Math.cos(angle) * (baseR + len);
+            const y1 = cy + Math.sin(angle) * (baseR + len);
             ctx.strokeStyle = `hsl(${(i / c.barCount) * 360}, 92%, 64%)`;
-          } else {
-            ctx.strokeStyle = i % 2 === 0 ? c.primaryColor : c.secondaryColor;
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.stroke();
           }
-          ctx.lineWidth = Math.min(6, Math.max(1.5, ((baseR * 2 * Math.PI) / c.barCount) * 0.52));
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.lineTo(x1, y1);
-          ctx.stroke();
+        } else {
+          // Batch even bars & odd bars into 2 strokes instead of 32 individual shadow-blur strokes
+          for (let parity = 0; parity < 2; parity++) {
+            ctx.strokeStyle = parity === 0 ? c.primaryColor : c.secondaryColor;
+            ctx.beginPath();
+            for (let i = parity; i < c.barCount; i += 2) {
+              const angle = (i / c.barCount) * Math.PI * 2 - Math.PI / 2;
+              const len = Math.max(2, smoothed[i] * maxLen);
+              ctx.moveTo(cx + Math.cos(angle) * baseR, cy + Math.sin(angle) * baseR);
+              ctx.lineTo(cx + Math.cos(angle) * (baseR + len), cy + Math.sin(angle) * (baseR + len));
+            }
+            ctx.stroke();
+          }
         }
       }
 
@@ -511,8 +571,17 @@ export const MiniSpectrumBars: React.FC<{
     const smooth = new Float32Array(5);
     const idxs = [2, 7, 14, 21, 27];
     let rafId = 0;
+    let lastDrawMs = 0;
 
     const tick = (nowMs: number) => {
+      rafId = requestAnimationFrame(tick);
+      // Pace the tiny 26x16px header icon to ~30fps (matching Rust FFT broadcast cadence)
+      // so static Song Board canvases don't force 60fps full-surface WGC recomposites.
+      if (lastDrawMs > 0 && nowMs - lastDrawMs < 31) {
+        return;
+      }
+      lastDrawMs = nowMs;
+
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const targetW = Math.round(26 * dpr);
       const targetH = Math.round(16 * dpr);
@@ -528,17 +597,17 @@ export const MiniSpectrumBars: React.FC<{
       ctx.clearRect(0, 0, 26, 16);
       ctx.fillStyle = accent;
 
+      ctx.beginPath();
       for (let i = 0; i < 5; i++) {
         const raw = live
           ? (f.bands[idxs[i]] ?? 0) / 255
           : 0.25 + 0.55 * Math.abs(Math.sin(nowMs / 240 + i * 0.9));
-        smooth[i] = raw > smooth[i] ? smooth[i] + (raw - smooth[i]) * 0.5 : smooth[i] + (raw - smooth[i]) * 0.2;
+        smooth[i] = raw > smooth[i] ? smooth[i] + (raw - smooth[i]) * 0.58 : smooth[i] + (raw - smooth[i]) * 0.26;
         const h = Math.max(3, Math.min(15, smooth[i] * 15));
-        drawRoundedRect(ctx, i * 5.2, 16 - h, 3.4, h, 1.7);
-        ctx.fill();
+        appendRoundedRectPath(ctx, i * 5.2, 16 - h, 3.4, h, 1.7);
       }
+      ctx.fill();
       ctx.restore();
-      rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);

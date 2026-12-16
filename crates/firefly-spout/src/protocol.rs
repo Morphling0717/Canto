@@ -10,6 +10,9 @@ use std::collections::BTreeSet;
 use std::ffi::{c_void, CString};
 use std::mem::{offset_of, size_of};
 use std::ptr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use windows::core::{Interface, PCSTR, PCWSTR};
@@ -18,10 +21,11 @@ use windows::Win32::Foundation::{
     WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11DeviceContext, ID3D11Query, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET,
-    D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
-    D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+    ID3D11Device, ID3D11DeviceContext, ID3D11Query, ID3D11RenderTargetView, ID3D11Texture2D,
+    D3D11_ASYNC_GETDATA_DONOTFLUSH, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_QUERY_DESC,
+    D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGIResource;
@@ -56,6 +60,9 @@ pub const SPOUT_MAX_SENDER_NAME_LEN: usize = 256;
 pub const DEFAULT_MAX_SENDERS: usize = 64;
 /// Official Spout2 mutex wait timeout (4 frames at 60fps = 67ms).
 pub const SPOUT_MUTEX_WAIT_MS: u32 = 67;
+/// Short cross-process mutex timeout for live multi-channel frames (ms).
+/// Prevents one stalled external receiver from stalling sibling Spout channels.
+pub const SPOUT_BATCH_MUTEX_WAIT_MS: u32 = 8;
 /// Official Spout2 default DX11 texture format (`DXGI_FORMAT_B8G8R8A8_UNORM = 87`).
 pub const SPOUT_DEFAULT_DXGI_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 
@@ -841,13 +848,18 @@ impl SpoutFrameSync {
         self.sender_frame_count
     }
 
-    /// Acquire `<SenderName>_SpoutAccessMutex` (67ms timeout).
-    pub fn lock_texture(&self) -> bool {
+    /// Acquire `<SenderName>_SpoutAccessMutex` with an explicit timeout in milliseconds.
+    pub fn lock_texture_timeout(&self, timeout_ms: u32) -> bool {
         let Some(h) = self.access_mutex else {
             return true;
         };
-        let wait = unsafe { WaitForSingleObject(h, SPOUT_MUTEX_WAIT_MS) };
+        let wait = unsafe { WaitForSingleObject(h, timeout_ms) };
         wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED
+    }
+
+    /// Acquire `<SenderName>_SpoutAccessMutex` (67ms default Spout2 timeout).
+    pub fn lock_texture(&self) -> bool {
+        self.lock_texture_timeout(SPOUT_MUTEX_WAIT_MS)
     }
 
     /// Release `<SenderName>_SpoutAccessMutex`.
@@ -931,8 +943,154 @@ impl Drop for SpoutFrameSync {
     }
 }
 
-/// Active Spout2.007.018 DX11 Sender owning a shared `ID3D11Texture2D`, shared-memory
-/// metadata map, registry entry, named access mutex, and optional frame-count semaphore.
+/// Outcome of polling a flushed `D3D11_QUERY_EVENT` via `D3D11_ASYNC_GETDATA_DONOTFLUSH`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuFenceWaitResult {
+    /// GPU hardware confirmed the flushed command batch completed (`hr == S_OK && done != 0`).
+    Completed,
+    /// Soft deadline elapsed without completion (e.g. severe transient GPU queue stall).
+    TimedOut,
+    /// D3D11 returned an error (`DXGI_ERROR_DEVICE_REMOVED` / `DXGI_ERROR_DEVICE_RESET` / fatal HR).
+    DeviceLost,
+}
+
+const GPU_FENCE_SOFT_TIMEOUT_MS: u64 = 200;
+const DXGI_ERROR_DEVICE_REMOVED_U32: u32 = 0x887A_0005;
+const DXGI_ERROR_DEVICE_RESET_U32: u32 = 0x887A_0007;
+
+fn monotonic_process_ms() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Wait for a previously `End()` + `Flush()`ed `D3D11_QUERY_EVENT` using `D3D11_ASYNC_GETDATA_DONOTFLUSH`
+/// so polling never triggers redundant kernel driver flushes. Safe to call outside `SharedGpuPipeline::lock`
+/// because `ID3D10Multithread::SetMultithreadProtected(true)` is enabled and `GetData` touches no pipeline state.
+///
+/// Uses 3-tier adaptive backoff (`spin_loop` -> `yield_now` -> `sleep(1ms)`) to stay sub-microsecond
+/// on lightly loaded GPUs while avoiding CPU burn when a 3D game queues multiple milliseconds of GPU work.
+/// Distinguishes normal completion, soft timeout (`200ms`), and fatal `DeviceLost` / TDR errors.
+pub fn wait_gpu_event_query_status(
+    context: &ID3D11DeviceContext,
+    query: &ID3D11Query,
+) -> GpuFenceWaitResult {
+    static LAST_WARN_MS: AtomicU64 = AtomicU64::new(0);
+
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(GPU_FENCE_SOFT_TIMEOUT_MS);
+    let mut done: u32 = 0;
+    let mut spins: u32 = 0;
+    loop {
+        let hr = unsafe {
+            (Interface::vtable(context).GetData)(
+                context.as_raw(),
+                query.as_raw(),
+                &mut done as *mut u32 as *mut c_void,
+                size_of::<u32>() as u32,
+                D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
+            )
+        };
+        if hr == S_OK && done != 0 {
+            return GpuFenceWaitResult::Completed;
+        }
+        if hr.is_err() {
+            let hr_u32 = hr.0 as u32;
+            let now_ms = monotonic_process_ms();
+            let prev = LAST_WARN_MS.load(Ordering::Relaxed);
+            if now_ms.saturating_sub(prev) >= 2000
+                && LAST_WARN_MS
+                    .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                let is_tdr = hr_u32 == DXGI_ERROR_DEVICE_REMOVED_U32
+                    || hr_u32 == DXGI_ERROR_DEVICE_RESET_U32;
+                tracing::error!(
+                    hr = format!("0x{hr_u32:08X}"),
+                    is_tdr,
+                    waited_ms = start.elapsed().as_millis() as u64,
+                    "Spout2 D3D11 GPU event query returned device/fatal error; skipping frame signal"
+                );
+            }
+            return GpuFenceWaitResult::DeviceLost;
+        }
+        if Instant::now() >= deadline {
+            let now_ms = monotonic_process_ms();
+            let prev = LAST_WARN_MS.load(Ordering::Relaxed);
+            if now_ms.saturating_sub(prev) >= 2000
+                && LAST_WARN_MS
+                    .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                tracing::warn!(
+                    waited_ms = start.elapsed().as_millis() as u64,
+                    timeout_ms = GPU_FENCE_SOFT_TIMEOUT_MS,
+                    "Spout2 GPU event query reached soft timeout; skipping frame signal"
+                );
+            }
+            return GpuFenceWaitResult::TimedOut;
+        }
+        spins = spins.saturating_add(1);
+        if spins < 16 {
+            std::hint::spin_loop();
+        } else if spins < 64 {
+            std::thread::yield_now();
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// Convenience boolean wrapper around [`wait_gpu_event_query_status`].
+/// Returns `true` strictly when the GPU confirmed event completion (`GpuFenceWaitResult::Completed`).
+pub fn wait_gpu_event_query(context: &ID3D11DeviceContext, query: &ID3D11Query) -> bool {
+    wait_gpu_event_query_status(context, query) == GpuFenceWaitResult::Completed
+}
+
+/// Create a reusable `D3D11_QUERY_EVENT` fence (zero per-frame allocations).
+pub fn create_gpu_event_query(device: &ID3D11Device) -> Option<ID3D11Query> {
+    let mut q: Option<ID3D11Query> = None;
+    let qdesc = D3D11_QUERY_DESC {
+        Query: D3D11_QUERY_EVENT,
+        MiscFlags: 0,
+    };
+    let _ = unsafe { device.CreateQuery(&qdesc, Some(&mut q)) };
+    q
+}
+
+/// RAII token representing a GPU write submitted to a `SpoutSender`'s shared texture whose
+/// `D3D11_QUERY_EVENT` completion wait happens **outside** `SharedGpuPipeline::lock`.
+pub struct PendingSpoutCommit<'a> {
+    sender: &'a mut SpoutSender,
+    signal_on_finish: bool,
+    finished: bool,
+}
+
+impl PendingSpoutCommit<'_> {
+    /// Wait for GPU completion (using `DONOTFLUSH`), conditionally signal Spout2 FrameCount ONLY
+    /// when the GPU fence confirmed completion, and unlock `SpoutAccessMutex`.
+    pub fn finish(mut self) -> bool {
+        let fence_ok = self.sender.wait_flush_query_donotflush();
+        if fence_ok && self.signal_on_finish {
+            self.sender.frame_sync.signal_new_frame();
+        }
+        self.sender.frame_sync.unlock_texture();
+        self.finished = true;
+        fence_ok
+    }
+}
+
+impl Drop for PendingSpoutCommit<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.sender.frame_sync.unlock_texture();
+        }
+    }
+}
+
+/// Active Spout2.007.018 DX11 Sender owning a shared `ID3D11Texture2D`, cached RTV for
+/// direct-to-shared GPU shader output (zero intermediate `output_tex` copy), cached
+/// `D3D11_QUERY_EVENT` for tear-free cross-device handoff, shared-memory metadata map,
+/// registry entry, named access mutex, and optional frame-count semaphore.
 pub struct SpoutSender {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -942,10 +1100,13 @@ pub struct SpoutSender {
     height: u32,
     format: DXGI_FORMAT,
     shared_texture: ID3D11Texture2D,
+    shared_rtv: ID3D11RenderTargetView,
     share_handle: HANDLE,
     flush_query: Option<ID3D11Query>,
     sender_info_map: SpoutSharedMemory,
     frame_sync: SpoutFrameSync,
+    mutex_stall_skips: AtomicU64,
+    last_stall_warn_ms: AtomicU64,
 }
 
 unsafe impl Send for SpoutSender {}
@@ -965,8 +1126,8 @@ impl SpoutSender {
         let mut registry = SpoutSenderNamesRegistry::open_or_create()?;
         let _ = registry.clean_orphaned_senders();
 
-        // Create DX11 shared texture first so share handle is valid before registering name.
-        let (shared_texture, share_handle) =
+        // Create DX11 shared texture + cached RTV first so share handle is valid before registering name.
+        let (shared_texture, shared_rtv, share_handle) =
             create_shared_dx11_texture(&device, &context, width, height, format)?;
 
         // Register unique name (handles live collision via `_1`, `_2`, ...)
@@ -978,15 +1139,7 @@ impl SpoutSender {
         write_sender_info_map(&mut sender_info_map, width, height, share_handle, format)?;
 
         let frame_sync = SpoutFrameSync::new(&sender_name, framecount_policy)?;
-
-        // Cached D3D11_QUERY_EVENT so cross-device readers never observe a stale/half-copied frame
-        // after `Flush()` (matching `spoutDirectX::FlushWait` without per-frame allocations).
-        let mut flush_query: Option<ID3D11Query> = None;
-        let qdesc = D3D11_QUERY_DESC {
-            Query: D3D11_QUERY_EVENT,
-            MiscFlags: 0,
-        };
-        let _ = unsafe { device.CreateQuery(&qdesc, Some(&mut flush_query)) };
+        let flush_query = create_gpu_event_query(&device);
 
         tracing::info!(
             sender = %sender_name,
@@ -1006,10 +1159,13 @@ impl SpoutSender {
             height,
             format,
             shared_texture,
+            shared_rtv,
             share_handle,
             flush_query,
             sender_info_map,
             frame_sync,
+            mutex_stall_skips: AtomicU64::new(0),
+            last_stall_warn_ms: AtomicU64::new(0),
         })
     }
 
@@ -1025,12 +1181,132 @@ impl SpoutSender {
         self.share_handle.0 as usize as u32
     }
 
+    pub fn shared_texture(&self) -> &ID3D11Texture2D {
+        &self.shared_texture
+    }
+
+    pub fn shared_rtv(&self) -> &ID3D11RenderTargetView {
+        &self.shared_rtv
+    }
+
     pub fn is_frame_count_enabled(&self) -> bool {
         self.frame_sync.is_frame_count_enabled()
     }
 
     pub fn frame_count(&self) -> i32 {
         self.frame_sync.sender_frame_count()
+    }
+
+    fn end_and_flush(&self) {
+        unsafe {
+            if let Some(q) = &self.flush_query {
+                self.context.End(q);
+            }
+            self.context.Flush();
+        }
+    }
+
+    fn wait_flush_query_donotflush(&self) -> bool {
+        if let Some(q) = &self.flush_query {
+            wait_gpu_event_query(&self.context, q)
+        } else {
+            true
+        }
+    }
+
+    /// Number of times this channel skipped a live frame due to a stalled external receiver
+    /// holding `SpoutAccessMutex` past the short fault-isolation timeout.
+    pub fn mutex_stall_skips(&self) -> u64 {
+        self.mutex_stall_skips.load(Ordering::Relaxed)
+    }
+
+    /// Acquire `<SenderName>_SpoutAccessMutex` with an explicit timeout BEFORE entering
+    /// `SharedGpuPipeline::lock`. On timeout, this channel skips the current frame as a
+    /// single-channel fault-isolation safeguard so stalled external receivers never stall
+    /// sibling Spout channels or `SharedGpuPipeline::lock`.
+    pub fn try_lock_mutex_timeout(&self, timeout_ms: u32) -> bool {
+        if self.frame_sync.lock_texture_timeout(timeout_ms) {
+            return true;
+        }
+        let skips = self.mutex_stall_skips.fetch_add(1, Ordering::Relaxed) + 1;
+        let now_ms = monotonic_process_ms();
+        let prev = self.last_stall_warn_ms.load(Ordering::Relaxed);
+        if (prev == 0 || now_ms.saturating_sub(prev) >= 5000)
+            && self
+                .last_stall_warn_ms
+                .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            tracing::warn!(
+                sender = %self.sender_name,
+                timeout_ms,
+                total_skips = skips,
+                "External Spout2 receiver held access mutex past timeout; skipping frame on this channel to isolate stall"
+            );
+        }
+        false
+    }
+
+    /// Release `<SenderName>_SpoutAccessMutex` without signaling a new frame.
+    pub fn unlock_mutex_only(&self) {
+        self.frame_sync.unlock_texture();
+    }
+
+    /// Resize the shared DX11 texture and update `SharedTextureInfo` assuming the caller has
+    /// ALREADY acquired `SpoutAccessMutex` outside `SharedGpuPipeline::lock`.
+    /// Returns a `PendingSpoutCommit` whose `finish()` waits for the initial clear flush and
+    /// unlocks `SpoutAccessMutex` (without signaling a spurious frame).
+    pub fn resize_prelocked(&mut self, width: u32, height: u32) -> Result<PendingSpoutCommit<'_>> {
+        let (width, height) = sanitize_dimensions(width, height);
+        if width == self.width && height == self.height {
+            return Ok(PendingSpoutCommit {
+                sender: self,
+                signal_on_finish: false,
+                finished: false,
+            });
+        }
+
+        let (new_tex, new_rtv, new_handle) =
+            match create_shared_dx11_texture(&self.device, &self.context, width, height, self.format)
+            {
+                Ok(v) => v,
+                Err(err) => {
+                    self.frame_sync.unlock_texture();
+                    return Err(err);
+                }
+            };
+
+        self.shared_texture = new_tex;
+        self.shared_rtv = new_rtv;
+        self.share_handle = new_handle;
+        self.width = width;
+        self.height = height;
+        let write_res = write_sender_info_map(
+            &mut self.sender_info_map,
+            width,
+            height,
+            new_handle,
+            self.format,
+        );
+        self.end_and_flush();
+        if let Err(err) = write_res {
+            let _ = self.wait_flush_query_donotflush();
+            self.frame_sync.unlock_texture();
+            return Err(err);
+        }
+
+        tracing::info!(
+            sender = %self.sender_name,
+            width,
+            height,
+            share_handle = format!("0x{:08X}", self.share_handle_u32()),
+            "Spout2 sender resized"
+        );
+        Ok(PendingSpoutCommit {
+            sender: self,
+            signal_on_finish: false,
+            finished: false,
+        })
     }
 
     /// Resize the shared DX11 texture and atomically update `<SenderName>` `SharedTextureInfo`
@@ -1041,42 +1317,195 @@ impl SpoutSender {
             return Ok(());
         }
 
-        let (new_tex, new_handle) =
-            create_shared_dx11_texture(&self.device, &self.context, width, height, self.format)?;
-
-        if self.frame_sync.lock_texture() {
-            self.shared_texture = new_tex;
-            self.share_handle = new_handle;
-            self.width = width;
-            self.height = height;
-            let write_res = write_sender_info_map(
-                &mut self.sender_info_map,
-                width,
-                height,
-                new_handle,
-                self.format,
-            );
-            unsafe {
-                self.context.Flush();
-            }
-            self.frame_sync.unlock_texture();
-            write_res?;
-        } else {
+        if !self.frame_sync.lock_texture() {
             bail!("Timed out acquiring SpoutAccessMutex during resize");
         }
-
-        tracing::info!(
-            sender = %self.sender_name,
-            width,
-            height,
-            share_handle = format!("0x{:08X}", self.share_handle_u32()),
-            "Spout2 sender resized"
-        );
+        let commit = self.resize_prelocked(width, height)?;
+        let _ = commit.finish();
         Ok(())
     }
 
-    /// Publish a DX11 texture (`B8G8R8A8_UNORM`, same device) following `SpoutDX::SendTexture`:
-    /// `CheckAccess -> CopyResource -> Flush -> SetNewFrame -> AllowAccess`.
+    /// Clear the shared texture to pure transparent `(0, 0, 0, 0)` assuming `SpoutAccessMutex`
+    /// is ALREADY held by the caller outside `SharedGpuPipeline::lock`.
+    pub fn begin_clear_transparent_prelocked(&mut self) -> PendingSpoutCommit<'_> {
+        unsafe {
+            self.context
+                .ClearRenderTargetView(&self.shared_rtv, &[0.0, 0.0, 0.0, 0.0]);
+        }
+        self.end_and_flush();
+        PendingSpoutCommit {
+            sender: self,
+            signal_on_finish: true,
+            finished: false,
+        }
+    }
+
+    /// Clear the shared texture to pure transparent `(0, 0, 0, 0)` and signal a fresh frame.
+    /// Used by zero-WebView2 standby channels (e.g. `Canto - Video` when no video is playing).
+    pub fn clear_transparent(&mut self) -> Result<bool> {
+        if !self.frame_sync.lock_texture() {
+            return Ok(false);
+        }
+        let commit = self.begin_clear_transparent_prelocked();
+        Ok(commit.finish())
+    }
+
+    /// Low-level batch lock: resize if needed and lock `SpoutAccessMutex` with an explicit timeout
+    /// WITHOUT flushing yet, allowing multi-channel `SpoutHudAtlas` renders to submit all tiles
+    /// under ONE shared GPU fence.
+    pub fn begin_batch_write_with_timeout(
+        &mut self,
+        width: u32,
+        height: u32,
+        timeout_ms: u32,
+    ) -> Result<bool> {
+        let (width, height) = sanitize_dimensions(width, height);
+        if width != self.width || height != self.height {
+            self.resize(width, height)?;
+        }
+        Ok(self.frame_sync.lock_texture_timeout(timeout_ms))
+    }
+
+    /// Low-level batch lock using the short live-frame timeout (`SPOUT_BATCH_MUTEX_WAIT_MS`).
+    pub fn begin_batch_write(&mut self, width: u32, height: u32) -> Result<bool> {
+        self.begin_batch_write_with_timeout(width, height, SPOUT_BATCH_MUTEX_WAIT_MS)
+    }
+
+    /// Low-level batch unlock: signal FrameCount (ONLY when `signal_frame` is true) and unlock
+    /// `SpoutAccessMutex` AFTER the shared batch `D3D11_QUERY_EVENT` has completed.
+    pub fn end_batch_write_after_fence(&mut self, signal_frame: bool) {
+        if signal_frame {
+            self.frame_sync.signal_new_frame();
+        }
+        self.frame_sync.unlock_texture();
+    }
+
+    /// Record direct-to-shared-RTV rendering + `End(event)` + `Flush()` assuming the caller has
+    /// ALREADY resized (if needed) and acquired `SpoutAccessMutex` outside `SharedGpuPipeline::lock`.
+    /// On error, `SpoutAccessMutex` is unlocked automatically.
+    pub fn begin_render_into_shared_prelocked<F>(
+        &mut self,
+        render_fn: F,
+    ) -> Result<PendingSpoutCommit<'_>>
+    where
+        F: FnOnce(&ID3D11Texture2D, &ID3D11RenderTargetView) -> Result<()>,
+    {
+        let res = render_fn(&self.shared_texture, &self.shared_rtv);
+        match res {
+            Ok(()) => {
+                self.end_and_flush();
+                Ok(PendingSpoutCommit {
+                    sender: self,
+                    signal_on_finish: true,
+                    finished: false,
+                })
+            }
+            Err(err) => {
+                self.frame_sync.unlock_texture();
+                Err(err)
+            }
+        }
+    }
+
+    /// Record direct-to-shared-RTV rendering + `End(event)` + `Flush()`, returning a
+    /// `PendingSpoutCommit` so the caller can release `SharedGpuPipeline::lock` BEFORE waiting
+    /// on the GPU event fence (zero global-lock pipeline stall across concurrent channels!).
+    pub fn begin_render_into_shared<F>(
+        &mut self,
+        width: u32,
+        height: u32,
+        render_fn: F,
+    ) -> Result<Option<PendingSpoutCommit<'_>>>
+    where
+        F: FnOnce(&ID3D11Texture2D, &ID3D11RenderTargetView) -> Result<()>,
+    {
+        let (width, height) = sanitize_dimensions(width, height);
+        if width != self.width || height != self.height {
+            self.resize(width, height)?;
+        }
+        if !self.frame_sync.lock_texture() {
+            return Ok(None);
+        }
+        self.begin_render_into_shared_prelocked(render_fn).map(Some)
+    }
+
+    /// Render directly into `self.shared_texture`'s cached RTV, flush + wait (DONOTFLUSH), and publish.
+    pub fn render_into_shared<F>(&mut self, width: u32, height: u32, render_fn: F) -> Result<bool>
+    where
+        F: FnOnce(&ID3D11Texture2D, &ID3D11RenderTargetView) -> Result<()>,
+    {
+        match self.begin_render_into_shared(width, height, render_fn)? {
+            Some(commit) => Ok(commit.finish()),
+            None => Ok(false),
+        }
+    }
+
+    /// Hardware DMA fast-path: record a full or sub-rect copy directly into `self.shared_texture`
+    /// while already holding `SpoutAccessMutex` via `begin_batch_write`.
+    pub fn record_copy_subregion_locked(
+        &self,
+        src: &ID3D11Texture2D,
+        src_x: u32,
+        src_y: u32,
+        width: u32,
+        height: u32,
+    ) {
+        unsafe {
+            let mut src_desc = D3D11_TEXTURE2D_DESC::default();
+            src.GetDesc(&mut src_desc);
+            if src_x == 0 && src_y == 0 && src_desc.Width == width && src_desc.Height == height {
+                self.context.CopyResource(&self.shared_texture, src);
+            } else {
+                let src_box = D3D11_BOX {
+                    left: src_x,
+                    top: src_y,
+                    front: 0,
+                    right: (src_x + width).min(src_desc.Width),
+                    bottom: (src_y + height).min(src_desc.Height),
+                    back: 1,
+                };
+                self.context.CopySubresourceRegion(
+                    &self.shared_texture,
+                    0,
+                    0,
+                    0,
+                    0,
+                    src,
+                    0,
+                    Some(&src_box),
+                );
+            }
+        }
+    }
+
+    /// Hardware DMA fast-path: copy a full texture or atlas sub-rectangle directly into
+    /// `self.shared_texture` without running a Pixel Shader (used for Premultiplied Identity FX).
+    pub fn copy_subregion_to_shared(
+        &mut self,
+        src: &ID3D11Texture2D,
+        src_x: u32,
+        src_y: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<bool> {
+        let (width, height) = sanitize_dimensions(width, height);
+        if width != self.width || height != self.height {
+            self.resize(width, height)?;
+        }
+        if !self.frame_sync.lock_texture() {
+            return Ok(false);
+        }
+        self.record_copy_subregion_locked(src, src_x, src_y, width, height);
+        self.end_and_flush();
+        let fence_ok = self.wait_flush_query_donotflush();
+        if fence_ok {
+            self.frame_sync.signal_new_frame();
+        }
+        self.frame_sync.unlock_texture();
+        Ok(fence_ok)
+    }
+
+    /// Publish a DX11 texture (`B8G8R8A8_UNORM`, same device) with `DONOTFLUSH` event completion.
     pub fn send_texture(&mut self, src: &ID3D11Texture2D) -> Result<bool> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe {
@@ -1095,36 +1524,14 @@ impl SpoutSender {
 
         unsafe {
             self.context.CopyResource(&self.shared_texture, src);
-            if let Some(q) = &self.flush_query {
-                self.context.End(q);
-            }
-            self.context.Flush();
-            if let Some(q) = &self.flush_query {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
-                // Note: `windows-rs`'s `GetData(...).ok()` treats `S_FALSE` (1) as `Ok(())`, so
-                // pass a 4-byte BOOL output buffer AND inspect the raw vtable HRESULT == S_OK!
-                let mut done: u32 = 0;
-                loop {
-                    let hr = (Interface::vtable(&self.context).GetData)(
-                        self.context.as_raw(),
-                        q.as_raw(),
-                        &mut done as *mut u32 as *mut c_void,
-                        size_of::<u32>() as u32,
-                        0,
-                    );
-                    if hr == S_OK && done != 0 {
-                        break;
-                    }
-                    if hr.is_err() || std::time::Instant::now() >= deadline {
-                        break;
-                    }
-                    std::thread::yield_now();
-                }
-            }
         }
-        self.frame_sync.signal_new_frame();
+        self.end_and_flush();
+        let fence_ok = self.wait_flush_query_donotflush();
+        if fence_ok {
+            self.frame_sync.signal_new_frame();
+        }
         self.frame_sync.unlock_texture();
-        Ok(true)
+        Ok(fence_ok)
     }
 }
 
@@ -1173,6 +1580,7 @@ pub struct SpoutReceiver {
     share_handle_u32: u32,
     shared_texture: ID3D11Texture2D,
     staging_texture: Option<ID3D11Texture2D>,
+    flush_query: Option<ID3D11Query>,
     frame_sync: SpoutFrameSync,
 }
 
@@ -1209,6 +1617,7 @@ impl SpoutReceiver {
         }
 
         let frame_sync = SpoutFrameSync::open_for_receiver(sender_name, framecount_policy);
+        let flush_query = create_gpu_event_query(&device);
 
         Ok(Self {
             device,
@@ -1220,6 +1629,7 @@ impl SpoutReceiver {
             share_handle_u32: info.share_handle,
             shared_texture,
             staging_texture: None,
+            flush_query,
             frame_sync,
         })
     }
@@ -1314,15 +1724,25 @@ impl SpoutReceiver {
         }
 
         let is_new = self.frame_sync.check_new_frame();
+        let mut copy_ok = true;
         if is_new {
             unsafe {
                 self.context.CopyResource(staging, &self.shared_texture);
+                if let Some(q) = &self.flush_query {
+                    self.context.End(q);
+                }
                 self.context.Flush();
+            }
+            // Wait for receiver GPU copy from `shared_texture` into private `staging` to complete
+            // BEFORE unlocking `SpoutAccessMutex`, so the sender cannot overwrite `shared_texture`
+            // mid-copy on a separate WDDM queue. CPU `Map` + `memcpy` remains outside the mutex!
+            if let Some(q) = &self.flush_query {
+                copy_ok = wait_gpu_event_query(&self.context, q);
             }
         }
         self.frame_sync.unlock_texture();
 
-        if !is_new {
+        if !is_new || !copy_ok {
             return Ok(None);
         }
 
@@ -1359,7 +1779,7 @@ fn create_shared_dx11_texture(
     width: u32,
     height: u32,
     format: DXGI_FORMAT,
-) -> Result<(ID3D11Texture2D, HANDLE)> {
+) -> Result<(ID3D11Texture2D, ID3D11RenderTargetView, HANDLE)> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
@@ -1383,6 +1803,13 @@ fn create_shared_dx11_texture(
             .with_context(|| format!("CreateTexture2D({width}x{height} shared) failed"))?;
     }
     let texture = tex.context("CreateTexture2D returned None")?;
+    let mut rtv: Option<ID3D11RenderTargetView> = None;
+    unsafe {
+        device
+            .CreateRenderTargetView(&texture, None, Some(&mut rtv))
+            .with_context(|| format!("CreateRenderTargetView({width}x{height} shared) failed"))?;
+    }
+    let rtv = rtv.context("CreateRenderTargetView(shared) returned None")?;
     let resource: IDXGIResource = texture
         .cast()
         .context("QueryInterface(IDXGIResource) failed")?;
@@ -1395,9 +1822,10 @@ fn create_shared_dx11_texture(
         bail!("GetSharedHandle returned null handle");
     }
     unsafe {
+        context.ClearRenderTargetView(&rtv, &[0.0, 0.0, 0.0, 0.0]);
         context.Flush();
     }
-    Ok((texture, share_handle))
+    Ok((texture, rtv, share_handle))
 }
 
 fn write_sender_info_map(

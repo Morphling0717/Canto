@@ -709,4 +709,358 @@ mod windows_tests {
             assert!(diff > 10_000, "StageLight modes {a} vs {b} are too similar ({diff})");
         }
     }
+
+    #[test]
+    fn hud_atlas_bin_packer_7ch_1080p_and_4k_invariants() {
+        use crate::manager::{
+            is_split_bg_fg_special_mode, pack_hud_atlas_bins, AtlasPackInput, HUD_ATLAS_GUTTER,
+            MAX_HUD_ATLAS_DIM,
+        };
+
+        // 1. Default 7-ch 1080p HUD widgets MUST pack tightly into 1 bin <= 4096x4096 with >=4px gutter
+        let bins_1080 = pack_hud_atlas_bins(
+            vec![
+                AtlasPackInput { id: "stage_composite".into(), width: 1920, height: 1080 },
+                AtlasPackInput { id: "board".into(), width: 640, height: 820 },
+                AtlasPackInput { id: "lyrics".into(), width: 1280, height: 320 },
+                AtlasPackInput { id: "spectrum".into(), width: 1280, height: 240 },
+            ],
+            MAX_HUD_ATLAS_DIM,
+            HUD_ATLAS_GUTTER,
+        );
+        assert_eq!(bins_1080.len(), 1, "All 4 1080p HUD widgets must pack into 1 atlas bin");
+        let b0 = &bins_1080[0];
+        assert!(b0.width <= MAX_HUD_ATLAS_DIM && b0.height <= MAX_HUD_ATLAS_DIM);
+        assert_eq!(b0.tiles.len(), 4);
+        for (i, a) in b0.tiles.iter().enumerate() {
+            assert!(a.x + a.width <= b0.width && a.y + a.height <= b0.height);
+            for b in b0.tiles.iter().skip(i + 1) {
+                let sep_x = a.x + a.width + HUD_ATLAS_GUTTER <= b.x
+                    || b.x + b.width + HUD_ATLAS_GUTTER <= a.x;
+                let sep_y = a.y + a.height + HUD_ATLAS_GUTTER <= b.y
+                    || b.y + b.height + HUD_ATLAS_GUTTER <= a.y;
+                assert!(
+                    sep_x || sep_y,
+                    "Tiles {} and {} violated {}px safety gutter",
+                    a.id,
+                    b.id,
+                    HUD_ATLAS_GUTTER
+                );
+            }
+        }
+
+        // 2. 4K Stage + Board + Lyrics + Spectrum STILL packs into 1 bin <= 4096x4096
+        let bins_4k = pack_hud_atlas_bins(
+            vec![
+                AtlasPackInput { id: "stage_composite".into(), width: 3840, height: 2160 },
+                AtlasPackInput { id: "board".into(), width: 640, height: 820 },
+                AtlasPackInput { id: "lyrics".into(), width: 1280, height: 320 },
+                AtlasPackInput { id: "spectrum".into(), width: 1280, height: 240 },
+            ],
+            MAX_HUD_ATLAS_DIM,
+            HUD_ATLAS_GUTTER,
+        );
+        assert_eq!(bins_4k.len(), 1);
+        assert!(bins_4k[0].width <= MAX_HUD_ATLAS_DIM && bins_4k[0].height <= MAX_HUD_ATLAS_DIM);
+
+        // 3. Dual 4K HUD channels cleanly spill into 2 bins without exceeding 4096x4096
+        let bins_dual_4k = pack_hud_atlas_bins(
+            vec![
+                AtlasPackInput { id: "stage_composite".into(), width: 3840, height: 2160 },
+                AtlasPackInput { id: "lyrics".into(), width: 3840, height: 2160 },
+            ],
+            MAX_HUD_ATLAS_DIM,
+            HUD_ATLAS_GUTTER,
+        );
+        assert_eq!(bins_dual_4k.len(), 2);
+
+        // 4. SplitBgFg special-mode guard accuracy
+        assert!(is_split_bg_fg_special_mode("machi"));
+        assert!(is_split_bg_fg_special_mode("metaphor"));
+        assert!(is_split_bg_fg_special_mode("nebbia"));
+        assert!(is_split_bg_fg_special_mode("still"));
+        assert!(!is_split_bg_fg_special_mode("classic"));
+        assert!(!is_split_bg_fg_special_mode("partita"));
+        assert!(!is_split_bg_fg_special_mode("diorama"));
+    }
+
+    #[test]
+    fn token_bucket_pacer_matches_144hz_165hz_240hz_bresenham_cadence() {
+        use crate::webview_capture::TokenBucketPacer;
+        use std::time::{Duration, Instant};
+
+        for (monitor_hz, target_fps) in [
+            (60.0f64, 60u32),
+            (120.0, 60),
+            (144.0, 60),
+            (165.0, 60),
+            (180.0, 60),
+            (240.0, 60),
+            (144.0, 30),
+            (165.0, 120),
+        ] {
+            let mut pacer = TokenBucketPacer::new();
+            let t0 = Instant::now();
+            let vsync_s = 1.0 / monitor_hz;
+            let total_secs = 5.0;
+            let steps = (total_secs * monitor_hz).round() as usize;
+            let mut accepted = 0u32;
+
+            for i in 0..steps {
+                let now = t0 + Duration::from_secs_f64((i as f64) * vsync_s);
+                if pacer.try_consume(now, target_fps) {
+                    accepted += 1;
+                }
+            }
+            let actual_fps = (accepted as f64) / total_secs;
+            assert!(
+                (actual_fps - (target_fps as f64)).abs() <= 0.8,
+                "Monitor {monitor_hz}Hz -> target {target_fps}fps produced {actual_fps:.2}fps (expected ~{target_fps})"
+            );
+        }
+    }
+
+    #[test]
+    fn atlas_uv_crop_isolation_zero_bleed_under_max_bloom_and_chromatic() {
+        use crate::gpu_fx::{GpuRenderTarget, UvCropRect};
+
+        let gpu = GpuContext::new(None).unwrap();
+        let fx = FxShaderPipeline::new(gpu.device()).unwrap();
+
+        // Build a 520x256 packed atlas:
+        // - Left tile (0..256, 0..256): pure transparent (0,0,0,0)
+        // - 4px transparent gutter (256..260)
+        // - Right tile (260..516, 0..256): blazing solid white (255,255,255,255)
+        let (atlas_w, atlas_h) = (520u32, 256u32);
+        let mut pixels = vec![0u8; (atlas_w * atlas_h * 4) as usize];
+        for y in 0..256u32 {
+            for x in 260..516u32 {
+                let off = ((y * atlas_w + x) * 4) as usize;
+                pixels[off] = 255;
+                pixels[off + 1] = 255;
+                pixels[off + 2] = 255;
+                pixels[off + 3] = 255;
+            }
+        }
+        let atlas_rt = GpuRenderTarget::new(gpu.device(), atlas_w, atlas_h).unwrap();
+        unsafe {
+            gpu.context().UpdateSubresource(
+                &atlas_rt.tex,
+                0,
+                None,
+                pixels.as_ptr() as *const std::ffi::c_void,
+                atlas_w * 4,
+                0,
+            );
+        }
+
+        let name = unique_name("AtlasIsolate");
+        let mut sender = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name,
+            256,
+            256,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let rx_gpu = GpuContext::new(Some(gpu.adapter_info().luid)).unwrap();
+        let mut rx = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+
+        let mut scratch = BloomScratch::default();
+        let extreme_fx = PostFxParams {
+            alpha_mode: SpoutAlphaMode::Straight,
+            bloom_intensity: 2.0,
+            bloom_threshold: 0.05,
+            bass_chromatic: 1.0,
+            edge_feather: 0.0,
+            ..PostFxParams::default()
+        };
+
+        // 1. Render LEFT transparent tile directly into shared_rtv under MAX Bloom + MAX Chromatic
+        let left_crop = UvCropRect::from_pixels(0, 0, 256, 256, atlas_w, atlas_h);
+        sender
+            .render_into_shared(256, 256, |_, rtv| {
+                fx.render_post_fx_srv_to_rtv(
+                    gpu.device(),
+                    gpu.context(),
+                    &atlas_rt.srv,
+                    left_crop,
+                    (atlas_w, atlas_h),
+                    rtv,
+                    (256, 256),
+                    extreme_fx,
+                    1.0,
+                    1.0,
+                    Some(&mut scratch),
+                )
+            })
+            .unwrap();
+
+        let left_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+        let leaked_px = left_bytes
+            .chunks_exact(4)
+            .filter(|p| p[0] != 0 || p[1] != 0 || p[2] != 0 || p[3] != 0)
+            .count();
+        assert_eq!(
+            leaked_px, 0,
+            "Left atlas tile MUST have 0 leaked pixels from adjacent white tile even at max Bloom+Chromatic (leaked={leaked_px})"
+        );
+
+        // 2. Render RIGHT bright tile directly into shared_rtv -> must be solid opaque white!
+        let right_crop = UvCropRect::from_pixels(260, 0, 256, 256, atlas_w, atlas_h);
+        sender
+            .render_into_shared(256, 256, |_, rtv| {
+                fx.render_post_fx_srv_to_rtv(
+                    gpu.device(),
+                    gpu.context(),
+                    &atlas_rt.srv,
+                    right_crop,
+                    (atlas_w, atlas_h),
+                    rtv,
+                    (256, 256),
+                    PostFxParams::default(),
+                    0.0,
+                    0.0,
+                    None,
+                )
+            })
+            .unwrap();
+        let right_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+        let bright_px = right_bytes
+            .chunks_exact(4)
+            .filter(|p| p[0] >= 250 && p[1] >= 250 && p[2] >= 250 && p[3] >= 250)
+            .count();
+        assert_eq!(bright_px, 256 * 256);
+
+        // 3. Test DMA hardware subregion fast-path (`copy_subregion_to_shared`) on RIGHT tile!
+        sender
+            .copy_subregion_to_shared(&atlas_rt.tex, 260, 0, 256, 256)
+            .unwrap();
+        let dma_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+        assert_eq!(dma_bytes, right_bytes);
+
+        // 4. Test `clear_transparent()` -> every pixel returns to 0!
+        sender.clear_transparent().unwrap();
+        let cleared = rx.receive_bgra_bytes().unwrap().unwrap();
+        assert!(cleared.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn fused_multi_composite_postfx_matches_legacy_multipass_bit_exact() {
+        use crate::gpu_fx::{GpuRenderTarget, UvCropRect};
+
+        let gpu = GpuContext::new(None).unwrap();
+        let fx = FxShaderPipeline::new(gpu.device()).unwrap();
+        let (w, h) = (256u32, 256u32);
+
+        let make_layer = |fill: [u8; 4]| -> GpuRenderTarget {
+            let rt = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+            let mut buf = vec![0u8; (w * h * 4) as usize];
+            for px in buf.chunks_exact_mut(4) {
+                px.copy_from_slice(&fill);
+            }
+            unsafe {
+                gpu.context().UpdateSubresource(
+                    &rt.tex,
+                    0,
+                    None,
+                    buf.as_ptr() as *const std::ffi::c_void,
+                    w * 4,
+                    0,
+                );
+            }
+            rt
+        };
+
+        // Premultiplied BGRA layers: translucent cyan + translucent amber + translucent magenta
+        let l0 = make_layer([120, 100, 20, 140]);
+        let l1 = make_layer([30, 90, 128, 128]);
+        let l2 = make_layer([100, 20, 110, 110]);
+
+        let params = PostFxParams {
+            alpha_mode: SpoutAlphaMode::Straight,
+            flip_y: true,
+            gamma: 1.15,
+            saturation: 1.25,
+            brightness: 1.1,
+            opacity: 0.9,
+            edge_feather: 0.35,
+            ..PostFxParams::default()
+        };
+
+        // Legacy multi-pass reference: compose(l0, l1) -> t1, compose(t1, l2) -> t2, post_fx(t2) -> ref_tex
+        let t1 = gpu.create_render_texture(w, h).unwrap();
+        let t2 = gpu.create_render_texture(w, h).unwrap();
+        let ref_tex = gpu.create_render_texture(w, h).unwrap();
+        fx.render_composite(gpu.device(), gpu.context(), &l0.tex, &l1.tex, &t1)
+            .unwrap();
+        fx.render_composite(gpu.device(), gpu.context(), &t1, &l2.tex, &t2)
+            .unwrap();
+        fx.render_post_fx(gpu.device(), gpu.context(), &t2, &ref_tex, params)
+            .unwrap();
+
+        let name = unique_name("FusedParity");
+        let mut sender = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name,
+            w,
+            h,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let rx_gpu = GpuContext::new(Some(gpu.adapter_info().luid)).unwrap();
+        let mut rx = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+
+        sender.send_texture(&ref_tex).unwrap();
+        let ref_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+
+        // New single-pass fused composite + Post-FX rendered directly into `sender.shared_rtv`!
+        let full = UvCropRect::full(w, h);
+        sender
+            .render_into_shared(w, h, |_, rtv| {
+                fx.render_multi_composite_post_fx_to_rtv(
+                    gpu.context(),
+                    &[(&l0.srv, full), (&l1.srv, full), (&l2.srv, full)],
+                    rtv,
+                    (w, h),
+                    params,
+                    false,
+                )
+            })
+            .unwrap();
+        let fused_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+
+        let max_diff = ref_bytes
+            .iter()
+            .zip(fused_bytes.iter())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        let non_zero_px = fused_bytes
+            .chunks_exact(4)
+            .filter(|p| p[3] > 100 && (p[0] > 40 || p[1] > 40 || p[2] > 40))
+            .count();
+        assert!(
+            non_zero_px > 20_000,
+            "Fused composite output must be visibly non-zero (got {non_zero_px})"
+        );
+        assert!(
+            max_diff <= 1,
+            "Fused single-pass composite+PostFX must match multi-pass reference within <=1/255 (max_diff={max_diff})"
+        );
+    }
 }

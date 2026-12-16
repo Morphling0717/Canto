@@ -21,8 +21,134 @@ export function buildSpectrumWsUrl(serverPort = 29580, source: ObsSourceParam = 
   return `ws://127.0.0.1:${serverPort}/ws/spectrum${qs}`;
 }
 
+interface SharedSpectrumSubscriber {
+  frameRef: React.MutableRefObject<SpectrumFrame>;
+  lastRecvPerfRef: React.MutableRefObject<number>;
+  connectedRef: React.MutableRefObject<boolean>;
+  onFrameRef?: React.MutableRefObject<(() => void) | null>;
+}
+
+interface SharedSpectrumSocketEntry {
+  url: string;
+  ws: WebSocket | null;
+  retryTimer: number | null;
+  connected: boolean;
+  latestFrame: SpectrumFrame | null;
+  latestRecvPerf: number;
+  subscribers: Set<SharedSpectrumSubscriber>;
+  disposed: boolean;
+}
+
+const SHARED_SPECTRUM_POOL = new Map<string, SharedSpectrumSocketEntry>();
+
+function makeEmptySpectrumFrame(): SpectrumFrame {
+  return {
+    ts_ms: 0,
+    bands: new Array(32).fill(0),
+    rms: 0,
+    peak_l: 0,
+    peak_r: 0,
+    active: false,
+  };
+}
+
+function openSharedSpectrumSocket(entry: SharedSpectrumSocketEntry): void {
+  if (entry.disposed || entry.subscribers.size === 0) return;
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(entry.url);
+  } catch {
+    entry.retryTimer = window.setTimeout(() => openSharedSpectrumSocket(entry), 1800);
+    return;
+  }
+  entry.ws = ws;
+
+  ws.onopen = () => {
+    entry.connected = true;
+    for (const sub of entry.subscribers) {
+      sub.connectedRef.current = true;
+    }
+  };
+  ws.onmessage = (evt) => {
+    try {
+      const parsed = JSON.parse(evt.data) as SpectrumFrame;
+      if (parsed && Array.isArray(parsed.bands)) {
+        const now = performance.now();
+        entry.latestFrame = parsed;
+        entry.latestRecvPerf = now;
+        for (const sub of entry.subscribers) {
+          sub.frameRef.current = parsed;
+          sub.lastRecvPerfRef.current = now;
+          sub.onFrameRef?.current?.();
+        }
+      }
+    } catch {
+      // ignore malformed frame
+    }
+  };
+  ws.onclose = () => {
+    entry.connected = false;
+    if (entry.ws === ws) entry.ws = null;
+    for (const sub of entry.subscribers) {
+      sub.connectedRef.current = false;
+    }
+    if (!entry.disposed && entry.subscribers.size > 0) {
+      entry.retryTimer = window.setTimeout(() => openSharedSpectrumSocket(entry), 1800);
+    }
+  };
+  ws.onerror = () => {
+    ws.close();
+  };
+}
+
+function subscribeSharedSpectrum(url: string, sub: SharedSpectrumSubscriber): () => void {
+  let entry = SHARED_SPECTRUM_POOL.get(url);
+  if (!entry) {
+    entry = {
+      url,
+      ws: null,
+      retryTimer: null,
+      connected: false,
+      latestFrame: null,
+      latestRecvPerf: 0,
+      subscribers: new Set(),
+      disposed: false,
+    };
+    SHARED_SPECTRUM_POOL.set(url, entry);
+    entry.subscribers.add(sub);
+    openSharedSpectrumSocket(entry);
+  } else {
+    entry.subscribers.add(sub);
+    sub.connectedRef.current = entry.connected;
+    if (entry.latestFrame && performance.now() - entry.latestRecvPerf < 1800) {
+      sub.frameRef.current = entry.latestFrame;
+      sub.lastRecvPerfRef.current = entry.latestRecvPerf;
+      sub.onFrameRef?.current?.();
+    }
+  }
+
+  return () => {
+    const current = SHARED_SPECTRUM_POOL.get(url);
+    if (!current) return;
+    current.subscribers.delete(sub);
+    sub.connectedRef.current = false;
+    if (current.subscribers.size === 0) {
+      current.disposed = true;
+      if (current.retryTimer) {
+        window.clearTimeout(current.retryTimer);
+        current.retryTimer = null;
+      }
+      current.ws?.close();
+      current.ws = null;
+      SHARED_SPECTRUM_POOL.delete(url);
+    }
+  };
+}
+
 /**
  * Subscribe to the Drop-Oldest `/ws/spectrum` channel into a mutable ref (zero React re-renders per frame!).
+ * Multiplexes all components on the same page sharing `(serverPort, source)` onto ONE WebSocket and
+ * ONE `JSON.parse` per frame (huge CPU win inside `SpoutHudAtlas` and `StageCompositeView`).
  */
 export function useSpectrumStreamRef(
   enabled: boolean,
@@ -30,27 +156,13 @@ export function useSpectrumStreamRef(
   source: ObsSourceParam = "auto",
   onFrameRef?: React.MutableRefObject<(() => void) | null>,
 ) {
-  const frameRef = useRef<SpectrumFrame>({
-    ts_ms: 0,
-    bands: new Array(32).fill(0),
-    rms: 0,
-    peak_l: 0,
-    peak_r: 0,
-    active: false,
-  });
+  const frameRef = useRef<SpectrumFrame>(makeEmptySpectrumFrame());
   const lastRecvPerfRef = useRef(0);
   const connectedRef = useRef(false);
 
   useEffect(() => {
     // Reset stale energy whenever source/port changes so frames never bleed across sources
-    frameRef.current = {
-      ts_ms: 0,
-      bands: new Array(32).fill(0),
-      rms: 0,
-      peak_l: 0,
-      peak_r: 0,
-      active: false,
-    };
+    frameRef.current = makeEmptySpectrumFrame();
     lastRecvPerfRef.current = 0;
 
     if (!enabled) {
@@ -58,53 +170,13 @@ export function useSpectrumStreamRef(
       return;
     }
 
-    let closed = false;
-    let ws: WebSocket | null = null;
-    let retryTimer: number | null = null;
-
-    const connect = () => {
-      if (closed) return;
-      try {
-        ws = new WebSocket(buildSpectrumWsUrl(serverPort, source));
-      } catch {
-        retryTimer = window.setTimeout(connect, 1800);
-        return;
-      }
-
-      ws.onopen = () => {
-        connectedRef.current = true;
-      };
-      ws.onmessage = (evt) => {
-        try {
-          const parsed = JSON.parse(evt.data) as SpectrumFrame;
-          if (parsed && Array.isArray(parsed.bands)) {
-            frameRef.current = parsed;
-            lastRecvPerfRef.current = performance.now();
-            onFrameRef?.current?.();
-          }
-        } catch {
-          // ignore malformed frame
-        }
-      };
-      ws.onclose = () => {
-        connectedRef.current = false;
-        if (!closed) {
-          retryTimer = window.setTimeout(connect, 1800);
-        }
-      };
-      ws.onerror = () => {
-        ws?.close();
-      };
-    };
-
-    connect();
-
-    return () => {
-      closed = true;
-      connectedRef.current = false;
-      if (retryTimer) window.clearTimeout(retryTimer);
-      if (ws) ws.close();
-    };
+    const url = buildSpectrumWsUrl(serverPort, source);
+    return subscribeSharedSpectrum(url, {
+      frameRef,
+      lastRecvPerfRef,
+      connectedRef,
+      onFrameRef,
+    });
   }, [enabled, serverPort, source]);
 
   return { frameRef, lastRecvPerfRef, connectedRef };

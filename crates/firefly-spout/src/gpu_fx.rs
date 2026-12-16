@@ -184,8 +184,8 @@ float4 main(PSIn input) : SV_Target {
 }
 "#;
 
-/// GPU-resident Post-FX pass converting a Premultiplied BGRA input texture into
-/// Straight or Premultiplied output with Flip-Y, Radial Bass RGB Split, Dual-Kawase Bloom,
+/// GPU-resident Post-FX pass converting a Premultiplied BGRA input texture (or atlas sub-rect)
+/// into Straight or Premultiplied output with Flip-Y, Radial Bass RGB Split, Dual-Kawase Bloom,
 /// Gamma, Saturation, Brightness, Opacity & Edge Feather.
 const POST_FX_PS_HLSL: &str = r#"
 Texture2D srcTex : register(t0);
@@ -193,24 +193,30 @@ Texture2D bloomTex : register(t1);
 SamplerState linSampler : register(s0);
 
 cbuffer PostFxCB : register(b0) {
-    float gamma;
-    float saturation;
-    float brightness;
-    float opacity;
-    float edge_feather;
-    uint  alpha_mode; // 0 = Straight, 1 = Premultiplied
-    uint  flip_y;
-    float bloom_intensity;
-    float chromatic_offset;
-    float _pad0;
-    float _pad1;
-    float _pad2;
+    float  gamma;
+    float  saturation;
+    float  brightness;
+    float  opacity;
+    float  edge_feather;
+    uint   alpha_mode; // 0 = Straight, 1 = Premultiplied
+    uint   flip_y;
+    float  bloom_intensity;
+    float  chromatic_offset;
+    float  _pad0;
+    float2 uv_offset;
+    float2 uv_scale;
+    float2 local_half_texel;
 };
 
 struct PSIn {
     float4 pos : SV_Position;
     float2 uv  : TEXCOORD0;
 };
+
+float4 sample_src_clamped(float2 local_uv) {
+    float2 safe = clamp(local_uv, local_half_texel, float2(1.0, 1.0) - local_half_texel);
+    return srcTex.Sample(linSampler, uv_offset + safe * uv_scale);
+}
 
 float4 main(PSIn input) : SV_Target {
     float2 uv = input.uv;
@@ -224,12 +230,12 @@ float4 main(PSIn input) : SV_Target {
         float2 fromCenter = uv - float2(0.5, 0.5);
         float dist = length(fromCenter);
         float2 shift = fromCenter * (chromatic_offset * (0.45 + 1.15 * dist));
-        float4 sR = srcTex.Sample(linSampler, saturate(uv + shift));
-        float4 sG = srcTex.Sample(linSampler, uv);
-        float4 sB = srcTex.Sample(linSampler, saturate(uv - shift));
+        float4 sR = sample_src_clamped(saturate(uv + shift));
+        float4 sG = sample_src_clamped(uv);
+        float4 sB = sample_src_clamped(saturate(uv - shift));
         premul = float4(sR.r, sG.g, sB.b, max(sR.a, max(sG.a, sB.a)));
     } else {
-        premul = srcTex.Sample(linSampler, uv);
+        premul = sample_src_clamped(uv);
     }
 
     // 2. Optional Dual-Kawase Bloom composite (premultiplied HDR-like glow accumulation)
@@ -281,6 +287,7 @@ float4 main(PSIn input) : SV_Target {
 "#;
 
 /// Dual-Kawase Pass 1: 4-tap anti-flicker box downsample + soft-knee luminance prefilter (full -> 1/2 res).
+/// Supports strict atlas sub-rect UV clamping so adjacent tiles never bleed into Bloom halos.
 const BLOOM_PREFILTER_PS_HLSL: &str = r#"
 Texture2D srcTex : register(t0);
 SamplerState linSampler : register(s0);
@@ -289,6 +296,10 @@ cbuffer KawaseCB : register(b0) {
     float2 half_pixel;
     float  threshold;
     float  _pad0;
+    float2 uv_offset;
+    float2 uv_scale;
+    float2 uv_clamp_min;
+    float2 uv_clamp_max;
 };
 
 struct PSIn {
@@ -297,12 +308,12 @@ struct PSIn {
 };
 
 float4 main(PSIn input) : SV_Target {
-    float2 uv = input.uv;
+    float2 uv = uv_offset + input.uv * uv_scale;
     float4 c = 0.25 * (
-        srcTex.Sample(linSampler, uv + float2(-half_pixel.x, -half_pixel.y)) +
-        srcTex.Sample(linSampler, uv + float2( half_pixel.x, -half_pixel.y)) +
-        srcTex.Sample(linSampler, uv + float2(-half_pixel.x,  half_pixel.y)) +
-        srcTex.Sample(linSampler, uv + float2( half_pixel.x,  half_pixel.y))
+        srcTex.Sample(linSampler, clamp(uv + float2(-half_pixel.x, -half_pixel.y), uv_clamp_min, uv_clamp_max)) +
+        srcTex.Sample(linSampler, clamp(uv + float2( half_pixel.x, -half_pixel.y), uv_clamp_min, uv_clamp_max)) +
+        srcTex.Sample(linSampler, clamp(uv + float2(-half_pixel.x,  half_pixel.y), uv_clamp_min, uv_clamp_max)) +
+        srcTex.Sample(linSampler, clamp(uv + float2( half_pixel.x,  half_pixel.y), uv_clamp_min, uv_clamp_max))
     );
     // Input is premultiplied BGRA -> bright emitted light is already weighted by alpha
     float peak = max(c.r, max(c.g, c.b));
@@ -324,6 +335,10 @@ cbuffer KawaseCB : register(b0) {
     float2 half_pixel;
     float  threshold;
     float  _pad0;
+    float2 uv_offset;
+    float2 uv_scale;
+    float2 uv_clamp_min;
+    float2 uv_clamp_max;
 };
 
 struct PSIn {
@@ -351,6 +366,10 @@ cbuffer KawaseCB : register(b0) {
     float2 half_pixel;
     float  threshold;
     float  _pad0;
+    float2 uv_offset;
+    float2 uv_scale;
+    float2 uv_clamp_min;
+    float2 uv_clamp_max;
 };
 
 struct PSIn {
@@ -577,22 +596,101 @@ float4 main(PSIn input) : SV_Target {
 
 /// Porter-Duff Premultiplied SrcOver GPU Compositor (`top_premul` over `bottom_premul`).
 /// Both WGC surfaces are native premultiplied BGRA, so this pass composites HUD overlays
-/// cleanly over the 18 Folia Effect PV engines in ~0.05ms on GPU with zero haloing.
-const COMPOSITE_PS_HLSL: &str = r#"
-Texture2D BottomTex : register(t0);
-Texture2D TopTex : register(t1);
+/// Fused Single-Pass 1..4 Layer Porter-Duff Premultiplied SrcOver + Post-FX shader.
+/// Eliminates intermediate `composite_tex` and `output_tex` passes when Bloom/Chromatic are off,
+/// and supports per-layer atlas UV cropping with strict half-texel inner clamping.
+const MULTI_COMPOSITE_POST_FX_PS_HLSL: &str = r#"
+Texture2D Layer0 : register(t0);
+Texture2D Layer1 : register(t1);
+Texture2D Layer2 : register(t2);
+Texture2D Layer3 : register(t3);
 SamplerState LinearSampler : register(s0);
+
+cbuffer MultiCompositeCB : register(b0) {
+    float4 layer_uv_rect[4];   // xy = offset, zw = scale
+    float4 layer_uv_clamp[4];  // xy = min_uv, zw = max_uv
+    float  gamma;
+    float  saturation;
+    float  brightness;
+    float  opacity;
+    float  edge_feather;
+    uint   alpha_mode;     // 0 = Straight, 1 = Premultiplied
+    uint   flip_y;
+    uint   layer_count;    // 1..=4
+    uint   composite_only; // 1 = write premultiplied composite result without PostFX
+    uint   _pad0;
+    uint   _pad1;
+    uint   _pad2;
+};
 
 struct PSInput {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
 };
 
-float4 main(PSInput input) : SV_TARGET {
-    float4 dst = BottomTex.Sample(LinearSampler, input.uv);
-    float4 src = TopTex.Sample(LinearSampler, input.uv);
+float2 map_layer_uv(float2 uv, uint idx) {
+    float4 rect = layer_uv_rect[idx];
+    float4 lim = layer_uv_clamp[idx];
+    return clamp(rect.xy + uv * rect.zw, lim.xy, lim.zw);
+}
+
+float4 src_over(float4 dst, float4 src) {
     float invA = saturate(1.0 - src.a);
     return float4(src.rgb + dst.rgb * invA, saturate(src.a + dst.a * invA));
+}
+
+float4 main(PSInput input) : SV_TARGET {
+    float2 uv = input.uv;
+    if (composite_only == 0 && flip_y != 0) {
+        uv.y = 1.0 - uv.y;
+    }
+
+    float4 acc = float4(0.0, 0.0, 0.0, 0.0);
+    if (layer_count > 0) {
+        acc = Layer0.Sample(LinearSampler, map_layer_uv(uv, 0));
+    }
+    if (layer_count > 1) {
+        acc = src_over(acc, Layer1.Sample(LinearSampler, map_layer_uv(uv, 1)));
+    }
+    if (layer_count > 2) {
+        acc = src_over(acc, Layer2.Sample(LinearSampler, map_layer_uv(uv, 2)));
+    }
+    if (layer_count > 3) {
+        acc = src_over(acc, Layer3.Sample(LinearSampler, map_layer_uv(uv, 3)));
+    }
+
+    if (composite_only != 0) {
+        return acc;
+    }
+
+    float a = saturate(acc.a);
+    float3 rgb = (a > 1e-4) ? saturate(acc.rgb / max(a, 1e-4)) : float3(0.0, 0.0, 0.0);
+
+    if (edge_feather > 1e-4) {
+        float margin = clamp(edge_feather, 0.0, 1.0) * 0.18;
+        float fx = smoothstep(0.0, margin, uv.x) * smoothstep(0.0, margin, 1.0 - uv.x);
+        float fy = smoothstep(0.0, margin, uv.y) * smoothstep(0.0, margin, 1.0 - uv.y);
+        a *= (fx * fy);
+    }
+
+    a = saturate(a * saturate(opacity));
+
+    if (a > 1e-4) {
+        rgb *= clamp(brightness, 0.2, 2.5);
+        float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+        rgb = lerp(float3(luma, luma, luma), rgb, clamp(saturation, 0.0, 2.5));
+        rgb = saturate(rgb);
+        if (abs(gamma - 1.0) > 1e-3) {
+            rgb = pow(max(rgb, 1e-6), 1.0 / clamp(gamma, 0.4, 2.5));
+        }
+    } else {
+        rgb = float3(0.0, 0.0, 0.0);
+    }
+
+    if (alpha_mode == 1) {
+        return float4(rgb * a, a);
+    }
+    return float4(rgb, a);
 }
 "#;
 
@@ -622,8 +720,9 @@ struct PostFxConstantBuffer {
     bloom_intensity: f32,
     chromatic_offset: f32,
     _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
+    uv_offset: [f32; 2],
+    uv_scale: [f32; 2],
+    local_half_texel: [f32; 2],
 }
 
 #[repr(C)]
@@ -633,6 +732,29 @@ struct KawaseConstantBuffer {
     half_pixel_y: f32,
     threshold: f32,
     _pad0: f32,
+    uv_offset: [f32; 2],
+    uv_scale: [f32; 2],
+    uv_clamp_min: [f32; 2],
+    uv_clamp_max: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct MultiCompositeConstantBuffer {
+    layer_uv_rect: [[f32; 4]; 4],
+    layer_uv_clamp: [[f32; 4]; 4],
+    gamma: f32,
+    saturation: f32,
+    brightness: f32,
+    opacity: f32,
+    edge_feather: f32,
+    alpha_mode: u32,
+    flip_y: u32,
+    layer_count: u32,
+    composite_only: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 }
 
 #[repr(C)]
@@ -666,8 +788,106 @@ const _: () = {
     assert!(size_of::<CalibrationConstantBuffer>().is_multiple_of(16));
     assert!(size_of::<PostFxConstantBuffer>().is_multiple_of(16));
     assert!(size_of::<KawaseConstantBuffer>().is_multiple_of(16));
+    assert!(size_of::<MultiCompositeConstantBuffer>().is_multiple_of(16));
     assert!(size_of::<StageLightConstantBuffer>().is_multiple_of(16));
 };
+
+/// Normalized UV sub-rectangle inside a full texture or packed `SpoutHudAtlas`, with half-texel
+/// inner clamp margins so bilinear, chromatic, and Bloom sampling never bleed across neighbor tiles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UvCropRect {
+    pub uv_offset: [f32; 2],
+    pub uv_scale: [f32; 2],
+    pub local_half_texel: [f32; 2],
+    pub uv_clamp_min: [f32; 2],
+    pub uv_clamp_max: [f32; 2],
+}
+
+impl UvCropRect {
+    pub fn full(width: u32, height: u32) -> Self {
+        let w = width.max(1) as f32;
+        let h = height.max(1) as f32;
+        let hx = 0.5 / w;
+        let hy = 0.5 / h;
+        Self {
+            uv_offset: [0.0, 0.0],
+            uv_scale: [1.0, 1.0],
+            local_half_texel: [hx, hy],
+            uv_clamp_min: [hx, hy],
+            uv_clamp_max: [1.0 - hx, 1.0 - hy],
+        }
+    }
+
+    pub fn from_pixels(x: u32, y: u32, tile_w: u32, tile_h: u32, tex_w: u32, tex_h: u32) -> Self {
+        let tw = tex_w.max(1) as f32;
+        let th = tex_h.max(1) as f32;
+        let w = tile_w.max(1) as f32;
+        let h = tile_h.max(1) as f32;
+        let ox = (x as f32) / tw;
+        let oy = (y as f32) / th;
+        let sx = w / tw;
+        let sy = h / th;
+        let min_u = ((x as f32) + 0.5) / tw;
+        let min_v = ((y as f32) + 0.5) / th;
+        let max_u = ((x as f32) + w - 0.5).max((x as f32) + 0.5) / tw;
+        let max_v = ((y as f32) + h - 0.5).max((y as f32) + 0.5) / th;
+        Self {
+            uv_offset: [ox, oy],
+            uv_scale: [sx, sy],
+            local_half_texel: [0.5 / w, 0.5 / h],
+            uv_clamp_min: [min_u, min_v],
+            uv_clamp_max: [max_u, max_v],
+        }
+    }
+}
+
+/// Reusable GPU texture paired with cached RTV + SRV to eliminate per-frame D3D11 view churn.
+#[derive(Clone)]
+pub struct GpuRenderTarget {
+    pub tex: ID3D11Texture2D,
+    pub rtv: ID3D11RenderTargetView,
+    pub srv: ID3D11ShaderResourceView,
+    pub width: u32,
+    pub height: u32,
+}
+
+unsafe impl Send for GpuRenderTarget {}
+unsafe impl Sync for GpuRenderTarget {}
+
+impl GpuRenderTarget {
+    pub fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let tex = create_internal_rt_tex(device, w, h)?;
+        let rtv = create_rtv(device, &tex)?;
+        let srv = create_srv(device, &tex)?;
+        Ok(Self {
+            tex,
+            rtv,
+            srv,
+            width: w,
+            height: h,
+        })
+    }
+
+    pub fn ensure<'a>(
+        device: &ID3D11Device,
+        slot: &'a mut Option<Self>,
+        width: u32,
+        height: u32,
+    ) -> Result<&'a Self> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let needs_alloc = match slot.as_ref() {
+            Some(rt) => rt.width != w || rt.height != h,
+            None => true,
+        };
+        if needs_alloc {
+            *slot = Some(Self::new(device, w, h)?);
+        }
+        Ok(slot.as_ref().unwrap())
+    }
+}
 
 /// Input parameters for rendering the pure-GPU `Canto - Stage Light` shader.
 #[derive(Debug, Clone, Copy)]
@@ -703,13 +923,14 @@ impl Default for StageLightRenderParams {
     }
 }
 
-/// Reusable 1/2-res & 1/4-res GPU scratch textures for Dual-Kawase Bloom (zero per-frame allocs).
+/// Reusable 1/2-res & 1/4-res GPU scratch targets with cached RTV+SRV for Dual-Kawase Bloom
+/// (zero per-frame texture OR view allocations).
 #[derive(Default)]
 pub struct BloomScratch {
     size: (u32, u32),
-    half_a: Option<ID3D11Texture2D>,
-    quarter: Option<ID3D11Texture2D>,
-    half_b: Option<ID3D11Texture2D>,
+    half_a: Option<GpuRenderTarget>,
+    quarter: Option<GpuRenderTarget>,
+    half_b: Option<GpuRenderTarget>,
 }
 
 impl BloomScratch {
@@ -725,9 +946,9 @@ impl BloomScratch {
         {
             return Ok(());
         }
-        self.half_a = Some(create_internal_rt_tex(device, hw, hh)?);
-        self.quarter = Some(create_internal_rt_tex(device, qw, qh)?);
-        self.half_b = Some(create_internal_rt_tex(device, hw, hh)?);
+        self.half_a = Some(GpuRenderTarget::new(device, hw, hh)?);
+        self.quarter = Some(GpuRenderTarget::new(device, qw, qh)?);
+        self.half_b = Some(GpuRenderTarget::new(device, hw, hh)?);
         self.size = (hw, hh);
         Ok(())
     }
@@ -1115,18 +1336,20 @@ pub fn probe_active_spout_senders(
     results
 }
 
-/// Cached D3D11 HLSL shaders for calibration, GPU compositor, Dual-Kawase Bloom, Post-FX & Stage Light.
+/// Cached D3D11 HLSL shaders for calibration, fused multi-layer GPU compositor, Dual-Kawase Bloom,
+/// Post-FX & Stage Light.
 pub struct FxShaderPipeline {
     vs: ID3D11VertexShader,
     calibration_ps: ID3D11PixelShader,
     post_fx_ps: ID3D11PixelShader,
-    composite_ps: ID3D11PixelShader,
+    multi_composite_ps: ID3D11PixelShader,
     bloom_prefilter_ps: ID3D11PixelShader,
     kawase_down_ps: ID3D11PixelShader,
     kawase_up_ps: ID3D11PixelShader,
     stage_light_ps: ID3D11PixelShader,
     calibration_cb: ID3D11Buffer,
     post_fx_cb: ID3D11Buffer,
+    multi_composite_cb: ID3D11Buffer,
     kawase_cb: ID3D11Buffer,
     stage_light_cb: ID3D11Buffer,
     sampler: ID3D11SamplerState,
@@ -1140,7 +1363,7 @@ impl FxShaderPipeline {
         let vs_blob = compile_hlsl(FULLSCREEN_VS_HLSL, "main", "vs_5_0")?;
         let cal_blob = compile_hlsl(CALIBRATION_PS_HLSL, "main", "ps_5_0")?;
         let fx_blob = compile_hlsl(POST_FX_PS_HLSL, "main", "ps_5_0")?;
-        let comp_blob = compile_hlsl(COMPOSITE_PS_HLSL, "main", "ps_5_0")?;
+        let mcomp_blob = compile_hlsl(MULTI_COMPOSITE_POST_FX_PS_HLSL, "main", "ps_5_0")?;
         let pre_blob = compile_hlsl(BLOOM_PREFILTER_PS_HLSL, "main", "ps_5_0")?;
         let down_blob = compile_hlsl(KAWASE_DOWN_PS_HLSL, "main", "ps_5_0")?;
         let up_blob = compile_hlsl(KAWASE_UP_PS_HLSL, "main", "ps_5_0")?;
@@ -1149,7 +1372,7 @@ impl FxShaderPipeline {
         let mut vs = None;
         let mut calibration_ps = None;
         let mut post_fx_ps = None;
-        let mut composite_ps = None;
+        let mut multi_composite_ps = None;
         let mut bloom_prefilter_ps = None;
         let mut kawase_down_ps = None;
         let mut kawase_up_ps = None;
@@ -1165,8 +1388,12 @@ impl FxShaderPipeline {
                 .CreatePixelShader(blob_bytes(&fx_blob), None, Some(&mut post_fx_ps))
                 .context("CreatePixelShader(post_fx) failed")?;
             device
-                .CreatePixelShader(blob_bytes(&comp_blob), None, Some(&mut composite_ps))
-                .context("CreatePixelShader(composite) failed")?;
+                .CreatePixelShader(
+                    blob_bytes(&mcomp_blob),
+                    None,
+                    Some(&mut multi_composite_ps),
+                )
+                .context("CreatePixelShader(multi_composite) failed")?;
             device
                 .CreatePixelShader(
                     blob_bytes(&pre_blob),
@@ -1188,6 +1415,8 @@ impl FxShaderPipeline {
         let calibration_cb =
             create_dynamic_cbuffer(device, size_of::<CalibrationConstantBuffer>() as u32)?;
         let post_fx_cb = create_dynamic_cbuffer(device, size_of::<PostFxConstantBuffer>() as u32)?;
+        let multi_composite_cb =
+            create_dynamic_cbuffer(device, size_of::<MultiCompositeConstantBuffer>() as u32)?;
         let kawase_cb = create_dynamic_cbuffer(device, size_of::<KawaseConstantBuffer>() as u32)?;
         let stage_light_cb =
             create_dynamic_cbuffer(device, size_of::<StageLightConstantBuffer>() as u32)?;
@@ -1211,7 +1440,7 @@ impl FxShaderPipeline {
                 .context("CreateSamplerState failed")?;
         }
 
-        // 1x1 transparent black dummy texture bound to t1 whenever Bloom is disabled
+        // 1x1 transparent black dummy texture bound to unused texture slots
         let zero_px: [u8; 4] = [0, 0, 0, 0];
         let zero_desc = D3D11_TEXTURE2D_DESC {
             Width: 1,
@@ -1245,13 +1474,14 @@ impl FxShaderPipeline {
             vs: vs.context("VS null")?,
             calibration_ps: calibration_ps.context("Calibration PS null")?,
             post_fx_ps: post_fx_ps.context("PostFX PS null")?,
-            composite_ps: composite_ps.context("Composite PS null")?,
+            multi_composite_ps: multi_composite_ps.context("MultiComposite PS null")?,
             bloom_prefilter_ps: bloom_prefilter_ps.context("BloomPrefilter PS null")?,
             kawase_down_ps: kawase_down_ps.context("KawaseDown PS null")?,
             kawase_up_ps: kawase_up_ps.context("KawaseUp PS null")?,
             stage_light_ps: stage_light_ps.context("StageLight PS null")?,
             calibration_cb,
             post_fx_cb,
+            multi_composite_cb,
             kawase_cb,
             stage_light_cb,
             sampler: sampler.context("Sampler null")?,
@@ -1259,23 +1489,27 @@ impl FxShaderPipeline {
         })
     }
 
-    /// Render the transparent animated calibration pattern into `dst`.
-    pub fn render_calibration(
-        &self,
+    /// Create a temporary SRV for a transient GPU texture (e.g. a live WGC frame surface).
+    /// Callers MUST drop this SRV before `frame.Close()` on WGC frames.
+    pub fn create_srv_for_texture(
         device: &ID3D11Device,
+        tex: &ID3D11Texture2D,
+    ) -> Result<ID3D11ShaderResourceView> {
+        create_srv(device, tex)
+    }
+
+    /// Render the transparent animated calibration pattern directly into a cached RTV (zero view alloc).
+    pub fn render_calibration_to_rtv(
+        &self,
         context: &ID3D11DeviceContext,
-        dst: &ID3D11Texture2D,
+        rtv: &ID3D11RenderTargetView,
+        width: u32,
+        height: u32,
         params: CalibrationParams,
     ) -> Result<()> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe {
-            dst.GetDesc(&mut desc);
-        }
-        let rtv = create_rtv(device, dst)?;
-
         let cb_data = CalibrationConstantBuffer {
-            width: desc.Width as f32,
-            height: desc.Height as f32,
+            width: width as f32,
+            height: height as f32,
             time_secs: params.time_secs,
             gamma: params.gamma.clamp(0.4, 2.5),
             alpha_mode: match params.alpha_mode {
@@ -1291,14 +1525,14 @@ impl FxShaderPipeline {
         let vp = D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
-            Width: desc.Width as f32,
-            Height: desc.Height as f32,
+            Width: width as f32,
+            Height: height as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
 
         unsafe {
-            let rtvs = [Some(rtv)];
+            let rtvs = [Some(rtv.clone())];
             context.OMSetRenderTargets(Some(&rtvs), None);
             context.OMSetBlendState(None, None, 0xFFFF_FFFF);
             context.RSSetViewports(Some(&[vp]));
@@ -1312,6 +1546,22 @@ impl FxShaderPipeline {
             context.OMSetRenderTargets(None, None);
         }
         Ok(())
+    }
+
+    /// Render the transparent animated calibration pattern into `dst`.
+    pub fn render_calibration(
+        &self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        dst: &ID3D11Texture2D,
+        params: CalibrationParams,
+    ) -> Result<()> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe {
+            dst.GetDesc(&mut desc);
+        }
+        let rtv = create_rtv(device, dst)?;
+        self.render_calibration_to_rtv(context, &rtv, desc.Width, desc.Height, params)
     }
 
     /// Process a Premultiplied input `ID3D11Texture2D` through the Post-FX shader into `dst`.
@@ -1345,6 +1595,42 @@ impl FxShaderPipeline {
             dst.GetDesc(&mut dst_desc);
             src_premul.GetDesc(&mut src_desc);
         }
+        let srv = create_srv(device, src_premul)?;
+        let rtv = create_rtv(device, dst)?;
+        self.render_post_fx_srv_to_rtv(
+            device,
+            context,
+            &srv,
+            UvCropRect::full(src_desc.Width, src_desc.Height),
+            (src_desc.Width, src_desc.Height),
+            &rtv,
+            (dst_desc.Width, dst_desc.Height),
+            params,
+            bass_energy,
+            beat_pulse,
+            bloom_scratch,
+        )
+    }
+
+    /// Zero-view-churn Post-FX pass reading a cached/borrowed SRV (supporting full texture OR
+    /// atlas sub-rect `src_crop`) and rendering directly into a cached RTV (e.g. `SpoutSender::shared_rtv`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_post_fx_srv_to_rtv(
+        &self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        src_srv: &ID3D11ShaderResourceView,
+        src_crop: UvCropRect,
+        src_tex_size: (u32, u32),
+        dst_rtv: &ID3D11RenderTargetView,
+        dst_size: (u32, u32),
+        params: PostFxParams,
+        bass_energy: f32,
+        beat_pulse: f32,
+        bloom_scratch: Option<&mut BloomScratch>,
+    ) -> Result<()> {
+        let (dst_w, dst_h) = dst_size;
+        let (src_w, src_h) = src_tex_size;
 
         let bloom_intensity = if params.bloom_intensity.is_finite() {
             params.bloom_intensity.clamp(0.0, 2.0)
@@ -1358,59 +1644,62 @@ impl FxShaderPipeline {
         };
 
         // Run 3-pass Dual-Kawase Bloom (1/2 prefilter -> 1/4 down -> 1/2 up) ONLY when bloom_intensity > 0
+        // Uses cached GpuRenderTarget RTV+SRV -> ZERO per-frame D3D11 view allocations!
         let bloom_srv = if bloom_intensity > 1e-4 {
             if let Some(scratch) = bloom_scratch {
-                scratch.ensure(device, src_desc.Width, src_desc.Height)?;
+                scratch.ensure(device, dst_w, dst_h)?;
                 let half_a = scratch.half_a.as_ref().unwrap();
                 let quarter = scratch.quarter.as_ref().unwrap();
                 let half_b = scratch.half_b.as_ref().unwrap();
-                let (hw, hh) = scratch.size;
-                let qw = (src_desc.Width / 4).max(8);
-                let qh = (src_desc.Height / 4).max(8);
+                let full_crop_half = UvCropRect::full(half_a.width, half_a.height);
+                let full_crop_quarter = UvCropRect::full(quarter.width, quarter.height);
 
-                // Pass 1: src -> half_a (prefilter)
-                self.run_kawase_pass(
-                    device,
+                // Pass 1: src (with atlas crop & strict inner clamp!) -> half_a (prefilter)
+                self.run_kawase_pass_views(
                     context,
                     &self.bloom_prefilter_ps,
-                    src_premul,
-                    half_a,
-                    0.5 / (src_desc.Width.max(1) as f32),
-                    0.5 / (src_desc.Height.max(1) as f32),
+                    src_srv,
+                    src_crop,
+                    &half_a.rtv,
+                    half_a.width,
+                    half_a.height,
+                    0.5 / (src_w.max(1) as f32),
+                    0.5 / (src_h.max(1) as f32),
                     bloom_threshold,
                 )?;
                 // Pass 2: half_a -> quarter (5-tap downsample)
-                self.run_kawase_pass(
-                    device,
+                self.run_kawase_pass_views(
                     context,
                     &self.kawase_down_ps,
-                    half_a,
-                    quarter,
-                    0.5 / (hw as f32),
-                    0.5 / (hh as f32),
+                    &half_a.srv,
+                    full_crop_half,
+                    &quarter.rtv,
+                    quarter.width,
+                    quarter.height,
+                    0.5 / (half_a.width.max(1) as f32),
+                    0.5 / (half_a.height.max(1) as f32),
                     0.0,
                 )?;
                 // Pass 3: quarter -> half_b (8-tap tent upsample)
-                self.run_kawase_pass(
-                    device,
+                self.run_kawase_pass_views(
                     context,
                     &self.kawase_up_ps,
-                    quarter,
-                    half_b,
-                    0.5 / (qw as f32),
-                    0.5 / (qh as f32),
+                    &quarter.srv,
+                    full_crop_quarter,
+                    &half_b.rtv,
+                    half_b.width,
+                    half_b.height,
+                    0.5 / (quarter.width.max(1) as f32),
+                    0.5 / (quarter.height.max(1) as f32),
                     0.0,
                 )?;
-                create_srv(device, half_b)?
+                half_b.srv.clone()
             } else {
                 self.dummy_zero_srv.clone()
             }
         } else {
             self.dummy_zero_srv.clone()
         };
-
-        let srv = create_srv(device, src_premul)?;
-        let rtv = create_rtv(device, dst)?;
 
         let bass_c = if params.bass_chromatic.is_finite() {
             params.bass_chromatic.clamp(0.0, 1.0)
@@ -1439,23 +1728,24 @@ impl FxShaderPipeline {
             bloom_intensity,
             chromatic_offset,
             _pad0: 0.0,
-            _pad1: 0.0,
-            _pad2: 0.0,
+            uv_offset: src_crop.uv_offset,
+            uv_scale: src_crop.uv_scale,
+            local_half_texel: src_crop.local_half_texel,
         };
         upload_cbuffer(context, &self.post_fx_cb, &cb_data)?;
 
         let vp = D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
-            Width: dst_desc.Width as f32,
-            Height: dst_desc.Height as f32,
+            Width: dst_w as f32,
+            Height: dst_h as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
 
         unsafe {
-            let rtvs = [Some(rtv)];
-            let srvs = [Some(srv), Some(bloom_srv)];
+            let rtvs = [Some(dst_rtv.clone())];
+            let srvs = [Some(src_srv.clone()), Some(bloom_srv)];
             let samps = [Some(self.sampler.clone())];
             let cbs = [Some(self.post_fx_cb.clone())];
 
@@ -1479,41 +1769,42 @@ impl FxShaderPipeline {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run_kawase_pass(
+    fn run_kawase_pass_views(
         &self,
-        device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         ps: &ID3D11PixelShader,
-        src: &ID3D11Texture2D,
-        dst: &ID3D11Texture2D,
+        src_srv: &ID3D11ShaderResourceView,
+        src_crop: UvCropRect,
+        dst_rtv: &ID3D11RenderTargetView,
+        dst_w: u32,
+        dst_h: u32,
         half_px_x: f32,
         half_px_y: f32,
         threshold: f32,
     ) -> Result<()> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe { dst.GetDesc(&mut desc) };
-        let srv = create_srv(device, src)?;
-        let rtv = create_rtv(device, dst)?;
-
         let cb = KawaseConstantBuffer {
             half_pixel_x: half_px_x,
             half_pixel_y: half_px_y,
             threshold,
             _pad0: 0.0,
+            uv_offset: src_crop.uv_offset,
+            uv_scale: src_crop.uv_scale,
+            uv_clamp_min: src_crop.uv_clamp_min,
+            uv_clamp_max: src_crop.uv_clamp_max,
         };
         upload_cbuffer(context, &self.kawase_cb, &cb)?;
 
         let vp = D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
-            Width: desc.Width as f32,
-            Height: desc.Height as f32,
+            Width: dst_w as f32,
+            Height: dst_h as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
         unsafe {
-            let rtvs = [Some(rtv)];
-            let srvs = [Some(srv)];
+            let rtvs = [Some(dst_rtv.clone())];
+            let srvs = [Some(src_srv.clone())];
             let samps = [Some(self.sampler.clone())];
             let cbs = [Some(self.kawase_cb.clone())];
 
@@ -1536,23 +1827,18 @@ impl FxShaderPipeline {
         Ok(())
     }
 
-    /// Render the pure-GPU zero-WebView2 `Canto - Stage Light` shader into `dst`.
-    pub fn render_stage_light(
+    /// Render the pure-GPU zero-WebView2 `Canto - Stage Light` shader directly into a cached RTV.
+    pub fn render_stage_light_to_rtv(
         &self,
-        device: &ID3D11Device,
         context: &ID3D11DeviceContext,
-        dst: &ID3D11Texture2D,
+        rtv: &ID3D11RenderTargetView,
+        width: u32,
+        height: u32,
         params: StageLightRenderParams,
     ) -> Result<()> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe {
-            dst.GetDesc(&mut desc);
-        }
-        let rtv = create_rtv(device, dst)?;
-
         let cb_data = StageLightConstantBuffer {
-            width: desc.Width as f32,
-            height: desc.Height as f32,
+            width: width as f32,
+            height: height as f32,
             time_secs: params.time_secs,
             style: match params.style {
                 SpoutStageLightStyle::Aurora => 0,
@@ -1586,14 +1872,14 @@ impl FxShaderPipeline {
         let vp = D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
-            Width: desc.Width as f32,
-            Height: desc.Height as f32,
+            Width: width as f32,
+            Height: height as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
 
         unsafe {
-            let rtvs = [Some(rtv)];
+            let rtvs = [Some(rtv.clone())];
             let cbs = [Some(self.stage_light_cb.clone())];
             context.OMSetRenderTargets(Some(&rtvs), None);
             context.OMSetBlendState(None, None, 0xFFFF_FFFF);
@@ -1609,6 +1895,120 @@ impl FxShaderPipeline {
         Ok(())
     }
 
+    /// Render the pure-GPU zero-WebView2 `Canto - Stage Light` shader into `dst`.
+    pub fn render_stage_light(
+        &self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        dst: &ID3D11Texture2D,
+        params: StageLightRenderParams,
+    ) -> Result<()> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe {
+            dst.GetDesc(&mut desc);
+        }
+        let rtv = create_rtv(device, dst)?;
+        self.render_stage_light_to_rtv(context, &rtv, desc.Width, desc.Height, params)
+    }
+
+    /// Single-pass 1..=4 layer Porter-Duff `SrcOver` compositor fused with Post-FX
+    /// (zero intermediate `composite_tex` / `output_tex` when Bloom/Chromatic are off).
+    /// When `composite_only == true`, writes raw Premultiplied composite output so a subsequent
+    /// Dual-Kawase Bloom + Chromatic Post-FX pass can operate on the composited image.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_multi_composite_post_fx_to_rtv(
+        &self,
+        context: &ID3D11DeviceContext,
+        layers: &[(&ID3D11ShaderResourceView, UvCropRect)],
+        dst_rtv: &ID3D11RenderTargetView,
+        dst_size: (u32, u32),
+        params: PostFxParams,
+        composite_only: bool,
+    ) -> Result<()> {
+        let count = layers.len().min(4);
+        if count == 0 {
+            return Ok(());
+        }
+        let mut layer_uv_rect = [[0.0f32, 0.0, 1.0, 1.0]; 4];
+        let mut layer_uv_clamp = [[0.0f32, 0.0, 1.0, 1.0]; 4];
+        let mut srvs: [Option<ID3D11ShaderResourceView>; 4] = [
+            Some(self.dummy_zero_srv.clone()),
+            Some(self.dummy_zero_srv.clone()),
+            Some(self.dummy_zero_srv.clone()),
+            Some(self.dummy_zero_srv.clone()),
+        ];
+
+        for (i, (srv, crop)) in layers.iter().take(4).enumerate() {
+            srvs[i] = Some((*srv).clone());
+            layer_uv_rect[i] = [
+                crop.uv_offset[0],
+                crop.uv_offset[1],
+                crop.uv_scale[0],
+                crop.uv_scale[1],
+            ];
+            layer_uv_clamp[i] = [
+                crop.uv_clamp_min[0],
+                crop.uv_clamp_min[1],
+                crop.uv_clamp_max[0],
+                crop.uv_clamp_max[1],
+            ];
+        }
+
+        let cb_data = MultiCompositeConstantBuffer {
+            layer_uv_rect,
+            layer_uv_clamp,
+            gamma: params.gamma.clamp(0.4, 2.5),
+            saturation: params.saturation.clamp(0.0, 2.5),
+            brightness: params.brightness.clamp(0.2, 2.5),
+            opacity: params.opacity.clamp(0.0, 1.0),
+            edge_feather: params.edge_feather.clamp(0.0, 1.0),
+            alpha_mode: match params.alpha_mode {
+                SpoutAlphaMode::Straight => 0,
+                SpoutAlphaMode::Premultiplied => 1,
+            },
+            flip_y: u32::from(params.flip_y),
+            layer_count: count as u32,
+            composite_only: u32::from(composite_only),
+            _pad0: 0,
+            _pad1: 0,
+            _pad2: 0,
+        };
+        upload_cbuffer(context, &self.multi_composite_cb, &cb_data)?;
+
+        let (dst_w, dst_h) = dst_size;
+        let vp = D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: dst_w as f32,
+            Height: dst_h as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+
+        unsafe {
+            let rtvs = [Some(dst_rtv.clone())];
+            let samps = [Some(self.sampler.clone())];
+            let cbs = [Some(self.multi_composite_cb.clone())];
+
+            context.OMSetRenderTargets(Some(&rtvs), None);
+            context.OMSetBlendState(None, None, 0xFFFF_FFFF);
+            context.RSSetViewports(Some(&[vp]));
+            context.IASetInputLayout(None);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(&self.vs, None);
+            context.PSSetShader(&self.multi_composite_ps, None);
+            context.PSSetShaderResources(0, Some(&srvs));
+            context.PSSetSamplers(0, Some(&samps));
+            context.PSSetConstantBuffers(0, Some(&cbs));
+            context.Draw(3, 0);
+
+            let empty_srvs: [Option<ID3D11ShaderResourceView>; 4] = [None, None, None, None];
+            context.PSSetShaderResources(0, Some(&empty_srvs));
+            context.OMSetRenderTargets(None, None);
+        }
+        Ok(())
+    }
+
     /// Composite two Premultiplied BGRA textures (`top_premul` SrcOver `bottom_premul`) into `dst_premul`.
     pub fn render_composite(
         &self,
@@ -1618,44 +2018,28 @@ impl FxShaderPipeline {
         top_premul: &ID3D11Texture2D,
         dst_premul: &ID3D11Texture2D,
     ) -> Result<()> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        let mut dst_desc = D3D11_TEXTURE2D_DESC::default();
+        let mut bot_desc = D3D11_TEXTURE2D_DESC::default();
+        let mut top_desc = D3D11_TEXTURE2D_DESC::default();
         unsafe {
-            dst_premul.GetDesc(&mut desc);
+            dst_premul.GetDesc(&mut dst_desc);
+            bottom_premul.GetDesc(&mut bot_desc);
+            top_premul.GetDesc(&mut top_desc);
         }
         let srv_bottom = create_srv(device, bottom_premul)?;
         let srv_top = create_srv(device, top_premul)?;
         let rtv = create_rtv(device, dst_premul)?;
-
-        let vp = D3D11_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: desc.Width as f32,
-            Height: desc.Height as f32,
-            MinDepth: 0.0,
-            MaxDepth: 1.0,
-        };
-
-        unsafe {
-            let rtvs = [Some(rtv)];
-            let srvs = [Some(srv_bottom), Some(srv_top)];
-            let samps = [Some(self.sampler.clone())];
-
-            context.OMSetRenderTargets(Some(&rtvs), None);
-            context.OMSetBlendState(None, None, 0xFFFF_FFFF);
-            context.RSSetViewports(Some(&[vp]));
-            context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            context.VSSetShader(&self.vs, None);
-            context.PSSetShader(&self.composite_ps, None);
-            context.PSSetShaderResources(0, Some(&srvs));
-            context.PSSetSamplers(0, Some(&samps));
-            context.Draw(3, 0);
-
-            let empty_srvs: [Option<ID3D11ShaderResourceView>; 2] = [None, None];
-            context.PSSetShaderResources(0, Some(&empty_srvs));
-            context.OMSetRenderTargets(None, None);
-        }
-        Ok(())
+        self.render_multi_composite_post_fx_to_rtv(
+            context,
+            &[
+                (&srv_bottom, UvCropRect::full(bot_desc.Width, bot_desc.Height)),
+                (&srv_top, UvCropRect::full(top_desc.Width, top_desc.Height)),
+            ],
+            &rtv,
+            (dst_desc.Width, dst_desc.Height),
+            PostFxParams::default(),
+            true,
+        )
     }
 }
 

@@ -10,8 +10,22 @@ use commands::{
 };
 use firefly_core::event::EngineEvent;
 use firefly_core::logging::DailyLogWriter;
-use firefly_core::model::PlayerStatus;
+use firefly_core::model::{PlaybackMode, PlayerStatus, StageSnapshot};
 use firefly_core::FireflyEngine;
+
+fn snapshot_needs_spout_video(snap: &StageSnapshot) -> bool {
+    let now_video = snap
+        .now_playing
+        .as_ref()
+        .is_some_and(|np| np.effective_mode == PlaybackMode::VideoStage);
+    let queued_video = snap.config.global_video_enabled
+        && snap
+            .queue
+            .iter()
+            .take(2)
+            .any(|q| q.playback_mode == PlaybackMode::VideoStage);
+    now_video || queued_video
+}
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -145,6 +159,8 @@ pub fn run() {
                 port,
             ));
             spout.set_external_spectrum(Arc::clone(&engine.external_spectrum));
+            spout.set_effect_mode(&snap.config.overlay.effect.mode);
+            spout.notify_video_stage_needed(snapshot_needs_spout_video(&snap));
 
             tauri::async_runtime::spawn(async move {
                 firefly_server::spawn_server_with_remote(
@@ -192,10 +208,38 @@ pub fn run() {
             let ev_engine = Arc::clone(&engine);
             let ev_spout = Arc::clone(&spout);
             let ev_last_spout = Arc::clone(&last_spout_cfg);
+            let ev_last_video_needed = Arc::new(AtomicBool::new(snapshot_needs_spout_video(&snap)));
             let ev_ct = Arc::clone(&desktop_lyrics_click_through);
             let ev_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
             let mut ev_rx = engine.events.subscribe();
             tauri::async_runtime::spawn(async move {
+                let sync_video_standby = |mgr: &Arc<firefly_spout::SpoutManager>,
+                                          prev_flag: &Arc<AtomicBool>,
+                                          needed: bool| {
+                    let prev = prev_flag.swap(needed, std::sync::atomic::Ordering::SeqCst);
+                    if prev == needed {
+                        return;
+                    }
+                    let mgr_sync = Arc::clone(mgr);
+                    tauri::async_runtime::spawn(async move {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            mgr_sync.notify_video_stage_needed(needed);
+                        })
+                        .await;
+                    });
+                    if !needed {
+                        // Reclaim `Canto - Video` back to 0-WebView2 standby after 15s cooldown even when minimized
+                        let mgr_cd = Arc::clone(mgr);
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_secs(16)).await;
+                            let _ = tokio::task::spawn_blocking(move || {
+                                mgr_cd.flush_expired_video_cooldown();
+                            })
+                            .await;
+                        });
+                    }
+                };
+
                 loop {
                     match ev_rx.recv().await {
                         Ok(EngineEvent::FocusMainWindow) => {
@@ -216,16 +260,38 @@ pub fn run() {
                             });
                         }
                         Ok(ev) => {
-                            // Keep SpoutManager idle/playing state & config synchronized
+                            // Keep SpoutManager idle/playing state, video standby & config synchronized
                             match &ev {
-                                EngineEvent::NowPlayingChanged(Some(np)) => {
-                                    ev_spout.set_track_palette_seed(&format!(
-                                        "{}|{}",
-                                        np.item.media.title, np.item.media.artist
-                                    ));
+                                EngineEvent::NowPlayingChanged(np_opt) => {
+                                    if let Some(np) = np_opt {
+                                        ev_spout.set_track_palette_seed(&format!(
+                                            "{}|{}",
+                                            np.item.media.title, np.item.media.artist
+                                        ));
+                                    }
+                                    let snap = ev_engine.snapshot();
+                                    sync_video_standby(
+                                        &ev_spout,
+                                        &ev_last_video_needed,
+                                        snapshot_needs_spout_video(&snap),
+                                    );
+                                }
+                                EngineEvent::QueueUpdated(_) => {
+                                    let snap = ev_engine.snapshot();
+                                    sync_video_standby(
+                                        &ev_spout,
+                                        &ev_last_video_needed,
+                                        snapshot_needs_spout_video(&snap),
+                                    );
                                 }
                                 EngineEvent::StatusChanged(status) => {
                                     ev_spout.notify_playback_active(*status == PlayerStatus::Playing);
+                                    let snap = ev_engine.snapshot();
+                                    sync_video_standby(
+                                        &ev_spout,
+                                        &ev_last_video_needed,
+                                        snapshot_needs_spout_video(&snap),
+                                    );
                                 }
                                 EngineEvent::Snapshot(s) => {
                                     if let Some(ref np) = s.now_playing {
@@ -234,12 +300,18 @@ pub fn run() {
                                             np.item.media.title, np.item.media.artist
                                         ));
                                     }
+                                    ev_spout.set_effect_mode(&s.config.overlay.effect.mode);
                                     let ext_playing = s
                                         .stage_output
                                         .as_ref()
                                         .is_some_and(|v| v.status == PlayerStatus::Playing);
                                     ev_spout.notify_playback_active(
                                         s.status == PlayerStatus::Playing || ext_playing,
+                                    );
+                                    sync_video_standby(
+                                        &ev_spout,
+                                        &ev_last_video_needed,
+                                        snapshot_needs_spout_video(s),
                                     );
                                 }
                                 EngineEvent::StageOutputChanged { auto_view, .. } => {
@@ -259,6 +331,20 @@ pub fn run() {
                                     ev_spout.notify_playback_active(int_playing || ext_playing);
                                 }
                                 EngineEvent::ConfigUpdated(cfg) => {
+                                    let eff_mode = cfg.overlay.effect.mode.clone();
+                                    let mgr_mode = Arc::clone(&ev_spout);
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            mgr_mode.set_effect_mode(&eff_mode);
+                                        })
+                                        .await;
+                                    });
+                                    let snap = ev_engine.snapshot();
+                                    sync_video_standby(
+                                        &ev_spout,
+                                        &ev_last_video_needed,
+                                        snapshot_needs_spout_video(&snap),
+                                    );
                                     let changed = {
                                         let mut guard = ev_last_spout.lock();
                                         if *guard != cfg.spout {

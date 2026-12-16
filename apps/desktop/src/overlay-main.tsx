@@ -1,8 +1,10 @@
+import "./utils/spoutFrameLimiter";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { ObsOverlayView, type ObsWidgetMode } from "./components/ObsOverlayView";
 import { StageCompositeView } from "./components/StageCompositeView";
 import { applyEngineEvent } from "./utils/engineEvents";
+import { StageViewportContext } from "./utils/stageViewport";
 import {
   resolveLyricsWidget,
   resolveVideoWidget,
@@ -14,7 +16,35 @@ import {
 } from "./types";
 import "./index.css";
 
-type OverlaySurfaceWidget = ObsWidgetMode | "composite";
+type OverlaySurfaceWidget = ObsWidgetMode | "composite" | "spout_atlas";
+
+interface SpoutAtlasTileSpec {
+  id: string;
+  widget: "composite" | "board" | "lyrics" | "spectrum" | "video";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  source?: ObsSourceParam;
+  hud_only?: boolean;
+  no_video?: boolean;
+  demo?: boolean;
+}
+
+type SpoutAtlasWindow = Window & {
+  __cantoUpdateSpoutAtlas?: (specOrJson: string | SpoutAtlasTileSpec[]) => void;
+  __cantoPendingAtlas?: string | SpoutAtlasTileSpec[];
+};
+
+function parseAtlasSpecParam(raw: string | null): SpoutAtlasTileSpec[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SpoutAtlasTileSpec[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function parseOverlayParams(): {
   widgetMode: OverlaySurfaceWidget;
@@ -22,7 +52,9 @@ function parseOverlayParams(): {
   isSpout: boolean;
   forceMuted: boolean;
   hudOnly: boolean;
+  noVideo: boolean;
   demoWhenIdle: boolean;
+  initialAtlasTiles: SpoutAtlasTileSpec[];
 } {
   const params = new URLSearchParams(window.location.search);
   const w = (params.get("widget") || "").trim().toLowerCase();
@@ -32,7 +64,8 @@ function parseOverlayParams(): {
     w === "lyrics" ||
     w === "spectrum" ||
     w === "all" ||
-    w === "composite"
+    w === "composite" ||
+    w === "spout_atlas"
       ? w
       : "auto";
   const s = (params.get("source") || "").trim().toLowerCase();
@@ -40,12 +73,79 @@ function parseOverlayParams(): {
   const isSpout = params.get("spout") === "1";
   const forceMuted = params.get("muted") === "1" || isSpout;
   const hudOnly = params.get("hud_only") === "1";
+  const noVideo = params.get("no_video") === "1";
   const demoWhenIdle = params.get("demo") === "1";
-  return { widgetMode, sourceParam, isSpout, forceMuted, hudOnly, demoWhenIdle };
+  const initialAtlasTiles =
+    widgetMode === "spout_atlas" ? parseAtlasSpecParam(params.get("atlas")) : [];
+  return {
+    widgetMode,
+    sourceParam,
+    isSpout,
+    forceMuted,
+    hudOnly,
+    noVideo,
+    demoWhenIdle,
+    initialAtlasTiles,
+  };
+}
+
+function resolveWidgetRouting(
+  snapshot: StageSnapshot,
+  widgetMode: OverlaySurfaceWidget,
+  sourceParam: ObsSourceParam,
+) {
+  const isVideoOnly = widgetMode === "video";
+  const isLyricsOnly = widgetMode === "lyrics";
+  const isSpectrumOnly = widgetMode === "spectrum";
+
+  let effectiveStatus: PlayerStatus = snapshot.status;
+  let effectiveNowPlaying = snapshot.now_playing ?? null;
+  let effectiveRate =
+    snapshot.now_playing?.effective_mode === "video_stage"
+      ? (snapshot.config.video_playback_rate ?? 1)
+      : 1;
+
+  if (!isVideoOnly) {
+    if (sourceParam === "wesing") {
+      if (snapshot.wesing_output) {
+        effectiveStatus = snapshot.wesing_output.status;
+        effectiveNowPlaying = stageOutputToNowPlaying(snapshot.wesing_output);
+        effectiveRate = snapshot.wesing_output.playback_rate ?? 1;
+      } else {
+        effectiveStatus = "idle";
+        effectiveNowPlaying = null;
+      }
+    } else if (sourceParam === "auto" && snapshot.stage_output) {
+      const isExternalStage = snapshot.stage_output.source !== "internal";
+      const allowExternalForThisWidget =
+        isLyricsOnly ||
+        isSpectrumOnly ||
+        snapshot.config.capture?.show_external_on_board !== false;
+      if (isExternalStage && allowExternalForThisWidget) {
+        effectiveStatus = snapshot.stage_output.status;
+        effectiveNowPlaying = stageOutputToNowPlaying(snapshot.stage_output);
+        effectiveRate = snapshot.stage_output.playback_rate ?? 1;
+      }
+    }
+  }
+
+  return { effectiveStatus, effectiveNowPlaying, effectiveRate };
 }
 
 const ObsOverlayApp: React.FC = () => {
+  const {
+    widgetMode,
+    sourceParam,
+    isSpout,
+    forceMuted,
+    hudOnly,
+    noVideo,
+    demoWhenIdle,
+    initialAtlasTiles,
+  } = useMemo(() => parseOverlayParams(), []);
+
   const [snapshot, setSnapshot] = useState<StageSnapshot | null>(null);
+  const [atlasTiles, setAtlasTiles] = useState<SpoutAtlasTileSpec[]>(initialAtlasTiles);
   const [videoSeekSignal, setVideoSeekSignal] = useState<{
     seq: number;
     trackId: string;
@@ -54,10 +154,33 @@ const ObsOverlayApp: React.FC = () => {
   const wsRef = useRef<WebSocket | null>(null);
   const resyncTimerRef = useRef<number | null>(null);
   const hasWsSnapshotRef = useRef(false);
-  const { widgetMode, sourceParam, isSpout, forceMuted, hudOnly, demoWhenIdle } = useMemo(
-    () => parseOverlayParams(),
-    [],
-  );
+
+  // Hot-update hook for Rust `SpoutHudAtlas` so toggling/resizing tiles never reloads WebView2!
+  useEffect(() => {
+    if (widgetMode !== "spout_atlas") return;
+    const win = window as SpoutAtlasWindow;
+    const applySpec = (specOrJson: string | SpoutAtlasTileSpec[]) => {
+      try {
+        const next =
+          typeof specOrJson === "string"
+            ? (JSON.parse(specOrJson) as SpoutAtlasTileSpec[])
+            : specOrJson;
+        if (Array.isArray(next)) {
+          setAtlasTiles(next);
+        }
+      } catch {
+        // ignore malformed hot-update payload
+      }
+    };
+    if (win.__cantoPendingAtlas) {
+      applySpec(win.__cantoPendingAtlas);
+      delete win.__cantoPendingAtlas;
+    }
+    win.__cantoUpdateSpoutAtlas = applySpec;
+    return () => {
+      delete win.__cantoUpdateSpoutAtlas;
+    };
+  }, [widgetMode]);
 
   const fetchFreshSnapshot = async () => {
     try {
@@ -85,8 +208,6 @@ const ObsOverlayApp: React.FC = () => {
       wsRef.current = ws;
 
       ws.onopen = () => {
-        // Only fall back to HTTP snapshot if the WS initial snapshot does not arrive shortly,
-        // avoiding a race where an older HTTP response overwrites newer WS events.
         if (openFallbackTimer) window.clearTimeout(openFallbackTimer);
         openFallbackTimer = window.setTimeout(() => {
           if (!closed && !hasWsSnapshotRef.current) {
@@ -151,7 +272,13 @@ const ObsOverlayApp: React.FC = () => {
         resyncTimerRef.current = null;
       }
     };
-  }, [snapshot?.status, snapshot?.now_playing?.item.id, snapshot?.now_playing?.effective_mode, snapshot?.now_playing?.proxy_url, snapshot?.now_playing?.position_secs]);
+  }, [
+    snapshot?.status,
+    snapshot?.now_playing?.item.id,
+    snapshot?.now_playing?.effective_mode,
+    snapshot?.now_playing?.proxy_url,
+    snapshot?.now_playing?.position_secs,
+  ]);
 
   if (!snapshot) return null;
 
@@ -161,57 +288,8 @@ const ObsOverlayApp: React.FC = () => {
     }
   };
 
-  const isComposite = widgetMode === "composite";
-  const isVideoOnly = widgetMode === "video";
-  const isLyricsOnly = widgetMode === "lyrics";
-  const isSpectrumOnly = widgetMode === "spectrum";
   const videoFillCanvas = resolveVideoWidget(snapshot.config.overlay).fill_canvas;
   const allowVideoAudio = !forceMuted && snapshot.config.video_audio_output === "obs_overlay";
-
-  // Select routed stage output based on `?widget=` and `?source=auto|internal|wesing`:
-  // - Video widget ALWAYS stays bound to internal BV VideoStage.
-  // - `?source=internal` locks to internal FireflyStage.
-  // - `?source=wesing` locks to dedicated WeSing view.
-  // - `?source=auto` follows StageRouter (Prior WeSing > Normal Internal/GSMTC) for lyrics/spectrum,
-  //   and optionally shows active external song on the board header when `show_external_on_board !== false`.
-  let effectiveStatus: PlayerStatus = snapshot.status;
-  let effectiveNowPlaying = snapshot.now_playing ?? null;
-  // Video playback rate ONLY applies to BV `video_stage` tracks; normal audio always runs at 1.0x!
-  let effectiveRate =
-    snapshot.now_playing?.effective_mode === "video_stage"
-      ? (snapshot.config.video_playback_rate ?? 1)
-      : 1;
-
-  if (!isVideoOnly) {
-    if (sourceParam === "wesing") {
-      if (snapshot.wesing_output) {
-        effectiveStatus = snapshot.wesing_output.status;
-        effectiveNowPlaying = stageOutputToNowPlaying(snapshot.wesing_output);
-        effectiveRate = snapshot.wesing_output.playback_rate ?? 1;
-      } else {
-        effectiveStatus = "idle";
-        effectiveNowPlaying = null;
-      }
-    } else if (sourceParam === "auto" && snapshot.stage_output) {
-      const isExternalStage = snapshot.stage_output.source !== "internal";
-      const allowExternalForThisWidget =
-        isLyricsOnly ||
-        isSpectrumOnly ||
-        snapshot.config.capture?.show_external_on_board !== false;
-      if (isExternalStage && allowExternalForThisWidget) {
-        effectiveStatus = snapshot.stage_output.status;
-        effectiveNowPlaying = stageOutputToNowPlaying(snapshot.stage_output);
-        effectiveRate = snapshot.stage_output.playback_rate ?? 1;
-      }
-    }
-  }
-
-  const isCombinedFullscreenVideo =
-    (widgetMode === "all" ||
-      (widgetMode === "auto" && snapshot.config.overlay.separate_video_source === false)) &&
-    snapshot.config.overlay.video_layout === "fullscreen" &&
-    effectiveNowPlaying?.effective_mode === "video_stage";
-
   const lyricsAlign = resolveLyricsWidget(snapshot.config.overlay).align;
   const lyricsJustify =
     lyricsAlign === "left"
@@ -220,98 +298,163 @@ const ObsOverlayApp: React.FC = () => {
       ? "justify-end"
       : "justify-center";
 
-  if (isComposite) {
+  const renderSingleWidget = (
+    wMode: ObsWidgetMode | "composite",
+    sParam: ObsSourceParam,
+    tileHudOnly: boolean,
+    tileNoVideo: boolean,
+    tileDemo: boolean,
+  ) => {
+    const { effectiveStatus, effectiveNowPlaying, effectiveRate } = resolveWidgetRouting(
+      snapshot,
+      wMode,
+      sParam,
+    );
+
+    if (wMode === "composite") {
+      return (
+        <StageCompositeView
+          stageSource={sParam}
+          status={effectiveStatus}
+          nowPlaying={effectiveNowPlaying}
+          videoNowPlaying={snapshot.now_playing ?? null}
+          videoStatus={snapshot.status}
+          queue={snapshot.queue}
+          overlay={snapshot.config.overlay}
+          composite={snapshot.config.spout?.composite_options}
+          diange={snapshot.config.diange}
+          qiege={snapshot.config.qiege}
+          volume={snapshot.config.video_volume ?? snapshot.config.volume}
+          muted={forceMuted || snapshot.config.muted}
+          pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
+          pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
+          videoPlaybackRate={effectiveRate}
+          lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
+          serverPort={snapshot.config.server_port}
+          videoSeekSignal={videoSeekSignal}
+          hudOnly={tileHudOnly}
+          disableVideo={tileNoVideo}
+          demoWhenIdle={tileDemo}
+          audioEnabled={allowVideoAudio}
+          onVideoProgress={
+            isSpout
+              ? undefined
+              : (trackId, pos, dur) =>
+                  sendWs({
+                    cmd: "video_progress",
+                    track_id: trackId,
+                    position_secs: pos,
+                    duration_secs: dur,
+                  })
+          }
+          onVideoEnded={
+            isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
+          }
+        />
+      );
+    }
+
+    const isVideoOnly = wMode === "video";
+    const isLyricsOnly = wMode === "lyrics";
+    const isSpectrumOnly = wMode === "spectrum";
+    const isCombinedFullscreenVideo =
+      (wMode === "all" ||
+        (wMode === "auto" && snapshot.config.overlay.separate_video_source === false)) &&
+      snapshot.config.overlay.video_layout === "fullscreen" &&
+      effectiveNowPlaying?.effective_mode === "video_stage";
+
     return (
-      <StageCompositeView
-        stageSource={sourceParam}
-        status={effectiveStatus}
-        nowPlaying={effectiveNowPlaying}
-        videoNowPlaying={snapshot.now_playing ?? null}
-        videoStatus={snapshot.status}
-        queue={snapshot.queue}
-        overlay={snapshot.config.overlay}
-        composite={snapshot.config.spout?.composite_options}
-        diange={snapshot.config.diange}
-        qiege={snapshot.config.qiege}
-        volume={snapshot.config.video_volume ?? snapshot.config.volume}
-        muted={forceMuted || snapshot.config.muted}
-        pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
-        pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
-        videoPlaybackRate={effectiveRate}
-        lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
-        serverPort={snapshot.config.server_port}
-        videoSeekSignal={videoSeekSignal}
-        hudOnly={hudOnly}
-        demoWhenIdle={demoWhenIdle}
-        audioEnabled={allowVideoAudio}
-        onVideoProgress={
-          isSpout
-            ? undefined
-            : (trackId, pos, dur) =>
-                sendWs({
-                  cmd: "video_progress",
-                  track_id: trackId,
-                  position_secs: pos,
-                  duration_secs: dur,
-                })
+      <div
+        className={
+          (isVideoOnly && videoFillCanvas) || isCombinedFullscreenVideo
+            ? "h-full w-full"
+            : isLyricsOnly
+            ? `flex w-full ${lyricsJustify} p-2`
+            : isSpectrumOnly
+            ? "flex w-full justify-center p-2"
+            : "p-2"
         }
-        onVideoEnded={
-          isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
-        }
-      />
+        style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
+      >
+        <ObsOverlayView
+          widget={wMode}
+          stageSource={sParam}
+          status={effectiveStatus}
+          nowPlaying={effectiveNowPlaying}
+          queue={snapshot.queue}
+          overlay={snapshot.config.overlay}
+          diange={snapshot.config.diange}
+          qiege={snapshot.config.qiege}
+          volume={snapshot.config.video_volume ?? snapshot.config.volume}
+          muted={forceMuted || snapshot.config.muted}
+          pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
+          pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
+          videoPlaybackRate={effectiveRate}
+          lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
+          serverPort={snapshot.config.server_port}
+          demoClockLoop={tileDemo && effectiveStatus === "idle"}
+          videoSeekSignal={videoSeekSignal}
+          isLiveObs={true}
+          audioEnabled={allowVideoAudio}
+          onVideoProgress={
+            isSpout
+              ? undefined
+              : (trackId, pos, dur) =>
+                  sendWs({
+                    cmd: "video_progress",
+                    track_id: trackId,
+                    position_secs: pos,
+                    duration_secs: dur,
+                  })
+          }
+          onVideoEnded={
+            isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
+          }
+        />
+      </div>
+    );
+  };
+
+  if (widgetMode === "spout_atlas") {
+    return (
+      <div
+        className="relative h-full w-full overflow-hidden select-none"
+        style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
+      >
+        {atlasTiles.map((tile) => {
+          const tileSource: ObsSourceParam =
+            tile.source === "internal" || tile.source === "wesing" ? tile.source : "auto";
+          return (
+            <div
+              key={tile.id}
+              style={{
+                position: "absolute",
+                left: `${tile.x}px`,
+                top: `${tile.y}px`,
+                width: `${tile.w}px`,
+                height: `${tile.h}px`,
+                overflow: "hidden",
+                background: "transparent",
+                backgroundColor: "rgba(0, 0, 0, 0)",
+              }}
+            >
+              <StageViewportContext.Provider value={{ w: tile.w, h: tile.h }}>
+                {renderSingleWidget(
+                  tile.widget,
+                  tileSource,
+                  Boolean(tile.hud_only),
+                  Boolean(tile.no_video),
+                  Boolean(tile.demo),
+                )}
+              </StageViewportContext.Provider>
+            </div>
+          );
+        })}
+      </div>
     );
   }
 
-  return (
-    <div
-      className={
-        (isVideoOnly && videoFillCanvas) || isCombinedFullscreenVideo
-          ? "h-full w-full"
-          : isLyricsOnly
-          ? `flex w-full ${lyricsJustify} p-2`
-          : isSpectrumOnly
-          ? "flex w-full justify-center p-2"
-          : "p-2"
-      }
-      style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
-    >
-      <ObsOverlayView
-        widget={widgetMode}
-        stageSource={sourceParam}
-        status={effectiveStatus}
-        nowPlaying={effectiveNowPlaying}
-        queue={snapshot.queue}
-        overlay={snapshot.config.overlay}
-        diange={snapshot.config.diange}
-        qiege={snapshot.config.qiege}
-        volume={snapshot.config.video_volume ?? snapshot.config.volume}
-        muted={forceMuted || snapshot.config.muted}
-        pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
-        pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
-        videoPlaybackRate={effectiveRate}
-        lyricOffsetMs={snapshot.config.lyric_offset_ms ?? 0}
-        serverPort={snapshot.config.server_port}
-        demoClockLoop={demoWhenIdle && effectiveStatus === "idle"}
-        videoSeekSignal={videoSeekSignal}
-        isLiveObs={true}
-        audioEnabled={allowVideoAudio}
-        onVideoProgress={
-          isSpout
-            ? undefined
-            : (trackId, pos, dur) =>
-                sendWs({
-                  cmd: "video_progress",
-                  track_id: trackId,
-                  position_secs: pos,
-                  duration_secs: dur,
-                })
-        }
-        onVideoEnded={
-          isSpout ? undefined : (trackId) => sendWs({ cmd: "video_ended", track_id: trackId })
-        }
-      />
-    </div>
-  );
+  return renderSingleWidget(widgetMode, sourceParam, hudOnly, noVideo, demoWhenIdle);
 };
 
 ReactDOM.createRoot(document.getElementById("overlay-root")!).render(
