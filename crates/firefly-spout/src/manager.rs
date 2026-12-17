@@ -209,6 +209,16 @@ pub fn is_split_bg_fg_special_mode(mode: &str) -> bool {
     )
 }
 
+/// True for Folia modes (or external mods) that do NOT have a meaningful split `layer=fg`
+/// foreground texture for VTuber `FgOnly` 2-layer sandwich mode.
+/// Note: `machi` swaps 3D street lyrics for crisp 2D `classic` foreground lyrics on `layer=fg`,
+/// so `machi` IS supported in `FgOnly`; `metaphor`, `nebbia`, `still`, and unverified `mod:*`
+/// gracefully skip `effect_fg` so `Canto - Stage` remains cleanly transparent above the avatar.
+pub fn is_fg_only_unsupported_mode(mode: &str) -> bool {
+    let lower = mode.trim().to_ascii_lowercase();
+    matches!(lower.as_str(), "metaphor" | "nebbia" | "still") || lower.starts_with("mod:")
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -227,15 +237,25 @@ mod imp {
         SPOUT_BATCH_MUTEX_WAIT_MS, SPOUT_MUTEX_WAIT_MS,
     };
     use crate::types::{
-        sanitize_dimensions, sanitize_sender_name, CalibrationParams, FrameCountPolicy,
-        PostFxParams, SpoutChannelRuntimeConfig, SpoutEffectLayerMode, SpoutStageLightStyle,
+        compute_aspect_fit_dst_rect, sanitize_dimensions, sanitize_sender_name, CalibrationParams,
+        CompositeEffectLayerMode, FrameCountPolicy, PostFxParams, SpoutChannelRuntimeConfig,
+        SpoutEffectLayerMode, SpoutStageLightStyle,
     };
     use crate::webview_capture::{
         is_wgc_supported, CaptureHostPlan, OffscreenHostMode, OutputSlotSpec, SharedGpuPipeline,
-        StandbySenderSpec, SurfacePlanSpec, SurfaceTelemetry, WebViewCaptureHost,
+        StageLightOverlaySpec, StandbySenderSpec, SurfacePlanSpec, SurfaceTelemetry,
+        UnderlayLayerSpec, WebViewCaptureHost,
     };
 
     const VIDEO_STANDBY_COOLDOWN_SECS: u64 = 15;
+    const LAYOUT_EDIT_BOOST_MS: u64 = 3_000;
+
+    fn now_epoch_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
 
     #[derive(Clone)]
     struct StageLightParams {
@@ -292,12 +312,6 @@ mod imp {
         }
         let lhs = (src_w as u64) * (dst_h as u64);
         let rhs = (dst_w as u64) * (src_h as u64);
-        lhs.abs_diff(rhs) * 100 <= rhs.max(1)
-    }
-
-    fn aspect_matches(w1: u32, h1: u32, w2: u32, h2: u32) -> bool {
-        let lhs = (w1 as u64) * (h2 as u64);
-        let rhs = (w2 as u64) * (h1 as u64);
         lhs.abs_diff(rhs) * 100 <= rhs.max(1)
     }
 
@@ -602,7 +616,8 @@ mod imp {
         test_pattern: bool,
         idle_low_power: bool,
         post_fx: PostFxParams,
-        underlay_channels: Vec<String>,
+        underlay_channels: Vec<UnderlayLayerSpec>,
+        stage_light_overlay: Option<StageLightOverlaySpec>,
     }
 
     struct ActiveSpoutRuntime {
@@ -624,6 +639,9 @@ mod imp {
         video_stage_needed: AtomicBool,
         video_cooldown_until: Mutex<Option<Instant>>,
         effect_mode: RwLock<String>,
+        effect_transparent: AtomicBool,
+        /// Monotonic epoch-ms deadline for temporary 60fps drag-boost during Darkroom layout editing.
+        layout_edit_boost_until_ms: AtomicU64,
         cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
         config: RwLock<SpoutRuntimeConfig>,
         runtime: Mutex<Option<ActiveSpoutRuntime>>,
@@ -642,6 +660,8 @@ mod imp {
                 video_stage_needed: AtomicBool::new(false),
                 video_cooldown_until: Mutex::new(None),
                 effect_mode: RwLock::new("classic".to_string()),
+                effect_transparent: AtomicBool::new(false),
+                layout_edit_boost_until_ms: AtomicU64::new(0),
                 cover_palette: Arc::new(RwLock::new([
                     [0.96, 0.72, 0.37],
                     [0.22, 0.74, 0.97],
@@ -682,17 +702,69 @@ mod imp {
                 return;
             }
             let prev_special = is_split_bg_fg_special_mode(&self.effect_mode.read());
+            let prev_fg_unsupported = is_fg_only_unsupported_mode(&self.effect_mode.read());
             let next_special = is_split_bg_fg_special_mode(trimmed);
+            let next_fg_unsupported = is_fg_only_unsupported_mode(trimmed);
             *self.effect_mode.write() = trimmed.to_string();
 
-            if prev_special != next_special {
+            if prev_special != next_special || prev_fg_unsupported != next_fg_unsupported {
                 let cfg = self.config.read().clone();
                 if cfg.master_enabled
-                    && cfg.effect.enabled
                     && cfg.stage_composite.enabled
                     && cfg.composite_options.include_effect
+                {
+                    let _ = self.reconcile_live_runtime(&cfg);
+                }
+            }
+        }
+
+        /// Track `overlay.effect.transparent` so `Full` `Canto - Stage` NEVER reuses opaque
+        /// `effect_bg` when the user wants transparent Effect PV.
+        pub fn set_effect_transparent(&self, transparent: bool) {
+            let prev = self.effect_transparent.swap(transparent, Ordering::SeqCst);
+            if prev != transparent {
+                let cfg = self.config.read().clone();
+                if cfg.master_enabled
+                    && cfg.stage_composite.enabled
+                    && cfg.composite_options.include_effect
+                    && cfg.effect.enabled
                     && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
                 {
+                    let _ = self.reconcile_live_runtime(&cfg);
+                }
+            }
+        }
+
+        /// Renewable 3-second drag-boost pulse called while the user drags/resizes widgets in Darkroom
+        /// `06 全包舞台`. Temporarily wakes idle 2fps `stage_composite` to full `target_fps` without
+        /// creating overlapping timers or mutating persisted `target_fps`.
+        pub fn notify_layout_editing_pulse(&self) {
+            let now = now_epoch_ms();
+            let prev_until = self
+                .layout_edit_boost_until_ms
+                .swap(now.saturating_add(LAYOUT_EDIT_BOOST_MS), Ordering::SeqCst);
+            if now >= prev_until {
+                let cfg = self.config.read().clone();
+                if cfg.master_enabled && cfg.stage_composite.enabled && !self.is_playing.load(Ordering::Relaxed) {
+                    let _ = self.reconcile_live_runtime(&cfg);
+                }
+            }
+        }
+
+        /// Restore `idle_low_power` back to 2fps once the 3-second layout drag-boost pulse expires.
+        pub fn flush_expired_layout_boost(&self) {
+            let until = self.layout_edit_boost_until_ms.load(Ordering::Relaxed);
+            if until == 0 {
+                return;
+            }
+            if now_epoch_ms() >= until
+                && self
+                    .layout_edit_boost_until_ms
+                    .compare_exchange(until, 0, Ordering::SeqCst, Ordering::Relaxed)
+                    .is_ok()
+            {
+                let cfg = self.config.read().clone();
+                if cfg.master_enabled && cfg.stage_composite.enabled {
                     let _ = self.reconcile_live_runtime(&cfg);
                 }
             }
@@ -775,8 +847,11 @@ mod imp {
         fn build_host_plan(&self, cfg: &SpoutRuntimeConfig) -> (CaptureHostPlan, bool) {
             let port = self.server_port.load(Ordering::Relaxed);
             let playing = self.is_playing.load(Ordering::Relaxed);
+            let layout_boost_active =
+                now_epoch_ms() < self.layout_edit_boost_until_ms.load(Ordering::Relaxed);
             let video_live_now = self.is_video_surface_live();
             let effect_mode = self.effect_mode.read().clone();
+            let effect_transparent = self.effect_transparent.load(Ordering::Relaxed);
 
             let mut surfaces: Vec<SurfacePlanSpec> = Vec::new();
             let mut standby: Vec<StandbySenderSpec> = Vec::new();
@@ -785,6 +860,9 @@ mod imp {
 
             let idle_for = |ch: &SpoutChannelRuntimeConfig| -> bool {
                 !playing && !ch.demo_when_idle && !ch.test_pattern
+            };
+            let idle_for_stage = |ch: &SpoutChannelRuntimeConfig| -> bool {
+                !playing && !layout_boost_active && !ch.demo_when_idle && !ch.test_pattern
             };
             let eff_fps_of = |ch: &SpoutChannelRuntimeConfig, idle: bool| -> u32 {
                 if idle && !ch.test_pattern {
@@ -800,6 +878,10 @@ mod imp {
                     _ => "auto",
                 }
             };
+
+            let stage_wants_fg_only = cfg.stage_composite.enabled
+                && cfg.composite_options.include_effect
+                && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly;
 
             // 1. Standalone Effect channel (`Full` or `SplitBgFg`)
             if cfg.effect.enabled {
@@ -846,6 +928,7 @@ mod imp {
                                 framecount_policy: FrameCountPolicy::FromRegistry,
                                 publish_spout: true,
                                 underlay_channels: Vec::new(),
+                                stage_light_overlay: None,
                             }],
                         });
                     }
@@ -860,6 +943,20 @@ mod imp {
                             &format!("{base_name} FG"),
                             "Canto - Effect FG",
                         );
+
+                        let bg_stage_light = if stage_wants_fg_only
+                            && cfg.composite_options.include_stage_light
+                            && !cfg.stage_light.enabled
+                        {
+                            Some(StageLightOverlaySpec {
+                                style: cfg.stage_light_style,
+                                insert_after_underlay_count: 0,
+                                on_top_of_self: true,
+                                opacity: 1.0,
+                            })
+                        } else {
+                            None
+                        };
 
                         let bg_base = format!(
                             "http://127.0.0.1:{port}/effect.html?spout=1&layer=bg&source={route}{demo_q}"
@@ -887,6 +984,7 @@ mod imp {
                                 framecount_policy: FrameCountPolicy::FromRegistry,
                                 publish_spout: true,
                                 underlay_channels: Vec::new(),
+                                stage_light_overlay: bg_stage_light,
                             }],
                         });
 
@@ -916,6 +1014,7 @@ mod imp {
                                 framecount_policy: FrameCountPolicy::FromRegistry,
                                 publish_spout: true,
                                 underlay_channels: Vec::new(),
+                                stage_light_overlay: None,
                             }],
                         });
                     }
@@ -958,6 +1057,7 @@ mod imp {
                             framecount_policy: FrameCountPolicy::FromRegistry,
                             publish_spout: true,
                             underlay_channels: Vec::new(),
+                            stage_light_overlay: None,
                         }],
                     });
                 } else {
@@ -973,7 +1073,7 @@ mod imp {
                 }
             }
 
-            // 3. Single-channel `Canto - Stage` (multi-layer GPU composite over Effect + optional Video!)
+            // 3. Single-channel `Canto - Stage` (or VTuber 2-Layer Sandwich `Canto - Effect BG` + `Canto - Stage`)
             if cfg.stage_composite.enabled {
                 let (w, h) =
                     sanitize_dimensions(cfg.stage_composite.width, cfg.stage_composite.height);
@@ -983,73 +1083,205 @@ mod imp {
                 } else {
                     ""
                 };
-                let idle = idle_for(&cfg.stage_composite);
+                let idle = idle_for_stage(&cfg.stage_composite);
                 let target_fps = cfg.stage_composite.target_fps.clamp(15, 120);
-                let mut underlays: Vec<String> = Vec::new();
+                let init_fps = eff_fps_of(&cfg.stage_composite, idle);
+                let active_layout = cfg.composite_options.active_layout_for_size(w, h);
+                let mut underlays: Vec<UnderlayLayerSpec> = Vec::new();
+                let mut stage_light_overlay: Option<StageLightOverlaySpec> = None;
 
-                if cfg.composite_options.include_effect {
-                    let (ew, eh) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
-                    let common_match = cfg.effect.enabled
-                        && aspect_matches_and_sharp(ew, eh, w, h)
-                        && route_of(&cfg.effect) == route
-                        && cfg.effect.demo_when_idle == cfg.stage_composite.demo_when_idle;
+                let (ew, eh) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
+                let common_effect_match = cfg.effect.enabled
+                    && aspect_matches_and_sharp(ew, eh, w, h)
+                    && route_of(&cfg.effect) == route
+                    && cfg.effect.demo_when_idle == cfg.stage_composite.demo_when_idle;
 
-                    let can_reuse_full =
-                        common_match && cfg.effect_layer_mode == SpoutEffectLayerMode::Full;
-                    let can_reuse_split = common_match
-                        && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
-                        && !is_split_bg_fg_special_mode(&effect_mode);
+                match cfg.composite_options.effect_layer_mode {
+                    CompositeEffectLayerMode::Full => {
+                        let mut sl_insert_after = 0usize;
+                        if cfg.composite_options.include_effect {
+                            let can_reuse_full = common_effect_match
+                                && cfg.effect_layer_mode == SpoutEffectLayerMode::Full;
+                            // NEVER reuse opaque `effect_bg` when `overlay.effect.transparent == true`!
+                            let can_reuse_split = common_effect_match
+                                && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                                && !is_split_bg_fg_special_mode(&effect_mode)
+                                && !effect_transparent;
 
-                    if can_reuse_full {
-                        reused_effect_for_stage = true;
-                        underlays.push("effect".to_string());
-                    } else if can_reuse_split {
-                        reused_effect_for_stage = true;
-                        underlays.push("effect_bg".to_string());
-                        underlays.push("effect_fg".to_string());
-                    } else {
-                        let init_fps = eff_fps_of(&cfg.stage_composite, idle);
-                        let base_url = format!(
-                            "http://127.0.0.1:{port}/effect.html?spout=1&source={route}{demo_q}"
-                        );
-                        surfaces.push(SurfacePlanSpec {
-                            surface_id: "_stage_effect_underlay".into(),
-                            initial_url: format!("{base_url}&fps={init_fps}"),
-                            base_url,
-                            atlas_json: None,
-                            width: w,
-                            height: h,
-                            muted: true,
-                            host_mode: OffscreenHostMode::OffscreenCoords,
-                            outputs: vec![OutputSlotSpec {
-                                channel_id: "_stage_effect_underlay".into(),
-                                sender_name: String::new(),
-                                crop_x: 0,
-                                crop_y: 0,
-                                width: w,
-                                height: h,
-                                target_fps,
-                                test_pattern: false,
-                                idle_low_power: idle,
-                                post_fx: PostFxParams::default(),
-                                framecount_policy: FrameCountPolicy::ForceDisabled,
-                                publish_spout: false,
-                                underlay_channels: Vec::new(),
-                            }],
-                        });
-                        underlays.push("_stage_effect_underlay".to_string());
+                            if can_reuse_full {
+                                reused_effect_for_stage = true;
+                                underlays.push(UnderlayLayerSpec::full("effect"));
+                                sl_insert_after = 1;
+                            } else if can_reuse_split {
+                                reused_effect_for_stage = true;
+                                underlays.push(UnderlayLayerSpec::full("effect_bg"));
+                                underlays.push(UnderlayLayerSpec::full("effect_fg"));
+                                // Insert Stage Light ABOVE opaque `effect_bg` and BELOW `effect_fg`!
+                                sl_insert_after = 1;
+                            } else {
+                                let base_url = format!(
+                                    "http://127.0.0.1:{port}/effect.html?spout=1&source={route}{demo_q}"
+                                );
+                                surfaces.push(SurfacePlanSpec {
+                                    surface_id: "_stage_effect_underlay".into(),
+                                    initial_url: format!("{base_url}&fps={init_fps}"),
+                                    base_url,
+                                    atlas_json: None,
+                                    width: w,
+                                    height: h,
+                                    muted: true,
+                                    host_mode: OffscreenHostMode::OffscreenCoords,
+                                    outputs: vec![OutputSlotSpec {
+                                        channel_id: "_stage_effect_underlay".into(),
+                                        sender_name: String::new(),
+                                        crop_x: 0,
+                                        crop_y: 0,
+                                        width: w,
+                                        height: h,
+                                        target_fps,
+                                        test_pattern: false,
+                                        idle_low_power: idle,
+                                        post_fx: PostFxParams::default(),
+                                        framecount_policy: FrameCountPolicy::ForceDisabled,
+                                        publish_spout: false,
+                                        underlay_channels: Vec::new(),
+                                        stage_light_overlay: None,
+                                    }],
+                                });
+                                underlays.push(UnderlayLayerSpec::full("_stage_effect_underlay"));
+                                sl_insert_after = 1;
+                            }
+                        }
+                        if cfg.composite_options.include_stage_light {
+                            stage_light_overlay = Some(StageLightOverlaySpec {
+                                style: cfg.stage_light_style,
+                                insert_after_underlay_count: sl_insert_after,
+                                on_top_of_self: false,
+                                opacity: 1.0,
+                            });
+                        }
+                    }
+                    CompositeEffectLayerMode::FgOnly => {
+                        if cfg.composite_options.include_effect {
+                            // 1. Back layer (`Canto - Effect BG`): only spawn automatically when
+                            //    standalone `effect` (SplitBgFg) isn't already publishing it.
+                            let standalone_publishes_bg = cfg.effect.enabled
+                                && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg;
+                            if !standalone_publishes_bg {
+                                let bg_base = format!(
+                                    "http://127.0.0.1:{port}/effect.html?spout=1&layer=bg&source={route}{demo_q}"
+                                );
+                                let bg_sl = if cfg.composite_options.include_stage_light {
+                                    Some(StageLightOverlaySpec {
+                                        style: cfg.stage_light_style,
+                                        insert_after_underlay_count: 0,
+                                        on_top_of_self: true,
+                                        opacity: 1.0,
+                                    })
+                                } else {
+                                    None
+                                };
+                                surfaces.push(SurfacePlanSpec {
+                                    surface_id: "stage_effect_bg".into(),
+                                    initial_url: format!("{bg_base}&fps={init_fps}"),
+                                    base_url: bg_base,
+                                    atlas_json: None,
+                                    width: w,
+                                    height: h,
+                                    muted: true,
+                                    host_mode: OffscreenHostMode::OffscreenCoords,
+                                    outputs: vec![OutputSlotSpec {
+                                        channel_id: "stage_effect_bg".into(),
+                                        sender_name: "Canto - Effect BG".to_string(),
+                                        crop_x: 0,
+                                        crop_y: 0,
+                                        width: w,
+                                        height: h,
+                                        target_fps,
+                                        test_pattern: cfg.stage_composite.test_pattern,
+                                        idle_low_power: idle,
+                                        post_fx: cfg.stage_composite.fx,
+                                        framecount_policy: FrameCountPolicy::FromRegistry,
+                                        publish_spout: true,
+                                        underlay_channels: Vec::new(),
+                                        stage_light_overlay: bg_sl,
+                                    }],
+                                });
+                            }
+
+                            // 2. Front transparent Effect FG underlay inside `Canto - Stage`
+                            //    (gracefully skipped for `metaphor`/`nebbia`/`still`/`mod:*`).
+                            if !is_fg_only_unsupported_mode(&effect_mode) {
+                                let can_reuse_fg = common_effect_match
+                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg;
+                                if can_reuse_fg {
+                                    reused_effect_for_stage = true;
+                                    underlays.push(UnderlayLayerSpec::full("effect_fg"));
+                                } else {
+                                    let fg_base = format!(
+                                        "http://127.0.0.1:{port}/effect.html?spout=1&layer=fg&source={route}{demo_q}"
+                                    );
+                                    surfaces.push(SurfacePlanSpec {
+                                        surface_id: "_stage_effect_fg_underlay".into(),
+                                        initial_url: format!("{fg_base}&fps={init_fps}"),
+                                        base_url: fg_base,
+                                        atlas_json: None,
+                                        width: w,
+                                        height: h,
+                                        muted: true,
+                                        host_mode: OffscreenHostMode::OffscreenCoords,
+                                        outputs: vec![OutputSlotSpec {
+                                            channel_id: "_stage_effect_fg_underlay".into(),
+                                            sender_name: String::new(),
+                                            crop_x: 0,
+                                            crop_y: 0,
+                                            width: w,
+                                            height: h,
+                                            target_fps,
+                                            test_pattern: false,
+                                            idle_low_power: idle,
+                                            post_fx: PostFxParams::default(),
+                                            framecount_policy: FrameCountPolicy::ForceDisabled,
+                                            publish_spout: false,
+                                            underlay_channels: Vec::new(),
+                                            stage_light_overlay: None,
+                                        }],
+                                    });
+                                    underlays
+                                        .push(UnderlayLayerSpec::full("_stage_effect_fg_underlay"));
+                                }
+                            }
+                        } else if cfg.composite_options.include_stage_light {
+                            stage_light_overlay = Some(StageLightOverlaySpec {
+                                style: cfg.stage_light_style,
+                                insert_after_underlay_count: 0,
+                                on_top_of_self: false,
+                                opacity: 1.0,
+                            });
+                        }
                     }
                 }
 
-                // Single-decoder Video texture reuse: when standalone `Canto - Video` is live at
-                // matching aspect ratio, composite it directly in D3D11 above Effect and skip the
-                // duplicate `<video>` hardware decoder inside `StageCompositeView` (`no_video = true`)!
+                // Single-decoder Video texture reuse with aspect-preserving PiP / fullscreen dst_rect!
+                let max_underlays = if stage_light_overlay.is_some() { 3 } else { 4 };
                 let reuse_standalone_video = cfg.composite_options.include_video
                     && video_is_live_surface
-                    && aspect_matches(vid_w, vid_h, w, h)
-                    && underlays.len() < 3;
+                    && underlays.len() < max_underlays;
                 if reuse_standalone_video {
-                    underlays.push("video".to_string());
+                    let vid_dst = compute_aspect_fit_dst_rect(
+                        w,
+                        h,
+                        vid_w,
+                        vid_h,
+                        &active_layout.video,
+                        active_layout.video_fullscreen,
+                        cfg.composite_options.clamp_to_safe_bounds,
+                    );
+                    underlays.push(UnderlayLayerSpec {
+                        channel_id: "video".to_string(),
+                        dst_rect: vid_dst,
+                        opacity: active_layout.video.opacity.clamp(0.0, 1.0),
+                    });
                 }
 
                 hud_candidates.push(HudCandidate {
@@ -1063,13 +1295,15 @@ mod imp {
                     height: h,
                     target_fps,
                     route: route.to_string(),
-                    hud_only: cfg.composite_options.include_effect,
+                    hud_only: cfg.composite_options.include_effect
+                        && !cfg.composite_options.allow_lyrics_with_effect,
                     no_video: reuse_standalone_video,
                     demo_when_idle: cfg.stage_composite.demo_when_idle,
                     test_pattern: cfg.stage_composite.test_pattern,
                     idle_low_power: idle,
                     post_fx: cfg.stage_composite.fx,
                     underlay_channels: underlays,
+                    stage_light_overlay,
                 });
             }
 
@@ -1091,6 +1325,7 @@ mod imp {
                     idle_low_power: false,
                     post_fx: cfg.board.fx,
                     underlay_channels: Vec::new(),
+                    stage_light_overlay: None,
                 });
             }
 
@@ -1112,6 +1347,7 @@ mod imp {
                     idle_low_power: idle_for(&cfg.lyrics),
                     post_fx: cfg.lyrics.fx,
                     underlay_channels: Vec::new(),
+                    stage_light_overlay: None,
                 });
             }
 
@@ -1136,6 +1372,7 @@ mod imp {
                     idle_low_power: idle_for(&cfg.spectrum),
                     post_fx: cfg.spectrum.fx,
                     underlay_channels: Vec::new(),
+                    stage_light_overlay: None,
                 });
             }
 
@@ -1201,6 +1438,7 @@ mod imp {
                                     framecount_policy: FrameCountPolicy::FromRegistry,
                                     publish_spout: true,
                                     underlay_channels: c.underlay_channels,
+                                    stage_light_overlay: c.stage_light_overlay,
                                 }],
                             });
                         }
@@ -1254,6 +1492,7 @@ mod imp {
                                 framecount_policy: FrameCountPolicy::FromRegistry,
                                 publish_spout: true,
                                 underlay_channels: c.underlay_channels,
+                                stage_light_overlay: c.stage_light_overlay,
                             });
                         }
 
@@ -1304,21 +1543,23 @@ mod imp {
             rt.reused_effect_for_stage = reused_effect;
 
             // Enable Rust `SpectrumHub` subscription on `SharedGpuPipeline` ONLY when any
-            // WebView channel actually uses `bass_chromatic > 0` (0% audio DSP cost otherwise!).
-            let any_bass_chromatic = plan.surfaces.iter().any(|s| {
-                s.outputs
-                    .iter()
-                    .any(|o| o.publish_spout && o.post_fx.bass_chromatic > 1e-4)
+            // WebView channel uses `bass_chromatic > 0` or inline GPU `stage_light_overlay`!
+            let any_audio_fx = plan.surfaces.iter().any(|s| {
+                s.outputs.iter().any(|o| {
+                    o.publish_spout
+                        && (o.post_fx.bass_chromatic > 1e-4 || o.stage_light_overlay.is_some())
+                })
             });
             let ext_hub = self.external_spectrum.read().clone();
             rt.shared_gpu.set_audio_reactive_enabled(
-                any_bass_chromatic,
+                any_audio_fx,
                 &self.spectrum,
                 ext_hub.as_ref(),
             );
 
             // Fast-path: check if topology (surface IDs, URLs, dimensions, atlas JSON, slot rects,
-            // underlays, sender names, and standby set) is 100% unchanged and ONLY FX/FPS/idle/test changed!
+            // underlay channel IDs, sender names, and standby set) is 100% unchanged and ONLY
+            // FX/FPS/idle/test/underlay-dst-rect/stage-light-overlay changed!
             let topology_identical = rt.active_surfaces.len() == plan.surfaces.len()
                 && rt.active_standby.len() == plan.standby.len()
                 && plan.surfaces.iter().all(|s| {
@@ -1338,7 +1579,11 @@ mod imp {
                                     && a.width == b.width
                                     && a.height == b.height
                                     && a.publish_spout == b.publish_spout
-                                    && a.underlay_channels == b.underlay_channels
+                                    && a.underlay_channels.len() == b.underlay_channels.len()
+                                    && a.underlay_channels
+                                        .iter()
+                                        .zip(b.underlay_channels.iter())
+                                        .all(|(ua, ub)| ua.channel_id == ub.channel_id)
                             })
                     })
                 })
@@ -1354,17 +1599,26 @@ mod imp {
                 for s in &plan.surfaces {
                     if let Some(prev) = rt.active_surfaces.get(&s.surface_id) {
                         for (old_o, new_o) in prev.outputs.iter().zip(s.outputs.iter()) {
+                            let underlays_changed =
+                                old_o.underlay_channels != new_o.underlay_channels;
+                            let sl_changed =
+                                old_o.stage_light_overlay != new_o.stage_light_overlay;
                             if old_o.post_fx != new_o.post_fx
                                 || old_o.test_pattern != new_o.test_pattern
                                 || old_o.idle_low_power != new_o.idle_low_power
                                 || old_o.target_fps != new_o.target_fps
+                                || underlays_changed
+                                || sl_changed
                             {
-                                rt.webview_host.update_fx(
+                                rt.webview_host.update_fx_ex(
                                     &new_o.channel_id,
                                     new_o.post_fx,
                                     new_o.test_pattern,
                                     new_o.idle_low_power,
                                     new_o.target_fps,
+                                    underlays_changed
+                                        .then(|| new_o.underlay_channels.clone()),
+                                    sl_changed.then_some(new_o.stage_light_overlay),
                                 );
                             }
                         }
@@ -1484,7 +1738,10 @@ mod imp {
                     old.webview_host.shutdown();
                 }
 
-                let shared_gpu = match SharedGpuPipeline::new(cfg.gpu_adapter_luid) {
+                let shared_gpu = match SharedGpuPipeline::new_with_palette(
+                    cfg.gpu_adapter_luid,
+                    Arc::clone(&self.cover_palette),
+                ) {
                     Ok(g) => g,
                     Err(err) => {
                         *self.last_error.write() = Some(err.to_string());
@@ -1535,8 +1792,9 @@ mod imp {
 
         /// Return complete live Spout2 telemetry snapshot for UI & diagnostics.
         pub fn status(&self) -> SpoutStatusSnapshot {
-            // Opportunistically reclaim expired video cooldown when status is polled
+            // Opportunistically reclaim expired video cooldown & layout drag-boost when status is polled
             self.flush_expired_video_cooldown();
+            self.flush_expired_layout_boost();
 
             let cfg = self.config.read().clone();
             let rt_slot = self.runtime.lock();
@@ -1590,6 +1848,24 @@ mod imp {
                 "Canto - Stage",
                 reused_effect,
             );
+            // When VTuber 2-Layer Sandwich (`FgOnly`) auto-spawns `Canto - Effect BG`, surface its
+            // live telemetry in the channel status list so users see exact 2-sender status!
+            if tel_map.contains_key("stage_effect_bg")
+                || (cfg.stage_composite.enabled
+                    && cfg.composite_options.include_effect
+                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly
+                    && !(cfg.effect.enabled && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg))
+            {
+                let mut bg_virtual = cfg.stage_composite.clone();
+                bg_virtual.sender_name = "Canto - Effect BG".to_string();
+                push_wv(
+                    &mut channels,
+                    "stage_effect_bg",
+                    &bg_virtual,
+                    "Canto - Effect BG",
+                    false,
+                );
+            }
             push_wv(&mut channels, "board", &cfg.board, "Canto - Board", false);
             push_wv(&mut channels, "video", &cfg.video, "Canto - Video", false);
             push_wv(&mut channels, "lyrics", &cfg.lyrics, "Canto - Lyrics", false);
@@ -1729,6 +2005,9 @@ mod imp {
         pub fn set_cover_palette(&self, _palette: [[f32; 3]; 3]) {}
         pub fn set_track_palette_seed(&self, _seed: &str) {}
         pub fn set_effect_mode(&self, _mode: &str) {}
+        pub fn set_effect_transparent(&self, _transparent: bool) {}
+        pub fn notify_layout_editing_pulse(&self) {}
+        pub fn flush_expired_layout_boost(&self) {}
         pub fn notify_video_stage_needed(&self, _needed: bool) {}
         pub fn set_video_stage_needed_immediate(&self, _needed: bool) {}
         pub fn flush_expired_video_cooldown(&self) {}

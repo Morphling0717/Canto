@@ -58,6 +58,15 @@ enum WsControlCommand {
     SetMuted {
         muted: bool,
     },
+    SetPitch {
+        semitones: i8,
+        #[serde(default)]
+        preserve_formants: Option<bool>,
+    },
+    AdjustPitch {
+        delta: i8,
+    },
+    ResetPitch,
     Seek {
         secs: f64,
     },
@@ -653,6 +662,18 @@ async fn handle_ws_connection(
                                     engine.set_video_volume(volume)
                                 }
                                 WsControlCommand::SetMuted { muted } => engine.set_muted(muted),
+                                WsControlCommand::SetPitch {
+                                    semitones,
+                                    preserve_formants,
+                                } => {
+                                    let _ = engine.set_pitch(semitones, preserve_formants);
+                                }
+                                WsControlCommand::AdjustPitch { delta } => {
+                                    let _ = engine.adjust_pitch(delta);
+                                }
+                                WsControlCommand::ResetPitch => {
+                                    let _ = engine.reset_pitch();
+                                }
                                 WsControlCommand::Seek { secs } => engine.seek(secs),
                                 WsControlCommand::SetGlobalVideoEnabled { enabled } => {
                                     let eng = Arc::clone(&engine);

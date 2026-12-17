@@ -58,18 +58,22 @@ impl MockStageServer {
             .unwrap_or(0);
 
         let overlay = json!({
-            "theme": "firefly",
+            "theme": "cyber",
             "separate_video_source": true,
             "show_lyrics": true,
             "show_queue": true,
             "max_queue_items": 5,
-            "board_width": 440,
-            "board_scale": 1.0,
+            "card_width": 500,
+            "scale": 1.3,
             "lyrics": {
-                "theme": "firefly",
-                "font_scale": 1.35,
-                "accent_color": "#f5b95f",
-                "text_color": "#ffffff"
+                "theme": "stage_ribbon",
+                "effect_style": "kinetic_slant",
+                "word_motion": "float",
+                "width": 1140,
+                "scale": 1.0,
+                "font_scale": 1.5,
+                "accent_color": "#38bdf8",
+                "text_color": "#f0f9ff"
             },
             "spectrum": {
                 "style": "mirror",
@@ -483,6 +487,58 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
         let bgra = rx.receive_bgra_bytes().unwrap().expect("bgra frame");
         let visible = bgra.chunks_exact(4).filter(|p| p[3] >= 12).count();
         assert!(visible > 200, "{ch_id} rendered blank (visible={visible})");
+
+        if ch_id == "board" || ch_id == "lyrics" {
+            let (w, h) = (ch.width, ch.height);
+            let mut min_x = w;
+            let mut min_y = h;
+            let mut max_x = 0u32;
+            let mut max_y = 0u32;
+            for y in 0..h {
+                for x in 0..w {
+                    let a = bgra[((y * w + x) * 4 + 3) as usize];
+                    if a >= 12 {
+                        if x < min_x { min_x = x; }
+                        if y < min_y { min_y = y; }
+                        if x > max_x { max_x = x; }
+                        if y > max_y { max_y = y; }
+                    }
+                }
+            }
+            let bw = max_x.saturating_sub(min_x) + 1;
+            let bh = max_y.saturating_sub(min_y) + 1;
+            println!(
+                "[HiDPI Fill Check] {ch_id} tex={w}x{h} bbox=({min_x},{min_y})-({max_x},{max_y}) content={bw}x{bh}"
+            );
+            if ch_id == "board" {
+                // HiDPI auto-fill must fill most of the 960x960 canvas width (not stay cramped at ~500px!)
+                assert!(
+                    bw >= 700,
+                    "board HiDPI auto-fill width too small ({bw}px on {w}x{h})"
+                );
+                assert!(min_y >= 10, "board must not clip top edge (min_y={min_y})");
+            }
+            if ch_id == "lyrics" {
+                // K-09 kinetic_slant giant watermark MUST NOT shoot out top edge (`y == 0`) or bottom edge (`y == h-1`)!
+                assert!(
+                    bw >= 1400,
+                    "lyrics HiDPI auto-fill width too small ({bw}px on {w}x{h})"
+                );
+                assert!(
+                    min_y >= 8 && max_y + 8 < h,
+                    "kinetic_slant lyrics clipped at vertical edge! min_y={min_y} max_y={max_y} h={h}"
+                );
+            }
+            if let Ok(dump_dir) = std::env::var("CANTO_SPOUT_DUMP_DIR") {
+                let _ = std::fs::create_dir_all(&dump_dir);
+                write_bgra_png(
+                    &PathBuf::from(&dump_dir).join(format!("p5_{ch_id}_{w}x{h}_1to1.png")),
+                    w,
+                    h,
+                    &bgra,
+                );
+            }
+        }
     }
 
     // =========================================================================
@@ -641,4 +697,53 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
 
     mgr.shutdown();
     let _ = std::fs::remove_dir_all(&data_dir);
+}
+
+fn write_bgra_png(path: &std::path::Path, w: u32, h: u32, bgra: &[u8]) {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xFFFF_FFFFu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if (c & 1) != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+    fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(tag);
+        out.extend_from_slice(body);
+        let mut crc_in = Vec::with_capacity(4 + body.len());
+        crc_in.extend_from_slice(tag);
+        crc_in.extend_from_slice(body);
+        out.extend_from_slice(&crc32(&crc_in).to_be_bytes());
+    }
+
+    let mut raw = Vec::with_capacity(((w * 4 + 1) * h) as usize);
+    for y in 0..h as usize {
+        raw.push(0);
+        let row = &bgra[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
+        for px in row.chunks_exact(4) {
+            raw.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(&raw).unwrap();
+    let idat = enc.finish().unwrap();
+
+    let mut png = Vec::new();
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    push_chunk(&mut png, b"IHDR", &ihdr);
+    push_chunk(&mut png, b"IDAT", &idat);
+    push_chunk(&mut png, b"IEND", &[]);
+    let _ = std::fs::write(path, png);
 }

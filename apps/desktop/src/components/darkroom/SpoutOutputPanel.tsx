@@ -27,10 +27,10 @@ import {
   DEFAULT_SPOUT_FX,
   resolveSpoutConfig,
   type AppConfig,
+  type CompositeEffectLayerMode,
   type ExternalSpoutSenderInfo,
   type ObsSourceParam,
   type SpoutAlphaMode,
-  type SpoutBoardCorner,
   type SpoutChannelConfig,
   type SpoutConfig,
   type SpoutEffectLayerMode,
@@ -53,6 +53,7 @@ export interface SpoutOutputPanelProps {
   status: SpoutStatusSnapshot | null;
   onStatusChange: (next: SpoutStatusSnapshot) => void;
   onSwitchVideoAudioToDesktop: () => Promise<void>;
+  onOpenCompositeEditor?: () => void;
 }
 
 type SpoutChannelKey =
@@ -81,6 +82,28 @@ const RESOLUTION_PRESETS: { label: string; w: number; h: number }[] = [
   { label: "方形画布 1:1 (1080×1080)", w: 1080, h: 1080 },
   { label: "复古屏 4:3 (1440×1080)", w: 1440, h: 1080 },
 ];
+
+const WIDGET_RESOLUTION_PRESETS: Partial<
+  Record<SpoutChannelKey, { label: string; w: number; h: number }[]>
+> = {
+  board: [
+    { label: "推荐 · 高清紧凑点歌板 (960×960)", w: 960, h: 960 },
+    { label: "超清大卡片 · 2K/4K 屏推荐 (1200×1200)", w: 1200, h: 1200 },
+    { label: "省显存紧凑版 (720×840)", w: 720, h: 840 },
+    { label: "横屏条形点歌栏专用 (1600×480)", w: 1600, h: 480 },
+  ],
+  lyrics: [
+    { label: "推荐 · 超清横幅歌词 (1920×480)", w: 1920, h: 480 },
+    { label: "2K 超清横幅歌词 (2560×640)", w: 2560, h: 640 },
+    { label: "标准横幅歌词 (1280×360)", w: 1280, h: 360 },
+    { label: "竖排诗笺 K-04 专用 (560×1440)", w: 560, h: 1440 },
+  ],
+  spectrum: [
+    { label: "推荐 · 超清音频频谱 (1920×360)", w: 1920, h: 360 },
+    { label: "2K 超清频谱条 (2560×480)", w: 2560, h: 480 },
+    { label: "标准紧凑频谱条 (1280×256)", w: 1280, h: 256 },
+  ],
+};
 
 const CHANNEL_META: {
   key: SpoutChannelKey;
@@ -168,13 +191,19 @@ const PLAYSTYLE_PRESETS: {
     id: "stage_simple",
     badge: "新手推荐",
     title: "一图全包",
-    desc: "特效、点歌板、频谱和视频合在一起，只选一个源就能开播",
+    desc: "特效、点歌板、频谱和视频合在一个源里，可自由拖拽排版",
+  },
+  {
+    id: "vtuber_2layer",
+    badge: "VTuber 最省心",
+    title: "VTuber 两源夹心",
+    desc: "只需 2 个源：背景+舞台光放皮套后，全包前景与挂件放皮套前",
   },
   {
     id: "shoost_sandwich",
-    badge: "VTuber 推荐",
-    title: "皮套夹心",
-    desc: "背景垫在皮套后，歌词飘在皮套前，立绘稳居舞台 C 位",
+    badge: "多源精调",
+    title: "经典多源夹心",
+    desc: "把背景、前景、舞台光与点歌板拆成独立源，适合逐个在 Shoost 摆位",
   },
   {
     id: "vts_light",
@@ -188,13 +217,6 @@ const PLAYSTYLE_PRESETS: {
     title: "OBS 顺滑直连",
     desc: "觉得 OBS 浏览器源偶尔掉帧时用它，画质更顺滑",
   },
-];
-
-const CORNER_OPTIONS: { id: SpoutBoardCorner; label: string }[] = [
-  { id: "top_right", label: "右上角" },
-  { id: "top_left", label: "左上角" },
-  { id: "bottom_right", label: "右下角" },
-  { id: "bottom_left", label: "左下角" },
 ];
 
 const LIGHT_STYLES: { id: SpoutStageLightStyle; label: string; hint: string }[] = [
@@ -215,7 +237,9 @@ function detectActivePreset(cfg: SpoutConfig): SpoutPresetId | "custom" | null {
     !spectrum.enabled &&
     !video.enabled
   ) {
-    return "stage_simple";
+    return cfg.composite_options.effect_layer_mode === "fg_only"
+      ? "vtuber_2layer"
+      : "stage_simple";
   }
   if (
     !stage_composite.enabled &&
@@ -299,6 +323,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
   status,
   onStatusChange,
   onSwitchVideoAudioToDesktop,
+  onOpenCompositeEditor,
 }) => {
   const desktop = isTauriRuntime();
   const [draft, setDraft] = useState<SpoutConfig>(() => resolveSpoutConfig(config.spout));
@@ -427,7 +452,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
     setBusy(true);
     setNotice(null);
     if (presetId === "obs_high_fps") setGuideApp("obs");
-    else if (presetId === "shoost_sandwich") setGuideApp("shoost");
+    else if (presetId === "shoost_sandwich" || presetId === "vtuber_2layer") setGuideApp("shoost");
     try {
       const st = await fireflyApi.applySpoutPreset(presetId);
       onStatusChange(st);
@@ -474,6 +499,44 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
     else void commitConfig(next);
   };
 
+  const setAllChannelsAlphaMode = (mode: SpoutAlphaMode) => {
+    const cur = draftRef.current;
+    const patchCh = (ch: SpoutChannelConfig): SpoutChannelConfig => ({
+      ...ch,
+      fx: { ...ch.fx, alpha_mode: mode },
+    });
+    const next: SpoutConfig = {
+      ...cur,
+      stage_composite: patchCh(cur.stage_composite),
+      board: patchCh(cur.board),
+      video: patchCh(cur.video),
+      lyrics: patchCh(cur.lyrics),
+      spectrum: patchCh(cur.spectrum),
+      effect: patchCh(cur.effect),
+      stage_light: patchCh(cur.stage_light),
+    };
+    void commitConfig(next);
+    const label =
+      mode === "unity_blend_compat"
+        ? "Shoost 透明校正"
+        : mode === "premultiplied"
+          ? "预乘直通"
+          : "标准模式（OBS / VTS）";
+    setNotice({ tone: "ok", text: `已将全部通道切换为「${label}」` });
+  };
+
+  const unifiedAlphaMode = useMemo<SpoutAlphaMode | "mixed">(() => {
+    const modes = CHANNEL_META.map((m) => draft[m.key].fx.alpha_mode);
+    const first = modes[0] ?? "straight";
+    return modes.every((m) => m === first) ? first : "mixed";
+  }, [draft]);
+
+  const hasEnabledStraight = useMemo(() => {
+    const enabled = CHANNEL_META.filter((m) => draft[m.key].enabled);
+    if (enabled.length === 0) return draft.stage_composite.fx.alpha_mode === "straight";
+    return enabled.some((m) => draft[m.key].fx.alpha_mode === "straight");
+  }, [draft]);
+
   const syncFxToAllChannels = (sourceFx: SpoutFxConfig) => {
     const cur = draftRef.current;
     const copy = { ...sourceFx };
@@ -515,10 +578,22 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
   // Source name chips shown in the Shoost/OBS guide so users know the exact names to pick
   const enabledSourceChips = useMemo(() => {
     const chips: string[] = [];
-    if (draft.stage_composite.enabled) chips.push(draft.stage_composite.sender_name);
+    const compositeUsesBgSender =
+      draft.stage_composite.enabled &&
+      draft.composite_options.effect_layer_mode === "fg_only" &&
+      (draft.composite_options.include_effect || draft.composite_options.include_stage_light);
+    if (draft.stage_composite.enabled) {
+      if (compositeUsesBgSender) {
+        chips.push(`${draft.effect.sender_name} BG`);
+      }
+      chips.push(draft.stage_composite.sender_name);
+    }
     if (draft.effect.enabled) {
       if (draft.effect_layer_mode === "split_bg_fg") {
-        chips.push(`${draft.effect.sender_name} BG`, `${draft.effect.sender_name} FG`);
+        if (!chips.includes(`${draft.effect.sender_name} BG`)) {
+          chips.push(`${draft.effect.sender_name} BG`);
+        }
+        chips.push(`${draft.effect.sender_name} FG`);
       } else {
         chips.push(draft.effect.sender_name);
       }
@@ -780,8 +855,32 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   </li>
                 </ol>
 
-                {draft.effect.enabled && draft.effect_layer_mode === "split_bg_fg" && (
-                  <ShoostLayerStackBadge />
+                {draft.stage_composite.enabled &&
+                draft.composite_options.effect_layer_mode === "fg_only" ? (
+                  <ShoostLayerStackBadge
+                    bgLabel={`${draft.effect.sender_name} BG`}
+                    fgTitle="前景 + 挂件"
+                    fgLabel={draft.stage_composite.sender_name}
+                  />
+                ) : (
+                  draft.effect.enabled &&
+                  draft.effect_layer_mode === "split_bg_fg" && <ShoostLayerStackBadge />
+                )}
+
+                {hasEnabledStraight && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-accent-soft)] px-2.5 py-2 text-[11px]">
+                    <span className="text-[var(--canto-ink)]">
+                      觉得 Shoost 里半透明卡片发灰偏透？开启透明校正即可与歌匣预览对齐。
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!desktop || busy}
+                      onClick={() => setAllChannelsAlphaMode("unity_blend_compat")}
+                      className="shrink-0 rounded-lg bg-[var(--canto-cta-bg)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--canto-cta-ink)] hover:opacity-90 disabled:opacity-50"
+                    >
+                      一键开启 Shoost 透明校正
+                    </button>
+                  </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -916,6 +1015,41 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 </button>
               </div>
 
+              {/* Global Receiver Alpha Blend Compatibility Bar */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/45 px-4 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-[var(--canto-ink-secondary)]">
+                  <span className="font-medium text-[var(--canto-ink)]">透明混合适配</span>
+                  {unifiedAlphaMode === "mixed" && (
+                    <span className="rounded-full border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--canto-accent)]">
+                      各路单独设置
+                    </span>
+                  )}
+                </div>
+                <div className="inline-flex flex-wrap items-center gap-1">
+                  {(
+                    [
+                      ["straight", "标准（OBS / VTS）"],
+                      ["unity_blend_compat", "Shoost 透明校正"],
+                      ["premultiplied", "预乘直通"],
+                    ] as [SpoutAlphaMode, string][]
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={!desktop || busy}
+                      onClick={() => setAllChannelsAlphaMode(mode)}
+                      className={`rounded-lg border px-2 py-1 text-[10.5px] transition-colors disabled:opacity-50 ${
+                        unifiedAlphaMode === mode
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Collapsed 7-Channel Clean List */}
               <div className="min-h-0 flex-1 divide-y divide-[var(--canto-hairline)] overflow-y-auto [scrollbar-width:thin]">
                 {CHANNEL_META.map((meta) => {
@@ -928,7 +1062,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   const telSecondary =
                     meta.key === "effect" && draft.effect_layer_mode === "split_bg_fg"
                       ? channelTelemetryMap.get("effect_fg")
-                      : undefined;
+                      : meta.key === "stage_composite" &&
+                        draft.composite_options.effect_layer_mode === "fg_only"
+                        ? channelTelemetryMap.get("stage_effect_bg")
+                        : undefined;
                   const isLive = Boolean(
                     draft.master_enabled && (telPrimary?.running || telSecondary?.running),
                   );
@@ -936,7 +1073,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   const displayName =
                     meta.key === "effect" && draft.effect_layer_mode === "split_bg_fg"
                       ? `${ch.sender_name} BG / FG`
-                      : ch.sender_name;
+                      : meta.key === "stage_composite" &&
+                        draft.composite_options.effect_layer_mode === "fg_only"
+                        ? `${draft.effect.sender_name} BG + ${ch.sender_name}`
+                        : ch.sender_name;
 
                   return (
                     <div
@@ -1096,6 +1236,59 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     {/* Channel-specific friendly controls */}
                     {inspectedMeta.key === "stage_composite" && (
                       <div className="space-y-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3.5">
+                        {onOpenCompositeEditor && (
+                          <button
+                            type="button"
+                            onClick={onOpenCompositeEditor}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] px-3 py-2 text-left transition-all hover:opacity-95"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[12px] font-semibold text-[var(--canto-ink)]">
+                                打开自由拖拽排版编辑器（06 全包舞台）
+                              </div>
+                              <div className="mt-0.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
+                                像排画布一样拖动点歌板、歌词、频谱和视频的位置与大小，横/竖屏独立记忆
+                              </div>
+                            </div>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
+                          </button>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--canto-ink)]">
+                            皮套夹心层级
+                          </span>
+                          <div className="inline-flex rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px]">
+                            {(
+                              [
+                                ["full", "单路一图全包"],
+                                ["fg_only", "VTuber 双层夹心"],
+                              ] as [CompositeEffectLayerMode, string][]
+                            ).map(([val, label]) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() =>
+                                  void commitConfig({
+                                    ...draftRef.current,
+                                    composite_options: {
+                                      ...draftRef.current.composite_options,
+                                      effect_layer_mode: val,
+                                    },
+                                  })
+                                }
+                                className={`rounded-lg px-2.5 py-1 transition-all ${
+                                  draft.composite_options.effect_layer_mode === val
+                                    ? "bg-[var(--canto-cta-bg)] font-semibold text-[var(--canto-cta-ink)]"
+                                    : "text-[var(--canto-ink-secondary)]"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         <div className="text-xs font-semibold text-[var(--canto-ink)]">
                           画面里要包含哪些内容
                         </div>
@@ -1103,7 +1296,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           {(
                             [
                               ["include_effect", "特效歌词舞台"],
-                              ["include_lyrics", "轻量歌词（关特效时）"],
+                              ["include_stage_light", "律动舞台光"],
+                              ["include_lyrics", "轻量歌词"],
                               ["include_board", "透明点歌板"],
                               ["include_spectrum", "音频频谱"],
                               ["include_video", "B 站视频自动浮现"],
@@ -1134,56 +1328,6 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                               </button>
                             );
                           })}
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                              点歌板停靠在哪个角
-                            </div>
-                            <div className="grid grid-cols-2 gap-1">
-                              {CORNER_OPTIONS.map((c) => (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  onClick={() =>
-                                    void commitConfig({
-                                      ...draftRef.current,
-                                      composite_options: {
-                                        ...draftRef.current.composite_options,
-                                        board_corner: c.id,
-                                      },
-                                    })
-                                  }
-                                  className={`rounded-lg border py-1 text-[11px] transition-colors ${
-                                    draft.composite_options.board_corner === c.id
-                                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
-                                      : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
-                                  }`}
-                                >
-                                  {c.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <PlainSlider
-                            label="点歌板大小"
-                            value={draft.composite_options.board_scale}
-                            min={0.5}
-                            max={1.5}
-                            step={0.05}
-                            unit="x"
-                            onChange={(v) =>
-                              scheduleFxCommit({
-                                ...draftRef.current,
-                                composite_options: {
-                                  ...draftRef.current.composite_options,
-                                  board_scale: v,
-                                },
-                              })
-                            }
-                          />
                         </div>
                       </div>
                     )}
@@ -1270,79 +1414,98 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     )}
 
                     {/* Canvas size & FPS */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="space-y-1.5 sm:col-span-7">
-                        <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                          画面尺寸与屏幕比例
-                        </label>
-                        <select
-                          value={
-                            RESOLUTION_PRESETS.some(
-                              (p) =>
-                                p.w === inspectedChannel.width && p.h === inspectedChannel.height,
-                            )
-                              ? `${inspectedChannel.width}x${inspectedChannel.height}`
-                              : "custom"
-                          }
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === "sync_effect") {
-                              updateChannel(inspectedMeta.key, {
-                                width: effectCanvasWidth,
-                                height: effectCanvasHeight,
-                              });
-                              return;
-                            }
-                            const hit = RESOLUTION_PRESETS.find((p) => `${p.w}x${p.h}` === val);
-                            if (hit) {
-                              updateChannel(inspectedMeta.key, { width: hit.w, height: hit.h });
-                            }
-                          }}
-                          className="h-9 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
-                        >
-                          <option value="sync_effect">
-                            跟着放映室画布走 ({effectCanvasWidth}×{effectCanvasHeight})
-                          </option>
-                          {RESOLUTION_PRESETS.map((p) => (
-                            <option key={p.label} value={`${p.w}x${p.h}`}>
-                              {p.label}
-                            </option>
-                          ))}
-                          {!RESOLUTION_PRESETS.some(
-                            (p) =>
-                              p.w === inspectedChannel.width && p.h === inspectedChannel.height,
-                          ) && (
-                            <option value="custom">
-                              自定义 ({inspectedChannel.width}×{inspectedChannel.height})
-                            </option>
-                          )}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1.5 sm:col-span-5">
-                        <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                          流畅度（帧率）
-                        </label>
-                        <div className="grid grid-cols-3 gap-1">
-                          {[30, 60, 120].map((fps) => (
-                            <button
-                              key={fps}
-                              type="button"
-                              onClick={() =>
-                                updateChannel(inspectedMeta.key, { target_fps: fps }, true)
-                              }
-                              className={`canto-mono h-9 rounded-xl border text-[11px] transition-colors ${
-                                inspectedChannel.target_fps === fps
-                                  ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
-                                  : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
-                              }`}
+                    {(() => {
+                      const widgetPresets = WIDGET_RESOLUTION_PRESETS[inspectedMeta.key] ?? [];
+                      const allPresets = [...widgetPresets, ...RESOLUTION_PRESETS];
+                      const isWidgetChannel = widgetPresets.length > 0;
+                      const currentKey = `${inspectedChannel.width}x${inspectedChannel.height}`;
+                      const matchedPreset = allPresets.some(
+                        (p) => `${p.w}x${p.h}` === currentKey,
+                      );
+                      return (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                          <div className="space-y-1.5 sm:col-span-7">
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                                {isWidgetChannel ? "挂件画布尺寸（矢量自动铺满）" : "画面尺寸与屏幕比例"}
+                              </label>
+                              {isWidgetChannel && (
+                                <span className="text-[10px] text-[var(--canto-ink-muted)]">
+                                  画布越大字越锐利
+                                </span>
+                              )}
+                            </div>
+                            <select
+                              value={matchedPreset ? currentKey : "custom"}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === "sync_effect") {
+                                  updateChannel(inspectedMeta.key, {
+                                    width: effectCanvasWidth,
+                                    height: effectCanvasHeight,
+                                  });
+                                  return;
+                                }
+                                const hit = allPresets.find((p) => `${p.w}x${p.h}` === val);
+                                if (hit) {
+                                  updateChannel(inspectedMeta.key, { width: hit.w, height: hit.h });
+                                }
+                              }}
+                              className="h-9 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
                             >
-                              {fps} 帧
-                            </button>
-                          ))}
+                              {isWidgetChannel && (
+                                <optgroup label="推荐紧凑挂件尺寸（在 Shoost 里最好拖拽、最清晰）">
+                                  {widgetPresets.map((p) => (
+                                    <option key={p.label} value={`${p.w}x${p.h}`}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label={isWidgetChannel ? "全屏画布尺寸" : "常用屏幕比例"}>
+                                <option value="sync_effect">
+                                  跟着放映室画布走 ({effectCanvasWidth}×{effectCanvasHeight})
+                                </option>
+                                {RESOLUTION_PRESETS.map((p) => (
+                                  <option key={p.label} value={`${p.w}x${p.h}`}>
+                                    {p.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              {!matchedPreset && (
+                                <option value="custom">
+                                  自定义 ({inspectedChannel.width}×{inspectedChannel.height})
+                                </option>
+                              )}
+                            </select>
+                          </div>
+
+                          <div className="space-y-1.5 sm:col-span-5">
+                            <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                              流畅度（帧率）
+                            </label>
+                            <div className="grid grid-cols-3 gap-1">
+                              {[30, 60, 120].map((fps) => (
+                                <button
+                                  key={fps}
+                                  type="button"
+                                  onClick={() =>
+                                    updateChannel(inspectedMeta.key, { target_fps: fps }, true)
+                                  }
+                                  className={`canto-mono h-9 rounded-xl border text-[11px] transition-colors ${
+                                    inspectedChannel.target_fps === fps
+                                      ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
+                                      : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
+                                  }`}
+                                >
+                                  {fps} 帧
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Custom Width x Height + Idle Demo */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1614,13 +1777,14 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         <div className="space-y-3 border-t border-[var(--canto-hairline)] p-3.5">
                           <div className="space-y-1.5">
                             <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                              透明边缘处理（不同直播软件算法略有区别，出现黑边时切换试试）
+                              透明混合适配（Shoost 线性渲染建议选「Shoost 透明校正」，OBS / VTS 保持标准模式）
                             </div>
-                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                               {(
                                 [
-                                  ["straight", "标准模式（Shoost / OBS 推荐）"],
-                                  ["premultiplied", "预乘直通（部分导播软件）"],
+                                  ["straight", "标准模式（OBS / VTS）"],
+                                  ["unity_blend_compat", "Shoost 透明校正"],
+                                  ["premultiplied", "预乘直通"],
                                 ] as [SpoutAlphaMode, string][]
                               ).map(([mode, label]) => (
                                 <button

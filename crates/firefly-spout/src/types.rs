@@ -4,16 +4,34 @@ use serde::{Deserialize, Serialize};
 ///
 /// Spout2's `SharedTextureInfo` has no alpha-mode metadata field, so the sender
 /// and receiver must agree on the blending convention:
-/// - `Premultiplied`: WGC / DirectComposition native output (no unpremultiply step;
-///   also physically lossless for additive GPU bloom halos).
-/// - `Straight`: shader-unpremultiplied `rgb / max(a, 1e-4)` for receivers using
-///   standard `SrcAlpha / InvSrcAlpha` blending (e.g. OBS `Default` or standard Unity shaders).
+/// - `Straight`: shader-unpremultiplied `rgb / max(a, 1e-4)` for sRGB/Gamma receivers
+///   using standard `SrcAlpha / InvSrcAlpha` blending (e.g. OBS `Default`, VTube Studio).
+/// - `Premultiplied`: WGC / DirectComposition native premultiplied output (no unpremultiply;
+///   also physically lossless for additive GPU bloom halos in premultiplied mixers).
+/// - `UnityBlendCompat`: perceptual straight-sRGB alpha/RGB approximation for Unity Linear
+///   color-space receivers using `SrcAlpha / InvSrcAlpha` (verified on Shoost v0.17.2,
+///   where `PlayerSettings.m_ActiveColorSpace == 1` Linear makes semi-transparent dark cards
+///   appear washed-out and semi-transparent bright text edges appear bloated).
+///   Opaque (`a >= 0.9999`) and transparent (`a <= 1e-4`) pixels pass through bit-identically.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SpoutAlphaMode {
     #[default]
     Straight,
     Premultiplied,
+    UnityBlendCompat,
+}
+
+impl SpoutAlphaMode {
+    /// Constant-buffer integer encoding shared across all HLSL output pixel shaders:
+    /// `0 = Straight`, `1 = Premultiplied`, `2 = UnityBlendCompat`.
+    pub const fn to_shader_mode(self) -> u32 {
+        match self {
+            Self::Straight => 0,
+            Self::Premultiplied => 1,
+            Self::UnityBlendCompat => 2,
+        }
+    }
 }
 
 /// Hardware DXGI GPU adapter descriptor including its stable 64-bit LUID.
@@ -170,30 +188,209 @@ pub enum SpoutStageLightStyle {
     PulseWash,
 }
 
-/// Layer composition toggles for single-channel `Canto - Stage`.
+/// How `Canto - Stage` (`stage_composite`) incorporates Folia Effect PV:
+/// - `Full`: full Effect PV inside single-source `Canto - Stage`.
+/// - `FgOnly`: VTuber 2-Layer Sandwich (`Canto - Effect BG` behind avatar + transparent `Canto - Stage` in front).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositeEffectLayerMode {
+    #[default]
+    Full,
+    FgOnly,
+}
+
+/// Normalized center-point placement for one widget inside `Canto - Stage`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CompositeWidgetPlacement {
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    #[serde(default = "default_one_f32")]
+    pub opacity: f32,
+    pub z_index: i32,
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl CompositeWidgetPlacement {
+    pub fn new(x: f32, y: f32, scale: f32, opacity: f32, z_index: i32) -> Self {
+        Self {
+            x,
+            y,
+            scale,
+            opacity,
+            z_index,
+        }
+    }
+}
+
+/// Complete independent widget layout set (maintained separately for landscape and portrait canvases).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CompositeLayoutSet {
+    pub board: CompositeWidgetPlacement,
+    pub lyrics: CompositeWidgetPlacement,
+    pub spectrum: CompositeWidgetPlacement,
+    pub video: CompositeWidgetPlacement,
+    #[serde(default = "default_true")]
+    pub video_fullscreen: bool,
+}
+
+impl CompositeLayoutSet {
+    pub fn default_landscape() -> Self {
+        Self {
+            board: CompositeWidgetPlacement::new(0.84, 0.24, 0.85, 1.0, 40),
+            lyrics: CompositeWidgetPlacement::new(0.50, 0.78, 1.0, 1.0, 25),
+            spectrum: CompositeWidgetPlacement::new(0.22, 0.90, 0.72, 1.0, 30),
+            video: CompositeWidgetPlacement::new(0.50, 0.50, 1.0, 1.0, 10),
+            video_fullscreen: true,
+        }
+    }
+
+    pub fn default_portrait() -> Self {
+        Self {
+            board: CompositeWidgetPlacement::new(0.50, 0.16, 0.82, 1.0, 40),
+            lyrics: CompositeWidgetPlacement::new(0.50, 0.76, 0.92, 1.0, 25),
+            spectrum: CompositeWidgetPlacement::new(0.50, 0.88, 0.78, 1.0, 30),
+            video: CompositeWidgetPlacement::new(0.50, 0.46, 0.92, 1.0, 10),
+            video_fullscreen: false,
+        }
+    }
+}
+
+/// Layer composition toggles & free-layout placements for single-channel `Canto - Stage`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpoutCompositeConfig {
     pub include_effect: bool,
+    #[serde(default)]
+    pub effect_layer_mode: CompositeEffectLayerMode,
+    #[serde(default)]
+    pub include_stage_light: bool,
     pub include_lyrics: bool,
+    #[serde(default)]
+    pub allow_lyrics_with_effect: bool,
     pub include_board: bool,
     pub include_spectrum: bool,
     pub include_video: bool,
+    #[serde(default = "default_true")]
+    pub clamp_to_safe_bounds: bool,
     pub board_corner: String,
     pub board_scale: f32,
+    #[serde(default)]
+    pub landscape_layout: Option<CompositeLayoutSet>,
+    #[serde(default)]
+    pub portrait_layout: Option<CompositeLayoutSet>,
 }
 
 impl Default for SpoutCompositeConfig {
     fn default() -> Self {
         Self {
             include_effect: true,
+            effect_layer_mode: CompositeEffectLayerMode::Full,
+            include_stage_light: false,
             include_lyrics: true,
+            allow_lyrics_with_effect: false,
             include_board: true,
             include_spectrum: true,
             include_video: true,
+            clamp_to_safe_bounds: true,
             board_corner: "top_right".to_string(),
             board_scale: 0.85,
+            landscape_layout: Some(CompositeLayoutSet::default_landscape()),
+            portrait_layout: Some(CompositeLayoutSet::default_portrait()),
         }
     }
+}
+
+impl SpoutCompositeConfig {
+    /// Return the active layout set for a canvas of size `(width, height)`.
+    pub fn active_layout_for_size(&self, width: u32, height: u32) -> CompositeLayoutSet {
+        let aspect = (width.max(1) as f32) / (height.max(1) as f32);
+        if aspect < 0.85 {
+            self.portrait_layout
+                .clone()
+                .unwrap_or_else(CompositeLayoutSet::default_portrait)
+        } else {
+            self.landscape_layout
+                .clone()
+                .unwrap_or_else(CompositeLayoutSet::default_landscape)
+        }
+    }
+}
+
+/// Compute canonical aspect-preserving destination rect `[x, y, w, h]` in normalized `[0..1]`
+/// canvas space for a GPU underlay (e.g. `Canto - Video` PiP or fullscreen inside `Canto - Stage`).
+/// Matches `StageCompositeView.tsx`'s exact PiP bounding formula for 100% 3-way visual parity.
+pub fn compute_aspect_fit_dst_rect(
+    canvas_w: u32,
+    canvas_h: u32,
+    src_w: u32,
+    src_h: u32,
+    placement: &CompositeWidgetPlacement,
+    fullscreen: bool,
+    clamp_to_safe_bounds: bool,
+) -> [f32; 4] {
+    let cw = canvas_w.max(1) as f32;
+    let ch = canvas_h.max(1) as f32;
+    let sw = src_w.max(1) as f32;
+    let sh = src_h.max(1) as f32;
+    let src_aspect = (sw / sh).clamp(0.1, 10.0);
+
+    if fullscreen {
+        let canvas_aspect = cw / ch;
+        let (norm_w, norm_h) = if src_aspect > canvas_aspect {
+            (1.0, (canvas_aspect / src_aspect).clamp(0.05, 1.0))
+        } else {
+            ((src_aspect / canvas_aspect).clamp(0.05, 1.0), 1.0)
+        };
+        return [(1.0 - norm_w) * 0.5, (1.0 - norm_h) * 0.5, norm_w, norm_h];
+    }
+
+    let scale = if placement.scale.is_finite() {
+        placement.scale.clamp(0.3, 2.0)
+    } else {
+        1.0
+    };
+    let fit_w = if cw >= ch { 0.56 * cw } else { 0.92 * cw };
+    let fit_h = 0.56 * ch;
+    let mut box_w = (fit_w * scale).min(fit_h * scale * src_aspect);
+    let mut box_h = box_w / src_aspect;
+
+    // Never exceed canvas dimensions while keeping exact source aspect ratio
+    if box_w > cw {
+        box_w = cw;
+        box_h = box_w / src_aspect;
+    }
+    if box_h > ch {
+        box_h = ch;
+        box_w = box_h * src_aspect;
+    }
+
+    let norm_w = (box_w / cw).clamp(0.05, 1.0);
+    let norm_h = (box_h / ch).clamp(0.05, 1.0);
+    let cx = if placement.x.is_finite() {
+        placement.x.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let cy = if placement.y.is_finite() {
+        placement.y.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+
+    let mut left = cx - norm_w * 0.5;
+    let mut top = cy - norm_h * 0.5;
+    if clamp_to_safe_bounds {
+        left = left.clamp(0.0, (1.0 - norm_w).max(0.0));
+        top = top.clamp(0.0, (1.0 - norm_h).max(0.0));
+    }
+    [left, top, norm_w, norm_h]
 }
 
 /// Per-channel runtime configuration consumed by `SpoutManager`.
@@ -254,10 +451,10 @@ impl Default for SpoutRuntimeConfig {
             stage_light_style: SpoutStageLightStyle::Aurora,
             composite_options: SpoutCompositeConfig::default(),
             stage_composite: SpoutChannelRuntimeConfig::preset("Canto - Stage", 1920, 1080, true),
-            board: SpoutChannelRuntimeConfig::preset("Canto - Board", 640, 820, false),
+            board: SpoutChannelRuntimeConfig::preset("Canto - Board", 960, 960, false),
             video: SpoutChannelRuntimeConfig::preset("Canto - Video", 1920, 1080, false),
-            lyrics: SpoutChannelRuntimeConfig::preset("Canto - Lyrics", 1280, 320, false),
-            spectrum: SpoutChannelRuntimeConfig::preset("Canto - Spectrum", 1280, 240, false),
+            lyrics: SpoutChannelRuntimeConfig::preset("Canto - Lyrics", 1920, 480, false),
+            spectrum: SpoutChannelRuntimeConfig::preset("Canto - Spectrum", 1920, 360, false),
             effect: SpoutChannelRuntimeConfig::preset("Canto - Effect", 1920, 1080, false),
             stage_light: SpoutChannelRuntimeConfig::preset("Canto - Stage Light", 1920, 1080, false),
         }

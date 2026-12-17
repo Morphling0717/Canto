@@ -16,6 +16,21 @@ pub enum StageSourceKind {
     Gsmtc,
 }
 
+/// Resolution provenance & status of the lyrics attached to a playing track.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricMatchStatus {
+    #[default]
+    Idle,
+    Searching,
+    Native,
+    AutoMatched,
+    CrossVersionFallback,
+    ManualLocked,
+    PureMusic,
+    Empty,
+}
+
 /// Stage routing phase for the active output view.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -60,6 +75,15 @@ pub struct StageOutputView {
     pub lyric_trans: Option<LyricLine>,
     #[serde(default)]
     pub lyric_roma: Option<LyricLine>,
+    #[serde(default)]
+    pub lyric_match_status: LyricMatchStatus,
+    #[serde(default)]
+    pub lyric_matched_provider: Option<String>,
+    #[serde(default)]
+    pub lyrics_manually_locked: bool,
+    /// Ephemeral per-track lyric offset in ms (resets to 0 on next track, never saved to config).
+    #[serde(default)]
+    pub track_lyric_offset_ms: i32,
     #[serde(default)]
     pub audio_pid: Option<u32>,
 }
@@ -267,6 +291,15 @@ pub struct NowPlaying {
     pub lyric_trans: Option<LyricLine>,
     #[serde(default)]
     pub lyric_roma: Option<LyricLine>,
+    #[serde(default)]
+    pub lyric_match_status: LyricMatchStatus,
+    #[serde(default)]
+    pub lyric_matched_provider: Option<String>,
+    #[serde(default)]
+    pub lyrics_manually_locked: bool,
+    /// Ephemeral per-track lyric offset in ms (resets to 0 on next track, never saved to config).
+    #[serde(default)]
+    pub track_lyric_offset_ms: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -324,6 +357,19 @@ impl SavedPlaylist {
     }
 }
 
+/// Authoritative real-time key shift (pitch shift) capability exposed to all UIs & remotes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PitchCapability {
+    #[default]
+    Supported,
+    Unsupported { reason: String },
+}
+
+fn default_true_model() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StageSnapshot {
     pub status: PlayerStatus,
@@ -353,6 +399,15 @@ pub struct StageSnapshot {
     /// Currently active audio backend in use
     #[serde(default)]
     pub active_audio_backend: AudioBackendKind,
+    /// Ephemeral per-track pitch shift in semitones (`-6..=+6`, never persisted to config).
+    #[serde(default)]
+    pub pitch_semitones: i8,
+    /// Whether vocal formant preservation is enabled for the active session (default `true`).
+    #[serde(default = "default_true_model")]
+    pub pitch_preserve_formants: bool,
+    /// Authoritative real-time pitch capability for the current playback source/mode/backend.
+    #[serde(default)]
+    pub pitch_capability: PitchCapability,
     #[serde(default)]
     pub last_update_check: Option<UpdateCheckResult>,
     pub vote_skip_count: usize,

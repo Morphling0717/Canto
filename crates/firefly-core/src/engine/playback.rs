@@ -2,17 +2,23 @@
 //! album pool pause/resume, transport controls, video quality/rate/sync, and EOF arbitration.
 
 use super::{
-    compute_active_lyrics, finite_non_neg, has_next_playable_track, live_position_secs,
-    normalize_title_for_cover_match, parse_video_quality_pref, quality_to_video_label,
-    reserve_play_slot, reserve_play_slot_at, save_paused_album_if_playing, titles_roughly_match,
-    ReservedPlaySlot, MAX_CONSECUTIVE_PLAY_ERRORS,
+    compute_active_lyrics, effective_lyric_offset_ms, finite_non_neg, has_next_playable_track,
+    live_position_secs, normalize_title_for_cover_match, parse_video_quality_pref,
+    quality_to_video_label, reserve_play_slot, reserve_play_slot_with_options,
+    save_paused_album_if_playing, titles_roughly_match, ReservedPlaySlot,
+    MAX_CONSECUTIVE_PLAY_ERRORS,
 };
-use crate::config::{self, AutoPlayMode, PlayOrderMode};
+use crate::config::{self, AudioBackendKind, AutoPlayMode, PlayOrderMode};
 use crate::event::EngineEvent;
-use crate::model::{PlaybackMode, PlayerStatus, QueueItem};
+use crate::model::{
+    LyricMatchStatus, PitchCapability, PlaybackMode, PlayerStatus, QueueItem, StageSourceKind,
+};
+use crate::stage_router::INTERNAL_SOURCE_ID;
 use crate::FireflyEngine;
 use anyhow::{anyhow, Result};
-use firefly_miaosic::{Lyrics, MediaInfo, MediaKind, MediaMeta, MediaUrl, Quality};
+use firefly_miaosic::{
+    LyricCandidateSummary, Lyrics, MediaInfo, MediaKind, MediaMeta, MediaUrl, Quality,
+};
 use rand::Rng;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -204,6 +210,7 @@ impl FireflyEngine {
         slot: ReservedPlaySlot,
         already_announced: bool,
     ) -> Result<()> {
+        self.cancel_active_lyric_task();
         if !already_announced {
             self.audio.stop();
             self.spectrum.reset_silence();
@@ -421,8 +428,10 @@ impl FireflyEngine {
                     np.position_secs = slot.initial_seek_secs;
                     np.position_at_ms = chrono::Utc::now().timestamp_millis();
                     np.lyrics = lyrics.clone();
+                    let eff_offset =
+                        effective_lyric_offset_ms(lyric_offset_ms, np.track_lyric_offset_ms);
                     let (ln, lt, lr) =
-                        compute_active_lyrics(&np.lyrics, np.position_secs, lyric_offset_ms);
+                        compute_active_lyrics(&np.lyrics, np.position_secs, eff_offset);
                     np.lyric_now = ln;
                     np.lyric_trans = lt;
                     np.lyric_roma = lr;
@@ -435,6 +444,8 @@ impl FireflyEngine {
                     item.media.clone(),
                     lyrics,
                     upgrade_lrc_to_karaoke,
+                    true,
+                    None,
                 );
             }
             Ok(())
@@ -494,19 +505,28 @@ impl FireflyEngine {
             };
 
             // Collect concurrent lyrics (typically already completed during audio download; cap any
-            // straggler wait to 1.2s so slow lyric servers never stall audible playback!).
-            let (lyrics, was_pure_music) = if skip_lyrics_for_bv_video {
-                (Vec::new(), false)
+            // straggler wait to 1.2s so slow lyric servers never stall audible playback, while keeping
+            // the in-flight primary task alive for background completion instead of dropping it!).
+            let mut pending_primary_task: Option<tokio::task::JoinHandle<Vec<Lyrics>>> = None;
+            let (lyrics, was_pure_music, lyric_source_provider) = if skip_lyrics_for_bv_video {
+                (Vec::new(), false, None)
             } else {
-                let mut raw_lyrics = match primary_lyrics_task.take() {
-                    Some(handle) => tokio::time::timeout(Duration::from_millis(1200), handle)
-                        .await
-                        .ok()
-                        .and_then(|res| res.ok())
-                        .unwrap_or_default(),
-                    None => Vec::new(),
-                };
-                if raw_lyrics.is_empty() {
+                let mut raw_lyrics = Vec::new();
+                let mut provider_used = item.media.meta.provider.clone();
+                if let Some(mut handle) = primary_lyrics_task.take() {
+                    tokio::select! {
+                        res = &mut handle => {
+                            raw_lyrics = res.unwrap_or_default();
+                        }
+                        _ = tokio::time::sleep(Duration::from_millis(1200)) => {
+                            pending_primary_task = Some(handle);
+                        }
+                    }
+                }
+                if firefly_miaosic::is_missing_lyrics_placeholder(&raw_lyrics) {
+                    raw_lyrics.clear();
+                }
+                if raw_lyrics.is_empty() && pending_primary_task.is_none() {
                     if let Some(ref fb_meta) = fallback_meta {
                         if fb_meta.provider != "bilibili-video" {
                             raw_lyrics = tokio::time::timeout(
@@ -517,16 +537,44 @@ impl FireflyEngine {
                             .ok()
                             .and_then(|r| r.ok())
                             .unwrap_or_default();
+                            if firefly_miaosic::is_missing_lyrics_placeholder(&raw_lyrics) {
+                                raw_lyrics.clear();
+                            }
+                            if !raw_lyrics.is_empty() {
+                                provider_used = fb_meta.provider.clone();
+                            }
                         }
                     }
                 }
-                let pure = firefly_miaosic::is_pure_music_lyrics(&raw_lyrics);
-                (if pure { Vec::new() } else { raw_lyrics }, pure)
+                let pure = !raw_lyrics.is_empty()
+                    && firefly_miaosic::is_pure_music_lyrics(&raw_lyrics);
+                let out_lyrics = if pure { Vec::new() } else { raw_lyrics };
+                let src = if pure || !out_lyrics.is_empty() {
+                    Some(provider_used)
+                } else {
+                    None
+                };
+                (out_lyrics, pure, src)
             };
 
             if !self.is_current_generation(my_gen) {
+                if let Some(h) = pending_primary_task.take() {
+                    h.abort();
+                }
                 return Ok(());
             }
+
+            let init_lyric_status = if skip_lyrics_for_bv_video {
+                LyricMatchStatus::Idle
+            } else if was_pure_music {
+                LyricMatchStatus::PureMusic
+            } else if !lyrics.is_empty() {
+                LyricMatchStatus::Native
+            } else if pending_primary_task.is_some() || auto_enrich_lyrics {
+                LyricMatchStatus::Searching
+            } else {
+                LyricMatchStatus::Empty
+            };
 
             let token = self.proxy_store.register(winning_url);
             let proxy_url = format!("http://127.0.0.1:{server_port}/proxy/media/{token}");
@@ -534,6 +582,9 @@ impl FireflyEngine {
             let (actual_vol, loudness_cfg, start_paused) = {
                 let mut st = self.state.write();
                 if st.play_generation != my_gen {
+                    if let Some(h) = pending_primary_task.take() {
+                        h.abort();
+                    }
                     return Ok(());
                 }
                 let lyric_offset_ms = st.config.lyric_offset_ms;
@@ -543,9 +594,15 @@ impl FireflyEngine {
                     np.stream_token = Some(token);
                     np.proxy_url = Some(proxy_url);
                     np.position_at_ms = chrono::Utc::now().timestamp_millis();
-                    np.lyrics = lyrics.clone();
+                    if !np.lyrics_manually_locked {
+                        np.lyrics = lyrics.clone();
+                        np.lyric_match_status = init_lyric_status;
+                        np.lyric_matched_provider = lyric_source_provider.clone();
+                    }
+                    let eff_offset =
+                        effective_lyric_offset_ms(lyric_offset_ms, np.track_lyric_offset_ms);
                     let (ln, lt, lr) =
-                        compute_active_lyrics(&np.lyrics, np.position_secs, lyric_offset_ms);
+                        compute_active_lyrics(&np.lyrics, np.position_secs, eff_offset);
                     np.lyric_now = ln;
                     np.lyric_trans = lt;
                     np.lyric_roma = lr;
@@ -554,12 +611,14 @@ impl FireflyEngine {
                 // while downloading are immediately honored!
                 let fresh_vol = if st.config.muted { 0.0 } else { st.config.volume };
                 let fresh_loudness = st.config.loudness.sanitized();
+                let pitch_semi = st.pitch_semitones.clamp(-6, 6);
+                let pitch_formants = st.pitch_preserve_formants;
                 let resume_seek = (slot.initial_seek_secs > 0.1)
                     .then(|| Duration::from_secs_f64(slot.initial_seek_secs));
                 let file_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 crate::logging::record_breadcrumb(format!(
-                    "play: dispatch play_file_at id={} bytes={} vol={:.2} loud={} paused={}",
-                    item.id, file_bytes, fresh_vol, fresh_loudness.enabled, start_paused
+                    "play: dispatch play_file_at id={} bytes={} vol={:.2} loud={} pitch={} paused={}",
+                    item.id, file_bytes, fresh_vol, fresh_loudness.enabled, pitch_semi, start_paused
                 ));
                 tracing::info!(
                     track_id = %item.id,
@@ -567,6 +626,7 @@ impl FireflyEngine {
                     file_bytes,
                     vol = fresh_vol,
                     loudness_enabled = fresh_loudness.enabled,
+                    pitch_semitones = pitch_semi,
                     start_paused,
                     "Dispatching audio file to playback backend"
                 );
@@ -575,6 +635,8 @@ impl FireflyEngine {
                     path,
                     fresh_vol,
                     fresh_loudness,
+                    pitch_semi,
+                    pitch_formants,
                     start_paused,
                     resume_seek,
                 );
@@ -582,72 +644,183 @@ impl FireflyEngine {
             };
             let _ = (actual_vol, loudness_cfg, start_paused);
             self.publish_full_snapshot();
-            if auto_enrich_lyrics && !was_pure_music && !skip_lyrics_for_bv_video {
+            if !was_pure_music
+                && !skip_lyrics_for_bv_video
+                && (auto_enrich_lyrics || pending_primary_task.is_some())
+            {
                 self.spawn_async_lyric_enrichment(
                     my_gen,
                     item.media.clone(),
                     lyrics,
                     upgrade_lrc_to_karaoke,
+                    auto_enrich_lyrics,
+                    pending_primary_task,
                 );
             }
             Ok(())
         }
     }
 
-    /// Spawn a zero-latency background task to enrich missing lyrics, optionally upgrade plain LRC
-    /// to word-level karaoke, and borrow Kugou LCS romanization for Japanese/Korean songs.
-    /// Guarded strictly by `play_generation` so stale completions from skipped tracks are dropped.
+    /// Spawn a zero-latency background task to finish a slow primary lyric fetch, enrich missing
+    /// lyrics across 4 providers + LRCLIB, optionally upgrade plain LRC to word-level karaoke,
+    /// and borrow Kugou LCS romanization for Japanese/Korean songs.
+    /// Guarded by `active_lyric_task` cancellation, `play_generation`, and `!lyrics_manually_locked`.
     fn spawn_async_lyric_enrichment(
         self: &Arc<Self>,
         my_gen: u64,
         media: MediaInfo,
         initial_lyrics: Vec<Lyrics>,
         allow_upgrade_lrc: bool,
+        allow_cross_enrich: bool,
+        pending_primary_task: Option<tokio::task::JoinHandle<Vec<Lyrics>>>,
     ) {
-        let primary = initial_lyrics
-            .iter()
-            .find(|l| l.lang != "trans" && l.lang != "roma" && !l.lines.is_empty());
-        let has_primary = primary
-            .map(|p| {
-                p.lines
-                    .iter()
-                    .filter(|l| {
-                        !l.text.trim().is_empty()
-                            && !firefly_miaosic::lyric::is_metadata_credit_line(&l.text)
-                    })
-                    .count()
-                    >= 2
-            })
-            .unwrap_or(false);
-        let has_words = primary.map(|p| p.has_word_timings()).unwrap_or(false);
-        let needs_roma = primary
-            .map(|p| matches!(p.lang.as_str(), "ja" | "ko"))
-            .unwrap_or(false)
-            && !initial_lyrics
+        let needs_enrichment = move |cur: &[Lyrics]| -> bool {
+            let primary = cur
                 .iter()
-                .any(|t| (t.lang == "roma" && !t.lines.is_empty()) || t.has_roma_words());
+                .find(|l| l.lang != "trans" && l.lang != "roma" && !l.lines.is_empty());
+            let has_primary = primary
+                .map(|p| {
+                    p.lines
+                        .iter()
+                        .filter(|l| {
+                            !l.text.trim().is_empty()
+                                && !firefly_miaosic::lyric::is_metadata_credit_line(&l.text)
+                        })
+                        .count()
+                        >= 2
+                })
+                .unwrap_or(false);
+            let has_words = primary.map(|p| p.has_word_timings()).unwrap_or(false);
+            let needs_roma = primary
+                .map(|p| matches!(p.lang.as_str(), "ja" | "ko"))
+                .unwrap_or(false)
+                && !cur
+                    .iter()
+                    .any(|t| (t.lang == "roma" && !t.lines.is_empty()) || t.has_roma_words());
+            !has_primary || (!has_words && allow_upgrade_lrc) || needs_roma
+        };
 
-        if has_primary && (has_words || !allow_upgrade_lrc) && !needs_roma {
+        if pending_primary_task.is_none() && (!allow_cross_enrich || !needs_enrichment(&initial_lyrics))
+        {
             return;
         }
 
-        let eng = Arc::clone(self);
-        self.rt_handle.spawn(async move {
-            let enriched = eng
-                .registry
-                .enrich_media_lyrics(&media, initial_lyrics.clone(), allow_upgrade_lrc)
-                .await;
+        struct AbortOnDrop<T>(Option<tokio::task::JoinHandle<T>>);
+        impl<T> Drop for AbortOnDrop<T> {
+            fn drop(&mut self) {
+                if let Some(h) = self.0.take() {
+                    h.abort();
+                }
+            }
+        }
 
-            if enriched.is_empty() || enriched == initial_lyrics {
+        let eng = Arc::clone(self);
+        let handle = self.rt_handle.spawn(async move {
+            let mut base_lyrics = initial_lyrics;
+
+            if let Some(primary_h) = pending_primary_task {
+                let mut guard = AbortOnDrop(Some(primary_h));
+                let mut late_primary = if let Some(h) = guard.0.as_mut() {
+                    h.await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                guard.0 = None;
+                if firefly_miaosic::is_missing_lyrics_placeholder(&late_primary) {
+                    late_primary.clear();
+                }
+                if !late_primary.is_empty() {
+                    if firefly_miaosic::is_pure_music_lyrics(&late_primary) {
+                        let updated_np = {
+                            let mut st = eng.state.write();
+                            if st.play_generation != my_gen {
+                                return;
+                            }
+                            let Some(np) = st.now_playing.as_mut() else {
+                                return;
+                            };
+                            if np.lyrics_manually_locked {
+                                return;
+                            }
+                            np.lyric_match_status = LyricMatchStatus::PureMusic;
+                            np.lyric_matched_provider = Some(media.meta.provider.clone());
+                            np.clone()
+                        };
+                        eng.events
+                            .publish(EngineEvent::NowPlayingChanged(Some(updated_np)));
+                        eng.reconcile_stage_router(true);
+                        return;
+                    }
+                    base_lyrics = late_primary;
+                    let updated_np = {
+                        let mut st = eng.state.write();
+                        if st.play_generation != my_gen {
+                            return;
+                        }
+                        let global_offset = st.config.lyric_offset_ms;
+                        let live_pos = st
+                            .now_playing
+                            .as_ref()
+                            .map(|np| live_position_secs(&st, np))
+                            .unwrap_or(0.0);
+                        let Some(np) = st.now_playing.as_mut() else {
+                            return;
+                        };
+                        if np.lyrics_manually_locked {
+                            return;
+                        }
+                        np.lyrics = base_lyrics.clone();
+                        np.lyric_match_status = LyricMatchStatus::Native;
+                        np.lyric_matched_provider = Some(media.meta.provider.clone());
+                        let eff_offset =
+                            effective_lyric_offset_ms(global_offset, np.track_lyric_offset_ms);
+                        let (ln, lt, lr) =
+                            compute_active_lyrics(&np.lyrics, live_pos, eff_offset);
+                        np.lyric_now = ln;
+                        np.lyric_trans = lt;
+                        np.lyric_roma = lr;
+                        np.clone()
+                    };
+                    eng.events
+                        .publish(EngineEvent::NowPlayingChanged(Some(updated_np)));
+                    eng.reconcile_stage_router(true);
+                }
+            }
+
+            if !allow_cross_enrich || !needs_enrichment(&base_lyrics) {
+                if base_lyrics.is_empty() {
+                    let updated_np = {
+                        let mut st = eng.state.write();
+                        if st.play_generation != my_gen {
+                            return;
+                        }
+                        let Some(np) = st.now_playing.as_mut() else {
+                            return;
+                        };
+                        if np.lyrics_manually_locked || !np.lyrics.is_empty() {
+                            return;
+                        }
+                        np.lyric_match_status = LyricMatchStatus::Empty;
+                        np.clone()
+                    };
+                    eng.events
+                        .publish(EngineEvent::NowPlayingChanged(Some(updated_np)));
+                    eng.reconcile_stage_router(true);
+                }
                 return;
             }
+
+            let outcome = eng
+                .registry
+                .enrich_media_lyrics_detailed(&media, base_lyrics.clone(), allow_upgrade_lrc)
+                .await;
 
             let updated_np = {
                 let mut st = eng.state.write();
                 if st.play_generation != my_gen {
                     return;
                 }
-                let lyric_offset_ms = st.config.lyric_offset_ms;
+                let global_offset = st.config.lyric_offset_ms;
                 let live_pos = st
                     .now_playing
                     .as_ref()
@@ -656,26 +829,259 @@ impl FireflyEngine {
                 let Some(np) = st.now_playing.as_mut() else {
                     return;
                 };
-                np.lyrics = enriched;
-                let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, live_pos, lyric_offset_ms);
+                if np.lyrics_manually_locked {
+                    return;
+                }
+                if !outcome.lyrics.is_empty() && outcome.lyrics != base_lyrics {
+                    np.lyrics = outcome.lyrics;
+                    if let Some(prov) = outcome.matched_provider {
+                        np.lyric_matched_provider = Some(prov);
+                        np.lyric_match_status = if outcome.cross_version_fallback {
+                            LyricMatchStatus::CrossVersionFallback
+                        } else {
+                            LyricMatchStatus::AutoMatched
+                        };
+                    } else if np.lyric_match_status == LyricMatchStatus::Searching {
+                        np.lyric_match_status = LyricMatchStatus::Native;
+                    }
+                    let eff_offset =
+                        effective_lyric_offset_ms(global_offset, np.track_lyric_offset_ms);
+                    let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, live_pos, eff_offset);
+                    np.lyric_now = ln;
+                    np.lyric_trans = lt;
+                    np.lyric_roma = lr;
+                    Some(np.clone())
+                } else if np.lyrics.is_empty()
+                    && np.lyric_match_status == LyricMatchStatus::Searching
+                {
+                    np.lyric_match_status = LyricMatchStatus::Empty;
+                    Some(np.clone())
+                } else {
+                    None
+                }
+            };
+
+            if let Some(updated_np) = updated_np {
+                tracing::info!(
+                    title = %media.title,
+                    provider = %media.meta.provider,
+                    status = ?updated_np.lyric_match_status,
+                    matched_provider = ?updated_np.lyric_matched_provider,
+                    has_words = updated_np.lyrics.iter().any(|l| l.has_word_timings()),
+                    has_furigana = updated_np.lyrics.iter().any(|l| l.has_furigana()),
+                    has_roma = updated_np.lyrics.iter().any(|l| l.lang == "roma" || l.has_roma_words()),
+                    "Async cross-source lyric enrichment finished"
+                );
+                eng.events
+                    .publish(EngineEvent::NowPlayingChanged(Some(updated_np)));
+                eng.reconcile_stage_router(true);
+            }
+        });
+        self.replace_active_lyric_task(handle);
+    }
+
+    fn resolve_lyric_target_source(&self, target_source_id: Option<String>) -> String {
+        if let Some(id) = target_source_id {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        let capture_cfg = self.state.read().config.capture.clone();
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        self.stage_router
+            .lock()
+            .active_source_id(now_ms, &capture_cfg)
+    }
+
+    /// Search lyrics candidates across QQ / NetEase / Kugou / Kuwo / LRCLIB for manual selection.
+    pub async fn search_lyric_candidates(
+        &self,
+        query: String,
+        target_duration_secs: Option<u64>,
+    ) -> Vec<LyricCandidateSummary> {
+        self.registry
+            .search_lyric_candidates(&query, target_duration_secs)
+            .await
+    }
+
+    /// Fetch and apply a manually chosen lyric candidate to the active internal or external track.
+    /// Sets `lyrics_manually_locked = true` and aborts any in-flight automatic enrichment task so
+    /// background results never overwrite the user's explicit selection.
+    pub async fn apply_manual_lyrics(
+        self: &Arc<Self>,
+        candidate: LyricCandidateSummary,
+        target_source_id: Option<String>,
+    ) -> Result<()> {
+        let fetched = self.registry.fetch_lyric_candidate(&candidate).await?;
+        if fetched.is_empty() || firefly_miaosic::is_missing_lyrics_placeholder(&fetched) {
+            return Err(anyhow!("该候选条目未包含可用歌词内容，请换一条试试"));
+        }
+
+        let source_id = self.resolve_lyric_target_source(target_source_id);
+        if source_id == INTERNAL_SOURCE_ID {
+            self.cancel_active_lyric_task();
+            let updated_np = {
+                let mut st = self.state.write();
+                let global_offset = st.config.lyric_offset_ms;
+                let live_pos = st
+                    .now_playing
+                    .as_ref()
+                    .map(|np| live_position_secs(&st, np))
+                    .unwrap_or(0.0);
+                let Some(np) = st.now_playing.as_mut() else {
+                    return Err(anyhow!("当前没有正在播放的曲目"));
+                };
+                np.lyrics = fetched;
+                np.lyrics_manually_locked = true;
+                np.lyric_match_status = LyricMatchStatus::ManualLocked;
+                np.lyric_matched_provider = Some(candidate.provider.clone());
+                let eff_offset =
+                    effective_lyric_offset_ms(global_offset, np.track_lyric_offset_ms);
+                let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, live_pos, eff_offset);
                 np.lyric_now = ln;
                 np.lyric_trans = lt;
                 np.lyric_roma = lr;
                 np.clone()
             };
-
-            tracing::info!(
-                title = %media.title,
-                provider = %media.meta.provider,
-                has_words = updated_np.lyrics.iter().any(|l| l.has_word_timings()),
-                has_furigana = updated_np.lyrics.iter().any(|l| l.has_furigana()),
-                has_roma = updated_np.lyrics.iter().any(|l| l.lang == "roma" || l.has_roma_words()),
-                "Async cross-source lyric enrichment applied"
-            );
-            eng.events
+            self.events
                 .publish(EngineEvent::NowPlayingChanged(Some(updated_np)));
-            eng.reconcile_stage_router(true);
-        });
+            self.reconcile_stage_router(true);
+        } else {
+            self.cancel_external_lyric_task(&source_id);
+            let ok = self.stage_router.lock().apply_manual_external_lyrics(
+                &source_id,
+                fetched,
+                candidate.provider.clone(),
+            );
+            if !ok {
+                return Err(anyhow!("当前外部播放源已切换或停止，无法替换歌词"));
+            }
+            self.reconcile_stage_router(true);
+        }
+
+        self.emit_toast(
+            "success",
+            "已切换当前曲目歌词",
+            format!("{} · {}（本首锁定，切歌自动解锁）", candidate.title, candidate.provider),
+        );
+        Ok(())
+    }
+
+    /// Unlock manual lyrics on the active internal or external track and re-run automatic matching.
+    pub fn reset_auto_lyrics(self: &Arc<Self>, target_source_id: Option<String>) -> Result<()> {
+        let source_id = self.resolve_lyric_target_source(target_source_id);
+        if source_id == INTERNAL_SOURCE_ID {
+            self.cancel_active_lyric_task();
+            let task_args = {
+                let mut st = self.state.write();
+                let upgrade = st.config.upgrade_lrc_to_karaoke;
+                let my_gen = st.play_generation;
+                let Some(np) = st.now_playing.as_mut() else {
+                    return Err(anyhow!("当前没有正在播放的曲目"));
+                };
+                np.lyrics.clear();
+                np.lyric_now = None;
+                np.lyric_trans = None;
+                np.lyric_roma = None;
+                np.lyrics_manually_locked = false;
+                np.lyric_match_status = LyricMatchStatus::Searching;
+                np.lyric_matched_provider = None;
+                (my_gen, np.item.media.clone(), upgrade, np.clone())
+            };
+            self.events
+                .publish(EngineEvent::NowPlayingChanged(Some(task_args.3)));
+            self.reconcile_stage_router(true);
+
+            let reg = Arc::clone(&self.registry);
+            let meta = task_args.1.meta.clone();
+            let primary_task = self.rt_handle.spawn(async move {
+                tokio::time::timeout(Duration::from_secs(6), reg.get_media_lyrics(&meta))
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok())
+                    .unwrap_or_default()
+            });
+            self.spawn_async_lyric_enrichment(
+                task_args.0,
+                task_args.1,
+                Vec::new(),
+                task_args.2,
+                true,
+                Some(primary_task),
+            );
+        } else {
+            self.cancel_external_lyric_task(&source_id);
+            let Some((tkey, title, artist, dur_opt, source_kind)) =
+                self.stage_router.lock().reset_external_lyrics_to_auto(&source_id)
+            else {
+                return Err(anyhow!("当前外部播放源已切换或停止"));
+            };
+            self.reconcile_stage_router(true);
+            let eng = Arc::clone(self);
+            let sid_for_task = source_id.clone();
+            let handle = self.rt_handle.spawn(async move {
+                eng.enrich_external_track_lyrics(
+                    sid_for_task,
+                    tkey,
+                    title,
+                    artist,
+                    dur_opt,
+                    true,
+                    false,
+                    source_kind == StageSourceKind::WeSing,
+                )
+                .await;
+            });
+            self.replace_external_lyric_task(source_id, handle);
+        }
+        Ok(())
+    }
+
+    /// Set ephemeral per-track lyric lead/lag offset (`-10_000..=10_000 ms`).
+    /// Strictly non-persistent (resets to `0` automatically on track change; never written to config).
+    pub fn set_track_lyric_offset_ms(
+        &self,
+        offset_ms: i32,
+        target_source_id: Option<String>,
+    ) -> i32 {
+        let clamped = offset_ms.clamp(-10_000, 10_000);
+        let source_id = self.resolve_lyric_target_source(target_source_id);
+        if source_id == INTERNAL_SOURCE_ID {
+            let updated_np = {
+                let mut st = self.state.write();
+                let global_offset = st.config.lyric_offset_ms;
+                let live_pos = st
+                    .now_playing
+                    .as_ref()
+                    .map(|np| live_position_secs(&st, np))
+                    .unwrap_or(0.0);
+                if let Some(np) = st.now_playing.as_mut() {
+                    np.track_lyric_offset_ms = clamped;
+                    let eff_offset = effective_lyric_offset_ms(global_offset, clamped);
+                    let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, live_pos, eff_offset);
+                    np.lyric_now = ln;
+                    np.lyric_trans = lt;
+                    np.lyric_roma = lr;
+                    Some(np.clone())
+                } else {
+                    None
+                }
+            };
+            if let Some(np) = updated_np {
+                self.events.publish(EngineEvent::NowPlayingChanged(Some(np)));
+                self.reconcile_stage_router(true);
+            }
+            clamped
+        } else {
+            let applied = self
+                .stage_router
+                .lock()
+                .set_external_track_lyric_offset(&source_id, clamped)
+                .unwrap_or(0);
+            self.reconcile_stage_router(true);
+            applied
+        }
     }
 
     async fn handle_play_failure(
@@ -782,6 +1188,7 @@ impl FireflyEngine {
             } else {
                 None
             };
+            let is_repeat_one_replay = repeat_replay.is_some();
             let picked: Option<(QueueItem, f64)> = if let Some(pair) = repeat_replay {
                 Some(pair)
             } else if let Some(q_idx) = next_queue_idx {
@@ -847,7 +1254,12 @@ impl FireflyEngine {
             };
 
             if let Some((item, resume_secs)) = picked {
-                let slot = reserve_play_slot_at(&mut st, &item, resume_secs);
+                let slot = reserve_play_slot_with_options(
+                    &mut st,
+                    &item,
+                    resume_secs,
+                    is_repeat_one_replay,
+                );
                 (Some((item, slot)), resumed_notice)
             } else {
                 st.play_generation = st.play_generation.wrapping_add(1);
@@ -857,6 +1269,7 @@ impl FireflyEngine {
                 st.now_playing = None;
                 st.position_sample_instant = None;
                 st.vote_skip_voters.clear();
+                st.pitch_semitones = 0;
                 (None, None)
             }
         };
@@ -876,6 +1289,7 @@ impl FireflyEngine {
         if let Some((item, slot)) = next_reserved {
             self.play_item_reserved(item, slot).await
         } else {
+            self.cancel_active_lyric_task();
             self.audio.stop();
             self.spectrum.reset_silence();
             self.publish_full_snapshot();
@@ -967,7 +1381,9 @@ impl FireflyEngine {
                     if let (Some(np), Some(pos)) = (st.now_playing.as_mut(), frozen_pos) {
                         np.position_secs = pos;
                         np.position_at_ms = chrono::Utc::now().timestamp_millis();
-                        let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, pos, offset_ms);
+                        let eff_offset =
+                            effective_lyric_offset_ms(offset_ms, np.track_lyric_offset_ms);
+                        let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, pos, eff_offset);
                         np.lyric_now = ln;
                         np.lyric_trans = lt;
                         np.lyric_roma = lr;
@@ -1057,6 +1473,7 @@ impl FireflyEngine {
     /// Stop internal playback without setting host manual-override flags (used when EOF arrives
     /// during pause/duck fade-out or when viewer danmaku skips while ducked/paused).
     pub(crate) fn stop_quiet_preserve_ducking(&self) {
+        self.cancel_active_lyric_task();
         {
             let mut st = self.state.write();
             st.play_generation = st.play_generation.wrapping_add(1);
@@ -1067,12 +1484,108 @@ impl FireflyEngine {
             st.now_playing = None;
             st.position_sample_instant = None;
             st.vote_skip_voters.clear();
+            st.pitch_semitones = 0;
+            self.audio.set_pitch(0, st.pitch_preserve_formants);
             self.audio.stop();
             self.spectrum.reset_silence();
         }
         self.persist_queue();
         self.publish_full_snapshot();
         self.reconcile_stage_router(false);
+    }
+
+    /// Compute authoritative real-time key-shift capability from active playback mode,
+    /// audio backend, and external stage router ownership.
+    pub(crate) fn compute_pitch_capability_for(
+        &self,
+        now_playing_mode: Option<PlaybackMode>,
+        active_source: StageSourceKind,
+        backend: AudioBackendKind,
+    ) -> PitchCapability {
+        if active_source != StageSourceKind::Internal {
+            return PitchCapability::Unsupported {
+                reason: "当前由外部播放器发声，仅歌匣内置播放支持升降调".into(),
+            };
+        }
+        if now_playing_mode == Some(PlaybackMode::VideoStage) {
+            return PitchCapability::Unsupported {
+                reason: "B 站视频画面模式暂不支持升降调（切至纯音频模式可用）".into(),
+            };
+        }
+        if backend == AudioBackendKind::MpvIpc && !self.audio.mpv_supports_rubberband() {
+            return PitchCapability::Unsupported {
+                reason: "当前 mpv 缺少 rubberband 滤镜，切回内置音频引擎可用".into(),
+            };
+        }
+        PitchCapability::Supported
+    }
+
+    pub fn pitch_capability(&self) -> PitchCapability {
+        let (np_mode, capture_cfg) = {
+            let st = self.state.read();
+            (
+                st.now_playing.as_ref().map(|np| np.effective_mode),
+                st.config.capture.clone(),
+            )
+        };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let active_source = self.stage_router.lock().active_source_kind(now_ms, &capture_cfg);
+        self.compute_pitch_capability_for(np_mode, active_source, self.audio.active_backend())
+    }
+
+    /// Set ephemeral per-track key shift (`-6..=+6` semitones) and optional formant protection.
+    /// Strictly non-persistent (never written to `config.json`; resets to `0` on next song/stop).
+    pub fn set_pitch(
+        &self,
+        semitones: i8,
+        preserve_formants: Option<bool>,
+    ) -> Result<(i8, bool, PitchCapability)> {
+        let capability = self.pitch_capability();
+        let clamped = semitones.clamp(-6, 6);
+        if clamped != 0 {
+            if let PitchCapability::Unsupported { ref reason } = capability {
+                return Err(anyhow!("{reason}"));
+            }
+        }
+        let (applied_semi, applied_formants) = {
+            let mut st = self.state.write();
+            st.pitch_semitones = clamped;
+            if let Some(pf) = preserve_formants {
+                st.pitch_preserve_formants = pf;
+            }
+            (st.pitch_semitones, st.pitch_preserve_formants)
+        };
+        self.audio.set_pitch(applied_semi, applied_formants);
+        self.events.publish(EngineEvent::PitchChanged {
+            semitones: applied_semi,
+            preserve_formants: applied_formants,
+            capability: capability.clone(),
+        });
+        Ok((applied_semi, applied_formants, capability))
+    }
+
+    /// Relative key shift adjustment (`delta` semitones, clamped to `-6..=+6`).
+    pub fn adjust_pitch(&self, delta: i8) -> Result<(i8, bool, PitchCapability)> {
+        let current = self.state.read().pitch_semitones;
+        let target = current.saturating_add(delta).clamp(-6, 6);
+        self.set_pitch(target, None)
+    }
+
+    /// Reset current song key shift back to `0 Key` (原调).
+    pub fn reset_pitch(&self) -> (i8, bool, PitchCapability) {
+        let capability = self.pitch_capability();
+        let formants = {
+            let mut st = self.state.write();
+            st.pitch_semitones = 0;
+            st.pitch_preserve_formants
+        };
+        self.audio.set_pitch(0, formants);
+        self.events.publish(EngineEvent::PitchChanged {
+            semitones: 0,
+            preserve_formants: formants,
+            capability: capability.clone(),
+        });
+        (0, formants, capability)
     }
 
     pub fn seek(self: &Arc<Self>, secs: f64) {
@@ -1093,7 +1606,8 @@ impl FireflyEngine {
                 if np.effective_mode == PlaybackMode::VideoStage {
                     np.initial_seek_secs = target;
                 }
-                let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, target, offset_ms);
+                let eff_offset = effective_lyric_offset_ms(offset_ms, np.track_lyric_offset_ms);
+                let (ln, lt, lr) = compute_active_lyrics(&np.lyrics, target, eff_offset);
                 np.lyric_now = ln;
                 np.lyric_trans = lt;
                 np.lyric_roma = lr;

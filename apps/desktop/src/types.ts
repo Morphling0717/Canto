@@ -215,6 +215,34 @@ export interface YinliangConfig {
   max_volume: number;
 }
 
+export interface ShengdiaoConfig {
+  enabled: boolean;
+  allow_admin: boolean;
+  allow_guard: boolean;
+  pitch_up_cmd: string;
+  pitch_down_cmd: string;
+  pitch_reset_cmd: string;
+}
+
+export const DEFAULT_SHENGDIAO_CONFIG: ShengdiaoConfig = {
+  enabled: true,
+  allow_admin: false,
+  allow_guard: false,
+  pitch_up_cmd: "升调|升Key|高调",
+  pitch_down_cmd: "降调|降Key|低调",
+  pitch_reset_cmd: "原调|重置音调|回原调",
+};
+
+export type PitchCapability =
+  | { status: "supported" }
+  | { status: "unsupported"; reason: string };
+
+export interface PitchStateResponse {
+  semitones: number;
+  preserve_formants: boolean;
+  capability: PitchCapability;
+}
+
 export interface Picture {
   url: string;
 }
@@ -324,6 +352,32 @@ export interface BlacklistEntry {
 
 export const REDACTED_OBS_PASSWORD = "__FIREFLY_REDACTED__";
 
+export type LyricMatchStatus =
+  | "idle"
+  | "searching"
+  | "native"
+  | "auto_matched"
+  | "cross_version_fallback"
+  | "manual_locked"
+  | "pure_music"
+  | "empty";
+
+export interface LyricCandidateSummary {
+  provider: string;
+  identifier: string;
+  title: string;
+  artist: string;
+  album: string;
+  duration_secs?: number | null;
+  has_word_timings: boolean;
+  has_translation: boolean;
+  has_roma: boolean;
+  has_furigana: boolean;
+  preview_line: string;
+  access_key?: string | null;
+  synced_lrc?: string | null;
+}
+
 export interface NowPlaying {
   item: QueueItem;
   effective_mode: PlaybackMode;
@@ -341,6 +395,10 @@ export interface NowPlaying {
   lyric_now?: LyricContext | null;
   lyric_trans?: LyricLine | null;
   lyric_roma?: LyricLine | null;
+  lyric_match_status?: LyricMatchStatus;
+  lyric_matched_provider?: string | null;
+  lyrics_manually_locked?: boolean;
+  track_lyric_offset_ms?: number;
 }
 
 export interface SourceRule {
@@ -981,6 +1039,10 @@ export interface StageOutputView {
   lyric_now?: LyricContext | null;
   lyric_trans?: LyricLine | null;
   lyric_roma?: LyricLine | null;
+  lyric_match_status?: LyricMatchStatus;
+  lyric_matched_provider?: string | null;
+  lyrics_manually_locked?: boolean;
+  track_lyric_offset_ms?: number;
   audio_pid?: number | null;
 }
 
@@ -1079,6 +1141,10 @@ export function stageOutputToNowPlaying(view: StageOutputView): NowPlaying {
     lyric_now: view.lyric_now ?? null,
     lyric_trans: view.lyric_trans ?? null,
     lyric_roma: view.lyric_roma ?? null,
+    lyric_match_status: view.lyric_match_status,
+    lyric_matched_provider: view.lyric_matched_provider ?? null,
+    lyrics_manually_locked: view.lyrics_manually_locked ?? false,
+    track_lyric_offset_ms: view.track_lyric_offset_ms ?? 0,
   };
 }
 
@@ -1126,6 +1192,7 @@ export interface AppConfig {
   diange: DiangeConfig;
   qiege: QiegeConfig;
   yinliang: YinliangConfig;
+  shengdiao?: ShengdiaoConfig;
   overlay: OverlayConfig;
   obs_ws?: ObsWebSocketConfig;
   capture?: CaptureRouterConfig;
@@ -1134,19 +1201,42 @@ export interface AppConfig {
   textinfo: TextInfoConfig;
 }
 
-export type SpoutAlphaMode = "straight" | "premultiplied";
+export type SpoutAlphaMode = "straight" | "premultiplied" | "unity_blend_compat";
 export type SpoutEffectLayerMode = "full" | "split_bg_fg";
 export type SpoutStageLightStyle = "aurora" | "stage_rim" | "pulse_wash";
 export type SpoutBoardCorner = "top_right" | "top_left" | "bottom_right" | "bottom_left";
+export type CompositeEffectLayerMode = "full" | "fg_only";
+
+export interface CompositeWidgetPlacement {
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+  z_index: number;
+}
+
+export interface CompositeLayoutSet {
+  board: CompositeWidgetPlacement;
+  lyrics: CompositeWidgetPlacement;
+  spectrum: CompositeWidgetPlacement;
+  video: CompositeWidgetPlacement;
+  video_fullscreen: boolean;
+}
 
 export interface SpoutCompositeConfig {
   include_effect: boolean;
+  effect_layer_mode?: CompositeEffectLayerMode;
+  include_stage_light?: boolean;
   include_lyrics: boolean;
+  allow_lyrics_with_effect?: boolean;
   include_board: boolean;
   include_spectrum: boolean;
   include_video: boolean;
+  clamp_to_safe_bounds?: boolean;
   board_corner: SpoutBoardCorner | string;
   board_scale: number;
+  landscape_layout?: CompositeLayoutSet | null;
+  portrait_layout?: CompositeLayoutSet | null;
 }
 
 export interface SpoutFxConfig {
@@ -1254,14 +1344,165 @@ export const DEFAULT_SPOUT_FX: SpoutFxConfig = {
   opacity: 1.0,
 };
 
+export const DEFAULT_LANDSCAPE_COMPOSITE_LAYOUT: CompositeLayoutSet = {
+  board: { x: 0.84, y: 0.24, scale: 0.85, opacity: 1.0, z_index: 40 },
+  lyrics: { x: 0.5, y: 0.78, scale: 1.0, opacity: 1.0, z_index: 25 },
+  spectrum: { x: 0.22, y: 0.9, scale: 0.72, opacity: 1.0, z_index: 30 },
+  video: { x: 0.5, y: 0.5, scale: 1.0, opacity: 1.0, z_index: 10 },
+  video_fullscreen: true,
+};
+
+export const DEFAULT_PORTRAIT_COMPOSITE_LAYOUT: CompositeLayoutSet = {
+  board: { x: 0.5, y: 0.16, scale: 0.82, opacity: 1.0, z_index: 40 },
+  lyrics: { x: 0.5, y: 0.76, scale: 0.92, opacity: 1.0, z_index: 25 },
+  spectrum: { x: 0.5, y: 0.88, scale: 0.78, opacity: 1.0, z_index: 30 },
+  video: { x: 0.5, y: 0.46, scale: 0.92, opacity: 1.0, z_index: 10 },
+  video_fullscreen: false,
+};
+
+export function cloneCompositeLayout(src: CompositeLayoutSet): CompositeLayoutSet {
+  return {
+    board: { ...src.board },
+    lyrics: { ...src.lyrics },
+    spectrum: { ...src.spectrum },
+    video: { ...src.video },
+    video_fullscreen: Boolean(src.video_fullscreen),
+  };
+}
+
+export function migrateLegacyCompositeLandscape(
+  boardCorner?: string,
+  boardScale?: number,
+): CompositeLayoutSet {
+  const base = cloneCompositeLayout(DEFAULT_LANDSCAPE_COMPOSITE_LAYOUT);
+  const corner = boardCorner || "top_right";
+  const posMap: Record<string, [number, number]> = {
+    top_left: [0.16, 0.24],
+    bottom_left: [0.16, 0.76],
+    bottom_right: [0.84, 0.76],
+    top_right: [0.84, 0.24],
+  };
+  const [bx, by] = posMap[corner] ?? posMap.top_right;
+  base.board.x = bx;
+  base.board.y = by;
+  if (typeof boardScale === "number" && Number.isFinite(boardScale)) {
+    base.board.scale = Math.max(0.5, Math.min(1.5, boardScale));
+  }
+  if (corner === "bottom_left") {
+    base.spectrum.x = 0.78;
+  }
+  return base;
+}
+
+export function resolveCompositeLayout(
+  cfg: Partial<SpoutCompositeConfig> | null | undefined,
+  width: number,
+  height: number,
+): { isPortrait: boolean; layout: CompositeLayoutSet } {
+  const isPortrait = width / Math.max(1, height) < 0.85;
+  const fallback = isPortrait
+    ? cloneCompositeLayout(DEFAULT_PORTRAIT_COMPOSITE_LAYOUT)
+    : migrateLegacyCompositeLandscape(cfg?.board_corner, cfg?.board_scale);
+  const raw = isPortrait ? cfg?.portrait_layout : cfg?.landscape_layout;
+  const mergeP = (
+    p: Partial<CompositeWidgetPlacement> | undefined,
+    def: CompositeWidgetPlacement,
+    isVideo: boolean,
+  ): CompositeWidgetPlacement => {
+    const x = typeof p?.x === "number" && Number.isFinite(p.x) ? Math.max(0, Math.min(1, p.x)) : def.x;
+    const y = typeof p?.y === "number" && Number.isFinite(p.y) ? Math.max(0, Math.min(1, p.y)) : def.y;
+    const scale =
+      typeof p?.scale === "number" && Number.isFinite(p.scale)
+        ? Math.max(0.3, Math.min(2.0, p.scale))
+        : def.scale;
+    const opacity =
+      typeof p?.opacity === "number" && Number.isFinite(p.opacity)
+        ? Math.max(0, Math.min(1, p.opacity))
+        : def.opacity;
+    const rawZ = typeof p?.z_index === "number" && Number.isFinite(p.z_index) ? Math.round(p.z_index) : def.z_index;
+    const z_index = isVideo ? Math.max(0, Math.min(10, rawZ)) : Math.max(20, Math.min(100, rawZ));
+    return { x, y, scale, opacity, z_index };
+  };
+  return {
+    isPortrait,
+    layout: {
+      board: mergeP(raw?.board, fallback.board, false),
+      lyrics: mergeP(raw?.lyrics, fallback.lyrics, false),
+      spectrum: mergeP(raw?.spectrum, fallback.spectrum, false),
+      video: mergeP(raw?.video, fallback.video, true),
+      video_fullscreen: raw?.video_fullscreen ?? fallback.video_fullscreen,
+    },
+  };
+}
+
+/**
+ * Exact canonical aspect-preserving destination rect `[left, top, width, height]` in `[0..1]` canvas
+ * coordinates (matches Rust `firefly_spout::compute_aspect_fit_dst_rect` bit-for-bit!).
+ */
+export function computeAspectFitDstRect(
+  canvasW: number,
+  canvasH: number,
+  srcW: number,
+  srcH: number,
+  placement: CompositeWidgetPlacement,
+  fullscreen: boolean,
+  clampToSafeBounds: boolean,
+): [number, number, number, number] {
+  const cw = Math.max(1, canvasW);
+  const ch = Math.max(1, canvasH);
+  const sw = Math.max(1, srcW);
+  const sh = Math.max(1, srcH);
+  const srcAspect = Math.max(0.1, Math.min(10, sw / sh));
+
+  if (fullscreen) {
+    const canvasAspect = cw / ch;
+    const [normW, normH] =
+      srcAspect > canvasAspect
+        ? [1.0, Math.max(0.05, Math.min(1.0, canvasAspect / srcAspect))]
+        : [Math.max(0.05, Math.min(1.0, srcAspect / canvasAspect)), 1.0];
+    return [(1 - normW) * 0.5, (1 - normH) * 0.5, normW, normH];
+  }
+
+  const scale = Number.isFinite(placement.scale) ? Math.max(0.3, Math.min(2.0, placement.scale)) : 1.0;
+  const fitW = cw >= ch ? 0.56 * cw : 0.92 * cw;
+  const fitH = 0.56 * ch;
+  let boxW = Math.min(fitW * scale, fitH * scale * srcAspect);
+  let boxH = boxW / srcAspect;
+  if (boxW > cw) {
+    boxW = cw;
+    boxH = boxW / srcAspect;
+  }
+  if (boxH > ch) {
+    boxH = ch;
+    boxW = boxH * srcAspect;
+  }
+  const normW = Math.max(0.05, Math.min(1.0, boxW / cw));
+  const normH = Math.max(0.05, Math.min(1.0, boxH / ch));
+  const cx = Number.isFinite(placement.x) ? Math.max(0, Math.min(1, placement.x)) : 0.5;
+  const cy = Number.isFinite(placement.y) ? Math.max(0, Math.min(1, placement.y)) : 0.5;
+  let left = cx - normW * 0.5;
+  let top = cy - normH * 0.5;
+  if (clampToSafeBounds) {
+    left = Math.max(0, Math.min(Math.max(0, 1 - normW), left));
+    top = Math.max(0, Math.min(Math.max(0, 1 - normH), top));
+  }
+  return [left, top, normW, normH];
+}
+
 export const DEFAULT_SPOUT_COMPOSITE: SpoutCompositeConfig = {
   include_effect: true,
+  effect_layer_mode: "full",
+  include_stage_light: false,
   include_lyrics: true,
+  allow_lyrics_with_effect: false,
   include_board: true,
   include_spectrum: true,
   include_video: true,
+  clamp_to_safe_bounds: true,
   board_corner: "top_right",
   board_scale: 0.85,
+  landscape_layout: cloneCompositeLayout(DEFAULT_LANDSCAPE_COMPOSITE_LAYOUT),
+  portrait_layout: cloneCompositeLayout(DEFAULT_PORTRAIT_COMPOSITE_LAYOUT),
 };
 
 function makeDefaultSpoutChannel(
@@ -1291,10 +1532,10 @@ export const DEFAULT_SPOUT_CONFIG: SpoutConfig = {
   stage_light_style: "aurora",
   composite_options: { ...DEFAULT_SPOUT_COMPOSITE },
   stage_composite: makeDefaultSpoutChannel("Canto - Stage", 1920, 1080, true),
-  board: makeDefaultSpoutChannel("Canto - Board", 640, 820, false),
+  board: makeDefaultSpoutChannel("Canto - Board", 960, 960, false),
   video: makeDefaultSpoutChannel("Canto - Video", 1920, 1080, false),
-  lyrics: makeDefaultSpoutChannel("Canto - Lyrics", 1280, 320, false),
-  spectrum: makeDefaultSpoutChannel("Canto - Spectrum", 1280, 240, false),
+  lyrics: makeDefaultSpoutChannel("Canto - Lyrics", 1920, 480, false),
+  spectrum: makeDefaultSpoutChannel("Canto - Spectrum", 1920, 360, false),
   effect: makeDefaultSpoutChannel("Canto - Effect", 1920, 1080, false),
   stage_light: makeDefaultSpoutChannel("Canto - Stage Light", 1280, 720, false),
 };
@@ -1308,13 +1549,21 @@ export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConf
     ...(ch ?? {}),
     fx: { ...DEFAULT_SPOUT_FX, ...(ch?.fx ?? {}) },
   });
+  const rawComp = raw?.composite_options;
+  const mergedComp: SpoutCompositeConfig = {
+    ...DEFAULT_SPOUT_COMPOSITE,
+    ...(rawComp ?? {}),
+    effect_layer_mode: rawComp?.effect_layer_mode === "fg_only" ? "fg_only" : "full",
+    include_stage_light: Boolean(rawComp?.include_stage_light ?? false),
+    allow_lyrics_with_effect: Boolean(rawComp?.allow_lyrics_with_effect ?? false),
+    clamp_to_safe_bounds: rawComp?.clamp_to_safe_bounds !== false,
+    landscape_layout: resolveCompositeLayout(rawComp, 1920, 1080).layout,
+    portrait_layout: resolveCompositeLayout(rawComp, 1080, 1920).layout,
+  };
   return {
     ...DEFAULT_SPOUT_CONFIG,
     ...(raw ?? {}),
-    composite_options: {
-      ...DEFAULT_SPOUT_COMPOSITE,
-      ...(raw?.composite_options ?? {}),
-    },
+    composite_options: mergedComp,
     stage_composite: mergeCh(DEFAULT_SPOUT_CONFIG.stage_composite, raw?.stage_composite),
     board: mergeCh(DEFAULT_SPOUT_CONFIG.board, raw?.board),
     video: mergeCh(DEFAULT_SPOUT_CONFIG.video, raw?.video),
@@ -1351,6 +1600,9 @@ export interface StageSnapshot {
   room_message?: string | null;
   rooms: RoomStatusInfo[];
   active_audio_backend: AudioBackendKind;
+  pitch_semitones?: number;
+  pitch_preserve_formants?: boolean;
+  pitch_capability?: PitchCapability;
   last_update_check?: UpdateCheckResult | null;
   vote_skip_count: number;
   stage_output?: StageOutputView | null;
@@ -1489,6 +1741,14 @@ export type EngineEvent =
   | { event: "update_checked"; data: UpdateCheckResult }
   | { event: "video_seek"; data: { track_id: string; position_secs: number } }
   | { event: "video_playback_rate_changed"; data: number }
+  | {
+      event: "pitch_changed";
+      data: {
+        semitones: number;
+        preserve_formants: boolean;
+        capability: PitchCapability;
+      };
+    }
   | {
       event: "stage_output_changed";
       data: {

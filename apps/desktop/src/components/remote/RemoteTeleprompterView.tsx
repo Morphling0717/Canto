@@ -384,7 +384,11 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
 
   const primaryLines = primaryTrack?.lines ?? [];
   const hasFullLyrics = primaryLines.length > 0;
-  const totalOffsetSecs = ((snapshot.config.lyric_offset_ms ?? 0) + localOffsetMs) / 1000;
+  const trackOffsetMs = isExternal
+    ? stage?.track_lyric_offset_ms ?? 0
+    : np?.track_lyric_offset_ms ?? 0;
+  const totalOffsetSecs =
+    ((snapshot.config.lyric_offset_ms ?? 0) + trackOffsetMs + localOffsetMs) / 1000;
 
   // Fallback lyrics for external sources without full lyric arrays (updated only when text changes)
   const [fallbackBundle, setFallbackBundle] = useState<FallbackLyricBundle>(() => ({

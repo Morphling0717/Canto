@@ -763,6 +763,120 @@ impl KugouProvider {
     }
 }
 
+async fn download_kugou_candidate(
+    client: &reqwest::Client,
+    id: &str,
+    accesskey: &str,
+) -> Vec<Lyrics> {
+    // 1. Prefer KRC format which includes exact 1-to-1 bilingual Chinese translations ([language:...])
+    if let Ok(resp) = client
+        .get("http://lyrics.kugou.com/download")
+        .query(&[
+            ("ver", "1"),
+            ("client", "pc"),
+            ("fmt", "krc"),
+            ("charset", "utf8"),
+            ("id", id),
+            ("accesskey", accesskey),
+        ])
+        .send()
+        .await
+    {
+        if let Ok(dl) = resp.json::<serde_json::Value>().await {
+            if let Some(content_b64) = dl["content"].as_str().filter(|s| !s.is_empty()) {
+                if let Ok(bytes) = BASE64.decode(content_b64) {
+                    if let Some(krc_text) = decode_krc_bytes(&bytes) {
+                        let parsed = parse_krc_lyrics(&krc_text);
+                        if !parsed.is_empty() {
+                            return parsed;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to plain LRC
+    if let Ok(resp) = client
+        .get("http://lyrics.kugou.com/download")
+        .query(&[
+            ("ver", "1"),
+            ("client", "pc"),
+            ("fmt", "lrc"),
+            ("charset", "utf8"),
+            ("id", id),
+            ("accesskey", accesskey),
+        ])
+        .send()
+        .await
+    {
+        if let Ok(dl) = resp.json::<serde_json::Value>().await {
+            if let Some(content_b64) = dl["content"].as_str().filter(|s| !s.is_empty()) {
+                if let Ok(bytes) = BASE64.decode(content_b64) {
+                    if let Ok(text) = String::from_utf8(bytes) {
+                        let parsed = parse_lrc_auto_lang(&text);
+                        if !parsed.lines.is_empty() {
+                            return vec![parsed];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Vec::new()
+}
+
+/// Direct keyword + duration fallback search against `lyrics.kugou.com/search` (useful when
+/// a song's audio hash has no hash-indexed lyric record on Kugou).
+pub async fn search_kugou_lyrics_by_keyword(
+    client: &reqwest::Client,
+    keyword: &str,
+    duration_secs: Option<u64>,
+) -> Vec<Lyrics> {
+    let kw = keyword.trim();
+    if kw.is_empty() {
+        return Vec::new();
+    }
+    let dur_ms = duration_secs
+        .filter(|&d| d > 0)
+        .map(|d| (d * 1000).to_string())
+        .unwrap_or_default();
+    let Ok(resp) = client
+        .get("http://lyrics.kugou.com/search")
+        .query(&[
+            ("ver", "1"),
+            ("man", "yes"),
+            ("client", "pc"),
+            ("keyword", kw),
+            ("duration", dur_ms.as_str()),
+            ("hash", ""),
+        ])
+        .send()
+        .await
+    else {
+        return Vec::new();
+    };
+    let Ok(search) = resp.json::<serde_json::Value>().await else {
+        return Vec::new();
+    };
+    let Some(candidates) = search["candidates"].as_array() else {
+        return Vec::new();
+    };
+    for cand in candidates.iter().take(3) {
+        let id = cand["id"].as_str().unwrap_or_default();
+        let accesskey = cand["accesskey"].as_str().unwrap_or_default();
+        if id.is_empty() || accesskey.is_empty() {
+            continue;
+        }
+        let parsed = download_kugou_candidate(client, id, accesskey).await;
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+    Vec::new()
+}
+
 #[async_trait]
 impl MediaProvider for KugouProvider {
     fn name(&self) -> &'static str {
@@ -948,70 +1062,20 @@ impl MediaProvider for KugouProvider {
             .json()
             .await?;
 
-        let first = match search["candidates"].as_array().and_then(|a| a.first()) {
-            Some(c) => c,
-            None => return Ok(Vec::new()),
-        };
-        let id = first["id"].as_str().unwrap_or_default();
-        let accesskey = first["accesskey"].as_str().unwrap_or_default();
-        if id.is_empty() || accesskey.is_empty() {
+        let Some(candidates) = search["candidates"].as_array() else {
             return Ok(Vec::new());
-        }
+        };
 
-        // 1. Prefer KRC format which includes exact 1-to-1 bilingual Chinese translations ([language:...])
-        if let Ok(resp) = self
-            .client
-            .get("http://lyrics.kugou.com/download")
-            .query(&[
-                ("ver", "1"),
-                ("client", "pc"),
-                ("fmt", "krc"),
-                ("charset", "utf8"),
-                ("id", id),
-                ("accesskey", accesskey),
-            ])
-            .send()
-            .await
-        {
-            if let Ok(dl) = resp.json::<serde_json::Value>().await {
-                if let Some(content_b64) = dl["content"].as_str().filter(|s| !s.is_empty()) {
-                    if let Ok(bytes) = BASE64.decode(content_b64) {
-                        if let Some(krc_text) = decode_krc_bytes(&bytes) {
-                            let parsed = parse_krc_lyrics(&krc_text);
-                            if !parsed.is_empty() {
-                                return Ok(parsed);
-                            }
-                        }
-                    }
-                }
+        // Probe up to the top 3 candidates in case candidate #0 fails KRC+LRC download or is corrupt
+        for cand in candidates.iter().take(3) {
+            let id = cand["id"].as_str().unwrap_or_default();
+            let accesskey = cand["accesskey"].as_str().unwrap_or_default();
+            if id.is_empty() || accesskey.is_empty() {
+                continue;
             }
-        }
-
-        // 2. Fallback to plain LRC
-        let dl: serde_json::Value = self
-            .client
-            .get("http://lyrics.kugou.com/download")
-            .query(&[
-                ("ver", "1"),
-                ("client", "pc"),
-                ("fmt", "lrc"),
-                ("charset", "utf8"),
-                ("id", id),
-                ("accesskey", accesskey),
-            ])
-            .send()
-            .await?
-            .json()
-            .await?;
-
-        if let Some(content_b64) = dl["content"].as_str().filter(|s| !s.is_empty()) {
-            if let Ok(bytes) = BASE64.decode(content_b64) {
-                if let Ok(text) = String::from_utf8(bytes) {
-                    let parsed = parse_lrc_auto_lang(&text);
-                    if !parsed.lines.is_empty() {
-                        return Ok(vec![parsed]);
-                    }
-                }
+            let parsed = download_kugou_candidate(&self.client, id, accesskey).await;
+            if !parsed.is_empty() {
+                return Ok(parsed);
             }
         }
         Ok(Vec::new())

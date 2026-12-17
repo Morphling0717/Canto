@@ -1,6 +1,11 @@
 import React from "react";
 
-export type SpoutPresetId = "stage_simple" | "shoost_sandwich" | "vts_light" | "obs_high_fps";
+export type SpoutPresetId =
+  | "stage_simple"
+  | "vtuber_2layer"
+  | "shoost_sandwich"
+  | "vts_light"
+  | "obs_high_fps";
 
 /**
  * Minimalist editorial stage diagrams for the 4 Spout2 playstyles.
@@ -70,6 +75,93 @@ export const SpoutSceneDiagram: React.FC<{
           <line x1="24" y1="38" x2="24" y2="32" />
           <line x1="28" y1="38" x2="28" y2="35.5" />
         </g>
+      </svg>
+    );
+  }
+
+  if (presetId === "vtuber_2layer") {
+    return (
+      <svg
+        viewBox="0 0 76 48"
+        fill="none"
+        aria-hidden="true"
+        className={className}
+      >
+        {/* Back layer: Effect BG + Stage Light */}
+        <rect
+          x="5"
+          y="7"
+          width="42"
+          height="28"
+          rx="4.5"
+          fill={accent}
+          fillOpacity={active ? 0.16 : 0.09}
+          stroke={accent}
+          strokeOpacity={active ? 0.78 : 0.48}
+          strokeWidth="1.1"
+          strokeDasharray="2.5 2"
+        />
+        <path
+          d="M9 26C16 18 24 25 32 18C37 14 41 17 44 15"
+          stroke={accent}
+          strokeOpacity="0.65"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+
+        {/* Middle layer: VTuber Avatar silhouette */}
+        <rect
+          x="17"
+          y="10"
+          width="42"
+          height="28"
+          rx="4.5"
+          fill="var(--canto-bg-elevated)"
+          fillOpacity="0.9"
+          stroke="currentColor"
+          strokeOpacity={active ? 0.65 : 0.42}
+          strokeWidth="1.2"
+        />
+        <circle cx="38" cy="20.5" r="4.5" stroke="currentColor" strokeOpacity="0.85" strokeWidth="1.25" />
+        <path
+          d="M29.5 34C30.8 29.2 34 27 38 27C42 27 45.2 29.2 46.5 34"
+          stroke="currentColor"
+          strokeOpacity="0.8"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+
+        {/* Front layer: Unified Canto - Stage (FG lyrics + HUD card + spectrum) */}
+        <rect
+          x="29"
+          y="13"
+          width="42"
+          height="28"
+          rx="4.5"
+          fill={accent}
+          fillOpacity={active ? 0.11 : 0.05}
+          stroke={active ? accent : "currentColor"}
+          strokeOpacity={active ? 0.95 : 0.58}
+          strokeWidth="1.25"
+        />
+        {/* Mini board card on top-right of front Stage */}
+        <rect
+          x="53"
+          y="16"
+          width="14.5"
+          height="9.5"
+          rx="2"
+          fill="currentColor"
+          fillOpacity="0.14"
+          stroke="currentColor"
+          strokeOpacity="0.4"
+          strokeWidth="0.8"
+        />
+        <line x1="55.5" y1="19.5" x2="65" y2="19.5" stroke={accent} strokeWidth="1.1" strokeLinecap="round" />
+        <line x1="55.5" y1="22.5" x2="62.5" y2="22.5" stroke="currentColor" strokeOpacity="0.45" strokeWidth="0.9" strokeLinecap="round" />
+        {/* Floating FG lyrics & mini spectrum */}
+        <line x1="34" y1="30" x2="64" y2="30" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+        <line x1="38" y1="35" x2="58" y2="35" stroke="currentColor" strokeOpacity="0.55" strokeWidth="1.2" strokeLinecap="round" />
       </svg>
     );
   }
@@ -273,13 +365,17 @@ export const SpoutSceneDiagram: React.FC<{
  * Compact 3-tier stack diagram shown inside the Shoost wiring guide so VTubers
  * immediately grasp Back -> Avatar -> Front order without reading jargon.
  */
-export const ShoostLayerStackBadge: React.FC = () => (
+export const ShoostLayerStackBadge: React.FC<{
+  bgLabel?: string;
+  fgLabel?: string;
+  fgTitle?: string;
+}> = ({ bgLabel = "Effect BG", fgLabel = "Effect FG", fgTitle = "飘浮歌词" }) => (
   <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2 text-center">
     <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-1.5">
       <div className="text-[9.5px] text-[var(--canto-ink-muted)]">底层（最下面）</div>
       <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">舞台背景</div>
       <div className="canto-mono mt-0.5 truncate text-[9.5px] text-[var(--canto-accent)]">
-        Effect BG
+        {bgLabel}
       </div>
     </div>
     <div className="rounded-lg border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-1.5 py-1.5">
@@ -291,9 +387,9 @@ export const ShoostLayerStackBadge: React.FC = () => (
     </div>
     <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-1.5">
       <div className="text-[9.5px] text-[var(--canto-ink-muted)]">顶层（最前面）</div>
-      <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">飘浮歌词</div>
+      <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">{fgTitle}</div>
       <div className="canto-mono mt-0.5 truncate text-[9.5px] text-[var(--canto-accent)]">
-        Effect FG
+        {fgLabel}
       </div>
     </div>
   </div>

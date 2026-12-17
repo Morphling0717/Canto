@@ -513,9 +513,11 @@ impl Lyrics {
     }
 }
 
-/// Normalize lyric text for cross-source text comparison (strips whitespace & punctuation, lowercases).
+/// Normalize lyric text for cross-source text comparison:
+/// folds Traditional/Japanese CJK variants via OpenCC table + fullwidth ASCII, strips whitespace & punctuation, lowercases.
 pub fn normalize_lyric_text_for_match(s: &str) -> String {
     s.chars()
+        .map(crate::cjk_fold::fold_cjk_char)
         .filter(|c| c.is_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
@@ -534,16 +536,19 @@ fn is_pure_music_marker(text: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    let lower = t.to_ascii_lowercase();
+    let lower: String = t
+        .chars()
+        .map(crate::cjk_fold::fold_cjk_char)
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    // NOTE: NEVER include "无歌词" / "暂无歌词" / "no lyrics" here — those mean missing lyrics
+    // on the source platform (NOT instrumental pure music!) and MUST trigger cross-platform lookup.
     const MARKERS: &[&str] = &[
         "纯音乐",
-        "請欣賞",
         "请欣赏",
         "此歌曲为没有填词的纯音乐",
         "该歌曲为纯音乐",
         "没有填词",
-        "无歌词",
-        "no lyrics",
     ];
     if MARKERS.iter().any(|m| lower.contains(m)) {
         return true;
@@ -551,6 +556,53 @@ fn is_pure_music_marker(text: &str) -> bool {
     let unwrapped = lower
         .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '（' | '）' | '【' | '】' | '-' | ' '));
     matches!(unwrapped, "instrumental" | "inst" | "inst." | "pure music")
+}
+
+fn is_missing_lyrics_marker(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let lower: String = t
+        .chars()
+        .map(crate::cjk_fold::fold_cjk_char)
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    const MARKERS: &[&str] = &[
+        "暂无歌词",
+        "无歌词",
+        "没有歌词",
+        "此歌曲暂无歌词",
+        "该歌曲暂无歌词",
+        "暂未收录歌词",
+        "no lyrics",
+        "lyrics not available",
+        "no lyric",
+    ];
+    MARKERS.iter().any(|m| lower.contains(m))
+}
+
+/// Detect placeholder tracks like `[00:00.00]暂无歌词` / `[00:00.00]无歌词` / `[00:00.00]No lyrics`
+/// returned when a platform has not uploaded lyrics for a vocal song.
+/// Distinct from `is_pure_music_lyrics`: placeholders MUST be discarded and trigger cross-platform lookup!
+pub fn is_missing_lyrics_placeholder(tracks: &[Lyrics]) -> bool {
+    let primary = tracks
+        .iter()
+        .find(|l| l.lang != "trans" && l.lang != "roma" && !l.lines.is_empty())
+        .or_else(|| tracks.iter().find(|l| !l.lines.is_empty()));
+    let Some(primary) = primary else {
+        return false;
+    };
+    let sung_lines: Vec<&LyricLine> = primary
+        .lines
+        .iter()
+        .filter(|l| !l.text.trim().is_empty() && !is_metadata_credit_line(&l.text))
+        .collect();
+    match sung_lines.len() {
+        1 => is_missing_lyrics_marker(&sung_lines[0].text),
+        2 => is_missing_lyrics_marker(&sung_lines[0].text) || is_missing_lyrics_marker(&sung_lines[1].text),
+        _ => false,
+    }
 }
 
 /// Strict shape-gated detection for instrumental placeholder tracks ("纯音乐，请欣赏").
@@ -1092,6 +1144,22 @@ mod tests {
         )];
         assert!(!is_pure_music_lyrics(&normal_song));
         assert!(align_active_lyrics_rich(&normal_song, 1.5).0.is_some());
+
+        // Missing-lyrics placeholders ("暂无歌词", "无歌词", "No lyrics") MUST NOT be classified
+        // as pure music, and MUST be recognized by `is_missing_lyrics_placeholder` so cross-platform lookup runs!
+        let missing_cn = vec![parse_lrc_auto_lang("[00:00.00]暂无歌词")];
+        assert!(!is_pure_music_lyrics(&missing_cn));
+        assert!(is_missing_lyrics_placeholder(&missing_cn));
+
+        let missing_en = vec![parse_lrc_auto_lang("[00:00.00]No lyrics")];
+        assert!(!is_pure_music_lyrics(&missing_en));
+        assert!(is_missing_lyrics_placeholder(&missing_en));
+
+        // OpenCC CJK traditional/JP shinjitai folding works cleanly
+        assert_eq!(
+            normalize_lyric_text_for_match("米津玄師 · 體面（周杰倫）"),
+            normalize_lyric_text_for_match("米津玄师 体面 周杰伦")
+        );
     }
 
     #[test]

@@ -49,6 +49,10 @@ export function applyEngineEvent(
                 lyric_now: np.lyric_now,
                 lyric_trans: np.lyric_trans,
                 lyric_roma: np.lyric_roma,
+                lyric_match_status: np.lyric_match_status,
+                lyric_matched_provider: np.lyric_matched_provider,
+                lyrics_manually_locked: np.lyrics_manually_locked,
+                track_lyric_offset_ms: np.track_lyric_offset_ms,
               }
             : null
           : prev.stage_output;
@@ -163,6 +167,15 @@ export function applyEngineEvent(
         config: { ...prev.config, video_playback_rate: ev.data },
       };
     }
+    case "pitch_changed":
+      return prev
+        ? {
+            ...prev,
+            pitch_semitones: ev.data.semitones,
+            pitch_preserve_formants: ev.data.preserve_formants,
+            pitch_capability: ev.data.capability,
+          }
+        : prev;
     case "stage_output_changed":
       return prev
         ? {

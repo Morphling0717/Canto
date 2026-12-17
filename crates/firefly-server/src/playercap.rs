@@ -994,7 +994,12 @@ fn api_lyric_impl(rt: &PlayerCapRuntime, filter: Option<&str>) -> Json<Value> {
         .unwrap_or_else(|| normalize_player_filter(filter).unwrap_or_default());
     let data = match view {
         Some(v) => {
-            let offset_secs = (snap.config.lyric_offset_ms as f64) / 1000.0;
+            let total_ms = snap
+                .config
+                .lyric_offset_ms
+                .saturating_add(v.track_lyric_offset_ms)
+                .clamp(-10_000, 10_000);
+            let offset_secs = (total_ms as f64) / 1000.0;
             let pos = (live_position_secs(v) + offset_secs).max(0.0);
             build_lyric_update_data(v, pos).1
         }
@@ -1088,7 +1093,12 @@ impl SessionDiffState {
 
         let player = stage_view_to_playercap_player(view);
         let pos = live_position_secs(view);
-        let lyric_pos = (pos + (snap.config.lyric_offset_ms as f64) / 1000.0).max(0.0);
+        let total_offset_ms = snap
+            .config
+            .lyric_offset_ms
+            .saturating_add(view.track_lyric_offset_ms)
+            .clamp(-10_000, 10_000);
+        let lyric_pos = (pos + (total_offset_ms as f64) / 1000.0).max(0.0);
         let dur = view.duration_secs.max(0.0);
         let prog = progress_ratio(pos, dur);
         let lyrics_sig = view
@@ -1850,6 +1860,10 @@ mod tests {
             lyric_now: None,
             lyric_trans: None,
             lyric_roma: None,
+            lyric_match_status: firefly_core::model::LyricMatchStatus::Native,
+            lyric_matched_provider: None,
+            lyrics_manually_locked: false,
+            track_lyric_offset_ms: 0,
             audio_pid: None,
         };
 

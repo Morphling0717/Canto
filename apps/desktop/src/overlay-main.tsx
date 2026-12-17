@@ -4,7 +4,7 @@ import ReactDOM from "react-dom/client";
 import { ObsOverlayView, type ObsWidgetMode } from "./components/ObsOverlayView";
 import { StageCompositeView } from "./components/StageCompositeView";
 import { applyEngineEvent } from "./utils/engineEvents";
-import { StageViewportContext } from "./utils/stageViewport";
+import { SpoutWidgetFillContext, StageViewportContext } from "./utils/stageViewport";
 import {
   resolveLyricsWidget,
   resolveVideoWidget,
@@ -362,18 +362,27 @@ const ObsOverlayApp: React.FC = () => {
         (wMode === "auto" && snapshot.config.overlay.separate_video_source === false)) &&
       snapshot.config.overlay.video_layout === "fullscreen" &&
       effectiveNowPlaying?.effective_mode === "video_stage";
+    const isSpoutStandaloneWidget =
+      isSpout && !isVideoOnly && !isCombinedFullscreenVideo;
 
-    return (
+    const wrapperClass =
+      (isVideoOnly && videoFillCanvas) || isCombinedFullscreenVideo
+        ? "h-full w-full"
+        : isSpoutStandaloneWidget
+        ? isLyricsOnly
+          ? `flex h-full w-full items-center ${lyricsJustify} p-6`
+          : isSpectrumOnly
+          ? "flex h-full w-full items-center justify-center p-4"
+          : "flex h-full w-full items-start justify-center p-5"
+        : isLyricsOnly
+        ? `flex w-full ${lyricsJustify} px-3 py-4`
+        : isSpectrumOnly
+        ? "flex w-full justify-center p-2"
+        : "p-2";
+
+    const viewNode = (
       <div
-        className={
-          (isVideoOnly && videoFillCanvas) || isCombinedFullscreenVideo
-            ? "h-full w-full"
-            : isLyricsOnly
-            ? `flex w-full ${lyricsJustify} p-2`
-            : isSpectrumOnly
-            ? "flex w-full justify-center p-2"
-            : "p-2"
-        }
+        className={wrapperClass}
         style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
       >
         <ObsOverlayView
@@ -412,6 +421,12 @@ const ObsOverlayApp: React.FC = () => {
           }
         />
       </div>
+    );
+
+    return isSpoutStandaloneWidget ? (
+      <SpoutWidgetFillContext.Provider value={true}>{viewNode}</SpoutWidgetFillContext.Provider>
+    ) : (
+      viewNode
     );
   };
 

@@ -36,7 +36,7 @@ use crate::protocol::{
 };
 use crate::types::{
     sanitize_dimensions, CalibrationParams, ExternalSpoutSenderInfo, GpuAdapterInfo, PostFxParams,
-    SpoutAlphaMode, SpoutStageLightStyle,
+    SpoutStageLightStyle,
 };
 
 const FULLSCREEN_VS_HLSL: &str = r#"
@@ -58,6 +58,96 @@ VSOut main(uint vid : SV_VertexID) {
 }
 "#;
 
+/// Shared HLSL helper prepended to all 4 Spout2 output pixel shaders (`CALIBRATION_PS_HLSL`,
+/// `POST_FX_PS_HLSL`, `STAGE_LIGHT_PS_HLSL`, `MULTI_COMPOSITE_POST_FX_PS_HLSL`).
+///
+/// Input: unpremultiplied Straight sRGB color `rgb` in `[0, 1]^3` and sRGB alpha `a` in `[0, 1]`
+/// (after Post-FX grading, right before final texture write).
+/// Output: compensated Straight sRGB `(rgb_out, a_out)` in `[0, 1]^4` written into the
+/// `DXGI_FORMAT_B8G8R8A8_UNORM` shared texture so that a Unity Linear `SrcAlpha / InvSrcAlpha`
+/// receiver (`E(a_out * D(rgb_out) + (1 - a_out) * D(B))`, verified on Shoost v0.17.2) closely
+/// approximates Chromium/OBS sRGB blending (`a * rgb + (1 - a) * B`) across unknown backgrounds.
+///
+/// Mathematical notes:
+/// - Uses exact IEC 61966-2-1 piecewise sRGB transfer functions `D(x)` (`srgb_to_lin_1`) and
+///   `E(l)` (`lin_to_srgb_1`), not a coarse `pow(2.2)` approximation.
+/// - Perceptually weighted 3-anchor linear regression over single-channel sRGB background anchors
+///   `b in {0.0, 0.5, 1.0}` (linear `x in {0.0, 0.21404114, 1.0}`), weighted by `(y + 0.03)^(-0.80)`.
+/// - Per-channel slope is clamped above by the exact endpoint secant `y2 - y0` so `a_out` never
+///   collapses to 0 on subtle bright specular highlights (e.g. 10% white glass sheen).
+/// - Moderate linear-space intercept blend (`k_rgb = 0.50`, ramped smoothly off below `a_out = 0.05`)
+///   reduces colored-glow error without crushing weak channels or introducing bright-BG gray fringes.
+/// - Exact identity for transparent (`a <= 1e-4`) and opaque (`a >= 0.9999`) pixels.
+const UNITY_BLEND_COMPAT_HLSL: &str = r#"
+float srgb_to_lin_1(float x) {
+    x = saturate(x);
+    return (x <= 0.04045) ? (x / 12.92) : pow((x + 0.055) / 1.055, 2.4);
+}
+
+float lin_to_srgb_1(float x) {
+    x = saturate(x);
+    return (x <= 0.0031308) ? (12.92 * x) : (1.055 * pow(max(x, 1e-6), 1.0 / 2.4) - 0.055);
+}
+
+float4 apply_unity_blend_compat(float3 rgb, float a) {
+    if (a <= 1e-4) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    if (a >= 0.9999) {
+        return float4(rgb, 1.0);
+    }
+
+    const float x1 = 0.21404114; // srgb_to_lin_1(0.5)
+    const float p_exp = 0.80;
+    const float eps = 0.03;
+    float inv_a = 1.0 - a;
+
+    float3 ac = a * rgb;
+    float3 y0 = float3(srgb_to_lin_1(ac.r), srgb_to_lin_1(ac.g), srgb_to_lin_1(ac.b));
+    float3 y1 = float3(
+        srgb_to_lin_1(ac.r + inv_a * 0.5),
+        srgb_to_lin_1(ac.g + inv_a * 0.5),
+        srgb_to_lin_1(ac.b + inv_a * 0.5)
+    );
+    float3 y2 = float3(
+        srgb_to_lin_1(ac.r + inv_a),
+        srgb_to_lin_1(ac.g + inv_a),
+        srgb_to_lin_1(ac.b + inv_a)
+    );
+
+    float3 w0 = pow(y0 + eps, -p_exp);
+    float3 w1 = pow(y1 + eps, -p_exp);
+    float3 w2 = pow(y2 + eps, -p_exp);
+    float3 W = w0 + w1 + w2;
+
+    float3 mx = (w1 * x1 + w2) / W;
+    float3 my = (w0 * y0 + w1 * y1 + w2 * y2) / W;
+
+    float3 dx0 = -mx;
+    float3 dx1 = x1 - mx;
+    float3 dx2 = 1.0 - mx;
+
+    float3 cov = w0 * dx0 * (y0 - my) + w1 * dx1 * (y1 - my) + w2 * dx2 * (y2 - my);
+    float3 var = w0 * dx0 * dx0 + w1 * dx1 * dx1 + w2 * dx2 * dx2;
+
+    float3 max_slope = saturate(y2 - y0);
+    float3 slope_ch = clamp(cov / max(var, 1e-6), 0.0, max_slope);
+    float a_out = saturate(dot(1.0 - slope_ch, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)));
+    if (a_out <= 1e-4) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float slope = 1.0 - a_out;
+    float k_rgb = 0.50 * saturate((a_out - 0.01) / 0.04);
+    float3 intercept = (w0 * y0 + w1 * (y1 - slope * x1) + w2 * (y2 - slope)) / W;
+    float3 fl_opt = saturate(intercept / a_out);
+    float3 fl_orig = float3(srgb_to_lin_1(rgb.r), srgb_to_lin_1(rgb.g), srgb_to_lin_1(rgb.b));
+    float3 fl = lerp(fl_orig, fl_opt, k_rgb);
+    float3 out_rgb = float3(lin_to_srgb_1(fl.r), lin_to_srgb_1(fl.g), lin_to_srgb_1(fl.b));
+    return float4(out_rgb, a_out);
+}
+"#;
+
 /// Animated transparent calibration frame shader:
 /// - True alpha=0 background everywhere outside markers
 /// - 2px outer cyan border + amber L-corner brackets (bounds/clip check)
@@ -70,7 +160,7 @@ cbuffer CalibrationCB : register(b0) {
     float height;
     float time_secs;
     float gamma;
-    uint  alpha_mode; // 0 = Straight, 1 = Premultiplied
+    uint  alpha_mode; // 0 = Straight, 1 = Premultiplied, 2 = UnityBlendCompat
     uint  flip_y;
     uint  _pad0;
     uint  _pad1;
@@ -180,6 +270,9 @@ float4 main(PSIn input) : SV_Target {
     if (alpha_mode == 1) {
         return float4(straight * a, a);
     }
+    if (alpha_mode == 2) {
+        return apply_unity_blend_compat(straight, a);
+    }
     return float4(straight, a);
 }
 "#;
@@ -198,7 +291,7 @@ cbuffer PostFxCB : register(b0) {
     float  brightness;
     float  opacity;
     float  edge_feather;
-    uint   alpha_mode; // 0 = Straight, 1 = Premultiplied
+    uint   alpha_mode; // 0 = Straight, 1 = Premultiplied, 2 = UnityBlendCompat
     uint   flip_y;
     float  bloom_intensity;
     float  chromatic_offset;
@@ -281,6 +374,9 @@ float4 main(PSIn input) : SV_Target {
 
     if (alpha_mode == 1) {
         return float4(rgb * a, a);
+    }
+    if (alpha_mode == 2) {
+        return apply_unity_blend_compat(rgb, a);
     }
     return float4(rgb, a);
 }
@@ -422,7 +518,7 @@ cbuffer StageLightCB : register(b0) {
     float  opacity;
 
     float  edge_feather;
-    uint   alpha_mode;    // 0 = Straight, 1 = Premultiplied
+    uint   alpha_mode;    // 0 = Straight, 1 = Premultiplied, 2 = UnityBlendCompat
     uint   flip_y;
     uint   _pad0;
 };
@@ -590,37 +686,44 @@ float4 main(PSIn input) : SV_Target {
     if (alpha_mode == 1) {
         return float4(rgb * a, a);
     }
+    if (alpha_mode == 2) {
+        return apply_unity_blend_compat(rgb, a);
+    }
     return float4(rgb, a);
 }
 "#;
 
-/// Porter-Duff Premultiplied SrcOver GPU Compositor (`top_premul` over `bottom_premul`).
-/// Both WGC surfaces are native premultiplied BGRA, so this pass composites HUD overlays
-/// Fused Single-Pass 1..4 Layer Porter-Duff Premultiplied SrcOver + Post-FX shader.
+/// Fused Single-Pass 1..=5 Layer Porter-Duff Premultiplied SrcOver + Per-Layer Destination Rect
+/// & Opacity + Post-FX shader.
 /// Eliminates intermediate `composite_tex` and `output_tex` passes when Bloom/Chromatic are off,
-/// and supports per-layer atlas UV cropping with strict half-texel inner clamping.
+/// supports per-layer atlas UV cropping (`layer_uv_rect`/`layer_uv_clamp`) cleanly separated from
+/// per-layer canvas destination placement (`layer_dst_rect`, transparent outside `[0..1]`),
+/// and composites up to 5 GPU layers (`Effect BG` + `Stage Light` + `Effect FG` + `Video PiP` + `HUD`).
 const MULTI_COMPOSITE_POST_FX_PS_HLSL: &str = r#"
 Texture2D Layer0 : register(t0);
 Texture2D Layer1 : register(t1);
 Texture2D Layer2 : register(t2);
 Texture2D Layer3 : register(t3);
+Texture2D Layer4 : register(t4);
 SamplerState LinearSampler : register(s0);
 
 cbuffer MultiCompositeCB : register(b0) {
-    float4 layer_uv_rect[4];   // xy = offset, zw = scale
-    float4 layer_uv_clamp[4];  // xy = min_uv, zw = max_uv
+    float4 layer_uv_rect[5];   // xy = src offset, zw = src scale
+    float4 layer_uv_clamp[5];  // xy = src min_uv, zw = src max_uv
+    float4 layer_dst_rect[5];  // xy = dst top-left [0..1], zw = dst size [0..1]
+    float4 layer_opacity_0_3;  // per-layer opacity for layers 0..3
+    float  layer_opacity_4;    // per-layer opacity for layer 4
     float  gamma;
     float  saturation;
     float  brightness;
     float  opacity;
     float  edge_feather;
-    uint   alpha_mode;     // 0 = Straight, 1 = Premultiplied
+    uint   alpha_mode;     // 0 = Straight, 1 = Premultiplied, 2 = UnityBlendCompat
     uint   flip_y;
-    uint   layer_count;    // 1..=4
+    uint   layer_count;    // 1..=5
     uint   composite_only; // 1 = write premultiplied composite result without PostFX
     uint   _pad0;
     uint   _pad1;
-    uint   _pad2;
 };
 
 struct PSInput {
@@ -628,10 +731,16 @@ struct PSInput {
     float2 uv  : TEXCOORD0;
 };
 
-float2 map_layer_uv(float2 uv, uint idx) {
+float4 sample_layer(Texture2D tex, float2 uv, uint idx, float layer_op) {
+    float4 dst = layer_dst_rect[idx];
+    float2 local_uv = (uv - dst.xy) / max(dst.zw, float2(1e-5, 1e-5));
+    if (local_uv.x < 0.0 || local_uv.x > 1.0 || local_uv.y < 0.0 || local_uv.y > 1.0) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
     float4 rect = layer_uv_rect[idx];
     float4 lim = layer_uv_clamp[idx];
-    return clamp(rect.xy + uv * rect.zw, lim.xy, lim.zw);
+    float2 sample_uv = clamp(rect.xy + local_uv * rect.zw, lim.xy, lim.zw);
+    return tex.Sample(LinearSampler, sample_uv) * saturate(layer_op);
 }
 
 float4 src_over(float4 dst, float4 src) {
@@ -647,16 +756,19 @@ float4 main(PSInput input) : SV_TARGET {
 
     float4 acc = float4(0.0, 0.0, 0.0, 0.0);
     if (layer_count > 0) {
-        acc = Layer0.Sample(LinearSampler, map_layer_uv(uv, 0));
+        acc = sample_layer(Layer0, uv, 0, layer_opacity_0_3.x);
     }
     if (layer_count > 1) {
-        acc = src_over(acc, Layer1.Sample(LinearSampler, map_layer_uv(uv, 1)));
+        acc = src_over(acc, sample_layer(Layer1, uv, 1, layer_opacity_0_3.y));
     }
     if (layer_count > 2) {
-        acc = src_over(acc, Layer2.Sample(LinearSampler, map_layer_uv(uv, 2)));
+        acc = src_over(acc, sample_layer(Layer2, uv, 2, layer_opacity_0_3.z));
     }
     if (layer_count > 3) {
-        acc = src_over(acc, Layer3.Sample(LinearSampler, map_layer_uv(uv, 3)));
+        acc = src_over(acc, sample_layer(Layer3, uv, 3, layer_opacity_0_3.w));
+    }
+    if (layer_count > 4) {
+        acc = src_over(acc, sample_layer(Layer4, uv, 4, layer_opacity_4));
     }
 
     if (composite_only != 0) {
@@ -689,6 +801,9 @@ float4 main(PSInput input) : SV_TARGET {
 
     if (alpha_mode == 1) {
         return float4(rgb * a, a);
+    }
+    if (alpha_mode == 2) {
+        return apply_unity_blend_compat(rgb, a);
     }
     return float4(rgb, a);
 }
@@ -741,8 +856,11 @@ struct KawaseConstantBuffer {
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct MultiCompositeConstantBuffer {
-    layer_uv_rect: [[f32; 4]; 4],
-    layer_uv_clamp: [[f32; 4]; 4],
+    layer_uv_rect: [[f32; 4]; 5],
+    layer_uv_clamp: [[f32; 4]; 5],
+    layer_dst_rect: [[f32; 4]; 5],
+    layer_opacity_0_3: [f32; 4],
+    layer_opacity_4: f32,
     gamma: f32,
     saturation: f32,
     brightness: f32,
@@ -754,7 +872,6 @@ struct MultiCompositeConstantBuffer {
     composite_only: u32,
     _pad0: u32,
     _pad1: u32,
-    _pad2: u32,
 }
 
 #[repr(C)]
@@ -792,6 +909,30 @@ const _: () = {
     assert!(size_of::<StageLightConstantBuffer>().is_multiple_of(16));
 };
 
+/// Maximum simultaneous layers supported by `MULTI_COMPOSITE_POST_FX_PS_HLSL`.
+pub const MAX_COMPOSITE_LAYERS: usize = 5;
+
+/// One premultiplied GPU layer passed to `render_multi_composite_layers_to_rtv`.
+#[derive(Clone, Copy)]
+pub struct CompositeLayerInput<'a> {
+    pub srv: &'a ID3D11ShaderResourceView,
+    pub src_crop: UvCropRect,
+    /// Normalized destination rect `[x, y, w, h]` inside `[0..1]` canvas space (`[0, 0, 1, 1]` = full canvas).
+    pub dst_rect: [f32; 4],
+    /// Per-layer opacity multiplier (`0.0..=1.0`).
+    pub opacity: f32,
+}
+
+impl<'a> CompositeLayerInput<'a> {
+    pub fn full(srv: &'a ID3D11ShaderResourceView, src_crop: UvCropRect) -> Self {
+        Self {
+            srv,
+            src_crop,
+            dst_rect: [0.0, 0.0, 1.0, 1.0],
+            opacity: 1.0,
+        }
+    }
+}
 /// Normalized UV sub-rectangle inside a full texture or packed `SpoutHudAtlas`, with half-texel
 /// inner clamp margins so bilinear, chromatic, and Bloom sampling never bleed across neighbor tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1360,14 +1501,19 @@ unsafe impl Send for FxShaderPipeline {}
 
 impl FxShaderPipeline {
     pub fn new(device: &ID3D11Device) -> Result<Self> {
+        let cal_src = format!("{UNITY_BLEND_COMPAT_HLSL}\n{CALIBRATION_PS_HLSL}");
+        let fx_src = format!("{UNITY_BLEND_COMPAT_HLSL}\n{POST_FX_PS_HLSL}");
+        let mcomp_src = format!("{UNITY_BLEND_COMPAT_HLSL}\n{MULTI_COMPOSITE_POST_FX_PS_HLSL}");
+        let light_src = format!("{UNITY_BLEND_COMPAT_HLSL}\n{STAGE_LIGHT_PS_HLSL}");
+
         let vs_blob = compile_hlsl(FULLSCREEN_VS_HLSL, "main", "vs_5_0")?;
-        let cal_blob = compile_hlsl(CALIBRATION_PS_HLSL, "main", "ps_5_0")?;
-        let fx_blob = compile_hlsl(POST_FX_PS_HLSL, "main", "ps_5_0")?;
-        let mcomp_blob = compile_hlsl(MULTI_COMPOSITE_POST_FX_PS_HLSL, "main", "ps_5_0")?;
+        let cal_blob = compile_hlsl(&cal_src, "main", "ps_5_0")?;
+        let fx_blob = compile_hlsl(&fx_src, "main", "ps_5_0")?;
+        let mcomp_blob = compile_hlsl(&mcomp_src, "main", "ps_5_0")?;
         let pre_blob = compile_hlsl(BLOOM_PREFILTER_PS_HLSL, "main", "ps_5_0")?;
         let down_blob = compile_hlsl(KAWASE_DOWN_PS_HLSL, "main", "ps_5_0")?;
         let up_blob = compile_hlsl(KAWASE_UP_PS_HLSL, "main", "ps_5_0")?;
-        let light_blob = compile_hlsl(STAGE_LIGHT_PS_HLSL, "main", "ps_5_0")?;
+        let light_blob = compile_hlsl(&light_src, "main", "ps_5_0")?;
 
         let mut vs = None;
         let mut calibration_ps = None;
@@ -1512,10 +1658,7 @@ impl FxShaderPipeline {
             height: height as f32,
             time_secs: params.time_secs,
             gamma: params.gamma.clamp(0.4, 2.5),
-            alpha_mode: match params.alpha_mode {
-                SpoutAlphaMode::Straight => 0,
-                SpoutAlphaMode::Premultiplied => 1,
-            },
+            alpha_mode: params.alpha_mode.to_shader_mode(),
             flip_y: u32::from(params.flip_y),
             _pad0: 0,
             _pad1: 0,
@@ -1720,10 +1863,7 @@ impl FxShaderPipeline {
             brightness: params.brightness.clamp(0.2, 2.5),
             opacity: params.opacity.clamp(0.0, 1.0),
             edge_feather: params.edge_feather.clamp(0.0, 1.0),
-            alpha_mode: match params.alpha_mode {
-                SpoutAlphaMode::Straight => 0,
-                SpoutAlphaMode::Premultiplied => 1,
-            },
+            alpha_mode: params.alpha_mode.to_shader_mode(),
             flip_y: u32::from(params.flip_y),
             bloom_intensity,
             chromatic_offset,
@@ -1860,10 +2000,7 @@ impl FxShaderPipeline {
             brightness: params.fx.brightness.clamp(0.2, 2.5),
             opacity: params.fx.opacity.clamp(0.0, 1.0),
             edge_feather: params.fx.edge_feather.clamp(0.0, 1.0),
-            alpha_mode: match params.fx.alpha_mode {
-                SpoutAlphaMode::Straight => 0,
-                SpoutAlphaMode::Premultiplied => 1,
-            },
+            alpha_mode: params.fx.alpha_mode.to_shader_mode(),
             flip_y: u32::from(params.fx.flip_y),
             _pad0: 0,
         };
@@ -1911,67 +2048,80 @@ impl FxShaderPipeline {
         self.render_stage_light_to_rtv(context, &rtv, desc.Width, desc.Height, params)
     }
 
-    /// Single-pass 1..=4 layer Porter-Duff `SrcOver` compositor fused with Post-FX
-    /// (zero intermediate `composite_tex` / `output_tex` when Bloom/Chromatic are off).
-    /// When `composite_only == true`, writes raw Premultiplied composite output so a subsequent
-    /// Dual-Kawase Bloom + Chromatic Post-FX pass can operate on the composited image.
+    /// Single-pass 1..=5 layer Porter-Duff `SrcOver` compositor with per-layer destination rect &
+    /// opacity fused with Post-FX (zero intermediate `composite_tex` / `output_tex` when Bloom/Chromatic are off).
+    /// When `composite_only == true`, writes raw Premultiplied composite output without PostFX or
+    /// `UnityBlendCompat` so a subsequent Dual-Kawase Bloom + Chromatic pass never double-compensates.
     #[allow(clippy::too_many_arguments)]
-    pub fn render_multi_composite_post_fx_to_rtv(
+    pub fn render_multi_composite_layers_to_rtv(
         &self,
         context: &ID3D11DeviceContext,
-        layers: &[(&ID3D11ShaderResourceView, UvCropRect)],
+        layers: &[CompositeLayerInput<'_>],
         dst_rtv: &ID3D11RenderTargetView,
         dst_size: (u32, u32),
         params: PostFxParams,
         composite_only: bool,
     ) -> Result<()> {
-        let count = layers.len().min(4);
+        let count = layers.len().min(MAX_COMPOSITE_LAYERS);
         if count == 0 {
             return Ok(());
         }
-        let mut layer_uv_rect = [[0.0f32, 0.0, 1.0, 1.0]; 4];
-        let mut layer_uv_clamp = [[0.0f32, 0.0, 1.0, 1.0]; 4];
-        let mut srvs: [Option<ID3D11ShaderResourceView>; 4] = [
+        let mut layer_uv_rect = [[0.0f32, 0.0, 1.0, 1.0]; MAX_COMPOSITE_LAYERS];
+        let mut layer_uv_clamp = [[0.0f32, 0.0, 1.0, 1.0]; MAX_COMPOSITE_LAYERS];
+        let mut layer_dst_rect = [[0.0f32, 0.0, 1.0, 1.0]; MAX_COMPOSITE_LAYERS];
+        let mut layer_opacities = [1.0f32; MAX_COMPOSITE_LAYERS];
+        let mut srvs: [Option<ID3D11ShaderResourceView>; MAX_COMPOSITE_LAYERS] = [
+            Some(self.dummy_zero_srv.clone()),
             Some(self.dummy_zero_srv.clone()),
             Some(self.dummy_zero_srv.clone()),
             Some(self.dummy_zero_srv.clone()),
             Some(self.dummy_zero_srv.clone()),
         ];
 
-        for (i, (srv, crop)) in layers.iter().take(4).enumerate() {
-            srvs[i] = Some((*srv).clone());
+        for (i, layer) in layers.iter().take(MAX_COMPOSITE_LAYERS).enumerate() {
+            srvs[i] = Some(layer.srv.clone());
             layer_uv_rect[i] = [
-                crop.uv_offset[0],
-                crop.uv_offset[1],
-                crop.uv_scale[0],
-                crop.uv_scale[1],
+                layer.src_crop.uv_offset[0],
+                layer.src_crop.uv_offset[1],
+                layer.src_crop.uv_scale[0],
+                layer.src_crop.uv_scale[1],
             ];
             layer_uv_clamp[i] = [
-                crop.uv_clamp_min[0],
-                crop.uv_clamp_min[1],
-                crop.uv_clamp_max[0],
-                crop.uv_clamp_max[1],
+                layer.src_crop.uv_clamp_min[0],
+                layer.src_crop.uv_clamp_min[1],
+                layer.src_crop.uv_clamp_max[0],
+                layer.src_crop.uv_clamp_max[1],
             ];
+            layer_dst_rect[i] = layer.dst_rect;
+            layer_opacities[i] = if layer.opacity.is_finite() {
+                layer.opacity.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
         }
 
         let cb_data = MultiCompositeConstantBuffer {
             layer_uv_rect,
             layer_uv_clamp,
+            layer_dst_rect,
+            layer_opacity_0_3: [
+                layer_opacities[0],
+                layer_opacities[1],
+                layer_opacities[2],
+                layer_opacities[3],
+            ],
+            layer_opacity_4: layer_opacities[4],
             gamma: params.gamma.clamp(0.4, 2.5),
             saturation: params.saturation.clamp(0.0, 2.5),
             brightness: params.brightness.clamp(0.2, 2.5),
             opacity: params.opacity.clamp(0.0, 1.0),
             edge_feather: params.edge_feather.clamp(0.0, 1.0),
-            alpha_mode: match params.alpha_mode {
-                SpoutAlphaMode::Straight => 0,
-                SpoutAlphaMode::Premultiplied => 1,
-            },
+            alpha_mode: params.alpha_mode.to_shader_mode(),
             flip_y: u32::from(params.flip_y),
             layer_count: count as u32,
             composite_only: u32::from(composite_only),
             _pad0: 0,
             _pad1: 0,
-            _pad2: 0,
         };
         upload_cbuffer(context, &self.multi_composite_cb, &cb_data)?;
 
@@ -2002,11 +2152,38 @@ impl FxShaderPipeline {
             context.PSSetConstantBuffers(0, Some(&cbs));
             context.Draw(3, 0);
 
-            let empty_srvs: [Option<ID3D11ShaderResourceView>; 4] = [None, None, None, None];
+            let empty_srvs: [Option<ID3D11ShaderResourceView>; MAX_COMPOSITE_LAYERS] =
+                [None, None, None, None, None];
             context.PSSetShaderResources(0, Some(&empty_srvs));
             context.OMSetRenderTargets(None, None);
         }
         Ok(())
+    }
+
+    /// Backwards-compatible wrapper for full-canvas 1..=5 layer compositing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_multi_composite_post_fx_to_rtv(
+        &self,
+        context: &ID3D11DeviceContext,
+        layers: &[(&ID3D11ShaderResourceView, UvCropRect)],
+        dst_rtv: &ID3D11RenderTargetView,
+        dst_size: (u32, u32),
+        params: PostFxParams,
+        composite_only: bool,
+    ) -> Result<()> {
+        let mut full_layers: Vec<CompositeLayerInput<'_>> =
+            Vec::with_capacity(layers.len().min(MAX_COMPOSITE_LAYERS));
+        for &(srv, crop) in layers.iter().take(MAX_COMPOSITE_LAYERS) {
+            full_layers.push(CompositeLayerInput::full(srv, crop));
+        }
+        self.render_multi_composite_layers_to_rtv(
+            context,
+            &full_layers,
+            dst_rtv,
+            dst_size,
+            params,
+            composite_only,
+        )
     }
 
     /// Composite two Premultiplied BGRA textures (`top_premul` SrcOver `bottom_premul`) into `dst_premul`.

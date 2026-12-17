@@ -1,3 +1,4 @@
+pub mod cjk_fold;
 pub mod error;
 pub mod lyric;
 pub mod lyric_matcher;
@@ -12,11 +13,13 @@ use std::sync::Arc;
 
 pub use error::{MiaosicError, Result};
 pub use lyric::{
-    align_active_lyrics, align_active_lyrics_rich, is_pure_music_lyrics, parse_lrc,
-    parse_lrc_auto_lang, FuriganaSegment, LyricContext, LyricLine, LyricWord, Lyrics,
+    align_active_lyrics, align_active_lyrics_rich, is_missing_lyrics_placeholder,
+    is_pure_music_lyrics, parse_lrc, parse_lrc_auto_lang, FuriganaSegment, LyricContext, LyricLine,
+    LyricWord, Lyrics,
 };
 pub use lyric_matcher::{
-    borrow_roma_words_via_lcs, clean_title_for_lyric_search, RomaBorrowStats,
+    borrow_roma_words_via_lcs, clean_title_for_lyric_search, EnrichLyricsOutcome,
+    LyricCandidateSummary, RomaBorrowStats,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -440,6 +443,40 @@ impl MediaRegistry {
         allow_upgrade_lrc: bool,
     ) -> Vec<Lyrics> {
         lyric_matcher::enrich_media_lyrics_impl(self, info, existing, allow_upgrade_lrc).await
+    }
+
+    /// Detailed variant returning provenance (`matched_provider`, `cross_version_fallback`, `diagnostic`).
+    pub async fn enrich_media_lyrics_detailed(
+        &self,
+        info: &MediaInfo,
+        existing: Vec<Lyrics>,
+        allow_upgrade_lrc: bool,
+    ) -> lyric_matcher::EnrichLyricsOutcome {
+        lyric_matcher::enrich_media_lyrics_detailed_with_budget(
+            self,
+            info,
+            existing,
+            allow_upgrade_lrc,
+            lyric_matcher::DEFAULT_LYRIC_ENRICH_BUDGET,
+        )
+        .await
+    }
+
+    /// Search selectable lyric candidates across QQ, NetEase, Kugou, Kuwo, and LRCLIB for manual switching.
+    pub async fn search_lyric_candidates(
+        &self,
+        query: &str,
+        target_duration_secs: Option<u64>,
+    ) -> Vec<lyric_matcher::LyricCandidateSummary> {
+        lyric_matcher::search_lyric_candidates(self, query, target_duration_secs).await
+    }
+
+    /// Fetch the full lyrics tracks for a user-selected `LyricCandidateSummary`.
+    pub async fn fetch_lyric_candidate(
+        &self,
+        candidate: &lyric_matcher::LyricCandidateSummary,
+    ) -> Result<Vec<Lyrics>> {
+        lyric_matcher::fetch_lyric_candidate(self, candidate).await
     }
 
     pub async fn match_and_fetch_playlist(&self, uri: &str) -> Result<Playlist> {

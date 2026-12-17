@@ -434,6 +434,10 @@ const DesktopLyricsApp: React.FC = () => {
   }, [activeNp]);
 
   const offsetMs = snapshot?.config.lyric_offset_ms ?? 0;
+  const pitchSemitones = snapshot?.pitch_semitones ?? 0;
+  const pitchCap = snapshot?.pitch_capability ?? { status: "supported" as const };
+  const pitchSupported = pitchCap.status === "supported";
+  const pitchReason = pitchCap.status === "unsupported" ? pitchCap.reason : undefined;
   const locked = winState.click_through;
   const np = activeNp;
   const activePresetMeta =
@@ -628,6 +632,51 @@ const DesktopLyricsApp: React.FC = () => {
           </button>
 
           <span className="mx-0.5 hidden h-3 w-px bg-white/12 md:inline-block" />
+
+          {/* Compact Real-Time Key Shift Pill for Singers */}
+          <div
+            className={`hidden items-center rounded-full border px-0.5 sm:inline-flex ${
+              !pitchSupported
+                ? "border-white/10 bg-white/[0.03] opacity-40"
+                : pitchSemitones !== 0
+                ? "border-amber-300/45 bg-amber-400/15 text-amber-100"
+                : "border-white/10 bg-white/[0.04] text-slate-300"
+            }`}
+            title={pitchReason || "本首实时升降调（点击中央复位原调，切歌自动归零）"}
+          >
+            <button
+              type="button"
+              disabled={!pitchSupported || pitchSemitones <= -6}
+              onClick={() => fireflyApi.adjustPitch(-1).catch(() => {})}
+              className="rounded-full px-1 py-0.5 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              title="降半音"
+            >
+              <Minus className="h-2.5 w-2.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!pitchSupported || pitchSemitones === 0}
+              onClick={() => fireflyApi.resetPitch().catch(() => {})}
+              className="canto-mono px-1 py-0.5 text-[10px] font-semibold"
+              style={{ color: pitchSemitones !== 0 ? palette.primary : undefined }}
+              title="恢复原调 (0 Key)"
+            >
+              {pitchSemitones === 0
+                ? "原调"
+                : pitchSemitones > 0
+                ? `+${pitchSemitones}K`
+                : `${pitchSemitones}K`}
+            </button>
+            <button
+              type="button"
+              disabled={!pitchSupported || pitchSemitones >= 6}
+              onClick={() => fireflyApi.adjustPitch(1).catch(() => {})}
+              className="rounded-full px-1 py-0.5 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              title="升半音"
+            >
+              <Plus className="h-2.5 w-2.5" />
+            </button>
+          </div>
 
           <div className="hidden items-center md:inline-flex">
             <button

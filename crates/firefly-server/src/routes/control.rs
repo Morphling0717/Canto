@@ -20,7 +20,7 @@ use firefly_core::config::{AppConfig, AutoPlayMode, PlayOrderMode};
 use firefly_core::event::EngineEvent;
 use firefly_core::model::{BlacklistKind, FireflyBackupBundle, PlaybackMode};
 use firefly_core::FireflyEngine;
-use firefly_miaosic::MediaInfo;
+use firefly_miaosic::{LyricCandidateSummary, MediaInfo};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -70,6 +70,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/player/seek", post(api_seek))
         .route("/api/player/volume", post(api_set_volume))
         .route("/api/player/video_volume", post(api_set_video_volume))
+        .route("/api/player/pitch", post(api_set_pitch))
         .route("/api/player/order_mode", post(api_set_order_mode))
         .route("/api/player/video_toggle", post(api_set_video_enabled))
         .route("/api/player/video_rate", post(api_set_video_rate))
@@ -80,6 +81,10 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/player/auto_play_mode", post(api_set_auto_play_mode))
         .route("/api/config", post(api_update_config))
         .route("/api/config/lyric_offset", post(api_set_lyric_offset))
+        .route("/api/lyrics/search", post(api_search_lyric_candidates))
+        .route("/api/lyrics/apply", post(api_apply_manual_lyrics))
+        .route("/api/lyrics/reset", post(api_reset_auto_lyrics))
+        .route("/api/lyrics/offset", post(api_set_track_lyric_offset))
         .route("/api/blacklist/add", post(api_add_blacklist))
         .route("/api/blacklist/remove", post(api_remove_blacklist))
         .route("/api/auth/statuses", get(api_auth_statuses))
@@ -191,6 +196,14 @@ struct VolumeBody {
 }
 
 #[derive(Deserialize)]
+struct PitchBody {
+    semitones: Option<i8>,
+    delta: Option<i8>,
+    preserve_formants: Option<bool>,
+    reset: Option<bool>,
+}
+
+#[derive(Deserialize)]
 struct VideoToggleBody {
     enabled: bool,
 }
@@ -213,6 +226,29 @@ struct AutoPlayModeBody {
 #[derive(Deserialize)]
 struct LyricOffsetBody {
     offset_ms: i32,
+}
+
+#[derive(Deserialize)]
+struct LyricSearchBody {
+    query: String,
+    target_duration_secs: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct LyricApplyBody {
+    candidate: LyricCandidateSummary,
+    target_source_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LyricResetBody {
+    target_source_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TrackLyricOffsetBody {
+    offset_ms: i32,
+    target_source_id: Option<String>,
 }
 
 async fn api_search(
@@ -575,6 +611,55 @@ async fn api_set_video_volume(
     StatusCode::NO_CONTENT
 }
 
+async fn api_set_pitch(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<PitchBody>,
+) -> impl IntoResponse {
+    if body.reset == Some(true) {
+        let (semitones, preserve_formants, capability) = engine.reset_pitch();
+        return (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "semitones": semitones,
+                "preserve_formants": preserve_formants,
+                "capability": capability,
+            })),
+        )
+            .into_response();
+    }
+    let res = if let Some(d) = body.delta {
+        engine.adjust_pitch(d)
+    } else if let Some(s) = body.semitones {
+        engine.set_pitch(s, body.preserve_formants)
+    } else if let Some(pf) = body.preserve_formants {
+        let cur = engine.snapshot().pitch_semitones;
+        engine.set_pitch(cur, Some(pf))
+    } else {
+        let snap = engine.snapshot();
+        Ok((
+            snap.pitch_semitones,
+            snap.pitch_preserve_formants,
+            snap.pitch_capability,
+        ))
+    };
+    match res {
+        Ok((semitones, preserve_formants, capability)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "semitones": semitones,
+                "preserve_formants": preserve_formants,
+                "capability": capability,
+            })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
 async fn api_set_video_enabled(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<VideoToggleBody>,
@@ -643,6 +728,59 @@ async fn api_set_lyric_offset(
         )
             .into_response(),
     }
+}
+
+async fn api_search_lyric_candidates(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<LyricSearchBody>,
+) -> impl IntoResponse {
+    let items = engine
+        .search_lyric_candidates(body.query, body.target_duration_secs)
+        .await;
+    (StatusCode::OK, Json(serde_json::json!({ "items": items }))).into_response()
+}
+
+async fn api_apply_manual_lyrics(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<LyricApplyBody>,
+) -> impl IntoResponse {
+    match engine
+        .apply_manual_lyrics(body.candidate, body.target_source_id)
+        .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_reset_auto_lyrics(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<LyricResetBody>,
+) -> impl IntoResponse {
+    match engine.reset_auto_lyrics(body.target_source_id) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_set_track_lyric_offset(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<TrackLyricOffsetBody>,
+) -> impl IntoResponse {
+    let clamped = engine.set_track_lyric_offset_ms(body.offset_ms, body.target_source_id);
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "offset_ms": clamped })),
+    )
+        .into_response()
 }
 
 async fn api_update_config(

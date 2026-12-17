@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { ScaledStageBox } from "./ScaledStageBox";
+import { useStageRenderScale } from "../utils/stageViewport";
 import { useSpectrumStreamRef } from "../utils/useSpectrumStream";
 import type {
   ObsSourceParam,
@@ -93,6 +94,12 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wakeRef = useRef<(() => void) | null>(null);
+  const parentRenderScale = useStageRenderScale();
+  const effRenderScaleRef = useRef<number>(parentRenderScale);
+  const handleEffectiveScaleChange = useCallback((nextScale: number) => {
+    effRenderScaleRef.current = nextScale;
+    wakeRef.current?.();
+  }, []);
   // Always connect to live `/ws/spectrum` in OBS or whenever audio is playing (even if demoPreview is on,
   // live audio automatically takes precedence over synthetic demo waves!).
   const { frameRef, lastRecvPerfRef } = useSpectrumStreamRef(
@@ -177,7 +184,10 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
         smoothRms = 0;
         lastStyle = c.style;
       }
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(
+        3,
+        (window.devicePixelRatio || 1) * Math.max(1, effRenderScaleRef.current),
+      );
       const targetW = Math.round(c.width * dpr);
       const targetH = Math.round(c.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -520,6 +530,8 @@ export const SpectrumStage: React.FC<SpectrumStageProps> = ({
       heightPx={height}
       scale={scale}
       fitViewport={isLiveObs}
+      viewportPadding={20}
+      onEffectiveScaleChange={handleEffectiveScaleChange}
     >
       <div
         className={`relative select-none ${
@@ -555,6 +567,9 @@ export const MiniSpectrumBars: React.FC<{
   stageSource?: ObsSourceParam;
 }> = ({ accent, isPlaying, isLiveObs, serverPort = 29580, stageSource = "auto" }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderScale = useStageRenderScale();
+  const renderScaleRef = useRef<number>(renderScale);
+  renderScaleRef.current = renderScale;
   const { frameRef, lastRecvPerfRef } = useSpectrumStreamRef(
     isLiveObs && isPlaying,
     serverPort,
@@ -582,7 +597,10 @@ export const MiniSpectrumBars: React.FC<{
       }
       lastDrawMs = nowMs;
 
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(
+        3,
+        (window.devicePixelRatio || 1) * Math.max(1, renderScaleRef.current),
+      );
       const targetW = Math.round(26 * dpr);
       const targetH = Math.round(16 * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {

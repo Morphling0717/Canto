@@ -141,6 +141,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
     lyrics: injectLyrics,
     spectrum: injectSpectrum,
     effect: injectEffect,
+    composite: false,
   };
 
   const selectedCount = Object.values(injectChecked).filter(Boolean).length;

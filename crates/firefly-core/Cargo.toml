@@ -36,3 +36,4 @@ firefly-miaosic.workspace = true
 firefly-liveroom.workspace = true
 firefly-audiocap.workspace = true
 firefly-capture.workspace = true
+firefly-pitch.workspace = true

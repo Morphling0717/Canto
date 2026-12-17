@@ -14,7 +14,7 @@ mod tests;
 
 use crate::config::AutoPlayMode;
 use crate::model::{
-    NowPlaying, PausedAlbumTrack, PlaybackMode, PlayerStatus, QueueItem,
+    LyricMatchStatus, NowPlaying, PausedAlbumTrack, PlaybackMode, PlayerStatus, QueueItem,
 };
 use crate::EngineState;
 use firefly_liveroom::{ConnectionState, RoomStatusInfo, SavedRoomProfile};
@@ -92,13 +92,14 @@ pub(crate) fn save_paused_album_if_playing(st: &mut EngineState) -> Option<Strin
 }
 
 pub(crate) fn reserve_play_slot(st: &mut EngineState, item: &QueueItem) -> ReservedPlaySlot {
-    reserve_play_slot_at(st, item, 0.0)
+    reserve_play_slot_with_options(st, item, 0.0, false)
 }
 
-pub(crate) fn reserve_play_slot_at(
+pub(crate) fn reserve_play_slot_with_options(
     st: &mut EngineState,
     item: &QueueItem,
     initial_seek_secs: f64,
+    preserve_pitch: bool,
 ) -> ReservedPlaySlot {
     let safe_seek = finite_non_neg(initial_seek_secs, 86_400.0);
     st.play_generation = st.play_generation.wrapping_add(1);
@@ -107,6 +108,9 @@ pub(crate) fn reserve_play_slot_at(
     st.duration_skip_triggered = false;
     st.pending_pause_on_start = false;
     st.video_ended_for_track = None;
+    if !preserve_pitch {
+        st.pitch_semitones = 0;
+    }
     st.status = PlayerStatus::Loading;
     st.position_sample_instant = None;
     let effective_mode = if item.playback_mode == PlaybackMode::VideoStage
@@ -133,6 +137,10 @@ pub(crate) fn reserve_play_slot_at(
         lyric_now: None,
         lyric_trans: None,
         lyric_roma: None,
+        lyric_match_status: LyricMatchStatus::Idle,
+        lyric_matched_provider: None,
+        lyrics_manually_locked: false,
+        track_lyric_offset_ms: 0,
     });
     ReservedPlaySlot {
         generation,
@@ -251,13 +259,22 @@ pub(crate) fn live_position_secs(st: &EngineState, np: &NowPlaying) -> f64 {
     }
 }
 
+/// Combine global persistent lyric offset (`-2000..=2000ms`) with ephemeral per-track offset (`-10000..=10000ms`).
+#[inline]
+pub(crate) fn effective_lyric_offset_ms(global_ms: i32, track_ms: i32) -> i32 {
+    global_ms
+        .clamp(-2000, 2000)
+        .saturating_add(track_ms.clamp(-10_000, 10_000))
+        .clamp(-10_000, 10_000)
+}
+
 pub(crate) fn compute_active_lyrics(
     lyrics: &[Lyrics],
     position_secs: f64,
     lyric_offset_ms: i32,
 ) -> (Option<LyricContext>, Option<LyricLine>, Option<LyricLine>) {
     let adjusted = (finite_non_neg(position_secs, 86_400.0)
-        + (lyric_offset_ms.clamp(-2000, 2000) as f64) / 1000.0)
+        + (lyric_offset_ms.clamp(-10_000, 10_000) as f64) / 1000.0)
         .max(0.0);
     firefly_miaosic::lyric::align_active_lyrics_rich(lyrics, adjusted)
 }

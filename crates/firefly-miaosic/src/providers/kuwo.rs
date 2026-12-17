@@ -1296,6 +1296,7 @@ impl MediaProvider for KuwoProvider {
         let json: serde_json::Value = match self
             .client
             .get("https://kuwo.cn/openapi/v1/www/lyric/getlyric")
+            .header("Referer", "https://www.kuwo.cn/")
             .header("Cookie", &cookie)
             .query(&[("musicId", &meta.identifier)])
             .send()

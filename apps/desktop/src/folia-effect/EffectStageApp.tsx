@@ -664,7 +664,10 @@ export const EffectStageApp: React.FC = () => {
   const linesRef = useRef(lyricData?.lines ?? NO_LYRIC_LINES);
   linesRef.current = lyricData?.lines ?? NO_LYRIC_LINES;
 
-  const lyricOffsetMs = previewOffsetMsOverride ?? snapshot?.config?.lyric_offset_ms ?? 0;
+  const baseLyricOffsetMs = previewOffsetMsOverride ?? snapshot?.config?.lyric_offset_ms ?? 0;
+  const trackLyricOffsetMs =
+    activeView?.track_lyric_offset_ms ?? snapshot?.now_playing?.track_lyric_offset_ms ?? 0;
+  const lyricOffsetMs = Math.max(-10000, Math.min(10000, baseLyricOffsetMs + trackLyricOffsetMs));
   const offsetSecRef = useRef(lyricOffsetMs / 1000);
   offsetSecRef.current = lyricOffsetMs / 1000;
 

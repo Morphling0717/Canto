@@ -601,9 +601,21 @@ impl MediaProvider for NeteaseProvider {
             .parse()
             .map_err(|_| MiaosicError::InvalidIdentifier(meta.identifier.clone()))?;
 
-        // Request NetEase v1 lyric API which unlocks YRC word-level karaoke + ytlrc + yromalrc + romalrc.
-        // Fall back seamlessly to legacy `/weapi/song/lyric` if v1 fails.
-        let json = match self
+        let has_payload = |j: &serde_json::Value| -> bool {
+            j["code"].as_i64().unwrap_or(200) == 200
+                && (j["yrc"]["lyric"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty())
+                    || j["lrc"]["lyric"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty()))
+        };
+
+        // 1. Primary: NetEase v1 WEAPI lyric API (YRC word-level karaoke + ytlrc + yromalrc + romalrc).
+        // 2. Fallback 1: legacy `/weapi/song/lyric`.
+        // 3. Fallback 2: unencrypted `/api/song/lyric` (resilient against anonymous WEAPI `-460` throttling!).
+        let mut json: Option<serde_json::Value> = None;
+        if let Ok((j, _)) = self
             .weapi_post(
                 "/weapi/song/lyric/v1",
                 serde_json::json!({
@@ -620,21 +632,58 @@ impl MediaProvider for NeteaseProvider {
             )
             .await
         {
-            Ok((j, _)) if j["code"].as_i64().unwrap_or(200) == 200 => j,
-            _ => {
-                let (j, _) = self
-                    .weapi_post(
-                        "/weapi/song/lyric",
-                        serde_json::json!({
-                            "id": id,
-                            "lv": -1,
-                            "kv": -1,
-                            "tv": -1,
-                        }),
-                    )
-                    .await?;
-                j
+            if has_payload(&j) {
+                json = Some(j);
             }
+        }
+
+        if json.is_none() {
+            if let Ok((j, _)) = self
+                .weapi_post(
+                    "/weapi/song/lyric",
+                    serde_json::json!({
+                        "id": id,
+                        "lv": -1,
+                        "kv": -1,
+                        "tv": -1,
+                    }),
+                )
+                .await
+            {
+                if has_payload(&j) {
+                    json = Some(j);
+                }
+            }
+        }
+
+        if json.is_none() {
+            if let Ok(resp) = self
+                .client
+                .get("https://music.163.com/api/song/lyric")
+                .header("Referer", "https://music.163.com/")
+                .header("Cookie", self.cookie_header())
+                .query(&[
+                    ("id", id.to_string()),
+                    ("lv", "-1".into()),
+                    ("tv", "-1".into()),
+                    ("rv", "-1".into()),
+                    ("yv", "-1".into()),
+                    ("ytv", "-1".into()),
+                    ("yrv", "-1".into()),
+                ])
+                .send()
+                .await
+            {
+                if let Ok(j) = resp.json::<serde_json::Value>().await {
+                    if has_payload(&j) {
+                        json = Some(j);
+                    }
+                }
+            }
+        }
+
+        let Some(json) = json else {
+            return Ok(Vec::new());
         };
 
         let mut primary: Option<Lyrics> = None;

@@ -160,6 +160,7 @@ pub fn run() {
             ));
             spout.set_external_spectrum(Arc::clone(&engine.external_spectrum));
             spout.set_effect_mode(&snap.config.overlay.effect.mode);
+            spout.set_effect_transparent(snap.config.overlay.effect.transparent);
             spout.notify_video_stage_needed(snapshot_needs_spout_video(&snap));
 
             tauri::async_runtime::spawn(async move {
@@ -301,6 +302,7 @@ pub fn run() {
                                         ));
                                     }
                                     ev_spout.set_effect_mode(&s.config.overlay.effect.mode);
+                                    ev_spout.set_effect_transparent(s.config.overlay.effect.transparent);
                                     let ext_playing = s
                                         .stage_output
                                         .as_ref()
@@ -332,10 +334,12 @@ pub fn run() {
                                 }
                                 EngineEvent::ConfigUpdated(cfg) => {
                                     let eff_mode = cfg.overlay.effect.mode.clone();
+                                    let eff_transparent = cfg.overlay.effect.transparent;
                                     let mgr_mode = Arc::clone(&ev_spout);
                                     tauri::async_runtime::spawn(async move {
                                         let _ = tokio::task::spawn_blocking(move || {
                                             mgr_mode.set_effect_mode(&eff_mode);
+                                            mgr_mode.set_effect_transparent(eff_transparent);
                                         })
                                         .await;
                                     });
@@ -586,6 +590,13 @@ pub fn run() {
             commands::remove_blacklist,
             commands::update_config,
             commands::set_lyric_offset_ms,
+            commands::search_lyric_candidates,
+            commands::apply_lyric_candidate,
+            commands::reset_auto_lyrics,
+            commands::set_track_lyric_offset_ms,
+            commands::set_pitch,
+            commands::adjust_pitch,
+            commands::reset_pitch,
             commands::connect_room,
             commands::disconnect_room,
             commands::connect_room_profile,
@@ -655,6 +666,7 @@ pub fn run() {
             commands::list_spout_gpu_adapters,
             commands::list_active_spout_senders,
             commands::apply_spout_preset,
+            commands::notify_spout_layout_editing,
             commands::open_windows_graphics_settings,
         ])
         .build(tauri::generate_context!())

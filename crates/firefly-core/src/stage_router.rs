@@ -13,12 +13,16 @@
 
 use crate::config::CaptureRouterConfig;
 use crate::model::{
-    CaptureOverview, NowPlaying, PlayerStatus, StageOutputView, StageRoutingState, StageSourceKind,
+    CaptureOverview, LyricMatchStatus, NowPlaying, PlayerStatus, StageOutputView,
+    StageRoutingState, StageSourceKind,
 };
 use firefly_capture::{
     fnv1a_64, CapturePhase, CaptureSourceKind, CaptureSourceStatus, CapturedMediaFrame,
 };
-use firefly_miaosic::{align_active_lyrics_rich, Lyrics};
+use firefly_miaosic::lyric::normalize_lyric_text_for_match;
+use firefly_miaosic::{
+    align_active_lyrics_rich, is_missing_lyrics_placeholder, is_pure_music_lyrics, Lyrics,
+};
 use std::collections::HashMap;
 
 pub const INTERNAL_SOURCE_ID: &str = "internal";
@@ -46,8 +50,23 @@ pub struct SourceTrackData {
     pub position_at_ms: i64,
     pub playback_rate: f32,
     pub lyrics: Vec<Lyrics>,
+    pub lyric_match_status: LyricMatchStatus,
+    pub lyric_matched_provider: Option<String>,
+    pub lyrics_manually_locked: bool,
+    pub track_lyric_offset_ms: i32,
+    pub late_dur_retry_done: bool,
     pub audio_pid: Option<u32>,
     pub track_key: String,
+}
+
+/// Transition actions reported by `StageRouter::update_external`.
+#[derive(Debug, Clone, Default)]
+pub struct ExternalFrameTransition {
+    /// Brand-new external track observed: `(source_id, track_key, prev_track_duration_secs)`.
+    pub new_track: Option<(String, String, f64)>,
+    /// One-shot retry when true duration or late artist arrives on a GSMTC track that still has empty lyrics.
+    /// `(source_id, track_key, title, artist, duration_secs_opt)`
+    pub late_retry: Option<(String, String, String, String, Option<u64>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +75,7 @@ struct RouterSlot {
     phase: CapturePhase,
     last_active_at_ms: i64,
     suppressed_until_playing: bool,
+    prev_track_duration_secs: f64,
     data: Option<SourceTrackData>,
 }
 
@@ -66,6 +86,7 @@ impl RouterSlot {
             phase: CapturePhase::Idle,
             last_active_at_ms: 0,
             suppressed_until_playing: false,
+            prev_track_duration_secs: 0.0,
             data: None,
         }
     }
@@ -272,6 +293,11 @@ impl StageRouter {
                     1.0
                 },
                 lyrics: np.lyrics.clone(),
+                lyric_match_status: np.lyric_match_status,
+                lyric_matched_provider: np.lyric_matched_provider.clone(),
+                lyrics_manually_locked: np.lyrics_manually_locked,
+                track_lyric_offset_ms: np.track_lyric_offset_ms.clamp(-10_000, 10_000),
+                late_dur_retry_done: false,
                 audio_pid: None,
                 track_key,
             });
@@ -283,14 +309,15 @@ impl StageRouter {
     }
 
     /// Ingest a live frame from an external collector (`WeSing` or `GSMTC`).
-    /// Returns `Some((source_id, track_key))` when a brand-new external track was observed
-    /// (so `FireflyEngine` can trigger async cover/lyric enrichment once per song).
+    /// Returns an `ExternalFrameTransition` indicating whether a brand-new external track was
+    /// observed (with the previous track's duration for stale-GSMTC-timeline detection) or whether
+    /// late-arriving metadata warrants a one-shot lyric retry.
     pub fn update_external(
         &mut self,
         frame: &CapturedMediaFrame,
         resolved_cover_url: Option<String>,
         now_ms: i64,
-    ) -> Option<(String, String)> {
+    ) -> ExternalFrameTransition {
         let source_kind = match frame.source_kind {
             CaptureSourceKind::WeSing => StageSourceKind::WeSing,
             CaptureSourceKind::Gsmtc => StageSourceKind::Gsmtc,
@@ -302,10 +329,15 @@ impl StageRouter {
         slot.source = source_kind;
 
         if frame.phase == CapturePhase::Idle {
+            if let Some(old) = slot.data.as_ref() {
+                if old.duration_secs > 1.0 {
+                    slot.prev_track_duration_secs = old.duration_secs;
+                }
+            }
             slot.phase = CapturePhase::Idle;
             slot.data = None;
             slot.suppressed_until_playing = false;
-            return None;
+            return ExternalFrameTransition::default();
         }
 
         // For WeSing, stabilize `track_key` on `song_mid` whenever present so late-arriving
@@ -325,10 +357,34 @@ impl StageRouter {
             )
         };
         let prev_phase = slot.phase;
-        let same_track = slot
+        let same_track_exact = slot
             .data
             .as_ref()
             .is_some_and(|d| d.track_key == track_key);
+        let late_artist_same_title = !same_track_exact
+            && source_kind == StageSourceKind::Gsmtc
+            && slot.data.as_ref().is_some_and(|d| {
+                let norm_prev = normalize_lyric_text_for_match(&d.title);
+                let norm_now = normalize_lyric_text_for_match(&frame.title);
+                !norm_prev.is_empty()
+                    && norm_prev == norm_now
+                    && d.artist.trim().is_empty()
+                    && !frame.artist.trim().is_empty()
+            });
+        let same_track = same_track_exact || late_artist_same_title;
+
+        let prev_track_duration = if !same_track {
+            let prev_dur = slot
+                .data
+                .as_ref()
+                .map(|d| d.duration_secs)
+                .filter(|d| *d > 1.0)
+                .unwrap_or(slot.prev_track_duration_secs);
+            slot.prev_track_duration_secs = prev_dur;
+            prev_dur
+        } else {
+            slot.prev_track_duration_secs
+        };
 
         if frame.phase == CapturePhase::Playing
             && (prev_phase != CapturePhase::Playing || !same_track)
@@ -338,18 +394,69 @@ impl StageRouter {
         }
         slot.phase = frame.phase;
 
-        // Preserve previously cached/enriched lyrics on steady-state heartbeat frames where
-        // the collector omits re-cloning identical native lyrics (`has_native_lyrics && lyrics.is_empty()`).
-        let preserved_lyrics = if !frame.lyrics.is_empty() {
-            frame.lyrics.clone()
-        } else if same_track {
+        let prev_manual_locked = same_track
+            && slot
+                .data
+                .as_ref()
+                .is_some_and(|d| d.lyrics_manually_locked);
+        let prev_offset_ms = if same_track {
             slot.data
                 .as_ref()
-                .map(|d| d.lyrics.clone())
-                .unwrap_or_default()
+                .map(|d| d.track_lyric_offset_ms)
+                .unwrap_or(0)
         } else {
-            Vec::new()
+            0
         };
+        let mut late_dur_retry_done = same_track
+            && slot
+                .data
+                .as_ref()
+                .is_some_and(|d| d.late_dur_retry_done);
+        let prev_dur_same_track = if same_track {
+            slot.data.as_ref().map(|d| d.duration_secs).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+
+        let incoming_native_valid =
+            !frame.lyrics.is_empty() && !is_missing_lyrics_placeholder(&frame.lyrics);
+        let incoming_pure_music =
+            incoming_native_valid && is_pure_music_lyrics(&frame.lyrics);
+
+        // Preserve previously cached/enriched/manually-locked lyrics on steady-state heartbeat frames.
+        // Never allow native heartbeats to overwrite a user's manually locked lyrics.
+        let (preserved_lyrics, mut lyric_match_status, lyric_matched_provider) =
+            if prev_manual_locked {
+                let d = slot.data.as_ref().unwrap();
+                (
+                    d.lyrics.clone(),
+                    d.lyric_match_status,
+                    d.lyric_matched_provider.clone(),
+                )
+            } else if incoming_native_valid {
+                if incoming_pure_music {
+                    (
+                        Vec::new(),
+                        LyricMatchStatus::PureMusic,
+                        Some(frame.source_id.clone()),
+                    )
+                } else {
+                    (
+                        frame.lyrics.clone(),
+                        LyricMatchStatus::Native,
+                        Some(frame.source_id.clone()),
+                    )
+                }
+            } else if same_track {
+                let d = slot.data.as_ref().unwrap();
+                (
+                    d.lyrics.clone(),
+                    d.lyric_match_status,
+                    d.lyric_matched_provider.clone(),
+                )
+            } else {
+                (Vec::new(), LyricMatchStatus::Idle, None)
+            };
 
         let preserved_cover = resolved_cover_url
             .or_else(|| frame.cover_url.clone())
@@ -389,6 +496,38 @@ impl StageRouter {
             0.0
         };
 
+        // One-shot retry when true duration or late artist arrives on a GSMTC track whose initial
+        // lookup ended up empty!
+        let mut late_retry = None;
+        if same_track
+            && source_kind == StageSourceKind::Gsmtc
+            && !prev_manual_locked
+            && preserved_lyrics.is_empty()
+            && !late_dur_retry_done
+            && !frame.title.trim().is_empty()
+        {
+            let duration_just_arrived = prev_dur_same_track <= 1.0
+                && preserved_duration > 5.0
+                && matches!(
+                    lyric_match_status,
+                    LyricMatchStatus::Empty | LyricMatchStatus::Idle
+                );
+            let artist_just_arrived_after_empty =
+                late_artist_same_title && lyric_match_status == LyricMatchStatus::Empty;
+            if duration_just_arrived || artist_just_arrived_after_empty {
+                late_dur_retry_done = true;
+                lyric_match_status = LyricMatchStatus::Searching;
+                let dur_opt = (preserved_duration > 1.0).then(|| preserved_duration.round() as u64);
+                late_retry = Some((
+                    frame.source_id.clone(),
+                    track_key.clone(),
+                    frame.title.clone(),
+                    artist.clone(),
+                    dur_opt,
+                ));
+            }
+        }
+
         slot.data = Some(SourceTrackData {
             source: source_kind,
             source_id: frame.source_id.clone(),
@@ -403,25 +542,39 @@ impl StageRouter {
             position_at_ms: frame.sampled_at_ms,
             playback_rate: 1.0,
             lyrics: preserved_lyrics,
+            lyric_match_status,
+            lyric_matched_provider,
+            lyrics_manually_locked: prev_manual_locked,
+            track_lyric_offset_ms: prev_offset_ms,
+            late_dur_retry_done,
             audio_pid: frame.audio_pid,
             track_key: track_key.clone(),
         });
 
-        if !same_track {
-            Some((frame.source_id.clone(), track_key))
-        } else {
-            None
+        ExternalFrameTransition {
+            new_track: if !same_track {
+                Some((frame.source_id.clone(), track_key, prev_track_duration))
+            } else {
+                None
+            },
+            late_retry,
         }
     }
 
-    /// Write asynchronously enriched lyrics and/or HD cover back into an external slot ONLY if
-    /// `track_key` still matches the currently loaded song (strict race/anti-bleed guard).
-    pub fn apply_external_enrichment(
+    /// Write asynchronously enriched lyrics and/or HD cover back into an external slot.
+    /// Tolerates late-arriving `artist` metadata (when normalized titles match and lyrics are still
+    /// empty) while strictly refusing to overwrite a user's manually locked lyrics.
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_external_enrichment_detailed(
         &mut self,
         source_id: &str,
         expected_track_key: &str,
+        expected_title: &str,
         lyrics: Option<Vec<Lyrics>>,
+        match_status: Option<LyricMatchStatus>,
+        matched_provider: Option<String>,
         cover_url: Option<String>,
+        only_if_empty: bool,
     ) -> bool {
         let Some(slot) = self.slots.get_mut(source_id) else {
             return false;
@@ -429,25 +582,44 @@ impl StageRouter {
         let Some(data) = slot.data.as_mut() else {
             return false;
         };
-        if data.track_key != expected_track_key {
+        let exact_match = data.track_key == expected_track_key;
+        let same_title_late_artist = !exact_match && !expected_title.trim().is_empty() && {
+            let norm_cur = normalize_lyric_text_for_match(&data.title);
+            let norm_exp = normalize_lyric_text_for_match(expected_title);
+            !norm_cur.is_empty() && norm_cur == norm_exp && data.lyrics.is_empty()
+        };
+        if !exact_match && !same_title_late_artist {
             return false;
         }
         let mut updated = false;
-        if let Some(ls) = lyrics {
-            if !ls.is_empty() {
-                if data.duration_secs <= 0.0 {
-                    let inferred_end = ls
-                        .iter()
-                        .flat_map(|t| t.lines.iter())
-                        .map(|l| l.end_time.unwrap_or(l.time))
-                        .filter(|t| t.is_finite() && *t > 0.0)
-                        .fold(0.0_f64, f64::max);
-                    if inferred_end > 5.0 {
-                        data.duration_secs = sanitize_non_neg(inferred_end + 4.0);
+        if !data.lyrics_manually_locked {
+            if let Some(ls) = lyrics {
+                if !ls.is_empty() && (!only_if_empty || data.lyrics.is_empty()) {
+                    if data.duration_secs <= 0.0 {
+                        let inferred_end = ls
+                            .iter()
+                            .flat_map(|t| t.lines.iter())
+                            .map(|l| l.end_time.unwrap_or(l.time))
+                            .filter(|t| t.is_finite() && *t > 0.0)
+                            .fold(0.0_f64, f64::max);
+                        if inferred_end > 5.0 {
+                            data.duration_secs = sanitize_non_neg(inferred_end + 4.0);
+                        }
                     }
+                    data.lyrics = ls;
+                    if let Some(st) = match_status {
+                        data.lyric_match_status = st;
+                    }
+                    if matched_provider.is_some() {
+                        data.lyric_matched_provider = matched_provider;
+                    }
+                    updated = true;
                 }
-                data.lyrics = ls;
-                updated = true;
+            } else if let Some(st) = match_status {
+                if data.lyrics.is_empty() && data.lyric_match_status != st {
+                    data.lyric_match_status = st;
+                    updated = true;
+                }
             }
         }
         if let Some(url) = cover_url {
@@ -460,17 +632,144 @@ impl StageRouter {
         updated
     }
 
-    /// Return current `(duration_secs, cover_empty)` if `source_id` is still on `expected_track_key`.
+    /// Backwards-compatible convenience wrapper for cover/lyric external enrichment.
+    pub fn apply_external_enrichment(
+        &mut self,
+        source_id: &str,
+        expected_track_key: &str,
+        lyrics: Option<Vec<Lyrics>>,
+        cover_url: Option<String>,
+    ) -> bool {
+        let status = lyrics.as_ref().filter(|l| !l.is_empty()).map(|_| LyricMatchStatus::AutoMatched);
+        self.apply_external_enrichment_detailed(
+            source_id,
+            expected_track_key,
+            "",
+            lyrics,
+            status,
+            None,
+            cover_url,
+            false,
+        )
+    }
+
+    /// Update external lyric match status (e.g. `Searching` / `Empty`) without touching lyrics.
+    pub fn set_external_lyric_status(
+        &mut self,
+        source_id: &str,
+        expected_track_key: &str,
+        expected_title: &str,
+        status: LyricMatchStatus,
+    ) -> bool {
+        let Some(data) = self.slots.get_mut(source_id).and_then(|s| s.data.as_mut()) else {
+            return false;
+        };
+        let exact = data.track_key == expected_track_key;
+        let same_title = !exact && !expected_title.trim().is_empty() && {
+            let a = normalize_lyric_text_for_match(&data.title);
+            let b = normalize_lyric_text_for_match(expected_title);
+            !a.is_empty() && a == b
+        };
+        if (!exact && !same_title) || data.lyrics_manually_locked {
+            return false;
+        }
+        if data.lyric_match_status != status {
+            data.lyric_match_status = status;
+            return true;
+        }
+        false
+    }
+
+    /// Apply user-selected manual lyrics to an external slot (`wesing` / `gsmtc:*`) and lock them
+    /// against background enrichment or native heartbeat overwrites until the next track starts.
+    pub fn apply_manual_external_lyrics(
+        &mut self,
+        source_id: &str,
+        lyrics: Vec<Lyrics>,
+        provider: String,
+    ) -> bool {
+        let Some(data) = self.slots.get_mut(source_id).and_then(|s| s.data.as_mut()) else {
+            return false;
+        };
+        data.lyrics = lyrics;
+        data.lyrics_manually_locked = true;
+        data.lyric_match_status = LyricMatchStatus::ManualLocked;
+        data.lyric_matched_provider = Some(provider);
+        true
+    }
+
+    /// Unlock manual lyrics on an external slot and prepare it for fresh automatic matching.
+    /// Returns `(track_key, title, artist, duration_secs_opt, source_kind)` if active.
+    pub fn reset_external_lyrics_to_auto(
+        &mut self,
+        source_id: &str,
+    ) -> Option<(String, String, String, Option<u64>, StageSourceKind)> {
+        let slot = self.slots.get_mut(source_id)?;
+        let data = slot.data.as_mut()?;
+        data.lyrics.clear();
+        data.lyrics_manually_locked = false;
+        data.lyric_match_status = LyricMatchStatus::Searching;
+        data.lyric_matched_provider = None;
+        let dur_opt = (data.duration_secs > 1.0).then(|| data.duration_secs.round() as u64);
+        Some((
+            data.track_key.clone(),
+            data.title.clone(),
+            data.artist.clone(),
+            dur_opt,
+            data.source,
+        ))
+    }
+
+    /// Set ephemeral per-track lyric offset (`-10_000..=10_000 ms`) on an external slot.
+    pub fn set_external_track_lyric_offset(
+        &mut self,
+        source_id: &str,
+        offset_ms: i32,
+    ) -> Option<i32> {
+        let data = self.slots.get_mut(source_id)?.data.as_mut()?;
+        let clamped = offset_ms.clamp(-10_000, 10_000);
+        data.track_lyric_offset_ms = clamped;
+        Some(clamped)
+    }
+
+    /// Return current external track snapshot `(track_key, artist, duration_secs, cover_empty, has_lyrics, manually_locked)`
+    /// if `source_id` is still on `expected_track_key` (or same normalized title after late artist arrival).
     pub fn current_external_track_meta(
         &self,
         source_id: &str,
         expected_track_key: &str,
-    ) -> Option<(f64, bool)> {
+        expected_title: &str,
+    ) -> Option<(String, String, f64, bool, bool, bool)> {
         let data = self.slots.get(source_id)?.data.as_ref()?;
-        if data.track_key != expected_track_key {
+        let exact = data.track_key == expected_track_key;
+        let same_title = !exact && !expected_title.trim().is_empty() && {
+            let a = normalize_lyric_text_for_match(&data.title);
+            let b = normalize_lyric_text_for_match(expected_title);
+            !a.is_empty() && a == b
+        };
+        if !exact && !same_title {
             return None;
         }
-        Some((data.duration_secs, data.cover_url.trim().is_empty()))
+        Some((
+            data.track_key.clone(),
+            data.artist.clone(),
+            data.duration_secs,
+            data.cover_url.trim().is_empty(),
+            !data.lyrics.is_empty(),
+            data.lyrics_manually_locked,
+        ))
+    }
+
+    /// Return the currently active stage `source_id` (e.g. `"internal"`, `"wesing"`, `"gsmtc:..."`).
+    pub fn active_source_id(&self, now_ms: i64, cfg: &CaptureRouterConfig) -> String {
+        let (_, _, cap) = self.snapshot_views(now_ms, cfg, 0, (false, None));
+        cap.active_source_id
+    }
+
+    /// Return the currently active stage `StageSourceKind` (`Internal` / `WeSing` / `Gsmtc`).
+    pub fn active_source_kind(&self, now_ms: i64, cfg: &CaptureRouterConfig) -> StageSourceKind {
+        let (_, _, cap) = self.snapshot_views(now_ms, cfg, 0, (false, None));
+        cap.active_source
     }
 
     /// Evaluate the symmetric routing & unified external ducking state machine, returning
@@ -955,7 +1254,9 @@ fn build_stage_view(
         safe_base_pos
     };
 
-    let adjusted = (live_pos + (lyric_offset_ms.clamp(-2000, 2000) as f64) / 1000.0).max(0.0);
+    let eff_offset_ms =
+        crate::engine::effective_lyric_offset_ms(lyric_offset_ms, data.track_lyric_offset_ms);
+    let adjusted = (live_pos + (eff_offset_ms as f64) / 1000.0).max(0.0);
     let (lyric_now, lyric_trans, lyric_roma) = align_active_lyrics_rich(&data.lyrics, adjusted);
 
     Some(StageOutputView {
@@ -978,6 +1279,10 @@ fn build_stage_view(
         lyric_now,
         lyric_trans,
         lyric_roma,
+        lyric_match_status: data.lyric_match_status,
+        lyric_matched_provider: data.lyric_matched_provider.clone(),
+        lyrics_manually_locked: data.lyrics_manually_locked,
+        track_lyric_offset_ms: data.track_lyric_offset_ms,
         audio_pid: data.audio_pid,
     })
 }
@@ -1032,8 +1337,18 @@ fn compute_router_fingerprint(
         buf.push_str(&v.cover_url);
         buf.push('|');
         buf.push_str(&format!(
-            "{:?}|{}:{}|{}:{}:{}:{}|",
-            v.status, rq.0, rq.1, lsig.0, lsig.1, lsig.2, lsig.3
+            "{:?}|{}:{}|{}:{}:{}:{}|{:?}|{:?}|{}|{}|",
+            v.status,
+            rq.0,
+            rq.1,
+            lsig.0,
+            lsig.1,
+            lsig.2,
+            lsig.3,
+            v.lyric_match_status,
+            v.lyric_matched_provider,
+            v.lyrics_manually_locked,
+            v.track_lyric_offset_ms,
         ));
     } else {
         buf.push_str("auto:none|");
@@ -1041,8 +1356,18 @@ fn compute_router_fingerprint(
     if let Some(w) = wesing_view {
         let wsig = lyrics_summary_sig(&w.lyrics);
         buf.push_str(&format!(
-            "ws:{}|{}|{:?}|{}:{}:{}:{}|",
-            w.track_key, w.cover_url, w.status, wsig.0, wsig.1, wsig.2, wsig.3
+            "ws:{}|{}|{:?}|{}:{}:{}:{}|{:?}|{:?}|{}|{}|",
+            w.track_key,
+            w.cover_url,
+            w.status,
+            wsig.0,
+            wsig.1,
+            wsig.2,
+            wsig.3,
+            w.lyric_match_status,
+            w.lyric_matched_provider,
+            w.lyrics_manually_locked,
+            w.track_lyric_offset_ms,
         ));
     }
     // Quantize holding countdown to whole seconds in the fingerprint so UI updates smoothly at 1Hz
@@ -1108,6 +1433,10 @@ mod tests {
             lyric_now: None,
             lyric_trans: None,
             lyric_roma: None,
+            lyric_match_status: LyricMatchStatus::Idle,
+            lyric_matched_provider: None,
+            lyrics_manually_locked: false,
+            track_lyric_offset_ms: 0,
         }
     }
 
@@ -1481,12 +1810,13 @@ mod tests {
             "Idol",
             Some(100),
         );
-        let (_, tkey) = router
+        let (_, tkey, _) = router
             .update_external(
                 &frame,
                 Some("http://127.0.0.1:29580/api/capture/cover/real".into()),
                 1_000,
             )
+            .new_track
             .expect("new track");
         let changed = router.apply_external_enrichment(
             "gsmtc:apple_music",
@@ -1500,5 +1830,101 @@ mod tests {
             d.auto_view.unwrap().cover_url,
             "http://127.0.0.1:29580/api/capture/cover/real"
         );
+    }
+
+    #[test]
+    fn external_manual_lock_blocks_auto_enrichment_and_late_artist_race_succeeds() {
+        let mut router = StageRouter::new();
+        let cfg = CaptureRouterConfig::default();
+
+        // 1. GSMTC frame 1 arrives with title only (no artist yet)
+        let mut f1 = make_ext(
+            CaptureSourceKind::Gsmtc,
+            "gsmtc:netease",
+            "网易云音乐",
+            CapturePhase::Playing,
+            "Lemon",
+            Some(200),
+        );
+        f1.artist.clear();
+        f1.duration_secs = 0.0;
+        let t1 = router.update_external(&f1, None, 1_000);
+        let (_, tkey1, _) = t1.new_track.expect("initial track");
+
+        // 2. Frame 2 arrives 200ms later with artist filled in -> track_key changes,
+        //    but enrichment started on frame 1 MUST still succeed via late-artist title tolerance!
+        let mut f2 = f1.clone();
+        f2.artist = "米津玄师".into();
+        let _ = router.update_external(&f2, None, 1_200);
+        let sample_lyrics = vec![Lyrics {
+            lang: "ja".into(),
+            lines: vec![firefly_miaosic::LyricLine {
+                time: 10.0,
+                end_time: Some(15.0),
+                text: "夢ならばどれほどよかったでしょう".into(),
+                words: Vec::new(),
+                roma_words: Vec::new(),
+                furigana: Vec::new(),
+            }],
+        }];
+        let applied = router.apply_external_enrichment_detailed(
+            "gsmtc:netease",
+            &tkey1,
+            "Lemon",
+            Some(sample_lyrics.clone()),
+            Some(LyricMatchStatus::AutoMatched),
+            Some("qq".into()),
+            None,
+            false,
+        );
+        assert!(applied, "late-arriving artist must not discard in-flight enrichment");
+
+        // 3. User manually locks a different lyric candidate & sets +500ms temporary offset
+        let manual_lyrics = vec![Lyrics {
+            lang: "ja".into(),
+            lines: vec![firefly_miaosic::LyricLine {
+                time: 12.0,
+                end_time: Some(16.0),
+                text: "手动锁定的歌词行".into(),
+                words: Vec::new(),
+                roma_words: Vec::new(),
+                furigana: Vec::new(),
+            }],
+        }];
+        assert!(router.apply_manual_external_lyrics("gsmtc:netease", manual_lyrics, "netease".into()));
+        assert_eq!(router.set_external_track_lyric_offset("gsmtc:netease", 500), Some(500));
+
+        // Background enrichment and native heartbeats MUST NOT overwrite manual lock!
+        let overwritten = router.apply_external_enrichment_detailed(
+            "gsmtc:netease",
+            &tkey1,
+            "Lemon",
+            Some(sample_lyrics),
+            Some(LyricMatchStatus::AutoMatched),
+            Some("kugou".into()),
+            None,
+            false,
+        );
+        assert!(!overwritten);
+
+        let d1 = router.evaluate(1_500, &cfg, 0, (false, None));
+        let v1 = d1.auto_view.expect("auto view");
+        assert_eq!(v1.lyric_match_status, LyricMatchStatus::ManualLocked);
+        assert!(v1.lyrics_manually_locked);
+        assert_eq!(v1.track_lyric_offset_ms, 500);
+        assert_eq!(v1.lyrics[0].lines[0].text, "手动锁定的歌词行");
+
+        // 4. Next track starts -> manual lock AND ephemeral track offset reset to 0 cleanly!
+        let mut f_next = f2.clone();
+        f_next.title = "Night Dancer".into();
+        f_next.artist = "imase".into();
+        f_next.duration_secs = 210.0;
+        let t_next = router.update_external(&f_next, None, 2_000);
+        assert!(t_next.new_track.is_some());
+        let d2 = router.evaluate(2_000, &cfg, 0, (false, None));
+        let v2 = d2.auto_view.expect("next auto view");
+        assert!(!v2.lyrics_manually_locked);
+        assert_eq!(v2.track_lyric_offset_ms, 0);
+        assert!(v2.lyrics.is_empty());
     }
 }

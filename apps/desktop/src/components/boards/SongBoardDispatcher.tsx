@@ -65,6 +65,8 @@ export const SongBoardDispatcher: React.FC<SongBoardDispatcherProps> = (props) =
       widthPx={effectiveWidth}
       scale={props.overlay.scale || 1}
       fitViewport={props.isLiveObs}
+      stableRefHeightPx={Math.round(effectiveWidth * 1.15)}
+      viewportPadding={24}
     >
       {boardNode}
     </ScaledStageBox>

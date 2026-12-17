@@ -5,6 +5,7 @@ use crate::mpv::MpvIpcPlayer;
 use anyhow::{anyhow, Result};
 use firefly_audiocap::{DefaultRenderEndpointWatcher, SpectrumHub};
 use firefly_miaosic::MediaUrl;
+use firefly_pitch::{PitchConfig, PitchControl, PitchShiftSource};
 use parking_lot::Mutex;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
 use rodio::{OutputStream, OutputStreamHandle, Sink, Source};
@@ -420,6 +421,8 @@ enum AudioCommand {
         path: PathBuf,
         volume: f32,
         loudness: LoudnessConfig,
+        pitch_semitones: i8,
+        preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
     },
@@ -431,6 +434,10 @@ enum AudioCommand {
     },
     Stop,
     SetVolume(f32),
+    SetPitch {
+        semitones: i8,
+        preserve_formants: bool,
+    },
     Seek(Duration),
     SetOutputDevice(Option<String>),
     SystemDefaultDeviceChanged(Option<String>),
@@ -626,23 +633,15 @@ impl NativeAudioPlayer {
         }
     }
 
-    pub fn play_file(
-        &self,
-        track_id: String,
-        path: PathBuf,
-        volume: f32,
-        loudness: LoudnessConfig,
-        start_paused: bool,
-    ) {
-        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
-    }
-
+    #[allow(clippy::too_many_arguments)]
     pub fn play_file_at(
         &self,
         track_id: String,
         path: PathBuf,
         volume: f32,
         loudness: LoudnessConfig,
+        pitch_semitones: i8,
+        preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
     ) {
@@ -651,8 +650,17 @@ impl NativeAudioPlayer {
             path,
             volume,
             loudness,
+            pitch_semitones: pitch_semitones.clamp(-6, 6),
+            preserve_formants,
             start_paused,
             initial_seek,
+        });
+    }
+
+    pub fn set_pitch(&self, semitones: i8, preserve_formants: bool) {
+        let _ = self.cmd_tx.send(AudioCommand::SetPitch {
+            semitones: semitones.clamp(-6, 6),
+            preserve_formants,
         });
     }
 
@@ -802,6 +810,15 @@ impl AudioController {
         self.backend.lock().kind
     }
 
+    pub fn mpv_supports_rubberband(&self) -> bool {
+        let guard = self.backend.lock();
+        if let Some(mpv) = guard.mpv.as_ref() {
+            mpv.supports_rubberband()
+        } else {
+            false
+        }
+    }
+
     pub async fn prepare_audio_file(&self, track_id: &str, media: &MediaUrl) -> Result<PathBuf> {
         self.native.prepare_audio_file(track_id, media).await
     }
@@ -868,23 +885,15 @@ impl AudioController {
         Ok(guard.kind)
     }
 
-    pub fn play_file(
-        &self,
-        track_id: String,
-        path: PathBuf,
-        volume: f32,
-        loudness: LoudnessConfig,
-        start_paused: bool,
-    ) {
-        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
-    }
-
+    #[allow(clippy::too_many_arguments)]
     pub fn play_file_at(
         &self,
         track_id: String,
         path: PathBuf,
         volume: f32,
         loudness: LoudnessConfig,
+        pitch_semitones: i8,
+        preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
     ) {
@@ -892,13 +901,39 @@ impl AudioController {
         if guard.kind == AudioBackendKind::MpvIpc {
             if let Some(mpv) = guard.mpv.as_ref() {
                 self.native.stop();
-                mpv.play_file_at(track_id, path, volume, loudness, start_paused, initial_seek);
+                mpv.play_file_at(
+                    track_id,
+                    path,
+                    volume,
+                    loudness,
+                    pitch_semitones,
+                    preserve_formants,
+                    start_paused,
+                    initial_seek,
+                );
                 return;
             }
         }
         drop(guard);
-        self.native
-            .play_file_at(track_id, path, volume, loudness, start_paused, initial_seek);
+        self.native.play_file_at(
+            track_id,
+            path,
+            volume,
+            loudness,
+            pitch_semitones,
+            preserve_formants,
+            start_paused,
+            initial_seek,
+        );
+    }
+
+    pub fn set_pitch(&self, semitones: i8, preserve_formants: bool) {
+        let clamped = semitones.clamp(-6, 6);
+        self.native.set_pitch(clamped, preserve_formants);
+        let guard = self.backend.lock();
+        if let Some(mpv) = guard.mpv.as_ref() {
+            mpv.set_pitch(clamped, preserve_formants);
+        }
     }
 
     pub fn pause(&self) {
@@ -1038,6 +1073,7 @@ fn start_sink_on_handle(
     fade_in_ms: Option<u32>,
     spectrum_hub: &Arc<SpectrumHub>,
     fade_ctrl: &Arc<FadeControl>,
+    pitch_ctrl: &Arc<PitchControl>,
 ) -> std::result::Result<(Sink, Option<f64>), String> {
     crate::logging::record_breadcrumb(format!(
         "audio: symphonia_open_start ({})",
@@ -1052,6 +1088,7 @@ fn start_sink_on_handle(
         channels = ch,
         duration_secs = ?duration_secs,
         start_paused,
+        pitch_semitones = pitch_ctrl.semitones(),
         "Symphonia audio source opened"
     );
     crate::logging::record_breadcrumb(format!("audio: symphonia_ok ({sr}Hz/{ch}ch, dur={duration_secs:?})"));
@@ -1067,7 +1104,8 @@ fn start_sink_on_handle(
     } else {
         fade_ctrl.snap(1.0);
     }
-    let tapped = StageAudioTapSource::new(source, Arc::clone(spectrum_hub), Arc::clone(fade_ctrl));
+    let pitched = PitchShiftSource::new(source, Arc::clone(pitch_ctrl));
+    let tapped = StageAudioTapSource::new(pitched, Arc::clone(spectrum_hub), Arc::clone(fade_ctrl));
     // Trigger fade-in AFTER `StageAudioTapSource::new` captures `seen_seq`, so frame 0 ramps 0.0 -> 1.0 smoothly.
     if use_fade_in {
         if let Some(ms) = fade_in_ms {
@@ -1094,6 +1132,8 @@ struct SuspendedTrack {
     volume: f32,
     loudness_cfg: LoudnessConfig,
     analysis: Option<LoudnessAnalysis>,
+    pitch_semitones: i8,
+    preserve_formants: bool,
 }
 
 fn audio_thread_loop(
@@ -1112,11 +1152,18 @@ fn audio_thread_loop(
 
     let mut sink: Option<Sink> = None;
     let mut fade_ctrl: Arc<FadeControl> = Arc::new(FadeControl::new(1.0));
+    let mut pitch_ctrl: Arc<PitchControl> = Arc::new(PitchControl::with_config(
+        0,
+        true,
+        PitchConfig::for_live_singing(),
+    ));
     let mut current_track_id: Option<String> = None;
     let mut current_path: Option<PathBuf> = None;
     let mut current_volume: f32 = 0.75;
     let mut current_loudness_cfg = LoudnessConfig::default();
     let mut current_analysis: Option<LoudnessAnalysis> = None;
+    let mut current_pitch_semitones: i8 = 0;
+    let mut current_preserve_formants: bool = true;
     let mut suspended_track: Option<SuspendedTrack> = None;
     let mut pending_default_reopen: Option<(Instant, u8)> = None;
     let mut paused = false;
@@ -1148,6 +1195,8 @@ fn audio_thread_loop(
                 mut path,
                 mut volume,
                 mut loudness,
+                mut pitch_semitones,
+                mut preserve_formants,
                 mut start_paused,
                 initial_seek,
             }) => {
@@ -1164,6 +1213,8 @@ fn audio_thread_loop(
                             path: p,
                             volume: v,
                             loudness: l,
+                            pitch_semitones: ps,
+                            preserve_formants: pf,
                             start_paused: sp,
                             initial_seek: isek,
                         } => {
@@ -1171,6 +1222,8 @@ fn audio_thread_loop(
                             path = p;
                             volume = v;
                             loudness = l;
+                            pitch_semitones = ps;
+                            preserve_formants = pf;
                             start_paused = sp;
                             aborted_by_stop = false;
                             pending_seek = isek;
@@ -1186,6 +1239,13 @@ fn audio_thread_loop(
                         }
                         AudioCommand::SetVolume(v) => {
                             volume = v;
+                        }
+                        AudioCommand::SetPitch {
+                            semitones: ps,
+                            preserve_formants: pf,
+                        } => {
+                            pitch_semitones = ps;
+                            preserve_formants = pf;
                         }
                         AudioCommand::UpdateLoudness(l) => {
                             loudness = l;
@@ -1211,6 +1271,8 @@ fn audio_thread_loop(
                 current_volume = volume;
                 current_loudness_cfg = loudness.sanitized();
                 current_analysis = None;
+                current_pitch_semitones = pitch_semitones.clamp(-6, 6);
+                current_preserve_formants = preserve_formants;
                 paused = start_paused;
                 fading_to_pause = false;
                 fade_deadline = None;
@@ -1285,6 +1347,11 @@ fn audio_thread_loop(
                 }
                 let eff_vol = effective_vol(volume, loud_cfg, analysis);
                 let next_fade = Arc::new(FadeControl::new(if start_paused { 0.0 } else { 1.0 }));
+                let next_pitch = Arc::new(PitchControl::with_config(
+                    current_pitch_semitones,
+                    current_preserve_formants,
+                    PitchConfig::for_live_singing(),
+                ));
 
                 let open_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     start_sink_on_handle(
@@ -1296,6 +1363,7 @@ fn audio_thread_loop(
                         None,
                         &spectrum_hub,
                         &next_fade,
+                        &next_pitch,
                     )
                 }))
                 .unwrap_or_else(|_| Err("音频解码器遇到异常流已安全拦截".into()));
@@ -1304,6 +1372,7 @@ fn audio_thread_loop(
                     Ok((new_sink, duration_secs)) => {
                         sink = Some(new_sink);
                         fade_ctrl = next_fade;
+                        pitch_ctrl = next_pitch;
                         current_track_id = Some(track_id.clone());
                         current_path = Some(path);
                         current_analysis = analysis;
@@ -1346,6 +1415,8 @@ fn audio_thread_loop(
                         volume: current_volume,
                         loudness_cfg: current_loudness_cfg,
                         analysis: current_analysis,
+                        pitch_semitones: current_pitch_semitones,
+                        preserve_formants: current_preserve_formants,
                     })
                 } else {
                     suspended_track.take()
@@ -1369,11 +1440,18 @@ fn audio_thread_loop(
                     current_volume = tr.volume;
                     current_loudness_cfg = tr.loudness_cfg;
                     current_analysis = tr.analysis;
+                    current_pitch_semitones = tr.pitch_semitones;
+                    current_preserve_formants = tr.preserve_formants;
                     if let Some(handle) = stream_handle.as_ref() {
                         let eff_vol =
                             effective_vol(tr.volume, tr.loudness_cfg, tr.analysis);
                         let next_fade =
                             Arc::new(FadeControl::new(if tr.was_paused { 0.0 } else { 1.0 }));
+                        let next_pitch = Arc::new(PitchControl::with_config(
+                            tr.pitch_semitones,
+                            tr.preserve_formants,
+                            PitchConfig::for_live_singing(),
+                        ));
                         let reopen_res =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 start_sink_on_handle(
@@ -1385,6 +1463,7 @@ fn audio_thread_loop(
                                     if tr.was_paused { None } else { Some(50) },
                                     &spectrum_hub,
                                     &next_fade,
+                                    &next_pitch,
                                 )
                             }))
                             .unwrap_or_else(|_| Err("切换输出设备时音频解码器异常".into()));
@@ -1392,6 +1471,7 @@ fn audio_thread_loop(
                             Ok((new_sink, _)) => {
                                 sink = Some(new_sink);
                                 fade_ctrl = next_fade;
+                                pitch_ctrl = next_pitch;
                                 current_track_id = Some(tr.track_id);
                                 current_path = Some(tr.path);
                                 last_tick = Instant::now();
@@ -1542,6 +1622,20 @@ fn audio_thread_loop(
                     ));
                 }
             }
+            Ok(AudioCommand::SetPitch {
+                semitones,
+                preserve_formants,
+            }) => {
+                let clamped = semitones.clamp(-6, 6);
+                current_pitch_semitones = clamped;
+                current_preserve_formants = preserve_formants;
+                pitch_ctrl.set_semitones(clamped);
+                pitch_ctrl.set_preserve_formants(preserve_formants);
+                if let Some(susp) = suspended_track.as_mut() {
+                    susp.pitch_semitones = clamped;
+                    susp.preserve_formants = preserve_formants;
+                }
+            }
             Ok(AudioCommand::Seek(pos)) => {
                 if let Some(susp) = suspended_track.as_mut() {
                     susp.resume_pos = pos;
@@ -1577,6 +1671,8 @@ fn audio_thread_loop(
                         volume: current_volume,
                         loudness_cfg: current_loudness_cfg,
                         analysis: current_analysis,
+                        pitch_semitones: current_pitch_semitones,
+                        preserve_formants: current_preserve_formants,
                     })
                 } else {
                     suspended_track.take()
@@ -1600,6 +1696,11 @@ fn audio_thread_loop(
                     if let Some(tr) = track_to_resume {
                         let eff_vol = effective_vol(tr.volume, tr.loudness_cfg, tr.analysis);
                         let next_fade = Arc::new(FadeControl::new(0.0));
+                        let next_pitch = Arc::new(PitchControl::with_config(
+                            tr.pitch_semitones,
+                            tr.preserve_formants,
+                            PitchConfig::for_live_singing(),
+                        ));
                         let reopen_res =
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                                 start_sink_on_handle(
@@ -1611,6 +1712,7 @@ fn audio_thread_loop(
                                     if tr.was_paused { None } else { Some(60) },
                                     &spectrum_hub,
                                     &next_fade,
+                                    &next_pitch,
                                 )
                             }))
                             .unwrap_or_else(|_| Err("自动切换输出设备时音频解码器异常".into()));
@@ -1618,11 +1720,14 @@ fn audio_thread_loop(
                             Ok((new_sink, _)) => {
                                 sink = Some(new_sink);
                                 fade_ctrl = next_fade;
+                                pitch_ctrl = next_pitch;
                                 current_track_id = Some(tr.track_id);
                                 current_path = Some(tr.path);
                                 current_volume = tr.volume;
                                 current_loudness_cfg = tr.loudness_cfg;
                                 current_analysis = tr.analysis;
+                                current_pitch_semitones = tr.pitch_semitones;
+                                current_preserve_formants = tr.preserve_formants;
                                 paused = tr.was_paused;
                                 last_tick = Instant::now();
                                 if tr.was_paused {

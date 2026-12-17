@@ -491,7 +491,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
         serverPort={serverPort}
         stageSource={stageSource}
         isLiveObs={isLiveObs}
-        demoPreview={!isLiveObs && demoClockLoop}
+        demoPreview={demoClockLoop}
         surfaceClassName={sSurface}
       />
     );

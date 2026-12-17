@@ -1,5 +1,11 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
-import { useStageViewport } from "../utils/stageViewport";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  StageRenderScaleContext,
+  useSpoutWidgetFill,
+  useStageCompositeChild,
+  useStageRenderScale,
+  useStageViewport,
+} from "../utils/stageViewport";
 
 export interface ScaledStageBoxProps {
   /** Explicit unscaled CSS width (px) for the inner widget content */
@@ -11,32 +17,59 @@ export interface ScaledStageBoxProps {
   /**
    * When true (live OBS Browser Source), smoothly shrinks `effectiveScale` if the browser
    * source viewport becomes smaller than `naturalSize * scale` so UI NEVER clips or overlaps.
-   * Never upscales beyond `scale`.
+   * Never upscales beyond `scale` unless `fillSpoutCanvas` is active.
    */
   fitViewport?: boolean;
-  /** Total horizontal/vertical viewport padding to reserve when `fitViewport` is enabled */
+  /**
+   * Optional override for Spout2 HiDPI auto-fill (defaults to `SpoutWidgetFillContext`).
+   * When active, scales the widget crisply via vector `zoom` to fill the Spout2 canvas
+   * instead of leaving a tiny widget surrounded by empty transparent air.
+   */
+  fillSpoutCanvas?: boolean;
+  /**
+   * Stable reference height (in unscaled CSS px) used during `fillSpoutCanvas` so dynamic
+   * widgets (e.g. Song Board queue growth or 1->2 line lyrics wrap) NEVER jump in size.
+   */
+  stableRefHeightPx?: number;
+  /** Upper bound for Spout2 auto-fill vector zoom (default `3.0`) */
+  maxAutoFillScale?: number;
+  /**
+   * Viewport padding to reserve:
+   * - In normal OBS `fitViewport` mode: total horizontal/vertical padding (default `16`).
+   * - In `fillSpoutCanvas` mode: per-side breathing margin (minimum `20px` per side).
+   */
   viewportPadding?: number;
   /** Minimum auto-fit scale floor to keep text legible */
   minScale?: number;
+  /** Optional notification when the resolved effective scale changes (for Canvas 2D backing DPR) */
+  onEffectiveScaleChange?: (effectiveScale: number) => void;
   className?: string;
   children: React.ReactNode;
 }
 
 /**
- * Layout-accurate scaling container for OBS overlay widgets (`board`, `video`, `lyrics`, `spectrum`).
+ * Layout-accurate, vector-sharp scaling container for OBS & Spout2 overlay widgets
+ * (`board`, `video`, `lyrics`, `spectrum`).
  *
- * Unlike raw `transform: scale(...)` (which leaves the DOM box at the untransformed size and causes
- * overlapping siblings or broken scrollbars), this box observes the untransformed natural dimensions
- * via `ResizeObserver`, reserves the exact scaled outer footprint, and optionally auto-fits inside
- * smaller OBS Browser Source viewports without distorting internal layout.
+ * - Upscaling (`effScale > 1.001`) uses Chromium native CSS `zoom`, which re-rasterizes vector
+ *   text, SVG strokes, and borders at true physical pixels instead of bilinearly stretching a
+ *   1x compositor bitmap (eliminating the classic `transform: scale(>1)` blur).
+ * - Downscaling (`effScale < 0.999`, e.g. compact Darkroom thumbnails) keeps `transform: scale`
+ *   so Chromium's minimum font-size clamp never distorts tiny previews.
+ * - Publishes cumulative render scale through `StageRenderScaleContext` so Canvas 2D descendants
+ *   match physical pixel density 1:1.
  */
 export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
   widthPx,
   heightPx,
   scale,
   fitViewport = false,
+  fillSpoutCanvas,
+  stableRefHeightPx,
+  maxAutoFillScale = 3.0,
   viewportPadding = 16,
   minScale = 0.1,
+  onEffectiveScaleChange,
   className = "",
   children,
 }) => {
@@ -45,7 +78,12 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
     w: widthPx,
     h: heightPx ?? 0,
   });
-  const viewport = useStageViewport(fitViewport);
+  const isCompositeChild = useStageCompositeChild();
+  const spoutFillCtx = useSpoutWidgetFill();
+  const shouldFillSpout = isCompositeChild ? false : (fillSpoutCanvas ?? spoutFillCtx);
+  const effectiveFitViewport = isCompositeChild ? false : fitViewport;
+  const parentRenderScale = useStageRenderScale();
+  const viewport = useStageViewport(effectiveFitViewport || shouldFillSpout);
 
   useLayoutEffect(() => {
     const el = innerRef.current;
@@ -69,7 +107,16 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
   const natH = naturalSize.h || heightPx || 0;
 
   let effScale = safeUserScale;
-  if (fitViewport && viewport.w > 0 && viewport.h > 0) {
+  if (shouldFillSpout && viewport.w > 0 && viewport.h > 0) {
+    const sidePad = Math.max(20, viewportPadding);
+    const availW = Math.max(80, viewport.w - sidePad * 2);
+    const availH = Math.max(60, viewport.h - sidePad * 2);
+    const refH = Math.max(natH, stableRefHeightPx ?? 0);
+    const fitW = availW / natW;
+    const fitH = refH > 0 ? availH / refH : maxAutoFillScale;
+    const autoScale = Math.min(maxAutoFillScale, fitW, fitH);
+    effScale = Math.max(minScale, autoScale);
+  } else if (effectiveFitViewport && viewport.w > 0 && viewport.h > 0) {
     const availW = Math.max(80, viewport.w - viewportPadding);
     const availH = Math.max(60, viewport.h - viewportPadding);
     const fitW = availW / (natW * safeUserScale);
@@ -78,9 +125,19 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
     effScale = Math.max(minScale, safeUserScale * fit);
   }
 
+  // Round lightly so `zoom` stays deterministic and avoids sub-0.1% oscillation
+  const roundedScale = Math.round(effScale * 1000) / 1000;
+  const useVectorZoom = roundedScale > 1.001;
+  const useTransformShrink = roundedScale < 0.999;
+  const nextRenderScale = parentRenderScale * (useVectorZoom ? roundedScale : 1);
+
+  useEffect(() => {
+    onEffectiveScaleChange?.(nextRenderScale);
+  }, [nextRenderScale, onEffectiveScaleChange]);
+
   const hasMeasuredH = natH > 0;
-  const outerW = Math.ceil(natW * effScale);
-  const outerH = hasMeasuredH ? Math.ceil(natH * effScale) : undefined;
+  const outerW = Math.ceil(natW * roundedScale);
+  const outerH = hasMeasuredH ? Math.ceil(natH * roundedScale) : undefined;
 
   return (
     <div
@@ -98,11 +155,14 @@ export const ScaledStageBox: React.FC<ScaledStageBoxProps> = ({
           left: 0,
           width: `${widthPx}px`,
           height: heightPx ? `${heightPx}px` : undefined,
-          transform: effScale === 1 ? undefined : `scale(${effScale})`,
-          transformOrigin: "top left",
+          zoom: useVectorZoom ? roundedScale : undefined,
+          transform: useTransformShrink ? `scale(${roundedScale})` : undefined,
+          transformOrigin: useTransformShrink ? "top left" : undefined,
         }}
       >
-        {children}
+        <StageRenderScaleContext.Provider value={nextRenderScale}>
+          {children}
+        </StageRenderScaleContext.Provider>
       </div>
     </div>
   );

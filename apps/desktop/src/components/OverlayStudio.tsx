@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   Film,
+  Layers,
   Layout,
   Maximize2,
   Minimize2,
@@ -15,13 +16,17 @@ import {
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../api/bridge";
 import {
+  cloneCompositeLayout,
   REDACTED_OBS_PASSWORD,
+  resolveCompositeLayout,
   resolveEffectWidget,
   resolveLyricsWidget,
   resolveSpectrumWidget,
+  resolveSpoutConfig,
   resolveVideoWidget,
   stageOutputToNowPlaying,
   type AppConfig,
+  type CompositeWidgetPlacement,
   type EffectModInfo,
   type EffectWidgetConfig,
   type FoliumModVisualizerDescriptor,
@@ -32,11 +37,13 @@ import {
   type OverlayConfig,
   type PlayerStatus,
   type SpectrumWidgetConfig,
+  type SpoutConfig,
   type SpoutStatusSnapshot,
   type StageSnapshot,
   type VideoWidgetConfig,
 } from "../types";
 import { ObsOverlayView, type ObsWidgetMode } from "./ObsOverlayView";
+import type { CompositeWidgetId } from "./StageCompositeView";
 import {
   BOARD_THEMES,
   DEMO_AUDIO_NOW_PLAYING,
@@ -52,6 +59,12 @@ import {
 } from "./darkroom/FilmstripReelDock";
 import { GradingConsoleDeck } from "./darkroom/GradingConsoleDeck";
 import type { PatchbaySourceCard } from "./darkroom/ObsOutputPanel";
+import {
+  COMPOSITE_LAYOUT_TEMPLATES,
+  detectCompositeTemplateId,
+  StageCompositeInspector,
+  StageCompositeMonitor,
+} from "./darkroom/StageCompositeEditor";
 import { StageOutputModal, type StageOutputTab } from "./darkroom/StageOutputModal";
 
 interface OverlayStudioProps {
@@ -70,6 +83,7 @@ const CHANNEL_TABS: {
   { id: "lyrics", code: "03", label: "逐字歌词", dot: "#34d399", icon: Music2 },
   { id: "spectrum", code: "04", label: "音频频谱", dot: "#e879f9", icon: Activity },
   { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185", icon: Sparkles },
+  { id: "composite", code: "06", label: "全包舞台", dot: "#2dd4bf", icon: Layers },
 ];
 
 const BACKDROP_MODES: { id: DarkroomBackdrop; label: string }[] = [
@@ -160,6 +174,16 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const pendingOverlayRef = useRef<OverlayConfig | null>(null);
   const overlayTimerRef = useRef<number | null>(null);
 
+  // CH-06 Visual Stage Composite Editor draft & selection state
+  const [spoutDraft, setSpoutDraft] = useState<SpoutConfig | null>(null);
+  const pendingSpoutRef = useRef<SpoutConfig | null>(null);
+  const spoutTimerRef = useRef<number | null>(null);
+  const [selectedCompositeWidget, setSelectedCompositeWidget] = useState<CompositeWidgetId | null>(
+    "board",
+  );
+  const [showCompositeAvatar, setShowCompositeAvatar] = useState(true);
+  const [showCompositeVideoPlaceholder, setShowCompositeVideoPlaceholder] = useState(true);
+
   // Real-time Monitor Viewport Measurements (Width & Height for exact zero-clip fit!)
   const previewHostRef = useRef<HTMLDivElement | null>(null);
   const previewInnerRef = useRef<HTMLDivElement | null>(null);
@@ -218,6 +242,12 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
     }
   }, [snapshot.config.overlay]);
 
+  useEffect(() => {
+    if (spoutTimerRef.current === null) {
+      setSpoutDraft(null);
+    }
+  }, [snapshot.config.spout]);
+
   const flushPendingOverlay = async () => {
     const flushedLyricOffset =
       "lyric_offset_ms" in sliderTimersRef.current
@@ -234,14 +264,21 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       window.clearTimeout(overlayTimerRef.current);
       overlayTimerRef.current = null;
     }
-    if (pendingOverlayRef.current) {
+    if (spoutTimerRef.current !== null) {
+      window.clearTimeout(spoutTimerRef.current);
+      spoutTimerRef.current = null;
+    }
+    const flushedSpout = pendingSpoutRef.current;
+    pendingSpoutRef.current = null;
+    if (pendingOverlayRef.current || flushedSpout) {
       const toSave = pendingOverlayRef.current;
       pendingOverlayRef.current = null;
       await fireflyApi
         .updateConfig({
           ...cfgRef.current,
           ...(flushedLyricOffset !== undefined ? { lyric_offset_ms: flushedLyricOffset } : {}),
-          overlay: toSave,
+          ...(toSave ? { overlay: toSave } : {}),
+          ...(flushedSpout ? { spout: flushedSpout } : {}),
         })
         .catch(() => {});
     }
@@ -407,12 +444,76 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   }, []);
 
   const overlay = overlayDraft ?? snapshot.config.overlay;
+  const spoutCfg = useMemo(
+    () => spoutDraft ?? resolveSpoutConfig(snapshot.config.spout),
+    [spoutDraft, snapshot.config.spout],
+  );
   const videoCfg = resolveVideoWidget(overlay);
   const lyricsCfg = resolveLyricsWidget(overlay);
   const spectrumCfg = resolveSpectrumWidget(overlay);
   const effectCfg = useMemo(() => resolveEffectWidget(overlay), [overlay]);
   const effectiveLyricOffsetMs =
     sliderDrafts.lyric_offset_ms ?? snapshot.config.lyric_offset_ms ?? 0;
+
+  const commitSpoutConfig = (nextSpout: SpoutConfig, immediate = false) => {
+    setSpoutDraft(nextSpout);
+    pendingSpoutRef.current = nextSpout;
+    if (spoutTimerRef.current !== null) {
+      window.clearTimeout(spoutTimerRef.current);
+      spoutTimerRef.current = null;
+    }
+    const flush = () => {
+      spoutTimerRef.current = null;
+      const toSave = pendingSpoutRef.current;
+      pendingSpoutRef.current = null;
+      if (toSave) {
+        fireflyApi
+          .updateConfig({
+            ...cfgRef.current,
+            spout: toSave,
+          })
+          .catch(() => {});
+      }
+    };
+    if (immediate) {
+      flush();
+    } else {
+      spoutTimerRef.current = window.setTimeout(flush, 65);
+    }
+  };
+
+  const handleCompositePlacementChange = (
+    widgetId: CompositeWidgetId,
+    patch: Partial<CompositeWidgetPlacement>,
+    finalCommit = false,
+  ) => {
+    const baseSpout = pendingSpoutRef.current ?? resolveSpoutConfig(cfgRef.current.spout);
+    const cw = baseSpout.stage_composite.width || 1920;
+    const ch = baseSpout.stage_composite.height || 1080;
+    const { layout, isPortrait } = resolveCompositeLayout(baseSpout.composite_options, cw, ch);
+    const layoutKey = isPortrait ? "portrait_layout" : "landscape_layout";
+    const nextLayout = cloneCompositeLayout(layout);
+    const merged: CompositeWidgetPlacement = {
+      ...nextLayout[widgetId],
+      ...patch,
+    };
+    if (widgetId === "video") {
+      merged.z_index = Math.max(0, Math.min(10, Math.round(merged.z_index)));
+    } else {
+      merged.z_index = Math.max(20, Math.min(100, Math.round(merged.z_index)));
+    }
+    nextLayout[widgetId] = merged;
+    commitSpoutConfig(
+      {
+        ...baseSpout,
+        composite_options: {
+          ...baseSpout.composite_options,
+          [layoutKey]: nextLayout,
+        },
+      },
+      finalCommit,
+    );
+  };
 
   useEffect(() => {
     if (effectGroupFilter === "mods" && modVisualizers.length === 0) {
@@ -434,6 +535,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const videoUrl = `${baseUrl}?widget=video`;
   const lyricsUrl = `${baseUrl}?widget=lyrics${sourceSuffix}`;
   const spectrumUrl = `${baseUrl}?widget=spectrum${sourceSuffix}`;
+  const compositeUrl = `${baseUrl}?widget=composite${sourceSuffix}`;
   const effectUrl =
     urlSourceMode === "auto"
       ? `${serverOrigin}/effect.html`
@@ -790,6 +892,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
         url: effectUrl,
         accent: "#fb7185",
       },
+      {
+        key: "composite",
+        code: "CH-06",
+        title: "全包舞台",
+        sizeHint: `${spoutCfg.stage_composite.width || 1920} × ${spoutCfg.stage_composite.height || 1080}`,
+        desc: "自由拖拽点歌板、逐字歌词、频谱与 B 站视频；支持 VTuber 双层夹心",
+        url: compositeUrl,
+        accent: "#2dd4bf",
+      },
     ];
   }, [
     overlay.card_width,
@@ -810,6 +921,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
     effW,
     effH,
     effectUrl,
+    compositeUrl,
+    spoutCfg.stage_composite.width,
+    spoutCfg.stage_composite.height,
   ]);
 
   const activeSourceCard =
@@ -854,7 +968,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const previewStatus: PlayerStatus =
     (useDemoData && !routedLiveNp) || needVideoDemoFallback ? "playing" : routedLiveStatus;
   const effectivePreviewWidget: ObsWidgetMode =
-    activeChannel === "effect"
+    activeChannel === "effect" || activeChannel === "composite"
       ? "lyrics"
       : activeChannel === "board" && !separateVideo
       ? "all"
@@ -865,7 +979,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const nonEffectAvailW = Math.max(120, previewHostSize.w - 36);
   const nonEffectAvailH = Math.max(120, previewHostSize.h - 36);
   const nonEffectFitScale =
-    activeChannel !== "effect" && !isFluidVideo && previewContentSize.w > 0 && previewContentSize.h > 0
+    activeChannel !== "effect" &&
+    activeChannel !== "composite" &&
+    !isFluidVideo &&
+    previewContentSize.w > 0 &&
+    previewContentSize.h > 0
       ? Math.max(
           0.25,
           Math.min(
@@ -886,6 +1004,8 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       ? lyricsCfg.effect_style || "morpho_stage"
       : activeChannel === "spectrum"
       ? spectrumCfg.style || "mirror"
+      : activeChannel === "composite"
+      ? detectCompositeTemplateId(spoutCfg)
       : effectCfg.mode;
 
   const handleSelectReelPreset = (id: string) => {
@@ -899,6 +1019,25 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       updateLyrics({ effect_style: id });
     } else if (activeChannel === "spectrum") {
       updateSpectrum({ style: id });
+    } else if (activeChannel === "composite") {
+      const tpl = COMPOSITE_LAYOUT_TEMPLATES.find((t) => t.id === id);
+      if (tpl) {
+        const base = pendingSpoutRef.current ?? resolveSpoutConfig(cfgRef.current.spout);
+        commitSpoutConfig(
+          {
+            ...base,
+            stage_composite: tpl.canvasSize
+              ? {
+                  ...base.stage_composite,
+                  width: tpl.canvasSize.width,
+                  height: tpl.canvasSize.height,
+                }
+              : base.stage_composite,
+            composite_options: tpl.apply(base.composite_options),
+          },
+          true,
+        );
+      }
     } else {
       updateEffect({ mode: id });
     }
@@ -1110,6 +1249,8 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                   <span className="hidden truncate text-[var(--canto-ink-muted)] sm:inline">
                     {activeChannel === "effect"
                       ? `${formatAspectTag(effW, effH)} · ${effW}×${effH} @60fps · ${Math.round(effectFitScale * 100)}%`
+                      : activeChannel === "composite"
+                      ? `${formatAspectTag(spoutCfg.stage_composite.width || 1920, spoutCfg.stage_composite.height || 1080)} · ${spoutCfg.stage_composite.width || 1920}×${spoutCfg.stage_composite.height || 1080} · 拖拽排版`
                       : nonEffectFitScale < 0.999
                       ? `1:1 实时监视 · ${Math.round(nonEffectFitScale * 100)}%`
                       : "1:1 真实像素监视"}
@@ -1160,7 +1301,32 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                   className="pointer-events-none absolute bottom-3 right-3 h-3 w-3 border-b border-r border-white/25"
                 />
 
-                {activeChannel === "effect" ? (
+                {activeChannel === "composite" ? (
+                  /* CH-06 Interactive Visual Free-Drag Composite Editor */
+                  <StageCompositeMonitor
+                    spoutConfig={spoutCfg}
+                    overlay={overlay}
+                    effectCfg={effectCfg}
+                    stageSource={urlSourceMode}
+                    status={previewStatus}
+                    nowPlaying={previewNowPlaying}
+                    videoNowPlaying={snapshot.now_playing ?? null}
+                    videoStatus={snapshot.status}
+                    queue={previewQueue}
+                    diange={snapshot.config.diange}
+                    qiege={snapshot.config.qiege}
+                    lyricOffsetMs={effectiveLyricOffsetMs}
+                    serverPort={snapshot.config.server_port}
+                    useDemoData={useDemoData}
+                    effectPreviewBase={effectPreviewBase}
+                    hostSize={previewHostSize}
+                    selectedWidget={selectedCompositeWidget}
+                    onSelectWidget={setSelectedCompositeWidget}
+                    showAvatarSilhouette={showCompositeAvatar}
+                    showVideoPlaceholder={showCompositeVideoPlaceholder}
+                    onChangePlacement={handleCompositePlacementChange}
+                  />
+                ) : activeChannel === "effect" ? (
                   /* 1:1 True-Resolution Sandboxed /effect.html Stage */
                   <div
                     className="relative overflow-hidden rounded-xl border border-white/20 shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
@@ -1253,46 +1419,62 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
             />
           </div>
 
-          {/* RIGHT WING: BRAUN 3-BANK GRADING CONSOLE (Hidden when Cinema Expanded) */}
+          {/* RIGHT WING: BRAUN 3-BANK GRADING CONSOLE OR COMPOSITE INSPECTOR (Hidden when Cinema Expanded) */}
           {!cinemaExpanded && (
             <div className="min-h-0 lg:col-span-5 xl:col-span-4">
-              <GradingConsoleDeck
-                activeChannel={activeChannel}
-                config={snapshot.config}
-                overlay={overlay}
-                videoCfg={videoCfg}
-                lyricsCfg={lyricsCfg}
-                spectrumCfg={spectrumCfg}
-                effectCfg={effectCfg}
-                effectiveLyricOffsetMs={effectiveLyricOffsetMs}
-                obsStatus={obsStatus}
-                systemFonts={systemFonts}
-                loadingFonts={loadingFonts}
-                onRefreshFonts={() => void loadSystemFonts()}
-                onUpdateBoard={updateBoard}
-                onUpdateVideo={updateVideo}
-                onUpdateLyrics={updateLyrics}
-                onUpdateSpectrum={updateSpectrum}
-                onUpdateEffect={updateEffect}
-                onUpdateEffectModeTuning={updateEffectModeTuning}
-                onChangeLyricOffsetMs={(v) =>
-                  scheduleSlider("lyric_offset_ms", v, (_latest, val) => {
-                    fireflyApi.setLyricOffsetMs(val).catch(() => {});
-                  })
-                }
-                effectMods={effectMods}
-                modVisualizers={modVisualizers}
-                modRuntimeErrors={modRuntimeErrors}
-                importingMod={importingMod}
-                modActionMsg={modActionMsg}
-                onImportEffectMod={(file) => void handleImportEffectMod(file)}
-                onToggleEffectMod={(id, enabled, expectedSha256) =>
-                  void handleToggleEffectMod(id, enabled, expectedSha256)
-                }
-                onDeleteEffectMod={(id) => void handleDeleteEffectMod(id)}
-                onRefreshMods={() => void loadEffectMods(true)}
-                onUpdatePlayerCapConfig={handleUpdatePlayerCap}
-              />
+              {activeChannel === "composite" ? (
+                <StageCompositeInspector
+                  spoutConfig={spoutCfg}
+                  effectMode={effectCfg.mode}
+                  selectedWidget={selectedCompositeWidget}
+                  onSelectWidget={setSelectedCompositeWidget}
+                  showAvatarSilhouette={showCompositeAvatar}
+                  onToggleAvatarSilhouette={setShowCompositeAvatar}
+                  showVideoPlaceholder={showCompositeVideoPlaceholder}
+                  onToggleVideoPlaceholder={setShowCompositeVideoPlaceholder}
+                  onUpdateSpout={commitSpoutConfig}
+                  onOpenSpoutModal={() => setOutputModalTab("spout")}
+                />
+              ) : (
+                <GradingConsoleDeck
+                  activeChannel={activeChannel}
+                  snapshot={snapshot}
+                  config={snapshot.config}
+                  overlay={overlay}
+                  videoCfg={videoCfg}
+                  lyricsCfg={lyricsCfg}
+                  spectrumCfg={spectrumCfg}
+                  effectCfg={effectCfg}
+                  effectiveLyricOffsetMs={effectiveLyricOffsetMs}
+                  obsStatus={obsStatus}
+                  systemFonts={systemFonts}
+                  loadingFonts={loadingFonts}
+                  onRefreshFonts={() => void loadSystemFonts()}
+                  onUpdateBoard={updateBoard}
+                  onUpdateVideo={updateVideo}
+                  onUpdateLyrics={updateLyrics}
+                  onUpdateSpectrum={updateSpectrum}
+                  onUpdateEffect={updateEffect}
+                  onUpdateEffectModeTuning={updateEffectModeTuning}
+                  onChangeLyricOffsetMs={(v) =>
+                    scheduleSlider("lyric_offset_ms", v, (_latest, val) => {
+                      fireflyApi.setLyricOffsetMs(val).catch(() => {});
+                    })
+                  }
+                  effectMods={effectMods}
+                  modVisualizers={modVisualizers}
+                  modRuntimeErrors={modRuntimeErrors}
+                  importingMod={importingMod}
+                  modActionMsg={modActionMsg}
+                  onImportEffectMod={(file) => void handleImportEffectMod(file)}
+                  onToggleEffectMod={(id, enabled, expectedSha256) =>
+                    void handleToggleEffectMod(id, enabled, expectedSha256)
+                  }
+                  onDeleteEffectMod={(id) => void handleDeleteEffectMod(id)}
+                  onRefreshMods={() => void loadEffectMods(true)}
+                  onUpdatePlayerCapConfig={handleUpdatePlayerCap}
+                />
+              )}
             </div>
           )}
         </div>
@@ -1366,6 +1548,10 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
               video_audio_output: "desktop_preview",
             };
             await fireflyApi.updateConfig(next);
+          },
+          onOpenCompositeEditor: () => {
+            setOutputModalTab(null);
+            setActiveChannel("composite");
           },
         }}
       />

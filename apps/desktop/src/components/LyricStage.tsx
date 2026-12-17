@@ -365,13 +365,19 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     return { start, end: Math.max(start + 3.5, end) };
   }, [demoClockLoop, hasFullLines, primaryLines, nowPlaying?.lyric_now?.index]);
 
+  const combinedLyricOffsetMs = clamp(
+    lyricOffsetMs + (nowPlaying?.track_lyric_offset_ms ?? 0),
+    -10000,
+    10000,
+  );
+
   const livePos = useInterpolatedPosition(
     trackId,
     nowPlaying?.position_secs ?? 0,
     nowPlaying?.duration_secs ?? 0,
     isPlaying,
     effectiveRate,
-    lyricOffsetMs,
+    combinedLyricOffsetMs,
     demoClockLoop,
     demoSpan,
     nowPlaying?.position_at_ms,
@@ -1130,23 +1136,44 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         );
       }
 
-      // K-09: 斜切律动 (-3.5° Kinetic Slant + Giant Offset Watermark Echo)
+      // K-09: 斜切律动 (-2.5° Kinetic Slant + Giant Offset Watermark Echo)
       case "kinetic_slant": {
+        const watermarkPx = Math.round(mainFontPx * 1.72);
+        const slantPadY = Math.max(22, Math.round(watermarkPx * 0.28));
         return (
-          <div className="relative overflow-visible px-6 py-4">
-            {/* Giant offset translucent echo watermark */}
+          <div
+            className="relative overflow-visible px-7"
+            style={{ paddingTop: `${slantPadY}px`, paddingBottom: `${slantPadY}px` }}
+          >
+            {/* Giant offset translucent echo watermark — single clean transform (no Tailwind
+                `-translate-y-1/2` double-stack) + soft horizontal edge mask (no hard `truncate` clipping) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 select-none truncate font-black uppercase"
+              className="pointer-events-none absolute inset-x-0 -inset-y-5 flex items-center select-none"
               style={{
-                fontSize: `${Math.round(mainFontPx * 1.95)}px`,
-                color: hexToRgba(lAccent, 0.11),
-                letterSpacing: `${letterSpacing + 4}px`,
-                transform: "translate3d(18px, -54%, 0) skewX(-10deg) rotate(-3deg)",
-                textAlign: align,
+                justifyContent:
+                  align === "left"
+                    ? "flex-start"
+                    : align === "right"
+                    ? "flex-end"
+                    : "center",
+                maskImage:
+                  "linear-gradient(90deg, transparent 0%, black 7%, black 93%, transparent 100%)",
+                WebkitMaskImage:
+                  "linear-gradient(90deg, transparent 0%, black 7%, black 93%, transparent 100%)",
               }}
             >
-              {activeLine.text}
+              <span
+                className="whitespace-nowrap font-black uppercase leading-none"
+                style={{
+                  fontSize: `${watermarkPx}px`,
+                  color: hexToRgba(lAccent, 0.12),
+                  letterSpacing: `${letterSpacing + 3}px`,
+                  transform: "translate3d(14px, -2%, 0) skewX(-9deg) rotate(-2.5deg)",
+                }}
+              >
+                {activeLine.text}
+              </span>
             </div>
 
             <div
@@ -1228,7 +1255,13 @@ export const LyricStage: React.FC<LyricStageProps> = ({
   };
 
   return (
-    <ScaledStageBox widthPx={lWidth} scale={lScale} fitViewport={isLiveObs}>
+    <ScaledStageBox
+      widthPx={lWidth}
+      scale={lScale}
+      fitViewport={isLiveObs}
+      stableRefHeightPx={isVerticalLayout ? 520 : 250}
+      viewportPadding={28}
+    >
       <div
         ref={stageRootRef}
         className="relative select-none"

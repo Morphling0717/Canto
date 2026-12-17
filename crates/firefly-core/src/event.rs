@@ -1,7 +1,7 @@
 use crate::config::AppConfig;
 use crate::model::{
-    CaptureOverview, NowPlaying, PlayerStatus, QueueItem, StageOutputView, StageSnapshot,
-    StageSourceKind, ToastNotice,
+    CaptureOverview, NowPlaying, PitchCapability, PlayerStatus, QueueItem, StageOutputView,
+    StageSnapshot, StageSourceKind, ToastNotice,
 };
 use crate::updater::UpdateCheckResult;
 use firefly_liveroom::{ConnectionState, DanmakuMessage, RoomStatusInfo};
@@ -49,6 +49,11 @@ pub enum EngineEvent {
         position_secs: f64,
     },
     VideoPlaybackRateChanged(f32),
+    PitchChanged {
+        semitones: i8,
+        preserve_formants: bool,
+        capability: PitchCapability,
+    },
     StageOutputChanged {
         auto_view: Option<StageOutputView>,
         wesing_view: Option<StageOutputView>,

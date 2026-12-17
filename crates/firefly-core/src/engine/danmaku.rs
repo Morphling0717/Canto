@@ -4,7 +4,7 @@
 use super::{reserve_play_slot, save_paused_album_if_playing, ReservedPlaySlot};
 use crate::config::AutoPlayMode;
 use crate::model::{PlaybackMode, PlayerStatus, QueueItem, RequestPriority};
-use crate::plugins::{diange, qiege, yinliang};
+use crate::plugins::{diange, qiege, shengdiao, yinliang};
 use crate::FireflyEngine;
 use firefly_liveroom::{DanmakuMessage, FanMedal, LiveUser};
 use firefly_miaosic::{MediaInfo, MediaKind, Quality};
@@ -163,6 +163,37 @@ impl FireflyEngine {
             } else {
                 self.set_volume(new_volume);
                 self.emit_toast("info", "弹幕调音量", reason);
+            }
+            return;
+        }
+
+        // 0.5 Check danmaku key shift (`升调` / `降调` / `原调` / `升2调` / `降3调`)
+        // Default: host + privileged UID only (`allow_admin = false, allow_guard = false`).
+        let pitch_decision = {
+            let st = self.state.read();
+            shengdiao::evaluate_pitch_command_with_privilege(
+                &st.config.shengdiao,
+                &dm.text,
+                &effective_user,
+                st.pitch_semitones,
+                is_privileged,
+            )
+        };
+        if let shengdiao::PitchDecision::SetPitch {
+            new_semitones,
+            reason,
+        } = pitch_decision
+        {
+            match self.set_pitch(new_semitones, None) {
+                Ok(_) => {
+                    if is_privileged {
+                        tracing::info!(uid = %dm.user.uid, name = %dm.user.name, text = %dm.text, new_semitones, "Privileged UID adjusted pitch");
+                    }
+                    self.emit_toast("info", "弹幕升降调", reason);
+                }
+                Err(err) => {
+                    self.emit_toast("warning", "当前无法升降调", err.to_string());
+                }
             }
             return;
         }

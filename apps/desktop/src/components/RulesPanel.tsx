@@ -20,6 +20,7 @@ import {
 import { fireflyApi } from "../api/bridge";
 import { PlayerCapCompatCard } from "./PlayerCapCompatCard";
 import {
+  DEFAULT_SHENGDIAO_CONFIG,
   getAutoPlayMode,
   providerBadge,
   resolveCaptureConfig,
@@ -1495,6 +1496,130 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Shengdiao Danmaku Pitch Shift Plugin */}
+        {(() => {
+          const sd = cfg.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG;
+          return (
+            <div className="glass-panel space-y-3.5 rounded-3xl p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Mic className="h-4 w-4 text-amber-300" />
+                  <h3 className="text-sm font-bold text-white">弹幕升降调插件</h3>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={sd.enabled}
+                  onChange={(e) =>
+                    updateCfg((latest) => ({
+                      ...latest,
+                      shengdiao: {
+                        ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                        enabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="accent-amber-400"
+                />
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                仅当前歌曲生效、切歌自动回原调。默认仅主播与特权账号可用，防止唱到副歌被误触跑调。
+              </p>
+
+              <div className="flex gap-3 text-xs text-slate-300">
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={sd.allow_admin}
+                    onChange={(e) =>
+                      updateCfg((latest) => ({
+                        ...latest,
+                        shengdiao: {
+                          ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                          allow_admin: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="accent-amber-400"
+                  />
+                  允许房管
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={sd.allow_guard}
+                    onChange={(e) =>
+                      updateCfg((latest) => ({
+                        ...latest,
+                        shengdiao: {
+                          ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                          allow_guard: e.target.checked,
+                        },
+                      }))
+                    }
+                    className="accent-amber-400"
+                  />
+                  允许舰长
+                </label>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div>
+                  <label className="mb-1 block text-slate-400">升调指令（也支持 升2调 / 升2Key）</label>
+                  <DraftTextInput
+                    value={sd.pitch_up_cmd}
+                    onCommit={(next) => {
+                      const latest = cfgRef.current;
+                      patchConfig({
+                        ...latest,
+                        shengdiao: {
+                          ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                          pitch_up_cmd: next,
+                        },
+                      });
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-slate-400">降调指令（也支持 降3调 / 降两调）</label>
+                  <DraftTextInput
+                    value={sd.pitch_down_cmd}
+                    onCommit={(next) => {
+                      const latest = cfgRef.current;
+                      patchConfig({
+                        ...latest,
+                        shengdiao: {
+                          ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                          pitch_down_cmd: next,
+                        },
+                      });
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-slate-400">恢复原调指令</label>
+                  <DraftTextInput
+                    value={sd.pitch_reset_cmd}
+                    onCommit={(next) => {
+                      const latest = cfgRef.current;
+                      patchConfig({
+                        ...latest,
+                        shengdiao: {
+                          ...(latest.shengdiao ?? DEFAULT_SHENGDIAO_CONFIG),
+                          pitch_reset_cmd: next,
+                        },
+                      });
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Local Music Directories */}
         <div className="glass-panel flex flex-col justify-between space-y-3.5 rounded-3xl p-5">

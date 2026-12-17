@@ -1389,6 +1389,10 @@ async fn mobile_slim_snapshot_proxy_vary_header_and_remote_diag_endpoint() {
         lyric_now: None,
         lyric_trans: None,
         lyric_roma: None,
+        lyric_match_status: firefly_core::model::LyricMatchStatus::Native,
+        lyric_matched_provider: None,
+        lyrics_manually_locked: false,
+        track_lyric_offset_ms: 0,
         audio_pid: None,
     };
     let ev = EngineEvent::StageOutputChanged {

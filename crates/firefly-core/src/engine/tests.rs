@@ -365,6 +365,10 @@ use std::time::Duration;
                     lyric_now: None,
                     lyric_trans: None,
                     lyric_roma: None,
+                    lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                    lyric_matched_provider: None,
+                    lyrics_manually_locked: false,
+                    track_lyric_offset_ms: 0,
                 });
                 st.queue.push(q_item);
                 st.saved_playlists.push(SavedPlaylist {
@@ -490,6 +494,10 @@ use std::time::Duration;
                 lyric_now: None,
                 lyric_trans: None,
                 lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                lyric_matched_provider: None,
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
             });
         }
 
@@ -1138,6 +1146,10 @@ use std::time::Duration;
                 lyric_now: None,
                 lyric_trans: None,
                 lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Native,
+                lyric_matched_provider: Some("netease".into()),
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
             });
         }
 
@@ -1463,6 +1475,10 @@ use std::time::Duration;
                 lyric_now: None,
                 lyric_trans: None,
                 lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                lyric_matched_provider: None,
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
             });
             st.album_queue.push(alb2);
         }
@@ -1612,6 +1628,10 @@ use std::time::Duration;
                 lyric_now: None,
                 lyric_trans: None,
                 lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                lyric_matched_provider: None,
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
             });
             st.config.video_audio_output = config::VideoAudioOutput::DesktopPreview;
         }
@@ -1926,6 +1946,10 @@ use std::time::Duration;
                 lyric_now: None,
                 lyric_trans: None,
                 lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                lyric_matched_provider: None,
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
             });
         }
         engine
@@ -2002,6 +2026,203 @@ use std::time::Duration;
             np_after.item.source_playlist_item_id.as_deref(),
             Some(pl_item_id.as_str())
         );
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn track_lyric_offset_applies_to_active_line_and_resets_ephemerally_on_next_track() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_track_lyric_offset_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).expect("engine init");
+
+        let lyrics = vec![Lyrics {
+            lang: "zh".into(),
+            lines: vec![
+                LyricLine::simple(10.0, "第一句"),
+                LyricLine::simple(12.0, "第二句"),
+            ],
+        }];
+        let make_track = |id: &str, title: &str| {
+            QueueItem::new(
+                MediaInfo {
+                    title: title.into(),
+                    artist: "测试歌手".into(),
+                    artists: vec!["测试歌手".into()],
+                    album: String::new(),
+                    cover: Picture::default(),
+                    duration_secs: Some(180),
+                    media_kind: MediaKind::Audio,
+                    meta: MediaMeta::new("qq", id),
+                },
+                LiveUser::host(),
+                PlaybackMode::AudioOnly,
+                RequestPriority::Normal,
+                false,
+            )
+        };
+        let item1 = make_track("t1", "歌A");
+        {
+            let mut st = engine.state.write();
+            st.status = PlayerStatus::Paused;
+            st.config.lyric_offset_ms = 0;
+            st.now_playing = Some(NowPlaying {
+                item: item1,
+                effective_mode: PlaybackMode::AudioOnly,
+                stream_token: None,
+                proxy_url: None,
+                duration_secs: 180.0,
+                position_secs: 11.2,
+                position_at_ms: chrono::Utc::now().timestamp_millis(),
+                video_quality_label: None,
+                initial_seek_secs: 0.0,
+                measured_lufs: None,
+                loudness_gain_db: None,
+                lyrics,
+                lyric_now: None,
+                lyric_trans: None,
+                lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Native,
+                lyric_matched_provider: Some("qq".into()),
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
+            });
+        }
+
+        // At 11.2s with 0ms offset -> "第一句"
+        let snap0 = engine.snapshot();
+        assert_eq!(
+            snap0.now_playing.as_ref().unwrap().lyric_now.as_ref().unwrap().now.text,
+            "第一句"
+        );
+
+        // Nudge +1000ms ephemerally -> effective lyric time = 12.2s -> "第二句"
+        let applied = engine.set_track_lyric_offset_ms(1000, Some("internal".into()));
+        assert_eq!(applied, 1000);
+        let snap1 = engine.snapshot();
+        assert_eq!(snap1.config.lyric_offset_ms, 0, "must never persist into global config");
+        assert_eq!(snap1.now_playing.as_ref().unwrap().track_lyric_offset_ms, 1000);
+        assert_eq!(
+            snap1.now_playing.as_ref().unwrap().lyric_now.as_ref().unwrap().now.text,
+            "第二句"
+        );
+        assert_eq!(
+            snap1.stage_output.as_ref().unwrap().track_lyric_offset_ms,
+            1000
+        );
+
+        // Next track reserves a fresh slot -> ephemeral track offset resets to 0 automatically!
+        let item2 = make_track("t2", "歌B");
+        {
+            let mut st = engine.state.write();
+            let _ = super::reserve_play_slot(&mut st, &item2);
+        }
+        let snap2 = engine.snapshot();
+        assert_eq!(snap2.now_playing.as_ref().unwrap().track_lyric_offset_ms, 0);
+        assert!(!snap2.now_playing.as_ref().unwrap().lyrics_manually_locked);
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn pitch_ephemeral_lifecycle_repeat_one_preservation_and_capability_guards() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_pitch_lifecycle_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new_without_capture(Some(dir.clone())).unwrap();
+
+        let make_audio = |id: &str, title: &str| {
+            let mut item = QueueItem::new(
+                MediaInfo {
+                    title: title.into(),
+                    artist: "测试歌手".into(),
+                    artists: vec!["测试歌手".into()],
+                    album: String::new(),
+                    cover: Picture::default(),
+                    duration_secs: Some(180),
+                    media_kind: MediaKind::Audio,
+                    meta: MediaMeta::new("netease", id),
+                },
+                LiveUser::host(),
+                PlaybackMode::AudioOnly,
+                RequestPriority::Normal,
+                false,
+            );
+            item.id = id.into();
+            item
+        };
+
+        let make_video = |id: &str, title: &str| {
+            let mut item = QueueItem::new(
+                MediaInfo {
+                    title: title.into(),
+                    artist: "UP主".into(),
+                    artists: vec!["UP主".into()],
+                    album: String::new(),
+                    cover: Picture::default(),
+                    duration_secs: Some(200),
+                    media_kind: MediaKind::Video,
+                    meta: MediaMeta::new("bilibili-video", id),
+                },
+                LiveUser::host(),
+                PlaybackMode::VideoStage,
+                RequestPriority::Normal,
+                false,
+            );
+            item.id = id.into();
+            item
+        };
+
+        // 1. Supported on idle / internal AudioOnly, clamps to -6..=+6
+        let (semi, pf, cap) = engine.set_pitch(9, Some(true)).unwrap();
+        assert_eq!(semi, 6);
+        assert!(pf);
+        assert_eq!(cap, crate::model::PitchCapability::Supported);
+        assert_eq!(engine.snapshot().pitch_semitones, 6);
+
+        // Strictly NEVER persisted into config JSON!
+        let cfg_json = serde_json::to_string(&engine.snapshot().config).unwrap();
+        assert!(!cfg_json.contains("pitch_semitones"));
+
+        // 2. RepeatOne replay preserves active pitch
+        let track_a = make_audio("p1", "歌A");
+        {
+            let mut st = engine.state.write();
+            let _ = super::reserve_play_slot_with_options(&mut st, &track_a, 0.0, true);
+        }
+        assert_eq!(engine.snapshot().pitch_semitones, 6);
+
+        // 3. Normal next track resets pitch to 0 automatically
+        let track_b = make_audio("p2", "歌B");
+        {
+            let mut st = engine.state.write();
+            let _ = super::reserve_play_slot(&mut st, &track_b);
+        }
+        assert_eq!(engine.snapshot().pitch_semitones, 0);
+
+        // 4. Relative adjust & stop reset
+        let (semi2, _, _) = engine.adjust_pitch(-2).unwrap();
+        assert_eq!(semi2, -2);
+        engine.stop();
+        assert_eq!(engine.snapshot().pitch_semitones, 0);
+
+        // 5. VideoStage reports authoritative Unsupported with reason and blocks non-zero pitch
+        let vid = make_video("v1", "BV视频");
+        {
+            let mut st = engine.state.write();
+            let _ = super::reserve_play_slot(&mut st, &vid);
+        }
+        let snap_v = engine.snapshot();
+        assert!(matches!(
+            snap_v.pitch_capability,
+            crate::model::PitchCapability::Unsupported { ref reason } if reason.contains("视频")
+        ));
+        assert!(engine.set_pitch(2, None).is_err());
 
         engine.prepare_shutdown();
         let _ = std::fs::remove_dir_all(&dir);

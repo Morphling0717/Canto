@@ -2,14 +2,15 @@
 //! stage router reconciliation, state snapshots, and persistence helpers.
 
 use super::{
-    compute_active_lyrics, finite_non_neg, has_next_playable_track, live_position_secs,
-    ordered_room_statuses, recompute_aggregate_room, titles_roughly_match,
+    compute_active_lyrics, effective_lyric_offset_ms, finite_non_neg, has_next_playable_track,
+    live_position_secs, ordered_room_statuses, recompute_aggregate_room, titles_roughly_match,
     MAX_CONSECUTIVE_PLAY_ERRORS,
 };
 use crate::config::AutoPlayMode;
 use crate::event::EngineEvent;
 use crate::model::{
-    CaptureOverview, PlaybackMode, PlayerStatus, StageSnapshot, StageSourceKind, ToastNotice,
+    CaptureOverview, LyricMatchStatus, PitchCapability, PlaybackMode, PlayerStatus, StageSnapshot,
+    StageSourceKind, ToastNotice,
 };
 use crate::player::PlayerBackendEvent;
 use crate::plugins::textinfo;
@@ -493,7 +494,13 @@ impl FireflyEngine {
         last_stage_tick_at: &mut Option<Instant>,
     ) {
         let server_port = self.runtime_port();
-        let auto_enrich_gsmtc = self.state.read().config.capture.gsmtc_auto_enrich_lyrics;
+        let (auto_enrich_gsmtc, auto_enrich_lyrics) = {
+            let st = self.state.read();
+            (
+                st.config.capture.gsmtc_auto_enrich_lyrics,
+                st.config.auto_enrich_lyrics,
+            )
+        };
 
         // Store embedded GSMTC thumbnail bytes in raster-validated LRU cache if provided
         let mut resolved_cover = frame.cover_url.clone();
@@ -508,13 +515,14 @@ impl FireflyEngine {
         }
         // Check cached WeSing cover synchronously by `track_key` if available
         let now_ms = chrono::Utc::now().timestamp_millis();
-        let new_track = self
+        let transition = self
             .stage_router
             .lock()
             .update_external(&frame, resolved_cover.clone(), now_ms);
 
         // Trigger async background enrichment ONLY when a brand-new external track arrives
-        if let Some((source_id, track_key)) = new_track {
+        if let Some((source_id, track_key, prev_dur)) = transition.new_track {
+            self.cancel_external_lyric_task(&source_id);
             match frame.source_kind {
                 CaptureSourceKind::WeSing => {
                     if let Some(cached) = self.song_mid_cover_cache.get(&track_key) {
@@ -537,28 +545,51 @@ impl FireflyEngine {
                                 .await;
                         });
                     }
-                }
-                CaptureSourceKind::Gsmtc => {
-                    let needs_lyrics = auto_enrich_gsmtc && !frame.has_native_lyrics;
-                    let needs_cover = resolved_cover.is_none();
-                    if (needs_lyrics || needs_cover) && !frame.title.trim().is_empty() {
+
+                    // WeSing 1.5s fallback: if native QRC hasn't arrived after 1.5s, fall back to
+                    // 4-provider cross-platform enrichment (native QRC arriving later still wins!).
+                    if auto_enrich_lyrics
+                        && !frame.has_native_lyrics
+                        && frame.lyrics.is_empty()
+                        && !frame.title.trim().is_empty()
+                    {
                         let eng = Arc::clone(self);
                         let sid = source_id.clone();
                         let tkey = track_key.clone();
                         let title = frame.title.clone();
-                        let artist = frame.artist.clone();
+                        let initial_artist = frame.artist.clone();
                         let initial_dur = frame.duration_secs;
-                        self.rt_handle.spawn(async move {
-                            // Debounce ~420ms so fast track skipping doesn't spam search APIs and
-                            // async timeline / NetEase audio streams finish mounting the new track's
-                            // true duration & cover before lyric matching runs!
-                            tokio::time::sleep(Duration::from_millis(420)).await;
-                            let Some((stable_dur, cover_still_empty)) = eng
+                        let handle = self.rt_handle.spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(1500)).await;
+                            let Some((
+                                cur_tkey,
+                                cur_artist,
+                                stable_dur,
+                                _cover_empty,
+                                has_lyrics,
+                                manually_locked,
+                            )) = eng
                                 .stage_router
                                 .lock()
-                                .current_external_track_meta(&sid, &tkey)
+                                .current_external_track_meta(&sid, &tkey, &title)
                             else {
                                 return;
+                            };
+                            if has_lyrics || manually_locked {
+                                return;
+                            }
+                            if eng.stage_router.lock().set_external_lyric_status(
+                                &sid,
+                                &cur_tkey,
+                                &title,
+                                LyricMatchStatus::Searching,
+                            ) {
+                                eng.reconcile_stage_router(true);
+                            }
+                            let eff_artist = if !cur_artist.trim().is_empty() {
+                                cur_artist
+                            } else {
+                                initial_artist
                             };
                             let eff_dur = if stable_dur > 1.0 {
                                 Some(stable_dur.round() as u64)
@@ -567,22 +598,132 @@ impl FireflyEngine {
                             } else {
                                 None
                             };
+                            eng.enrich_external_track_lyrics(
+                                sid,
+                                cur_tkey,
+                                title,
+                                eff_artist,
+                                eff_dur,
+                                true,
+                                false,
+                                true,
+                            )
+                            .await;
+                        });
+                        self.replace_external_lyric_task(source_id, handle);
+                    }
+                }
+                CaptureSourceKind::Gsmtc => {
+                    let needs_lyrics = auto_enrich_gsmtc && !frame.has_native_lyrics;
+                    let needs_cover = resolved_cover.is_none();
+                    if needs_lyrics && !frame.title.trim().is_empty() {
+                        let _ = self.stage_router.lock().set_external_lyric_status(
+                            &source_id,
+                            &track_key,
+                            &frame.title,
+                            LyricMatchStatus::Searching,
+                        );
+                    }
+                    if (needs_lyrics || needs_cover) && !frame.title.trim().is_empty() {
+                        let eng = Arc::clone(self);
+                        let sid = source_id.clone();
+                        let tkey = track_key.clone();
+                        let title = frame.title.clone();
+                        let initial_artist = frame.artist.clone();
+                        let initial_dur = frame.duration_secs;
+                        let handle = self.rt_handle.spawn(async move {
+                            // Debounce ~420ms so fast track skipping doesn't spam search APIs and
+                            // async timeline / NetEase audio streams finish mounting the new track's
+                            // true duration, artist & cover before lyric matching runs!
+                            tokio::time::sleep(Duration::from_millis(420)).await;
+                            let Some((
+                                mut cur_tkey,
+                                mut cur_artist,
+                                mut stable_dur,
+                                mut cover_still_empty,
+                                mut has_lyrics,
+                                mut manually_locked,
+                            )) = eng
+                                .stage_router
+                                .lock()
+                                .current_external_track_meta(&sid, &tkey, &title)
+                            else {
+                                return;
+                            };
+
+                            // Stale previous-track GSMTC duration guard: if the reported duration is
+                            // identical to the previous track within 0.5s, wait an extra 900ms for
+                            // slow players to update TimelineProperties; if still identical, drop it!
+                            let mut dur_is_stale = prev_dur > 1.0
+                                && stable_dur > 1.0
+                                && (stable_dur - prev_dur).abs() < 0.5;
+                            if dur_is_stale {
+                                tokio::time::sleep(Duration::from_millis(900)).await;
+                                let Some((t2, a2, d2, c2, hl2, ml2)) = eng
+                                    .stage_router
+                                    .lock()
+                                    .current_external_track_meta(&sid, &cur_tkey, &title)
+                                else {
+                                    return;
+                                };
+                                cur_tkey = t2;
+                                cur_artist = a2;
+                                stable_dur = d2;
+                                cover_still_empty = c2;
+                                has_lyrics = hl2;
+                                manually_locked = ml2;
+                                dur_is_stale = prev_dur > 1.0
+                                    && stable_dur > 1.0
+                                    && (stable_dur - prev_dur).abs() < 0.5;
+                            }
+
+                            let eff_dur = if dur_is_stale {
+                                None
+                            } else if stable_dur > 1.0 {
+                                Some(stable_dur.round() as u64)
+                            } else if initial_dur > 1.0
+                                && (prev_dur <= 1.0 || (initial_dur - prev_dur).abs() >= 0.5)
+                            {
+                                Some(initial_dur.round() as u64)
+                            } else {
+                                None
+                            };
+                            let eff_artist = if !cur_artist.trim().is_empty() {
+                                cur_artist
+                            } else {
+                                initial_artist
+                            };
+                            let eff_needs_lyrics = needs_lyrics && !has_lyrics && !manually_locked;
                             let eff_needs_cover = needs_cover && cover_still_empty;
-                            if needs_lyrics || eff_needs_cover {
-                                eng.enrich_gsmtc_track(
+                            if eff_needs_lyrics || eff_needs_cover {
+                                eng.enrich_external_track_lyrics(
                                     sid,
-                                    tkey,
+                                    cur_tkey,
                                     title,
-                                    artist,
+                                    eff_artist,
                                     eff_dur,
-                                    needs_lyrics,
+                                    eff_needs_lyrics,
                                     eff_needs_cover,
+                                    false,
                                 )
                                 .await;
                             }
                         });
+                        self.replace_external_lyric_task(source_id, handle);
                     }
                 }
+            }
+        } else if let Some((sid, tkey, title, artist, dur_opt)) = transition.late_retry {
+            if auto_enrich_gsmtc {
+                let eng = Arc::clone(self);
+                let sid_clone = sid.clone();
+                let handle = self.rt_handle.spawn(async move {
+                    eng.enrich_external_track_lyrics(
+                        sid_clone, tkey, title, artist, dur_opt, true, false, false,
+                    )
+                    .await;
+                });
+                self.replace_external_lyric_task(sid, handle);
             }
         }
 
@@ -687,7 +828,7 @@ impl FireflyEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn enrich_gsmtc_track(
+    pub(crate) async fn enrich_external_track_lyrics(
         self: &Arc<Self>,
         source_id: String,
         track_key: String,
@@ -696,6 +837,7 @@ impl FireflyEngine {
         duration_secs: Option<u64>,
         needs_lyrics: bool,
         needs_cover: bool,
+        only_if_empty: bool,
     ) {
         let synthetic = MediaInfo {
             title: title.clone(),
@@ -712,16 +854,14 @@ impl FireflyEngine {
             meta: MediaMeta::new("gsmtc", format!("{title}-{artist}")),
         };
 
-        let enriched_lyrics = if needs_lyrics {
-            firefly_miaosic::lyric_matcher::enrich_media_lyrics_impl(
-                &self.registry,
-                &synthetic,
-                Vec::new(),
-                true,
+        let outcome = if needs_lyrics {
+            Some(
+                self.registry
+                    .enrich_media_lyrics_detailed(&synthetic, Vec::new(), true)
+                    .await,
             )
-            .await
         } else {
-            Vec::new()
+            None
         };
 
         let mut hd_cover: Option<String> = None;
@@ -747,13 +887,30 @@ impl FireflyEngine {
             }
         }
 
-        let lyrics_opt = (!enriched_lyrics.is_empty()).then_some(enriched_lyrics);
-        if lyrics_opt.is_some() || hd_cover.is_some() {
-            let changed = self.stage_router.lock().apply_external_enrichment(
+        let (lyrics_opt, match_status, matched_provider) = match outcome {
+            Some(out) if !out.lyrics.is_empty() => (
+                Some(out.lyrics),
+                Some(if out.cross_version_fallback {
+                    LyricMatchStatus::CrossVersionFallback
+                } else {
+                    LyricMatchStatus::AutoMatched
+                }),
+                out.matched_provider,
+            ),
+            Some(_) => (None, Some(LyricMatchStatus::Empty), None),
+            None => (None, None, None),
+        };
+
+        if lyrics_opt.is_some() || match_status.is_some() || hd_cover.is_some() {
+            let changed = self.stage_router.lock().apply_external_enrichment_detailed(
                 &source_id,
                 &track_key,
+                &title,
                 lyrics_opt,
+                match_status,
+                matched_provider,
                 hd_cover,
+                only_if_empty,
             );
             if changed {
                 self.reconcile_stage_router(true);
@@ -913,6 +1070,24 @@ impl FireflyEngine {
                 wesing_view: decision.wesing_view.clone(),
                 capture: decision.capture.clone(),
             });
+            let (semi, pf, np_mode) = {
+                let st = self.state.read();
+                (
+                    st.pitch_semitones,
+                    st.pitch_preserve_formants,
+                    st.now_playing.as_ref().map(|np| np.effective_mode),
+                )
+            };
+            let cap = self.compute_pitch_capability_for(
+                np_mode,
+                decision.capture.active_source,
+                self.audio.active_backend(),
+            );
+            self.events.publish(EngineEvent::PitchChanged {
+                semitones: semi,
+                preserve_formants: pf,
+                capability: cap,
+            });
         }
 
         decision
@@ -999,8 +1174,11 @@ impl FireflyEngine {
                 };
                 cloned.position_secs = live_pos;
                 cloned.position_at_ms = now_ms;
-                let (ln, lt, lr) =
-                    compute_active_lyrics(&cloned.lyrics, live_pos, st.config.lyric_offset_ms);
+                let eff_offset = effective_lyric_offset_ms(
+                    st.config.lyric_offset_ms,
+                    cloned.track_lyric_offset_ms,
+                );
+                let (ln, lt, lr) = compute_active_lyrics(&cloned.lyrics, live_pos, eff_offset);
                 cloned.lyric_now = ln;
                 cloned.lyric_trans = lt;
                 cloned.lyric_roma = lr;
@@ -1025,6 +1203,9 @@ impl FireflyEngine {
                 room_message: st.room_message.clone(),
                 rooms: ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses),
                 active_audio_backend: self.audio.active_backend(),
+                pitch_semitones: st.pitch_semitones,
+                pitch_preserve_formants: st.pitch_preserve_formants,
+                pitch_capability: PitchCapability::Supported,
                 last_update_check: st.last_update_check.clone(),
                 vote_skip_count: st.vote_skip_voters.len(),
                 stage_output: None,
@@ -1050,6 +1231,11 @@ impl FireflyEngine {
         snap.stage_output = auto_view;
         snap.wesing_output = wesing_view;
         snap.capture = capture;
+        snap.pitch_capability = self.compute_pitch_capability_for(
+            snap.now_playing.as_ref().map(|np| np.effective_mode),
+            snap.capture.active_source,
+            snap.active_audio_backend,
+        );
         snap
     }
 
@@ -1098,6 +1284,7 @@ impl FireflyEngine {
         if self.shutdown_done.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.cancel_all_lyric_tasks();
         {
             let cfg = self.state.read().config.clone();
             let _ = self.storage.save_config(&cfg);
@@ -1177,8 +1364,10 @@ impl FireflyEngine {
                     np.duration_secs = finite_non_neg(d, 86_400.0);
                 }
             }
+            let eff_offset =
+                effective_lyric_offset_ms(lyric_offset_ms, np.track_lyric_offset_ms);
             let (lyric_now, lyric_trans, lyric_roma) =
-                compute_active_lyrics(&np.lyrics, position_secs, lyric_offset_ms);
+                compute_active_lyrics(&np.lyrics, position_secs, eff_offset);
             np.lyric_now = lyric_now.clone();
             np.lyric_trans = lyric_trans.clone();
             np.lyric_roma = lyric_roma.clone();

@@ -1,0 +1,13 @@
+[package]
+name = "firefly-pitch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust real-time duration-preserving pitch shifter (Phase-Locked STFT + polyphase windowed-sinc) for FireflyStage / Canto"
+
+[dependencies]
+realfft.workspace = true
+rodio.workspace = true
+
+[dev-dependencies]
+symphonia.workspace = true

@@ -20,6 +20,34 @@
 
 ---
 
+## v1.3.0（2026-12-18）— 纯 Rust 实时升降调、歌词链路大修、一图全包自由排版与 Shoost 透明校准
+
+`v1.2.1` 把 Spout2 性能压下来之后，真机试播和用户反馈集中打在四个真痛点上：Shoost 里画面发糊且半透明发淡、一图全包没法挪位置也夹不住皮套、外源和内播经常“明明别处有词但歌匣不出词”、以及除全民K歌外其他平台都没法升降调。这次一次性把这四块硬骨头全部啃完。
+
+### 1. Spout2 清晰度修复 & Shoost（Unity 6 Linear）透明混合校正
+- **清晰度与裁切修复**：排查出离屏 WebView2 在系统 DPI 缩放下按逻辑像素缩放导致 Spout 纹理实际分辨率偏低，以及 K-09「斜切律动」背景大字超出容器被裁切的问题；统一锁定物理像素绘制并放宽斜切容器边距，Shoost 里文字边缘恢复锐利。
+- **半透明发淡的真凶（已读客户端实证）**：解开本地 `globalgamemanagers` 看 `PlayerSettings.m_ActiveColorSpace`：Shoost v0.17.2（Unity `6000.0.68f1` + `KlakSpout`）跑在 **Linear (`1`)** 色彩空间，而 VTube Studio（Unity `6000.0.58f2`）和 OBS 跑在 **Gamma / sRGB (`0`)**。同样一张 `rgba(10,16,28,0.85)` 深色底板，在 Linear 空间混入 `0.15` 白背景再转回 sRGB 时 `0.15^(1/2.2) ≈ 0.42`，视觉透光率直接翻近三倍。
+- **单一真源 HLSL 反解补偿（`UnityBlendCompat`）**：在 `firefly-spout/src/gpu_fx.rs` 用精确 IEC 61966-2-1 分段曲线 + 三锚点感知最小二乘反解 + 端点割线钳制（保住 Glass 皮肤 11% 高光不发灰）实现 `UnityBlendCompat`（`shader_mode = 2`），接入全部 4 个最终输出着色器，并在 `composite_only = 1` 时跳过防止 Bloom 双 Pass 二次补偿。RTX 4080 Laptop 实测 1080p 额外耗时仅 `+0.0218 ms/帧`，在 Shoost 亮/暗双背景下全源全皮肤 1:1 实拍通过。
+
+### 2. 全链路歌词修复 + 手动挑词与本首临时偏移
+- **为什么明明有词却搜不到**：挨个拆完 4 家上游和匹配器，找到一堆叠在一起的暗病——网易云拿 `yrc` 失败时直接空返没回退普通 `lrc` 且丢了译文；酷我双语偏移行拆分错位；繁体/日文异体字和 `(Live)`/`伴奏`/`MV` 等副标题把标题相似度打穿；外部播放器短标题与翻唱版本被过严的时长差直接拦死；外源刚切歌时歌手名晚半秒到达会错过首轮搜词。
+- **修法与人工兜底**：补齐 `cjk_fold.rs` 繁简折合与多平台回退解析、重写 `lyric_matcher.rs` 标题清洗与共享超时 deadline、修复 `stage_router.rs` 迟到歌手竞态补搜；同时不再把宝全押在自动匹配上——新增手动挑词弹层（`LyricPickerPopover.tsx`，桌面底部胶囊与手机遥控共享）和仅本首生效的 `±0.5s` 偏移微调，手动选词后锁定当前轨不被自动富化覆盖，切歌自动归零不污染全局配置。
+
+### 3. 一图全包自由拖拽排版（`06 全包舞台`）+ VTuber 双层夹心
+- **之前的问题**：一图全包所有组件位置写死，而且 BG 和 FG 糊在一起，VTuber 皮套要么全被盖住、要么全浮在特效上面。
+- **GPU 5 槽位自由合成 + `FgOnly` 夹心**：升级 `MULTI_COMPOSITE_POST_FX_PS_HLSL` 支持 5 路独立图层按任意归一化 `dst_rect`、缩放、不透明度、开关与 Z 序在单 Pass 内合成；新增 `StageCompositeBgMode::FgOnly` 与「VTuber 双层夹心（`vtuber_2layer`）」预设——`Canto - Effect BG` 垫皮套后方，`Canto - Stage` 只合成前景特效 + 舞台光 + 点歌板 + 歌词 + 频谱叠在皮套前方，2 路 Spout 搞定皮套穿插，显存开销远低于七路全开。
+- **可视化编辑器**：暗房底部新增 `06 全包舞台`（`StageCompositeEditor.tsx`），16:9 实时监视器里可直接拖拽组件、磁吸参考线对齐、四角等比缩放、方向键像素微调，还可开关虚拟 VTuber 剪影预览构图，拖拽时通过 `notifySpoutLayoutEditing` 保活出图。
+
+### 4. 纯 Rust 实时升降调引擎（`crates/firefly-pitch`）与全端接入
+- **选型**：继续坚持零 C/C++ 原生依赖原则（不绑 RubberBand/SoundTouch 动态库），基于 `realfft` 写了独立 crate `crates/firefly-pitch`（`Cargo.toml` 单独锁定 `opt-level = 3`）：4× Hann WOLA Phase-Locked STFT（Laroche–Dolson 峰相位锁 + 立体声联合峰相位锁保声场 + 全频带归一化 Spectral Flux 鼓点瞬态复位 + 可选平滑人声共振峰包络保持 `G[k] = (E(k*ratio)/E(k))^0.72` + 升调防混叠低通）+ 12-tap Blackman-Harris 256 相位多相 Sinc 重采样 + 恒定 `L = 2560` 帧前瞻环形缓冲 + 25ms 余弦干湿淡变，`0 Key` 零 FFT 直通。
+- **实测踩坑与指标**：
+  - *踩坑*：初版 Spectral Flux 只用 `>300Hz` 高频能量做分母，结果 `80Hz`/`110Hz` 纯低音男声正弦波因为 Hann 旁瓣微弱抖动频繁误触瞬态相位复位，跑出 `120 cents` 音准漂移。分母改成全频带总幅值后，54 组 `80Hz..3000Hz × -12..+12` 测试最大误差直接压到 **`1.010 cents`**。
+  - *性能与听感*：Release 48kHz 立体声 512 帧 Hop（预算 `10.67ms`，共振峰保护开）实测平均 **`0.195 ms`、p99 `0.432 ms`、峰值 `0.528 ms`**；用真实歌曲渲染离线试听 WAV 对比确认开启共振峰保护后人声最自然。
+- **全端与严格瞬态语义**：`pitch_semitones` 只驻留内存、绝不写 `config.json`，切歌/停止自动归零，仅单曲循环和声卡热切时保留；`native_rodio` 串在 `SymphoniaSource` 与 `StageAudioTapSource` 之间实时热切，`mpv` 后端自动探测 `rubberband` 滤镜并用 `af-command pitch set-pitch` 热更新；桌面胶囊、`Alt+[`/`]`/`0` 快捷键、悬浮提词器、手机 PWA 与弹幕插件 `shengdiao.rs`（默认 `allow_admin = false, allow_guard = false`，防唱到副歌被观众/房管误切调）全部打通。
+- **顺手抓到的编译期隐患**：Tauri `generate_handler![]` 命令破百后，Windows Release（`opt-level = "s"`, `codegen-units = 1`）触发了 `rustc` 栈溢出（`0xc0000409`），在 CI `release.yml` 里补上 `RUST_MIN_STACK=67108864` 一劳永逸解决。
+
+---
+
 ## v1.2.1（2026-12-16）— Spout2 七路全开极限减负与 WGC / 跨进程同步加固
 
 `v1.2.0` 发布后立刻有用户反馈：七路 Spout2 全开时显卡吃得太重。查了一圈账，根因不是单次 Shader 慢，而是架构上跑了太多重复引擎（七路全开最多起了 6～8 个离屏 Chromium WebView2 + 各自一套 WGC 捕获 + 各自的中间纹理拷贝，高刷屏上还按 144Hz/240Hz 空跑）。这次在不砍一像素分辨率、不降一帧目标 FPS、不缩水任何特效的前提下，把七路管线从头榨到硬件下限，并顺手把 WGC 帧生命周期和跨进程同步的几个底层隐患彻底焊死。

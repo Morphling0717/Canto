@@ -21,9 +21,11 @@ import {
   type ObsProbeStatus,
   type OverlayConfig,
   type SpectrumWidgetConfig,
+  type StageSnapshot,
   type VideoWidgetConfig,
 } from "../../types";
 import { EffectModsManagerCard } from "../EffectModsManagerCard";
+import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 import { PlayerCapCompatCard } from "../PlayerCapCompatCard";
 import { CantoFontPicker } from "./CantoFontPicker";
 import {
@@ -44,6 +46,7 @@ type ConsoleBank = "layout" | "color" | "type" | "mods";
 
 interface GradingConsoleDeckProps {
   activeChannel: DarkroomChannel;
+  snapshot?: StageSnapshot;
   config: AppConfig;
   overlay: OverlayConfig;
   videoCfg: VideoWidgetConfig;
@@ -221,6 +224,12 @@ const CHANNEL_META: Record<
     note: "物理隔离 /effect.html · 18 套文字 PV 源自 Folia AGPL-3.0",
     dot: "#fb7185",
   },
+  composite: {
+    code: "CH-06",
+    title: "全包舞台排版台",
+    note: "自由拖拽组件与 VTuber 双层夹心",
+    dot: "#2dd4bf",
+  },
 };
 
 /**
@@ -231,6 +240,7 @@ const CHANNEL_META: Record<
  */
 export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
   activeChannel,
+  snapshot,
   config,
   overlay,
   videoCfg,
@@ -1333,6 +1343,8 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
               value={effectiveLyricOffsetMs}
               onChange={onChangeLyricOffsetMs}
             />
+
+            {snapshot && <LyricPickerPopover snapshot={snapshot} variant="inline" />}
           </>
         )}
 

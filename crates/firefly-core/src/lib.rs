@@ -126,6 +126,10 @@ pub(crate) struct EngineState {
     pub(crate) room_message: Option<String>,
     pub(crate) room_statuses: HashMap<String, RoomStatusInfo>,
     pub(crate) last_update_check: Option<UpdateCheckResult>,
+    /// Ephemeral per-track pitch shift in semitones (`-6..=+6`, NEVER persisted to config).
+    pub(crate) pitch_semitones: i8,
+    /// Ephemeral session vocal formant preservation toggle (defaults to `true`, NEVER persisted).
+    pub(crate) pitch_preserve_formants: bool,
 }
 
 /// RAII guard for `/ws/spectrum?source=auto` clients so the WASAPI Process Loopback helper
@@ -216,6 +220,10 @@ pub struct FireflyEngine {
     pub(crate) capture_manager: Mutex<Option<CaptureManager>>,
     pub(crate) stage_router: Mutex<StageRouter>,
     pub(crate) song_mid_cover_cache: Arc<DashMap<String, String>>,
+    /// Active background lyric enrichment task for internal playback (aborted on track switch/stop/manual lock).
+    pub(crate) active_lyric_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Active background lyric/cover enrichment tasks per external `source_id` (aborted on track switch/manual lock).
+    pub(crate) active_external_lyric_tasks: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     pub(crate) runtime_port: std::sync::atomic::AtomicU16,
     pub(crate) shutdown_done: AtomicBool,
     pub(crate) volume_save_seq: Arc<std::sync::atomic::AtomicU64>,
@@ -361,6 +369,8 @@ impl FireflyEngine {
             capture_manager: Mutex::new(capture_mgr),
             stage_router: Mutex::new(StageRouter::new()),
             song_mid_cover_cache: Arc::new(DashMap::new()),
+            active_lyric_task: Mutex::new(None),
+            active_external_lyric_tasks: Mutex::new(HashMap::new()),
             runtime_port: std::sync::atomic::AtomicU16::new(config.server_port),
             shutdown_done: AtomicBool::new(false),
             volume_save_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -404,6 +414,8 @@ impl FireflyEngine {
                 room_message: None,
                 room_statuses: initial_room_statuses,
                 last_update_check: None,
+                pitch_semitones: 0,
+                pitch_preserve_formants: true,
             }),
         });
 
@@ -500,6 +512,46 @@ impl FireflyEngine {
     pub fn set_runtime_port(&self, port: u16) {
         if port > 0 {
             self.runtime_port.store(port, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn cancel_active_lyric_task(&self) {
+        if let Some(handle) = self.active_lyric_task.lock().take() {
+            handle.abort();
+        }
+    }
+
+    pub(crate) fn replace_active_lyric_task(&self, handle: tokio::task::JoinHandle<()>) {
+        if let Some(prev) = self.active_lyric_task.lock().replace(handle) {
+            prev.abort();
+        }
+    }
+
+    pub(crate) fn cancel_external_lyric_task(&self, source_id: &str) {
+        if let Some(handle) = self.active_external_lyric_tasks.lock().remove(source_id) {
+            handle.abort();
+        }
+    }
+
+    pub(crate) fn replace_external_lyric_task(
+        &self,
+        source_id: String,
+        handle: tokio::task::JoinHandle<()>,
+    ) {
+        if let Some(prev) = self
+            .active_external_lyric_tasks
+            .lock()
+            .insert(source_id, handle)
+        {
+            prev.abort();
+        }
+    }
+
+    pub(crate) fn cancel_all_lyric_tasks(&self) {
+        self.cancel_active_lyric_task();
+        let mut tasks = self.active_external_lyric_tasks.lock();
+        for (_, handle) in tasks.drain() {
+            handle.abort();
         }
     }
 

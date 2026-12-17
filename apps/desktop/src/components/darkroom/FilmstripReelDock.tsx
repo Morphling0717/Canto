@@ -9,6 +9,7 @@ import {
   VIDEO_THEMES,
   type DarkroomChannel,
 } from "./darkroomPresets";
+import { COMPOSITE_LAYOUT_TEMPLATES } from "./StageCompositeEditor";
 
 export type EffectEngineFilter = "all" | "dom" | "canvas" | "pixi" | "webgl3d" | "mods";
 
@@ -89,6 +90,16 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
         accent: st.accent,
       }));
     }
+    if (activeChannel === "composite") {
+      return COMPOSITE_LAYOUT_TEMPLATES.map((tpl) => ({
+        id: tpl.id,
+        code: tpl.code,
+        name: tpl.name,
+        desc: tpl.desc,
+        badge: tpl.badge,
+        accent: tpl.accent,
+      }));
+    }
 
     // CH-05 Effect PV: 18 built-ins + third-party Folium mods
     const builtIns: ReelFrameItem[] =
@@ -167,6 +178,8 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       ? "STAGE REEL // 10 套舞台排版引擎"
       : activeChannel === "spectrum"
       ? "WAVE REEL // 真 FFT 声纹波形"
+      : activeChannel === "composite"
+      ? "COMPOSITE TEMPLATES // 4 套一键全包舞台布局模板"
       : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;
 
   return (

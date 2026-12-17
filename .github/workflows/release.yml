@@ -19,9 +19,9 @@ jobs:
       - name: Install Linux audio dev libs
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - name: Run Rust Clippy lints
-        run: cargo clippy -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server --all-targets -- -D warnings
+        run: cargo clippy -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-pitch -p firefly-core -p firefly-server --all-targets -- -D warnings
       - name: Run core crate tests
-        run: cargo test -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-core -p firefly-server
+        run: cargo test -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-pitch -p firefly-core -p firefly-server
 
   build-windows:
     runs-on: windows-latest
@@ -60,6 +60,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUST_MIN_STACK: "67108864"
         with:
           projectPath: apps/desktop
           # WiX/MSI rejects non-numeric pre-release tags (e.g. -beta.1); betas ship the NSIS installer only.
@@ -69,25 +70,28 @@ jobs:
           releaseBody: |
             ## 歌匣 · Canto v__VERSION__
 
-            **歌匣 · Canto** 是一款面向 B 站主播、唱见与虚拟主播打造的**剧场式直播自动点歌、点专辑、点视频与文字 PV 舞台工作台**，安装包仅约 17 MB，无需额外安装运行环境，双击即可开播。
+            **歌匣 · Canto** 是一款面向 B 站主播、唱见与虚拟主播打造的**剧场式直播自动点歌、点专辑、点视频与文字 PV 舞台工作台**，安装包小巧，无需额外安装运行环境，双击即可开播。
 
             > [!TIP]
             > - **直接下载安装**：下方提供 `Canto___VERSION___x64-setup.exe` 与简体中文 `.msi` 两种 64 位安装包，任选其一即可。
-            > - **无损升级**：已安装旧版本的主播可直接在软件右上角点击「检查更新」或运行安装包覆盖升级，你的歌单、点歌规则、黑名单、OBS 排版与平台登录状态均 **100% 完整保留**。
+            > - **无损升级**：已安装旧版本的主播可直接在软件右上角点击「检查更新」或运行安装包覆盖升级，你的歌单、点歌规则、黑名单、OBS/Spout2 排版与平台登录状态均 **100% 完整保留**。
 
             ### 本次 __VERSION__ 正式版更新亮点
 
-            本次更新聚焦 **Spout2 多路输出极限减负与直播稳定性加固**——在**完全不降分辨率、不降帧率、不缩水特效与画质**的前提下，大幅降低七路全开时的显卡和内存负担，并彻底消除了高显卡负载下的偶发撕裂与通道互相拖慢问题：
+            本次大版本一口气补齐了唱见与虚拟主播呼声最高的五大能力：**内置实时升降调**、**全链路歌词修复与手动挑词**、**一图全包自由拖拽排版 + VTuber 双层夹心**，以及 **Shoost 画面锐度与透明混合 1:1 还原**：
 
-            - **Spout2 七路全开显卡负担大幅下降**
-              - **四路挂件合批渲染**：点歌板、逐字歌词、音频频谱与总舞台贴层自动合并到同一个轻量渲染面中出图，七路全开时后台渲染引擎从 **6～8 个极限压缩到仅 2～3 个**，对外依然保留各自独立分辨率、独立帧率与独立调色参数；
-              - **视频通道待机零占用**：平时纯唱歌、没有播放或排队 B 站视频时，`Canto - Video` 自动进入纯透明零开销待机（不启动渲染进程、不吃显卡），有视频时原句柄秒唤醒且 Shoost / OBS 不断流，且总舞台直接复用同一份视频画面、不再重复硬解；
-              - **Shoost 前后景分层智能复用**：开启特效前后景分层（BG / FG）时，总舞台直接复用前后景画面，省去多余的第三套特效引擎（对 `machi` 等特殊 3D 场景自动保持独立渲染以确保 100% 准确）；
-              - **高刷屏精准限帧**：修复 144Hz / 165Hz / 240Hz 电竞屏下离屏页面超额空转 2.4～4 倍帧率的问题，严格按设定帧率输出；同时合并 GPU 合成着色管线、去掉多余的中间纹理拷贝。
-            - **高负载直播稳定性与抗撕裂加固（边打 3A 游戏边开播更稳）**
-              - **严守帧生命周期与跨进程同步**：确保显卡 100% 读完捕获帧并写完共享纹理后才归还缓冲与通知接收端，从根源杜绝高负载下偶发闪黑、半帧撕裂与花屏；
-              - **单路卡顿故障隔离**：单个接收端（如 Shoost / OBS 切场景或暂停卡顿）不会再连带卡住其他 Spout2 通道或动态舞台光，接收软件意外崩溃重启也能自动接管恢复不断流；
-              - **暂停态调参瞬时响应**：画面静止或暂停时拖动亮度、伽马、透明模式滑块依然立刻出图。
+            - **唱见必备：内置实时升降调（`±6 Key`，仅本首生效）**
+              - **开箱即用、原调零损耗**：自研纯 Rust 实时变调引擎（不依赖外部软件或重型运行库），原调 `0 Key` 零处理直通，变调时开启「人声共振峰保护」自然不发尖不发闷；
+              - **切歌自动归零不串调**：每一首歌的调号只在当前这首生效，切歌或停止后自动恢复原调（仅单曲循环和插拔耳机切声卡时保留）；
+              - **全端随手调**：底部播放条悬停可快速切 `-3..+3` 与开关共振峰保护；支持全局快捷键 `Alt+[`（降1调）/ `Alt+]`（升1调）/ `Alt+0`（回原调）；桌面悬浮提词器、手机无线遥控和弹幕插件（`升调`/`降调`/`原调`/`升2调`，默认仅主播本人可用防误触）同步就位。
+            - **歌词全链路根治 + 手动挑词与本首微调**
+              - **根治“别的平台有词但歌匣不出词”**：补齐网易云逐字失败自动回退普通歌词与译文、酷我双语偏移拆分、繁简标题与括号副标题清洗，放宽翻唱/Live/短标题的匹配与时长限制，并修复外部播放器歌手信息迟到时的补词竞态；
+              - **手动切换候选词 & 单曲 `±0.5s` 微调**：点底部歌词按钮或手机遥控就能拉取全平台候选词手动切换（选中后本首锁定不被覆盖），遇上微偏还能顺手点 `±0.5s` 临时对齐，切歌自动清零。
+            - **一图全包自由拖拽排版（`06 全包舞台`）& VTuber 双层夹心**
+              - **不再死板**：放映室底部胶片栏新增 **「06 全包舞台」** 自由排版编辑器——支持点歌板、歌词、频谱、舞台光、特效画面的自由拖拽、磁吸对齐、四角缩放、方向键微调，内置多套构图模板与可开关的「虚拟皮套剪影」辅助构图；
+              - **VTuber 双层夹心预设（2 路省卡方案）**：Spout2 接线台新增 **「VTuber 双层夹心」** 模式——`Canto - Effect BG` 垫在皮套后方，`Canto - Stage` 只合成前景特效 + 舞台光 + 点歌板 + 歌词 + 频谱盖在皮套前方，只开 2 路就能实现皮套穿插景深，显卡负担远低于七路全开。
+            - **Spout2 × Shoost 清晰度与透明混合 1:1 还原**
+              - **彻底告别 Shoost 发糊与透底发淡**：修复高分屏/缩放下的 Spout2 画面发糊问题与 K-09「斜切律动」背景大字边缘裁切；针对 Shoost（Unity 6 Linear 色彩空间）新增 **「Shoost 透明校正」** 一键开关，经全源全皮肤亮/暗背景真机 1:1 比对，半透明底板、玻璃高光与光晕恢复与歌匣暗房一致的厚重通透质感（OBS 与 VTube Studio 保持标准模式零偏色）。
 
             ---
 

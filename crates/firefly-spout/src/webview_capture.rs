@@ -26,7 +26,7 @@ use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2CompositionController,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
@@ -72,13 +72,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_numerics::Vector2;
 
-use crate::gpu_fx::{BloomScratch, FxShaderPipeline, GpuContext, GpuRenderTarget, UvCropRect};
+use crate::gpu_fx::{
+    BloomScratch, CompositeLayerInput, FxShaderPipeline, GpuContext, GpuRenderTarget,
+    StageLightRenderParams, UvCropRect,
+};
 use crate::protocol::{
     create_gpu_event_query, wait_gpu_event_query, SpoutSender, SPOUT_BATCH_MUTEX_WAIT_MS,
     SPOUT_MUTEX_WAIT_MS,
 };
 use crate::types::{
-    sanitize_dimensions, CalibrationParams, FrameCountPolicy, PostFxParams,
+    sanitize_dimensions, CalibrationParams, FrameCountPolicy, PostFxParams, SpoutAlphaMode,
+    SpoutStageLightStyle,
 };
 use firefly_audiocap::{SpectrumHub, SpectrumSubscription};
 
@@ -145,6 +149,39 @@ pub struct WebViewSurfaceSpec {
     pub composite_underlay_channel: Option<String>,
 }
 
+/// One GPU underlay layer composited beneath a logical output slot with independent canvas rect & opacity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnderlayLayerSpec {
+    pub channel_id: String,
+    /// Normalized canvas destination rect `[x, y, w, h]` (`[0, 0, 1, 1]` = full canvas).
+    pub dst_rect: [f32; 4],
+    /// Per-layer opacity multiplier (`0.0..=1.0`).
+    pub opacity: f32,
+}
+
+impl UnderlayLayerSpec {
+    pub fn full(channel_id: impl Into<String>) -> Self {
+        Self {
+            channel_id: channel_id.into(),
+            dst_rect: [0.0, 0.0, 1.0, 1.0],
+            opacity: 1.0,
+        }
+    }
+}
+
+/// Optional pure-GPU `Stage Light` shader layer composited inside a multi-layer Spout output
+/// (zero extra WebView2, zero extra Spout sender). Always rendered in `Premultiplied` mode so the
+/// fused composite shader applies `UnityBlendCompat` / Post-FX exactly once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StageLightOverlaySpec {
+    pub style: SpoutStageLightStyle,
+    /// Index among `underlay_channels` after which Stage Light is inserted (e.g. `1` = ABOVE opaque `Effect BG`).
+    pub insert_after_underlay_count: usize,
+    /// When `true`, composites Stage Light ON TOP of this slot's own captured texture (used by `FgOnly` `Canto - Effect BG`).
+    pub on_top_of_self: bool,
+    pub opacity: f32,
+}
+
 /// One logical Spout2 output slot produced by a `LiveSurface` (either the sole full-frame output
 /// of a standalone surface, or one cropped tile inside a packed `SpoutHudAtlas` surface).
 #[derive(Debug, Clone, PartialEq)]
@@ -162,9 +199,11 @@ pub struct OutputSlotSpec {
     pub post_fx: PostFxParams,
     pub framecount_policy: FrameCountPolicy,
     pub publish_spout: bool,
-    /// Ordered bottom-to-top underlay channel IDs composited beneath this slot in GPU shader
-    /// (e.g. `["effect"]`, `["effect_bg", "effect_fg"]`, `["effect", "video"]`, up to 3 underlays).
-    pub underlay_channels: Vec<String>,
+    /// Ordered bottom-to-top GPU underlay layers composited beneath this slot in the 5-slot shader
+    /// (e.g. `Effect BG`, `Effect FG`, `Video PiP`).
+    pub underlay_channels: Vec<UnderlayLayerSpec>,
+    /// Optional pure-GPU `Stage Light` layer composited ABOVE opaque `Effect BG` inside this slot.
+    pub stage_light_overlay: Option<StageLightOverlaySpec>,
 }
 
 impl OutputSlotSpec {
@@ -197,7 +236,11 @@ pub struct SurfacePlanSpec {
 impl SurfacePlanSpec {
     pub fn from_single(spec: WebViewSurfaceSpec) -> Self {
         let (w, h) = sanitize_dimensions(spec.width, spec.height);
-        let underlays = spec.composite_underlay_channel.into_iter().collect();
+        let underlays = spec
+            .composite_underlay_channel
+            .into_iter()
+            .map(UnderlayLayerSpec::full)
+            .collect();
         Self {
             surface_id: spec.channel_id.clone(),
             base_url: spec.url.clone(),
@@ -221,6 +264,7 @@ impl SurfacePlanSpec {
                 framecount_policy: spec.framecount_policy,
                 publish_spout: spec.publish_spout,
                 underlay_channels: underlays,
+                stage_light_overlay: None,
             }],
         }
     }
@@ -356,8 +400,11 @@ pub struct SharedGpuPipeline {
     /// Overlay surfaces depending on a given underlay `channel_id` so 60fps underlay ticks
     /// continuously drive composite outputs even when the top HUD layer is momentarily static.
     composite_dependents: Mutex<HashMap<String, Vec<Weak<Mutex<SurfaceRuntimeState>>>>>,
-    /// Lazy audio spectrum subscriptions held ONLY when any channel enables `bass_chromatic > 0`.
+    /// Lazy audio spectrum subscriptions held ONLY when any channel enables `bass_chromatic > 0`
+    /// or inline GPU `StageLightOverlaySpec`.
     audio_subs: Mutex<Option<(SpectrumSubscription, Option<SpectrumSubscription>)>>,
+    /// Shared OKLab 3-color track palette for inline GPU `StageLightOverlaySpec`.
+    cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
 }
 
 // D3D11 device has `ID3D10Multithread::SetMultithreadProtected(true)` and all immediate-context
@@ -367,6 +414,18 @@ unsafe impl Sync for SharedGpuPipeline {}
 
 impl SharedGpuPipeline {
     pub fn new(preferred_luid: Option<u64>) -> Result<Arc<Self>> {
+        let default_palette = Arc::new(RwLock::new([
+            [0.96, 0.72, 0.37],
+            [0.22, 0.74, 0.97],
+            [0.65, 0.55, 0.98],
+        ]));
+        Self::new_with_palette(preferred_luid, default_palette)
+    }
+
+    pub fn new_with_palette(
+        preferred_luid: Option<u64>,
+        cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
+    ) -> Result<Arc<Self>> {
         let gpu = GpuContext::new(preferred_luid)?;
         let fx = FxShaderPipeline::new(gpu.device())?;
         let dxgi_device: IDXGIDevice = gpu
@@ -389,7 +448,41 @@ impl SharedGpuPipeline {
             latest_captures: Mutex::new(HashMap::new()),
             composite_dependents: Mutex::new(HashMap::new()),
             audio_subs: Mutex::new(None),
+            cover_palette,
         }))
+    }
+
+    /// Lock-free read of `(bass, mid, vocal, treble, rms, beat_pulse, downbeat_pulse)` in `0..=1`
+    /// for inline pure-GPU Stage Light compositing.
+    pub fn read_stage_light_audio(
+        &self,
+        elapsed_secs: f32,
+    ) -> (f32, f32, f32, f32, f32, f32, f32) {
+        let slot = self.audio_subs.lock();
+        if let Some((prim, ext)) = slot.as_ref() {
+            let f = ext
+                .as_ref()
+                .map(|s| s.latest())
+                .filter(|x| x.active)
+                .unwrap_or_else(|| prim.latest());
+            if f.active {
+                return (
+                    f.bass as f32 / 255.0,
+                    f.mid as f32 / 255.0,
+                    f.vocal as f32 / 255.0,
+                    f.treble as f32 / 255.0,
+                    f.rms as f32 / 255.0,
+                    f.beat_pulse as f32 / 255.0,
+                    f.downbeat_pulse as f32 / 255.0,
+                );
+            }
+        }
+        let breathe = 0.14 + 0.08 * (elapsed_secs * 0.9).sin();
+        (breathe, 0.12, breathe * 0.9, 0.10, 0.14, 0.05, 0.04)
+    }
+
+    pub fn read_cover_palette(&self) -> [[f32; 3]; 3] {
+        *self.cover_palette.read()
     }
 
     /// Enable or release `SpectrumHub` subscriptions for zero-WebView2 Bass RGB Split.
@@ -501,10 +594,14 @@ struct OutputChannelSlot {
     idle_low_power: bool,
     post_fx: PostFxParams,
     publish_spout: bool,
-    underlay_channels: Vec<String>,
-    /// Cached premultiplied intermediate RT ONLY allocated when `underlay_channels` is non-empty
+    underlay_channels: Vec<UnderlayLayerSpec>,
+    stage_light_overlay: Option<StageLightOverlaySpec>,
+    /// Cached premultiplied intermediate RT ONLY allocated when compositing multiple layers
     /// AND `post_fx.requires_multipass_fx()` (Bloom or Bass RGB Split).
     composite_rt: Option<GpuRenderTarget>,
+    /// Cached premultiplied RT ONLY allocated when `stage_light_overlay` is active.
+    stage_light_rt: Option<GpuRenderTarget>,
+    smooth_palette: [[f32; 3]; 3],
     /// Reusable 1/2-res & 1/4-res Dual-Kawase Bloom scratch targets (cached RTV+SRV).
     bloom_scratch: BloomScratch,
     /// Spout2 DX11 sender (`None` for underlay-only internal surfaces where `publish_spout == false`).
@@ -582,11 +679,12 @@ impl OutputChannelSlot {
             return true;
         }
 
-        // 2. Collect available underlays (ordered bottom -> top)
-        let mut underlay_rts: Vec<GpuRenderTarget> = Vec::with_capacity(self.underlay_channels.len());
-        for uid in &self.underlay_channels {
-            if let Some(rt) = shared.get_latest_capture(uid) {
-                underlay_rts.push(rt);
+        // 2. Collect available underlays (ordered bottom -> top) with per-layer dst_rect & opacity
+        let mut underlay_rts: Vec<(GpuRenderTarget, [f32; 4], f32)> =
+            Vec::with_capacity(self.underlay_channels.len());
+        for u in &self.underlay_channels {
+            if let Some(rt) = shared.get_latest_capture(&u.channel_id) {
+                underlay_rts.push((rt, u.dst_rect, u.opacity));
             }
         }
 
@@ -610,8 +708,8 @@ impl OutputChannelSlot {
             (0.0, 0.0)
         };
 
-        // 3. Fast-path A: No underlays -> hardware DMA subregion copy OR 1-pass direct-to-shared Post-FX
-        if underlay_rts.is_empty() {
+        // 3. Fast-path A: No underlays & no inline Stage Light -> DMA subregion copy OR 1-pass Post-FX
+        if underlay_rts.is_empty() && self.stage_light_overlay.is_none() {
             if !has_top {
                 return false;
             }
@@ -656,15 +754,111 @@ impl OutputChannelSlot {
             return true;
         }
 
-        // 4. Multi-layer composite (1..=3 underlays + optional top HUD)
-        let mut layers: Vec<(&ID3D11ShaderResourceView, UvCropRect)> =
-            Vec::with_capacity(underlay_rts.len() + 1);
-        for rt in &underlay_rts {
-            layers.push((&rt.srv, UvCropRect::full(rt.width, rt.height)));
+        // 3.5 Optional inline pure-GPU Stage Light pass -> premultiplied `stage_light_rt`
+        // (NEVER applies UnityBlendCompat here; final 5-slot composite applies it once!)
+        let mut stage_light_srv_and_spec: Option<(
+            ID3D11ShaderResourceView,
+            (u32, u32),
+            StageLightOverlaySpec,
+        )> = None;
+        if let Some(sl_spec) = self.stage_light_overlay {
+            let elapsed_secs = self.start_instant.elapsed().as_secs_f32();
+            let target_pal = shared.read_cover_palette();
+            for (dst_c, src_c) in self.smooth_palette.iter_mut().zip(target_pal.iter()) {
+                for (dst_ch, src_ch) in dst_c.iter_mut().zip(src_c.iter()) {
+                    *dst_ch += (*src_ch - *dst_ch) * 0.08;
+                }
+            }
+            let (bass, mid, vocal, treble, rms, beat_p, downbeat_p) =
+                shared.read_stage_light_audio(elapsed_secs);
+            match GpuRenderTarget::ensure(shared.gpu.device(), &mut self.stage_light_rt, out_w, out_h)
+            {
+                Ok(sl_rt) => {
+                    let sl_res = shared.fx.render_stage_light_to_rtv(
+                        shared.gpu.context(),
+                        &sl_rt.rtv,
+                        out_w,
+                        out_h,
+                        StageLightRenderParams {
+                            style: sl_spec.style,
+                            time_secs: elapsed_secs,
+                            palette: self.smooth_palette,
+                            bass,
+                            mid,
+                            vocal,
+                            treble,
+                            rms,
+                            beat_pulse: beat_p,
+                            downbeat_pulse: downbeat_p,
+                            fx: PostFxParams {
+                                alpha_mode: SpoutAlphaMode::Premultiplied,
+                                ..PostFxParams::default()
+                            },
+                        },
+                    );
+                    if let Err(err) = sl_res {
+                        self.last_error = Some(err.to_string());
+                        return false;
+                    }
+                    stage_light_srv_and_spec =
+                        Some((sl_rt.srv.clone(), (sl_rt.width, sl_rt.height), sl_spec));
+                }
+                Err(err) => {
+                    self.last_error = Some(err.to_string());
+                    return false;
+                }
+            }
+        }
+
+        // 4. Multi-layer 1..=5 GPU composite
+        let mut layers: Vec<CompositeLayerInput<'_>> =
+            Vec::with_capacity(underlay_rts.len() + 2);
+        let sl_insert_idx = stage_light_srv_and_spec
+            .as_ref()
+            .filter(|(_, _, spec)| !spec.on_top_of_self)
+            .map(|(_, _, spec)| spec.insert_after_underlay_count.min(underlay_rts.len()));
+
+        for (i, (rt, dst_rect, op)) in underlay_rts.iter().enumerate() {
+            if sl_insert_idx == Some(i) {
+                if let Some((ref sl_srv, (sw, sh), sl_spec)) = stage_light_srv_and_spec {
+                    layers.push(CompositeLayerInput {
+                        srv: sl_srv,
+                        src_crop: UvCropRect::full(sw, sh),
+                        dst_rect: [0.0, 0.0, 1.0, 1.0],
+                        opacity: sl_spec.opacity,
+                    });
+                }
+            }
+            layers.push(CompositeLayerInput {
+                srv: &rt.srv,
+                src_crop: UvCropRect::full(rt.width, rt.height),
+                dst_rect: *dst_rect,
+                opacity: *op,
+            });
+        }
+        if sl_insert_idx == Some(underlay_rts.len()) {
+            if let Some((ref sl_srv, (sw, sh), sl_spec)) = stage_light_srv_and_spec {
+                layers.push(CompositeLayerInput {
+                    srv: sl_srv,
+                    src_crop: UvCropRect::full(sw, sh),
+                    dst_rect: [0.0, 0.0, 1.0, 1.0],
+                    opacity: sl_spec.opacity,
+                });
+            }
         }
         if let Some(top_srv) = src_srv {
             if has_top {
-                layers.push((top_srv, top_crop));
+                layers.push(CompositeLayerInput::full(top_srv, top_crop));
+            }
+        }
+        if let Some((ref sl_srv, (sw, sh), sl_spec)) = stage_light_srv_and_spec {
+            if sl_spec.on_top_of_self {
+                layers.push(CompositeLayerInput {
+                    srv: sl_srv,
+                    src_crop: UvCropRect::full(sw, sh),
+                    dst_rect: [0.0, 0.0, 1.0, 1.0],
+                    opacity: sl_spec.opacity,
+                });
             }
         }
         if layers.is_empty() {
@@ -674,7 +868,7 @@ impl OutputChannelSlot {
         if !self.post_fx.requires_multipass_fx() {
             // Fast-path B: Fused single-pass Multi-Layer SrcOver + Post-FX straight into shared_rtv!
             let rtv = sender.shared_rtv().clone();
-            if let Err(err) = shared.fx.render_multi_composite_post_fx_to_rtv(
+            if let Err(err) = shared.fx.render_multi_composite_layers_to_rtv(
                 shared.gpu.context(),
                 &layers,
                 &rtv,
@@ -700,7 +894,7 @@ impl OutputChannelSlot {
                     return false;
                 }
             };
-            if let Err(err) = shared.fx.render_multi_composite_post_fx_to_rtv(
+            if let Err(err) = shared.fx.render_multi_composite_layers_to_rtv(
                 shared.gpu.context(),
                 &layers,
                 &comp_rt.rtv,
@@ -1123,7 +1317,11 @@ impl SurfaceRuntimeState {
             if slot.sender.is_none() {
                 continue;
             }
-            if !slot.test_pattern && !has_owned && slot.underlay_channels.is_empty() {
+            if !slot.test_pattern
+                && !has_owned
+                && slot.underlay_channels.is_empty()
+                && slot.stage_light_overlay.is_none()
+            {
                 need_repaint_poke = true;
                 continue;
             }
@@ -1478,6 +1676,8 @@ enum HostCommand {
         test_pattern: bool,
         idle_low_power: bool,
         target_fps: u32,
+        underlay_channels: Option<Vec<UnderlayLayerSpec>>,
+        stage_light_overlay: Option<Option<StageLightOverlaySpec>>,
     },
     CloseSurface {
         channel_id: String,
@@ -1613,12 +1813,37 @@ impl WebViewCaptureHost {
         idle_low_power: bool,
         target_fps: u32,
     ) {
+        self.update_fx_ex(
+            channel_id,
+            post_fx,
+            test_pattern,
+            idle_low_power,
+            target_fps,
+            None,
+            None,
+        );
+    }
+
+    /// Extended zero-reload hot-update also updating underlay dst_rect/opacity and Stage Light overlay.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_fx_ex(
+        &self,
+        channel_id: &str,
+        post_fx: PostFxParams,
+        test_pattern: bool,
+        idle_low_power: bool,
+        target_fps: u32,
+        underlay_channels: Option<Vec<UnderlayLayerSpec>>,
+        stage_light_overlay: Option<Option<StageLightOverlaySpec>>,
+    ) {
         let _ = self.tx.send(HostCommand::UpdateFxOnly {
             channel_id: channel_id.to_string(),
             post_fx,
             test_pattern,
             idle_low_power,
             target_fps,
+            underlay_channels,
+            stage_light_overlay,
         });
         self.wake_sta();
     }
@@ -1837,6 +2062,8 @@ fn sta_host_main(
                     test_pattern,
                     idle_low_power,
                     target_fps,
+                    underlay_channels,
+                    stage_light_overlay,
                 } => {
                     if let Some(sb) = standby_senders.get_mut(&channel_id) {
                         let was_test = sb.test_pattern;
@@ -1861,6 +2088,12 @@ fn sta_host_main(
                                         slot.test_pattern = test_pattern;
                                         slot.idle_low_power = idle_low_power;
                                         slot.target_fps = target_fps.clamp(15, 120);
+                                        if let Some(ref u) = underlay_channels {
+                                            slot.underlay_channels = u.clone();
+                                        }
+                                        if let Some(sl) = stage_light_overlay {
+                                            slot.stage_light_overlay = sl;
+                                        }
                                         slot.pacer.reset();
                                         matched = true;
                                     }
@@ -2291,9 +2524,9 @@ fn handle_upsert_surface_plan(
             shared_gpu.unregister_dependent(&existing.state);
             let mut registered_underlays: HashSet<String> = HashSet::new();
             for out in &spec.outputs {
-                for uid in &out.underlay_channels {
-                    if registered_underlays.insert(uid.clone()) {
-                        shared_gpu.register_dependent(uid, &existing.state);
+                for u in &out.underlay_channels {
+                    if registered_underlays.insert(u.channel_id.clone()) {
+                        shared_gpu.register_dependent(&u.channel_id, &existing.state);
                     }
                 }
             }
@@ -2341,6 +2574,7 @@ fn handle_upsert_surface_plan(
                             old.post_fx = out_spec.post_fx;
                             old.publish_spout = out_spec.publish_spout;
                             old.underlay_channels = out_spec.underlay_channels.clone();
+                            old.stage_light_overlay = out_spec.stage_light_overlay;
                             old.sender = sender;
                             old.pacer.reset();
                             old
@@ -2357,7 +2591,10 @@ fn handle_upsert_surface_plan(
                             post_fx: out_spec.post_fx,
                             publish_spout: out_spec.publish_spout,
                             underlay_channels: out_spec.underlay_channels.clone(),
+                            stage_light_overlay: out_spec.stage_light_overlay,
                             composite_rt: None,
+                            stage_light_rt: None,
+                            smooth_palette: shared_gpu.read_cover_palette(),
                             bloom_scratch: BloomScratch::default(),
                             sender,
                             pacer: TokenBucketPacer::new(),
@@ -2507,7 +2744,10 @@ fn handle_upsert_surface_plan(
             post_fx: out_spec.post_fx,
             publish_spout: out_spec.publish_spout,
             underlay_channels: out_spec.underlay_channels.clone(),
+            stage_light_overlay: out_spec.stage_light_overlay,
             composite_rt: None,
+            stage_light_rt: None,
+            smooth_palette: shared_gpu.read_cover_palette(),
             bloom_scratch: BloomScratch::default(),
             sender,
             pacer: TokenBucketPacer::new(),
@@ -2532,9 +2772,9 @@ fn handle_upsert_surface_plan(
 
     let mut registered_underlays: HashSet<String> = HashSet::new();
     for out in &spec.outputs {
-        for uid in &out.underlay_channels {
-            if registered_underlays.insert(uid.clone()) {
-                shared_gpu.register_dependent(uid, &state);
+        for u in &out.underlay_channels {
+            if registered_underlays.insert(u.channel_id.clone()) {
+                shared_gpu.register_dependent(&u.channel_id, &state);
             }
         }
     }

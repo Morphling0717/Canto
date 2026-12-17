@@ -276,13 +276,18 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
   const trackId = nowPlaying?.item.id ?? null;
   const duration = nowPlaying?.item.media.duration_secs ?? 0;
 
+  const combinedLyricOffsetMs = Math.max(
+    -10000,
+    Math.min(10000, lyricOffsetMs + (nowPlaying?.track_lyric_offset_ms ?? 0)),
+  );
+
   const lyricTime = useInterpolatedPosition(
     trackId,
     nowPlaying?.position_secs ?? 0,
     duration,
     isPlaying,
     videoPlaybackRate,
-    lyricOffsetMs,
+    combinedLyricOffsetMs,
     false,
     null,
     nowPlaying?.position_at_ms,

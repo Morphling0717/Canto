@@ -156,6 +156,31 @@ impl Default for YinliangConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShengdiaoConfig {
+    pub enabled: bool,
+    /// Disabled by default so admins cannot accidentally shift key mid-chorus unless host opts in.
+    pub allow_admin: bool,
+    /// Disabled by default so guards cannot accidentally shift key mid-chorus unless host opts in.
+    pub allow_guard: bool,
+    pub pitch_up_cmd: String,
+    pub pitch_down_cmd: String,
+    pub pitch_reset_cmd: String,
+}
+
+impl Default for ShengdiaoConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            allow_admin: false,
+            allow_guard: false,
+            pitch_up_cmd: "升调|升Key|高调".into(),
+            pitch_down_cmd: "降调|降Key|低调".into(),
+            pitch_reset_cmd: "原调|重置音调|回原调".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceRule {
     pub enable: bool,
     pub command: String,
@@ -1487,11 +1512,13 @@ impl Default for TextInfoConfig {
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SpoutAlphaMode {
-    /// Unpremultiplied straight alpha (`rgb / max(a, 1e-4)`); verified clean for Shoost `正常` blend mode & OBS Default.
+    /// Unpremultiplied straight alpha (`rgb / max(a, 1e-4)`); default standard for OBS & VTube Studio (Gamma).
     #[default]
     Straight,
     /// Native premultiplied alpha directly from WGC / DirectComposition.
     Premultiplied,
+    /// Perceptual straight-sRGB alpha/RGB approximation for Unity Linear receivers (verified on Shoost v0.17.2).
+    UnityBlendCompat,
 }
 
 /// Effect PV Spout2 channel split mode.
@@ -1540,14 +1567,154 @@ fn default_bloom_threshold() -> f32 {
 }
 
 /// Layer composition toggles for single-channel `Canto - Stage`.
+/// How `Canto - Stage` (`stage_composite`) incorporates the Folia Effect PV engine:
+/// - `Full`: full Effect PV (BG + FG) rendered inside single-source `Canto - Stage`.
+/// - `FgOnly`: VTuber 2-Layer Sandwich — `Canto - Effect BG` carries opaque BG (+ optional Stage Light)
+///   behind the VTuber avatar, while `Canto - Stage` carries ONLY transparent Effect FG + optional Video + HUD
+///   in front of the avatar!
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositeEffectLayerMode {
+    #[default]
+    Full,
+    FgOnly,
+}
+
+/// Normalized center-point placement for one widget inside `Canto - Stage` (`StageCompositeView`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CompositeWidgetPlacement {
+    /// Normalized horizontal center (`0.0..=1.0`).
+    pub x: f32,
+    /// Normalized vertical center (`0.0..=1.0`).
+    pub y: f32,
+    /// Uniform scale multiplier (`0.3..=2.0`).
+    pub scale: f32,
+    /// Per-layer opacity (`0.0..=1.0`).
+    #[serde(default = "default_one_f32")]
+    pub opacity: f32,
+    /// Z-order (`0..=100`); `video` is strictly locked below HUD (`<= 10`), HUD widgets `>= 20`.
+    pub z_index: i32,
+}
+
+impl CompositeWidgetPlacement {
+    pub fn new(x: f32, y: f32, scale: f32, opacity: f32, z_index: i32) -> Self {
+        Self {
+            x,
+            y,
+            scale,
+            opacity,
+            z_index,
+        }
+    }
+
+    pub fn sanitize(&mut self, fallback: &Self, is_video: bool) {
+        let round3 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 1000.0).round() / 1000.0
+            } else {
+                def
+            }
+        };
+        let round2 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+        self.x = round3(self.x, 0.0, 1.0, fallback.x);
+        self.y = round3(self.y, 0.0, 1.0, fallback.y);
+        self.scale = round2(self.scale, 0.3, 2.0, fallback.scale);
+        self.opacity = round2(self.opacity, 0.0, 1.0, fallback.opacity);
+        self.z_index = if is_video {
+            self.z_index.clamp(0, 10)
+        } else {
+            self.z_index.clamp(20, 100)
+        };
+    }
+}
+
+/// Complete independent widget layout set (maintained separately for landscape and portrait canvases).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CompositeLayoutSet {
+    pub board: CompositeWidgetPlacement,
+    pub lyrics: CompositeWidgetPlacement,
+    pub spectrum: CompositeWidgetPlacement,
+    pub video: CompositeWidgetPlacement,
+    /// When `true`, active BV video fills the canvas (aspect-fit centered); when `false`, uses `video` PiP rect.
+    #[serde(default = "default_true")]
+    pub video_fullscreen: bool,
+}
+
+impl CompositeLayoutSet {
+    pub fn default_landscape() -> Self {
+        Self {
+            board: CompositeWidgetPlacement::new(0.84, 0.24, 0.85, 1.0, 40),
+            lyrics: CompositeWidgetPlacement::new(0.50, 0.78, 1.0, 1.0, 25),
+            spectrum: CompositeWidgetPlacement::new(0.22, 0.90, 0.72, 1.0, 30),
+            video: CompositeWidgetPlacement::new(0.50, 0.50, 1.0, 1.0, 10),
+            video_fullscreen: true,
+        }
+    }
+
+    pub fn default_portrait() -> Self {
+        Self {
+            board: CompositeWidgetPlacement::new(0.50, 0.16, 0.82, 1.0, 40),
+            lyrics: CompositeWidgetPlacement::new(0.50, 0.76, 0.92, 1.0, 25),
+            spectrum: CompositeWidgetPlacement::new(0.50, 0.88, 0.78, 1.0, 30),
+            video: CompositeWidgetPlacement::new(0.50, 0.46, 0.92, 1.0, 10),
+            video_fullscreen: false,
+        }
+    }
+
+    pub fn from_legacy_corner(board_corner: &str, board_scale: f32) -> Self {
+        let mut set = Self::default_landscape();
+        let (bx, by) = match board_corner {
+            "top_left" => (0.16, 0.24),
+            "bottom_left" => (0.16, 0.76),
+            "bottom_right" => (0.84, 0.76),
+            _ => (0.84, 0.24),
+        };
+        set.board.x = bx;
+        set.board.y = by;
+        set.board.scale = if board_scale.is_finite() {
+            (board_scale.clamp(0.5, 1.5) * 100.0).round() / 100.0
+        } else {
+            default_board_scale()
+        };
+        if board_corner == "bottom_left" {
+            set.spectrum.x = 0.78;
+        }
+        set
+    }
+
+    pub fn sanitize(&mut self, defaults: &Self) {
+        self.board.sanitize(&defaults.board, false);
+        self.lyrics.sanitize(&defaults.lyrics, false);
+        self.spectrum.sanitize(&defaults.spectrum, false);
+        self.video.sanitize(&defaults.video, true);
+    }
+}
+
+/// Layer composition toggles & free-layout placement for `Canto - Stage`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpoutCompositeConfig {
     /// Include 18 Folia Effect PV modes underneath via 0.05ms D3D11 GPU compositor.
     #[serde(default = "default_true")]
     pub include_effect: bool,
-    /// Include lightweight scrolling lyrics (rendered when `include_effect == false`).
+    /// `Full` (single source) vs `FgOnly` (VTuber 2-layer sandwich: `Effect BG` behind avatar + transparent `Stage` in front).
+    #[serde(default)]
+    pub effect_layer_mode: CompositeEffectLayerMode,
+    /// Include pure-GPU `Stage Light` composited ABOVE opaque `Effect BG` (inside `Canto - Stage` in `Full`
+    /// or inside `Canto - Effect BG` in `FgOnly`, so it stays behind the VTuber avatar and is never buried by opaque BG).
+    #[serde(default)]
+    pub include_stage_light: bool,
+    /// Include lightweight scrolling lyrics (rendered when `!include_effect || allow_lyrics_with_effect`).
     #[serde(default = "default_true")]
     pub include_lyrics: bool,
+    /// Explicitly allow lightweight scrolling lyrics to render simultaneously with Effect PV.
+    #[serde(default)]
+    pub allow_lyrics_with_effect: bool,
     /// Include Song Board HUD card.
     #[serde(default = "default_true")]
     pub include_board: bool,
@@ -1557,29 +1724,62 @@ pub struct SpoutCompositeConfig {
     /// Auto-show BV Video stage whenever a video track is active.
     #[serde(default = "default_true")]
     pub include_video: bool,
-    /// Song board anchor corner: `"top_right"` | `"top_left"` | `"bottom_right"` | `"bottom_left"`.
+    /// Clamp widget visual bounds inside the canvas viewport after skin/resolution changes.
+    #[serde(default = "default_true")]
+    pub clamp_to_safe_bounds: bool,
+    /// Legacy Song board anchor corner (retained for backward compat & automatic migration).
     #[serde(default = "default_board_corner")]
     pub board_corner: String,
-    /// Song board scale multiplier (`0.5..=1.5`, default `0.85`).
+    /// Legacy Song board scale multiplier (retained for backward compat & automatic migration).
     #[serde(default = "default_board_scale")]
     pub board_scale: f32,
+    /// Free-layout placements for landscape / square canvases (`aspect >= 0.85`).
+    #[serde(default)]
+    pub landscape_layout: Option<CompositeLayoutSet>,
+    /// Free-layout placements for portrait canvases (`aspect < 0.85`).
+    #[serde(default)]
+    pub portrait_layout: Option<CompositeLayoutSet>,
 }
 
 impl Default for SpoutCompositeConfig {
     fn default() -> Self {
         Self {
             include_effect: true,
+            effect_layer_mode: CompositeEffectLayerMode::Full,
+            include_stage_light: false,
             include_lyrics: true,
+            allow_lyrics_with_effect: false,
             include_board: true,
             include_spectrum: true,
             include_video: true,
+            clamp_to_safe_bounds: true,
             board_corner: default_board_corner(),
             board_scale: default_board_scale(),
+            landscape_layout: Some(CompositeLayoutSet::default_landscape()),
+            portrait_layout: Some(CompositeLayoutSet::default_portrait()),
         }
     }
 }
 
 impl SpoutCompositeConfig {
+    pub fn effective_landscape_layout(&self) -> CompositeLayoutSet {
+        let mut set = self
+            .landscape_layout
+            .clone()
+            .unwrap_or_else(|| CompositeLayoutSet::from_legacy_corner(&self.board_corner, self.board_scale));
+        set.sanitize(&CompositeLayoutSet::default_landscape());
+        set
+    }
+
+    pub fn effective_portrait_layout(&self) -> CompositeLayoutSet {
+        let mut set = self
+            .portrait_layout
+            .clone()
+            .unwrap_or_else(CompositeLayoutSet::default_portrait);
+        set.sanitize(&CompositeLayoutSet::default_portrait());
+        set
+    }
+
     pub fn sanitize(&mut self) {
         let valid_corner = matches!(
             self.board_corner.as_str(),
@@ -1593,6 +1793,18 @@ impl SpoutCompositeConfig {
         } else {
             default_board_scale()
         };
+        let mut land = self.landscape_layout.take().unwrap_or_else(|| {
+            CompositeLayoutSet::from_legacy_corner(&self.board_corner, self.board_scale)
+        });
+        land.sanitize(&CompositeLayoutSet::default_landscape());
+        self.landscape_layout = Some(land);
+
+        let mut port = self
+            .portrait_layout
+            .take()
+            .unwrap_or_else(CompositeLayoutSet::default_portrait);
+        port.sanitize(&CompositeLayoutSet::default_portrait());
+        self.portrait_layout = Some(port);
     }
 }
 
@@ -1736,7 +1948,7 @@ fn default_spout_stage_composite() -> SpoutChannelConfig {
 }
 
 fn default_spout_board() -> SpoutChannelConfig {
-    SpoutChannelConfig::preset("Canto - Board", 640, 820, false)
+    SpoutChannelConfig::preset("Canto - Board", 960, 960, false)
 }
 
 fn default_spout_video() -> SpoutChannelConfig {
@@ -1744,11 +1956,11 @@ fn default_spout_video() -> SpoutChannelConfig {
 }
 
 fn default_spout_lyrics() -> SpoutChannelConfig {
-    SpoutChannelConfig::preset("Canto - Lyrics", 1280, 320, false)
+    SpoutChannelConfig::preset("Canto - Lyrics", 1920, 480, false)
 }
 
 fn default_spout_spectrum() -> SpoutChannelConfig {
-    SpoutChannelConfig::preset("Canto - Spectrum", 1280, 240, false)
+    SpoutChannelConfig::preset("Canto - Spectrum", 1920, 360, false)
 }
 
 fn default_spout_effect() -> SpoutChannelConfig {
@@ -1844,16 +2056,43 @@ impl SpoutConfig {
         self.stage_light.sanitize("Canto - Stage Light");
     }
 
-    /// Apply one of the 4 curated VTuber/Streamer one-click Spout2 presets.
+    /// Apply one of the curated VTuber/Streamer one-click Spout2 presets.
+    /// Layout presets preserve the user's existing `alpha_mode` and custom composite placements
+    /// so switching modes never clobbers Shoost/OBS calibration or carefully dragged layouts.
     /// Returns `true` if `preset_id` was recognized.
     pub fn apply_preset(&mut self, preset_id: &str) -> bool {
         match preset_id.trim().to_ascii_lowercase().as_str() {
             "stage_simple" => {
                 self.master_enabled = true;
                 self.effect_layer_mode = SpoutEffectLayerMode::Full;
-                self.composite_options = SpoutCompositeConfig::default();
+                self.composite_options.include_effect = true;
+                self.composite_options.effect_layer_mode = CompositeEffectLayerMode::Full;
+                self.composite_options.include_board = true;
+                self.composite_options.include_spectrum = true;
+                self.composite_options.include_video = true;
                 self.stage_composite.enabled = true;
-                self.stage_composite.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.board.enabled = false;
+                self.video.enabled = false;
+                self.lyrics.enabled = false;
+                self.spectrum.enabled = false;
+                self.effect.enabled = false;
+                self.stage_light.enabled = false;
+                self.sanitize();
+                true
+            }
+            "vtuber_2layer" => {
+                // VTuber 2-Layer Sandwich: ONLY 2 sources in Shoost/OBS!
+                // Back (`Canto - Effect BG`): Effect BG + pure-GPU Stage Light behind avatar.
+                // Front (`Canto - Stage`): Transparent Effect FG + optional Video + freely laid-out HUD in front of avatar.
+                self.master_enabled = true;
+                self.effect_layer_mode = SpoutEffectLayerMode::SplitBgFg;
+                self.composite_options.include_effect = true;
+                self.composite_options.effect_layer_mode = CompositeEffectLayerMode::FgOnly;
+                self.composite_options.include_stage_light = true;
+                self.composite_options.include_board = true;
+                self.composite_options.include_spectrum = true;
+                self.composite_options.include_video = true;
+                self.stage_composite.enabled = true;
                 self.board.enabled = false;
                 self.video.enabled = false;
                 self.lyrics.enabled = false;
@@ -1869,17 +2108,17 @@ impl SpoutConfig {
                 self.stage_light_style = SpoutStageLightStyle::Aurora;
                 self.stage_composite.enabled = false;
                 self.board.enabled = true;
-                self.board.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.board.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
                 self.video.enabled = false;
                 self.lyrics.enabled = false;
                 self.spectrum.enabled = false;
                 self.effect.enabled = true;
-                self.effect.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.effect.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
                 self.effect.fx.bloom_intensity = 0.25;
                 self.stage_light.enabled = true;
                 self.stage_light.width = self.effect.width;
                 self.stage_light.height = self.effect.height;
-                self.stage_light.fx.alpha_mode = SpoutAlphaMode::Straight;
+                self.stage_light.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
                 self.sanitize();
                 true
             }
@@ -2005,6 +2244,8 @@ pub struct AppConfig {
     pub qiege: QiegeConfig,
     #[serde(default)]
     pub yinliang: YinliangConfig,
+    #[serde(default)]
+    pub shengdiao: ShengdiaoConfig,
     pub overlay: OverlayConfig,
     #[serde(default)]
     pub obs_ws: ObsWebSocketConfig,
@@ -2138,6 +2379,10 @@ impl AppConfig {
         fix(&mut self.yinliang.volume_up_cmd);
         fix(&mut self.yinliang.volume_down_cmd);
         fix(&mut self.yinliang.volume_set_cmd);
+
+        fix(&mut self.shengdiao.pitch_up_cmd);
+        fix(&mut self.shengdiao.pitch_down_cmd);
+        fix(&mut self.shengdiao.pitch_reset_cmd);
 
         fix(&mut self.overlay.board_title);
         fix(&mut self.overlay.marquee_custom_text);
@@ -2507,6 +2752,7 @@ impl Default for AppConfig {
             diange: DiangeConfig::default(),
             qiege: QiegeConfig::default(),
             yinliang: YinliangConfig::default(),
+            shengdiao: ShengdiaoConfig::default(),
             overlay: OverlayConfig::default(),
             obs_ws: ObsWebSocketConfig::default(),
             capture: CaptureRouterConfig::default(),
@@ -2716,11 +2962,87 @@ mod effect_config_tests {
         assert_eq!(cfg.spout.effect_layer_mode, SpoutEffectLayerMode::SplitBgFg);
         assert!(cfg.spout.effect.enabled && cfg.spout.stage_light.enabled && cfg.spout.board.enabled);
         assert!(!cfg.spout.stage_composite.enabled);
+        assert_eq!(cfg.spout.board.fx.alpha_mode, SpoutAlphaMode::UnityBlendCompat);
+        assert_eq!(cfg.spout.effect.fx.alpha_mode, SpoutAlphaMode::UnityBlendCompat);
+        assert_eq!(cfg.spout.stage_light.fx.alpha_mode, SpoutAlphaMode::UnityBlendCompat);
+
+        assert!(cfg.spout.apply_preset("vts_light"));
+        assert_eq!(cfg.spout.board.fx.alpha_mode, SpoutAlphaMode::Straight);
+        assert_eq!(cfg.spout.lyrics.fx.alpha_mode, SpoutAlphaMode::Straight);
+        assert_eq!(cfg.spout.spectrum.fx.alpha_mode, SpoutAlphaMode::Straight);
+
+        assert!(cfg.spout.apply_preset("obs_high_fps"));
+        assert_eq!(cfg.spout.board.fx.alpha_mode, SpoutAlphaMode::Straight);
+        assert_eq!(cfg.spout.effect.fx.alpha_mode, SpoutAlphaMode::Straight);
+        assert_eq!(cfg.spout.video.fx.alpha_mode, SpoutAlphaMode::Straight);
+
+        // Legacy composite migration: missing landscape_layout migrates from board_corner/board_scale
+        // and locks video z_index strictly below HUD!
+        let legacy_comp_json = r#"{
+            "include_effect": true,
+            "include_lyrics": true,
+            "include_board": true,
+            "include_spectrum": true,
+            "include_video": true,
+            "board_corner": "bottom_left",
+            "board_scale": 1.15
+        }"#;
+        let mut legacy_comp: SpoutCompositeConfig = serde_json::from_str(legacy_comp_json).unwrap();
+        legacy_comp.sanitize();
+        let land = legacy_comp.effective_landscape_layout();
+        assert!((land.board.x - 0.16).abs() < 1e-3);
+        assert!((land.board.y - 0.76).abs() < 1e-3);
+        assert!((land.board.scale - 1.15).abs() < 1e-3);
+        assert!(land.spectrum.x > 0.7, "bottom_left board should shift spectrum right");
+        assert!(land.video.z_index <= 10 && land.board.z_index >= 20);
+
+        // Adversarial video z_index > HUD gets clamped strictly below HUD
+        legacy_comp.landscape_layout.as_mut().unwrap().video.z_index = 99;
+        legacy_comp.landscape_layout.as_mut().unwrap().board.z_index = 5;
+        legacy_comp.sanitize();
+        assert_eq!(legacy_comp.effective_landscape_layout().video.z_index, 10);
+        assert_eq!(legacy_comp.effective_landscape_layout().board.z_index, 20);
+
+        // VTuber 2-layer sandwich preset preserves user's alpha_mode & custom layouts!
+        cfg.spout.stage_composite.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
+        cfg.spout.composite_options.landscape_layout.as_mut().unwrap().board.x = 0.25;
+        assert!(cfg.spout.apply_preset("vtuber_2layer"));
+        assert!(cfg.spout.stage_composite.enabled);
+        assert!(!cfg.spout.effect.enabled && !cfg.spout.stage_light.enabled);
+        assert_eq!(
+            cfg.spout.composite_options.effect_layer_mode,
+            CompositeEffectLayerMode::FgOnly
+        );
+        assert!(cfg.spout.composite_options.include_stage_light);
+        assert_eq!(
+            cfg.spout.stage_composite.fx.alpha_mode,
+            SpoutAlphaMode::UnityBlendCompat,
+            "layout preset must NOT clobber user's chosen alpha_mode"
+        );
+        assert!(
+            (cfg.spout.composite_options.effective_landscape_layout().board.x - 0.25).abs() < 1e-3,
+            "layout preset must preserve user's custom widget placements"
+        );
 
         assert!(cfg.spout.apply_preset("stage_simple"));
         assert!(cfg.spout.stage_composite.enabled);
+        assert_eq!(
+            cfg.spout.composite_options.effect_layer_mode,
+            CompositeEffectLayerMode::Full
+        );
+        assert_eq!(
+            cfg.spout.stage_composite.fx.alpha_mode,
+            SpoutAlphaMode::UnityBlendCompat,
+            "stage_simple must preserve user's chosen alpha_mode"
+        );
         assert!(!cfg.spout.effect.enabled && !cfg.spout.board.enabled);
         assert!(!cfg.spout.apply_preset("unknown_preset"));
+
+        // Serde round-trip for `unity_blend_compat`
+        let ser = serde_json::to_string(&SpoutAlphaMode::UnityBlendCompat).unwrap();
+        assert_eq!(ser, "\"unity_blend_compat\"");
+        let de: SpoutAlphaMode = serde_json::from_str(&ser).unwrap();
+        assert_eq!(de, SpoutAlphaMode::UnityBlendCompat);
     }
 
     #[test]

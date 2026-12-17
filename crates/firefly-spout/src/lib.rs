@@ -16,10 +16,11 @@ pub mod webview_capture;
 
 pub use manager::SpoutManager;
 pub use types::{
-    sanitize_dimensions, sanitize_sender_name, CalibrationParams, ExternalSpoutSenderInfo,
-    FrameCountPolicy, GpuAdapterInfo, PostFxParams, SpoutAlphaMode, SpoutChannelRuntimeConfig,
-    SpoutChannelStatus, SpoutCompositeConfig, SpoutEffectLayerMode, SpoutRuntimeConfig,
-    SpoutStageLightStyle, SpoutStatusSnapshot,
+    compute_aspect_fit_dst_rect, sanitize_dimensions, sanitize_sender_name, CalibrationParams,
+    CompositeEffectLayerMode, CompositeLayoutSet, CompositeWidgetPlacement,
+    ExternalSpoutSenderInfo, FrameCountPolicy, GpuAdapterInfo, PostFxParams, SpoutAlphaMode,
+    SpoutChannelRuntimeConfig, SpoutChannelStatus, SpoutCompositeConfig, SpoutEffectLayerMode,
+    SpoutRuntimeConfig, SpoutStageLightStyle, SpoutStatusSnapshot,
 };
 
 /// Platform-neutral diagnostic helpers callable from `firefly-core` / Tauri on all OSes.
@@ -717,13 +718,13 @@ mod windows_tests {
             MAX_HUD_ATLAS_DIM,
         };
 
-        // 1. Default 7-ch 1080p HUD widgets MUST pack tightly into 1 bin <= 4096x4096 with >=4px gutter
+        // 1. Default 7-ch 1080p HiDPI HUD widgets MUST pack tightly into 1 bin <= 4096x4096 with >=4px gutter
         let bins_1080 = pack_hud_atlas_bins(
             vec![
                 AtlasPackInput { id: "stage_composite".into(), width: 1920, height: 1080 },
-                AtlasPackInput { id: "board".into(), width: 640, height: 820 },
-                AtlasPackInput { id: "lyrics".into(), width: 1280, height: 320 },
-                AtlasPackInput { id: "spectrum".into(), width: 1280, height: 240 },
+                AtlasPackInput { id: "board".into(), width: 960, height: 960 },
+                AtlasPackInput { id: "lyrics".into(), width: 1920, height: 480 },
+                AtlasPackInput { id: "spectrum".into(), width: 1920, height: 360 },
             ],
             MAX_HUD_ATLAS_DIM,
             HUD_ATLAS_GUTTER,
@@ -749,13 +750,13 @@ mod windows_tests {
             }
         }
 
-        // 2. 4K Stage + Board + Lyrics + Spectrum STILL packs into 1 bin <= 4096x4096
+        // 2. 4K Stage + HiDPI Board + Lyrics + Spectrum STILL packs into 1 bin <= 4096x4096
         let bins_4k = pack_hud_atlas_bins(
             vec![
                 AtlasPackInput { id: "stage_composite".into(), width: 3840, height: 2160 },
-                AtlasPackInput { id: "board".into(), width: 640, height: 820 },
-                AtlasPackInput { id: "lyrics".into(), width: 1280, height: 320 },
-                AtlasPackInput { id: "spectrum".into(), width: 1280, height: 240 },
+                AtlasPackInput { id: "board".into(), width: 960, height: 960 },
+                AtlasPackInput { id: "lyrics".into(), width: 1920, height: 480 },
+                AtlasPackInput { id: "spectrum".into(), width: 1920, height: 360 },
             ],
             MAX_HUD_ATLAS_DIM,
             HUD_ATLAS_GUTTER,
@@ -1062,5 +1063,699 @@ mod windows_tests {
             max_diff <= 1,
             "Fused single-pass composite+PostFX must match multi-pass reference within <=1/255 (max_diff={max_diff})"
         );
+    }
+
+    #[test]
+    fn unity_blend_compat_all_four_shaders_holdout_and_boundary_continuity() {
+        use crate::gpu_fx::{GpuRenderTarget, StageLightRenderParams, UvCropRect};
+
+        fn srgb_to_lin(x: f32) -> f32 {
+            let x = x.clamp(0.0, 1.0);
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        fn lin_to_srgb(x: f32) -> f32 {
+            let x = x.clamp(0.0, 1.0);
+            if x <= 0.0031308 {
+                12.92 * x
+            } else {
+                1.055 * x.powf(1.0 / 2.4) - 0.055
+            }
+        }
+        fn blend_srgb(fg: [u8; 3], a: u8, bg: [u8; 3]) -> [f32; 3] {
+            let af = a as f32 / 255.0;
+            [0, 1, 2].map(|i| (fg[i] as f32 / 255.0) * af + (bg[i] as f32 / 255.0) * (1.0 - af))
+        }
+        fn blend_unity_linear(fg_bgra: [u8; 4], bg: [u8; 3]) -> [f32; 3] {
+            let af = fg_bgra[3] as f32 / 255.0;
+            let fg_rgb = [fg_bgra[2], fg_bgra[1], fg_bgra[0]];
+            [0, 1, 2].map(|i| {
+                lin_to_srgb(
+                    srgb_to_lin(fg_rgb[i] as f32 / 255.0) * af
+                        + srgb_to_lin(bg[i] as f32 / 255.0) * (1.0 - af),
+                )
+            })
+        }
+        fn max_ch_err_255(a: [f32; 3], b: [f32; 3]) -> f32 {
+            [0, 1, 2]
+                .into_iter()
+                .map(|i| (a[i] - b[i]).abs() * 255.0)
+                .fold(0.0_f32, f32::max)
+        }
+
+        let gpu = GpuContext::new(None).unwrap();
+        let fx = FxShaderPipeline::new(gpu.device()).unwrap();
+
+        // 1. POST_FX_PS_HLSL: pack test swatches (each 8px wide) across a 256x16 premultiplied strip
+        // Cases: (label, straight_rgb, alpha_u8)
+        let cases: &[(&str, [u8; 3], u8)] = &[
+            ("transparent_0", [200, 100, 50], 0),
+            ("opaque_white", [255, 255, 255], 255),
+            ("opaque_cyan", [56, 189, 247], 255),
+            ("opaque_amber", [245, 184, 94], 255),
+            ("near_zero_a1", [10, 15, 30], 1),
+            ("near_one_a254", [8, 13, 27], 254),
+            ("stage_ribbon_center", [3, 2, 2], 230),
+            ("stage_ribbon_wing", [4, 2, 2], 138),
+            ("board_navy_89", [8, 13, 27], 227),
+            ("board_glass_72", [15, 23, 42], 184),
+            ("glass_white_sheen_11", [255, 255, 255], 28),
+            ("playbill_ivory_95", [246, 240, 227], 242),
+            ("playbill_edge_55", [246, 240, 227], 140),
+            ("white_aa_50", [255, 255, 255], 128),
+            ("drop_shadow_40", [0, 0, 0], 102),
+            ("cyan_glow_35", [44, 222, 248], 89),
+            ("sakura_pink_40", [244, 114, 182], 102),
+        ];
+
+        let (w, h) = (256u32, 16u32);
+        let src = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+        let mut src_buf = vec![0u8; (w * h * 4) as usize];
+        for (idx, &(_, rgb, a)) in cases.iter().enumerate() {
+            let af = a as f32 / 255.0;
+            let pr = (rgb[0] as f32 * af).round() as u8;
+            let pg = (rgb[1] as f32 * af).round() as u8;
+            let pb = (rgb[2] as f32 * af).round() as u8;
+            for y in 0..h {
+                for x in (idx as u32 * 8)..((idx as u32 + 1) * 8) {
+                    let o = ((y * w + x) * 4) as usize;
+                    src_buf[o] = pb;
+                    src_buf[o + 1] = pg;
+                    src_buf[o + 2] = pr;
+                    src_buf[o + 3] = a;
+                }
+            }
+        }
+        unsafe {
+            gpu.context().UpdateSubresource(
+                &src.tex,
+                0,
+                None,
+                src_buf.as_ptr() as *const std::ffi::c_void,
+                w * 4,
+                0,
+            );
+        }
+
+        let read_mode = |mode: SpoutAlphaMode| -> Vec<u8> {
+            let name = unique_name(&format!("UbcPostFx_{}", mode.to_shader_mode()));
+            let mut sender = SpoutSender::create(
+                gpu.device().clone(),
+                gpu.context().clone(),
+                &name,
+                w,
+                h,
+                FrameCountPolicy::ForceDisabled,
+            )
+            .unwrap();
+            let rx_gpu = GpuContext::new(Some(gpu.adapter_info().luid)).unwrap();
+            let mut rx = SpoutReceiver::connect(
+                rx_gpu.device().clone(),
+                rx_gpu.context().clone(),
+                sender.name(),
+                FrameCountPolicy::ForceDisabled,
+            )
+            .unwrap();
+            let params = PostFxParams {
+                alpha_mode: mode,
+                ..PostFxParams::default()
+            };
+            assert!(!params.is_premultiplied_identity() || mode == SpoutAlphaMode::Premultiplied);
+            let full = UvCropRect::full(w, h);
+            sender
+                .render_into_shared(w, h, |_, rtv| {
+                    fx.render_post_fx_srv_to_rtv(
+                        gpu.device(),
+                        gpu.context(),
+                        &src.srv,
+                        full,
+                        (w, h),
+                        rtv,
+                        (w, h),
+                        params,
+                        0.0,
+                        0.0,
+                        None,
+                    )
+                })
+                .unwrap();
+            rx.receive_bgra_bytes().unwrap().unwrap()
+        };
+
+        let straight_bytes = read_mode(SpoutAlphaMode::Straight);
+        let compat_bytes = read_mode(SpoutAlphaMode::UnityBlendCompat);
+        let sample_px = |buf: &[u8], idx: usize| -> [u8; 4] {
+            let x = idx as u32 * 8 + 4;
+            let y = h / 2;
+            let o = ((y * w + x) * 4) as usize;
+            [buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]
+        };
+
+        // Exact transparent & opaque identity checks
+        assert_eq!(sample_px(&compat_bytes, 0), [0, 0, 0, 0]);
+        for opaque_idx in [1usize, 2, 3] {
+            assert_eq!(
+                sample_px(&compat_bytes, opaque_idx),
+                sample_px(&straight_bytes, opaque_idx),
+                "opaque case {} must be bit-identical",
+                cases[opaque_idx].0
+            );
+        }
+
+        // Boundary continuity checks (near a=0 and near a=1)
+        let p_a1 = sample_px(&compat_bytes, 4);
+        assert!(p_a1[3] <= 6, "near-zero alpha must stay smooth (got {})", p_a1[3]);
+        let p_a254 = sample_px(&compat_bytes, 5);
+        assert!(
+            p_a254[3] >= 253,
+            "near-opaque dark alpha must stay smooth (got {})",
+            p_a254[3]
+        );
+
+        // Subtle 11% white glass sheen must NEVER collapse to alpha=0
+        let p_sheen = sample_px(&compat_bytes, 10);
+        assert!(
+            p_sheen[3] >= 2 && p_sheen[3] <= 6,
+            "11% white glass sheen should map to ~3/255 linear alpha (got {:?})",
+            p_sheen
+        );
+
+        // Holdout backgrounds strictly disjoint from fitting anchors {0.0, 0.5, 1.0}
+        let holdout_bgs: &[(&str, [u8; 3])] = &[
+            ("dark_navy", [18, 24, 42]),
+            ("mid_gray", [128, 128, 128]),
+            ("avatar_skin", [230, 195, 175]),
+            ("shoost_cyan", [150, 235, 230]),
+            ("sat_purple", [130, 60, 210]),
+            ("sat_blue", [35, 95, 230]),
+        ];
+
+        let mut raw_holdout_sum = 0.0_f32;
+        let mut compat_holdout_sum = 0.0_f32;
+        let mut holdout_n = 0u32;
+        for (idx, &(label, rgb, a)) in cases.iter().enumerate().skip(6) {
+            let raw_px = sample_px(&straight_bytes, idx);
+            let cmp_px = sample_px(&compat_bytes, idx);
+            let mut raw_max = 0.0_f32;
+            let mut cmp_max = 0.0_f32;
+            for &(_, bg) in holdout_bgs {
+                let tgt = blend_srgb(rgb, a, bg);
+                let er = max_ch_err_255(tgt, blend_unity_linear(raw_px, bg));
+                let ec = max_ch_err_255(tgt, blend_unity_linear(cmp_px, bg));
+                raw_max = raw_max.max(er);
+                cmp_max = cmp_max.max(ec);
+                raw_holdout_sum += er;
+                compat_holdout_sum += ec;
+                holdout_n += 1;
+            }
+            // All dark cards & shadows must drop dramatically on Holdout backgrounds
+            if matches!(
+                label,
+                "stage_ribbon_center"
+                    | "stage_ribbon_wing"
+                    | "board_navy_89"
+                    | "board_glass_72"
+                    | "drop_shadow_40"
+            ) {
+                assert!(
+                    cmp_max < raw_max * 0.35 && cmp_max < 15.0,
+                    "Holdout failure on {label}: raw_max={raw_max:.1}, cmp_max={cmp_max:.1}"
+                );
+            }
+        }
+        let raw_avg = raw_holdout_sum / holdout_n as f32;
+        let cmp_avg = compat_holdout_sum / holdout_n as f32;
+        assert!(
+            cmp_avg < raw_avg * 0.55,
+            "Holdout average error must drop >45% (raw={raw_avg:.1}, compat={cmp_avg:.1})"
+        );
+
+        // 2. MULTI_COMPOSITE_POST_FX_PS_HLSL: verify `composite_only=true` never double-compensates,
+        // and `composite_only=false` matches 2-pass `composite_only=true -> render_post_fx(UnityBlendCompat)`!
+        let (cw, ch) = (128u32, 128u32);
+        let mk_solid = |bgra: [u8; 4]| -> GpuRenderTarget {
+            let rt = GpuRenderTarget::new(gpu.device(), cw, ch).unwrap();
+            let mut b = vec![0u8; (cw * ch * 4) as usize];
+            for px in b.chunks_exact_mut(4) {
+                px.copy_from_slice(&bgra);
+            }
+            unsafe {
+                gpu.context().UpdateSubresource(
+                    &rt.tex,
+                    0,
+                    None,
+                    b.as_ptr() as *const std::ffi::c_void,
+                    cw * 4,
+                    0,
+                );
+            }
+            rt
+        };
+        let l0 = mk_solid([22, 11, 7, 200]); // dark premul card
+        let l1 = mk_solid([80, 90, 20, 110]); // translucent glow
+        let full_c = UvCropRect::full(cw, ch);
+
+        let comp_a = GpuRenderTarget::new(gpu.device(), cw, ch).unwrap();
+        let comp_b = GpuRenderTarget::new(gpu.device(), cw, ch).unwrap();
+        fx.render_multi_composite_post_fx_to_rtv(
+            gpu.context(),
+            &[(&l0.srv, full_c), (&l1.srv, full_c)],
+            &comp_a.rtv,
+            (cw, ch),
+            PostFxParams {
+                alpha_mode: SpoutAlphaMode::Straight,
+                ..PostFxParams::default()
+            },
+            true,
+        )
+        .unwrap();
+        fx.render_multi_composite_post_fx_to_rtv(
+            gpu.context(),
+            &[(&l0.srv, full_c), (&l1.srv, full_c)],
+            &comp_b.rtv,
+            (cw, ch),
+            PostFxParams {
+                alpha_mode: SpoutAlphaMode::UnityBlendCompat,
+                ..PostFxParams::default()
+            },
+            true,
+        )
+        .unwrap();
+
+        let name_mc = unique_name("UbcMultiComp");
+        let mut s_mc = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name_mc,
+            cw,
+            ch,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let rx_gpu2 = GpuContext::new(Some(gpu.adapter_info().luid)).unwrap();
+        let mut rx_mc = SpoutReceiver::connect(
+            rx_gpu2.device().clone(),
+            rx_gpu2.context().clone(),
+            s_mc.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        s_mc.send_texture(&comp_a.tex).unwrap();
+        let comp_only_straight = rx_mc.receive_bgra_bytes().unwrap().unwrap();
+        s_mc.send_texture(&comp_b.tex).unwrap();
+        let comp_only_compat = rx_mc.receive_bgra_bytes().unwrap().unwrap();
+        assert_eq!(
+            comp_only_straight, comp_only_compat,
+            "composite_only=true must NOT apply UnityBlendCompat prematurely"
+        );
+
+        // Compare 2-pass (comp_b -> POST_FX UnityBlendCompat) vs 1-pass fused (composite_only=false)
+        let two_pass_tex = gpu.create_render_texture(cw, ch).unwrap();
+        let compat_params = PostFxParams {
+            alpha_mode: SpoutAlphaMode::UnityBlendCompat,
+            ..PostFxParams::default()
+        };
+        fx.render_post_fx(gpu.device(), gpu.context(), &comp_b.tex, &two_pass_tex, compat_params)
+            .unwrap();
+        s_mc.send_texture(&two_pass_tex).unwrap();
+        let two_pass_bytes = rx_mc.receive_bgra_bytes().unwrap().unwrap();
+
+        s_mc.render_into_shared(cw, ch, |_, rtv| {
+            fx.render_multi_composite_post_fx_to_rtv(
+                gpu.context(),
+                &[(&l0.srv, full_c), (&l1.srv, full_c)],
+                rtv,
+                (cw, ch),
+                compat_params,
+                false,
+            )
+        })
+        .unwrap();
+        let fused_compat_bytes = rx_mc.receive_bgra_bytes().unwrap().unwrap();
+        let fused_max_diff = two_pass_bytes
+            .iter()
+            .zip(fused_compat_bytes.iter())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        assert!(
+            fused_max_diff <= 1,
+            "Fused UnityBlendCompat must match 2-pass within <=1/255 (got {fused_max_diff})"
+        );
+
+        // 3. CALIBRATION_PS_HLSL: opaque RGBW swatches bit-identical; gradient strip smoothly compensated
+        let cal_s = gpu.create_render_texture(256, 256).unwrap();
+        let cal_c = gpu.create_render_texture(256, 256).unwrap();
+        fx.render_calibration(
+            gpu.device(),
+            gpu.context(),
+            &cal_s,
+            CalibrationParams {
+                alpha_mode: SpoutAlphaMode::Straight,
+                ..CalibrationParams::default()
+            },
+        )
+        .unwrap();
+        fx.render_calibration(
+            gpu.device(),
+            gpu.context(),
+            &cal_c,
+            CalibrationParams {
+                alpha_mode: SpoutAlphaMode::UnityBlendCompat,
+                ..CalibrationParams::default()
+            },
+        )
+        .unwrap();
+        let name_cal = unique_name("UbcCal");
+        let mut s_cal = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name_cal,
+            256,
+            256,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let mut rx_cal = SpoutReceiver::connect(
+            rx_gpu2.device().clone(),
+            rx_gpu2.context().clone(),
+            s_cal.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        s_cal.send_texture(&cal_s).unwrap();
+        let cal_s_bytes = rx_cal.receive_bgra_bytes().unwrap().unwrap();
+        s_cal.send_texture(&cal_c).unwrap();
+        let cal_c_bytes = rx_cal.receive_bgra_bytes().unwrap().unwrap();
+        // Top-left opaque red swatch (uv.x=0.08 -> x=20, uv.y=0.09 -> y=23) must be bit-identical
+        let o_red = ((23 * 256 + 20) * 4) as usize;
+        assert_eq!(&cal_s_bytes[o_red..o_red + 4], &cal_c_bytes[o_red..o_red + 4]);
+        // Upper-mid white alpha gradient at 50% (uv.x=0.50 -> x=128, uv.y=0.23 -> y=59):
+        // Straight a~128 -> UnityBlendCompat white a~57 (much lower to counter Linear bloom on dark bg)
+        let o_grad = ((59 * 256 + 128) * 4) as usize;
+        assert!(
+            cal_c_bytes[o_grad + 3] < cal_s_bytes[o_grad + 3] - 40,
+            "Calibration white 50% gradient alpha should drop for Unity Linear (s={}, c={})",
+            cal_s_bytes[o_grad + 3],
+            cal_c_bytes[o_grad + 3]
+        );
+
+        // 4. STAGE_LIGHT_PS_HLSL: all 3 styles render cleanly with UnityBlendCompat
+        let sl_rt = GpuRenderTarget::new(gpu.device(), 256, 256).unwrap();
+        for style in [
+            SpoutStageLightStyle::Aurora,
+            SpoutStageLightStyle::StageRim,
+            SpoutStageLightStyle::PulseWash,
+        ] {
+            fx.render_stage_light_to_rtv(
+                gpu.context(),
+                &sl_rt.rtv,
+                256,
+                256,
+                StageLightRenderParams {
+                    style,
+                    time_secs: 1.5,
+                    palette: [[0.22, 0.74, 0.97], [0.96, 0.72, 0.37], [0.96, 0.45, 0.71]],
+                    bass: 0.7,
+                    mid: 0.5,
+                    vocal: 0.6,
+                    treble: 0.5,
+                    rms: 0.6,
+                    beat_pulse: 0.8,
+                    downbeat_pulse: 0.5,
+                    fx: compat_params,
+                },
+            )
+            .unwrap();
+            s_cal.send_texture(&sl_rt.tex).unwrap();
+            let sl_bytes = rx_cal.receive_bgra_bytes().unwrap().unwrap();
+            let lit = sl_bytes.chunks_exact(4).filter(|p| p[3] > 20).count();
+            assert!(lit > 1000, "StageLight {style:?} UnityBlendCompat must emit visible light");
+        }
+    }
+
+    #[test]
+    fn unity_blend_compat_1080p_gpu_timing_overhead_is_negligible() {
+        use crate::gpu_fx::{GpuRenderTarget, UvCropRect};
+        use crate::protocol::{create_gpu_event_query, wait_gpu_event_query};
+        use std::time::Instant;
+
+        let gpu = GpuContext::new(None).unwrap();
+        let fx = FxShaderPipeline::new(gpu.device()).unwrap();
+        let (w, h) = (1920u32, 1080u32);
+        let src = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+        let dst = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+        let q = create_gpu_event_query(gpu.device()).unwrap();
+
+        // Fill with semi-transparent dark navy so UnityBlendCompat exercises the full regression path
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        for px in buf.chunks_exact_mut(4) {
+            px.copy_from_slice(&[24, 12, 7, 227]);
+        }
+        unsafe {
+            gpu.context().UpdateSubresource(
+                &src.tex,
+                0,
+                None,
+                buf.as_ptr() as *const std::ffi::c_void,
+                w * 4,
+                0,
+            );
+        }
+
+        let full = UvCropRect::full(w, h);
+        let bench = |mode: SpoutAlphaMode| -> f64 {
+            let params = PostFxParams {
+                alpha_mode: mode,
+                ..PostFxParams::default()
+            };
+            // Warmup 10 frames
+            for _ in 0..10 {
+                fx.render_post_fx_srv_to_rtv(
+                    gpu.device(),
+                    gpu.context(),
+                    &src.srv,
+                    full,
+                    (w, h),
+                    &dst.rtv,
+                    (w, h),
+                    params,
+                    0.0,
+                    0.0,
+                    None,
+                )
+                .unwrap();
+            }
+            unsafe {
+                gpu.context().End(&q);
+                gpu.context().Flush();
+            }
+            assert!(wait_gpu_event_query(gpu.context(), &q));
+
+            let batches = 12u32;
+            let per_batch = 10u32;
+            let t0 = Instant::now();
+            for _ in 0..batches {
+                for _ in 0..per_batch {
+                    fx.render_post_fx_srv_to_rtv(
+                        gpu.device(),
+                        gpu.context(),
+                        &src.srv,
+                        full,
+                        (w, h),
+                        &dst.rtv,
+                        (w, h),
+                        params,
+                        0.0,
+                        0.0,
+                        None,
+                    )
+                    .unwrap();
+                }
+                unsafe {
+                    gpu.context().End(&q);
+                    gpu.context().Flush();
+                }
+                assert!(wait_gpu_event_query(gpu.context(), &q));
+            }
+            t0.elapsed().as_secs_f64() * 1000.0 / ((batches * per_batch) as f64)
+        };
+
+        let straight_ms = bench(SpoutAlphaMode::Straight);
+        let compat_ms = bench(SpoutAlphaMode::UnityBlendCompat);
+        let delta_ms = compat_ms - straight_ms;
+        eprintln!(
+            "[GPU 1080p PostFX Timing] Straight={straight_ms:.4}ms/frame, UnityBlendCompat={compat_ms:.4}ms/frame, delta={delta_ms:+.4}ms/frame"
+        );
+        // Must remain well under 1.0ms/frame on 1080p hardware GPU
+        assert!(
+            compat_ms < 2.0 && delta_ms < 0.75,
+            "1080p UnityBlendCompat overhead too high: straight={straight_ms:.4}ms, compat={compat_ms:.4}ms"
+        );
+    }
+
+    #[test]
+    fn five_slot_composite_dst_rect_opacity_and_stage_light_above_opaque_bg() {
+        use super::gpu_fx::{CompositeLayerInput, GpuRenderTarget, UvCropRect};
+        use super::types::{compute_aspect_fit_dst_rect, CompositeWidgetPlacement};
+
+        // 1. Verify aspect-preserving PiP & fullscreen dst_rect math across 16:9, 9:16, 1:1, 21:9
+        let pip_p = CompositeWidgetPlacement::new(0.75, 0.25, 1.0, 0.9, 10);
+        for (cw, ch) in [(1920u32, 1080u32), (1080, 1920), (1080, 1080), (3440, 1440)] {
+            let r_pip = compute_aspect_fit_dst_rect(cw, ch, 1920, 1080, &pip_p, false, true);
+            assert!(r_pip[0] >= -1e-4 && r_pip[0] + r_pip[2] <= 1.0 + 1e-4);
+            assert!(r_pip[1] >= -1e-4 && r_pip[1] + r_pip[3] <= 1.0 + 1e-4);
+            let px_aspect = (r_pip[2] * cw as f32) / (r_pip[3] * ch as f32);
+            assert!(
+                (px_aspect - (16.0 / 9.0)).abs() < 0.02,
+                "PiP on {cw}x{ch} distorted 16:9 ratio to {px_aspect:.3}"
+            );
+
+            let r_full = compute_aspect_fit_dst_rect(cw, ch, 1920, 1080, &pip_p, true, true);
+            let full_aspect = (r_full[2] * cw as f32) / (r_full[3] * ch as f32);
+            assert!(
+                (full_aspect - (16.0 / 9.0)).abs() < 0.02,
+                "Fullscreen on {cw}x{ch} distorted 16:9 ratio to {full_aspect:.3}"
+            );
+        }
+
+        // 2. Real D3D11 5-slot shader test:
+        //    Layer0: dark opaque Effect BG (full)
+        //    Layer1: bright premultiplied Stage Light (ABOVE opaque BG -> must illuminate pixels!)
+        //    Layer2: transparent Effect FG (empty outside top-left)
+        //    Layer3: solid red PiP Video inside [0.5, 0.5, 0.5, 0.5] at 0.5 opacity
+        //    Layer4: solid blue HUD badge inside [0.0, 0.0, 0.25, 0.25] at 1.0 opacity
+        let gpu = GpuContext::new(None).expect("GpuContext");
+        let fx = FxShaderPipeline::new(gpu.device()).expect("FxShaderPipeline");
+        let (w, h) = (128u32, 128u32);
+        let mk_solid = |bgra: [u8; 4]| -> GpuRenderTarget {
+            let rt = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+            let mut b = vec![0u8; (w * h * 4) as usize];
+            for px in b.chunks_exact_mut(4) {
+                px.copy_from_slice(&bgra);
+            }
+            unsafe {
+                gpu.context().UpdateSubresource(
+                    &rt.tex,
+                    0,
+                    None,
+                    b.as_ptr() as *const std::ffi::c_void,
+                    w * 4,
+                    0,
+                );
+            }
+            rt
+        };
+
+        let bg_opaque = mk_solid([20, 20, 20, 255]); // opaque dark BG
+        let sl_rt = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+        fx.render_stage_light_to_rtv(
+            gpu.context(),
+            &sl_rt.rtv,
+            w,
+            h,
+            StageLightRenderParams {
+                style: SpoutStageLightStyle::PulseWash,
+                time_secs: 0.4,
+                palette: [[1.0, 0.85, 0.2], [0.2, 0.9, 1.0], [1.0, 0.3, 0.7]],
+                bass: 0.9,
+                mid: 0.8,
+                vocal: 0.9,
+                treble: 0.8,
+                rms: 0.9,
+                beat_pulse: 1.0,
+                downbeat_pulse: 1.0,
+                fx: PostFxParams {
+                    alpha_mode: SpoutAlphaMode::Premultiplied,
+                    ..PostFxParams::default()
+                },
+            },
+        )
+        .unwrap();
+        let fg_empty = mk_solid([0, 0, 0, 0]);
+        let pip_red = mk_solid([0, 0, 240, 255]); // solid red in BGRA
+        let hud_blue = mk_solid([240, 0, 0, 255]); // solid blue in BGRA
+        let full = UvCropRect::full(w, h);
+
+        let name = unique_name("FiveSlotDstRect");
+        let mut sender = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name,
+            w,
+            h,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let rx_gpu = GpuContext::new(Some(gpu.adapter_info().luid)).unwrap();
+        let mut rx = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+
+        let layers = [
+            CompositeLayerInput::full(&bg_opaque.srv, full),
+            CompositeLayerInput::full(&sl_rt.srv, full),
+            CompositeLayerInput::full(&fg_empty.srv, full),
+            CompositeLayerInput {
+                srv: &pip_red.srv,
+                src_crop: full,
+                dst_rect: [0.5, 0.5, 0.5, 0.5],
+                opacity: 0.5,
+            },
+            CompositeLayerInput {
+                srv: &hud_blue.srv,
+                src_crop: full,
+                dst_rect: [0.0, 0.0, 0.25, 0.25],
+                opacity: 1.0,
+            },
+        ];
+
+        sender
+            .render_into_shared(w, h, |_, rtv| {
+                fx.render_multi_composite_layers_to_rtv(
+                    gpu.context(),
+                    &layers,
+                    rtv,
+                    (w, h),
+                    PostFxParams {
+                        alpha_mode: SpoutAlphaMode::Straight,
+                        ..PostFxParams::default()
+                    },
+                    false,
+                )
+            })
+            .unwrap();
+
+        let bytes = rx.receive_bgra_bytes().unwrap().unwrap();
+        let px_at = |x: u32, y: u32| -> [u8; 4] {
+            let idx = ((y * w + x) * 4) as usize;
+            [bytes[idx], bytes[idx + 1], bytes[idx + 2], bytes[idx + 3]]
+        };
+
+        // Top-left (16,16): inside HUD blue dst_rect -> solid blue (BGRA: B≈240, R≈0, A=255)
+        let tl = px_at(16, 16);
+        assert!(tl[0] >= 230 && tl[2] <= 10 && tl[3] == 255, "HUD Layer4 failed: {tl:?}");
+
+        // Center (64,64): Stage Light ABOVE opaque dark BG -> noticeably brighter than raw [20,20,20]!
+        let mid = px_at(64, 56);
+        assert!(
+            mid[0].max(mid[1]).max(mid[2]) > 45,
+            "Stage Light composited ABOVE opaque Effect BG must visibly illuminate pixels, got {mid:?}"
+        );
+
+        // Bottom-right (96,96): inside red PiP rect at 0.5 opacity -> strong red contribution (R >= 115)
+        let br = px_at(96, 96);
+        assert!(br[2] >= 115 && br[3] == 255, "PiP Video Layer3 dst_rect failed: {br:?}");
+
+        // Top-right (96,16): OUTSIDE both HUD blue and PiP red -> no red PiP smear!
+        let tr = px_at(96, 16);
+        assert!(tr[2] < br[2].saturating_sub(50), "PiP leaked outside dst_rect: tr={tr:?} vs br={br:?}");
     }
 }

@@ -6,9 +6,11 @@ import {
   Loader2,
   Maximize2,
   MessageSquareText,
+  Minus,
   Music2,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -306,7 +308,11 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
     return () => window.cancelAnimationFrame(rafId);
   }, [activePlaying, mainVisible]);
 
-  const stageLyricTime = displayPos + (snapshot.config.lyric_offset_ms ?? 0) / 1000;
+  const activeTrackLyricOffsetMs = isExternalActive
+    ? stage?.track_lyric_offset_ms ?? 0
+    : np?.track_lyric_offset_ms ?? 0;
+  const stageLyricTime =
+    displayPos + ((snapshot.config.lyric_offset_ms ?? 0) + activeTrackLyricOffsetMs) / 1000;
   const computedLyric = useMemo(
     () =>
       primaryLines.length > 0
@@ -896,6 +902,110 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
               </div>
             </div>
           </section>
+
+          {/* Ephemeral Real-Time Key Shift Card (Mobile Singer Console) */}
+          {(() => {
+            const pitchSemi = snapshot.pitch_semitones ?? 0;
+            const pitchFormants = snapshot.pitch_preserve_formants !== false;
+            const pitchCap = snapshot.pitch_capability ?? { status: "supported" as const };
+            const pitchSupported = pitchCap.status === "supported";
+            const pitchReason = pitchCap.status === "unsupported" ? pitchCap.reason : null;
+            const sendPitch = (nextSemi: number, nextFormants?: boolean) => {
+              if (!pitchSupported) {
+                onToast("warning", "当前无法升降调", pitchReason ?? "仅歌匣内置音频模式支持升降调");
+                return;
+              }
+              hapticTick();
+              const clamped = Math.max(-6, Math.min(6, nextSemi));
+              const pf = nextFormants ?? pitchFormants;
+              patchSnapshot((prev) => ({
+                ...prev,
+                pitch_semitones: clamped,
+                pitch_preserve_formants: pf,
+              }));
+              dispatchCmd({
+                cmd: "set_pitch",
+                semitones: clamped,
+                preserve_formants: pf,
+              });
+            };
+            return (
+              <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 px-3.5 py-2.5 backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--canto-ink-primary)]">
+                      实时升降调
+                    </span>
+                    <span className="text-[10px] text-[var(--canto-ink-muted)]">仅本首生效</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!pitchSupported}
+                    onClick={() => sendPitch(pitchSemi, !pitchFormants)}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition active:scale-95 disabled:opacity-40 ${
+                      pitchFormants
+                        ? "border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/12 text-[var(--canto-accent)]"
+                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-muted)]"
+                    }`}
+                  >
+                    共振峰保护 {pitchFormants ? "开" : "关"}
+                  </button>
+                </div>
+
+                {!pitchSupported ? (
+                  <p className="mt-2 rounded-xl border border-amber-400/25 bg-amber-500/8 px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
+                    {pitchReason}
+                  </p>
+                ) : (
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pitchSemi <= -6}
+                      onClick={() => sendPitch(pitchSemi - 1)}
+                      aria-label="降半音"
+                      className="flex h-10 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-35"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={pitchSemi === 0}
+                      onClick={() => {
+                        hapticCommit();
+                        patchSnapshot((prev) => ({ ...prev, pitch_semitones: 0 }));
+                        dispatchCmd({ cmd: "reset_pitch" });
+                      }}
+                      className={`canto-mono flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border text-[13px] font-bold transition active:scale-95 ${
+                        pitchSemi !== 0
+                          ? "border-[var(--canto-accent)]/50 bg-[var(--canto-accent)]/14 text-[var(--canto-accent)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+                      }`}
+                    >
+                      <span>
+                        {pitchSemi === 0
+                          ? "原调 (0 Key)"
+                          : pitchSemi > 0
+                          ? `+${pitchSemi} Key`
+                          : `${pitchSemi} Key`}
+                      </span>
+                      {pitchSemi !== 0 && <RotateCcw className="h-3.5 w-3.5 opacity-80" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={pitchSemi >= 6}
+                      onClick={() => sendPitch(pitchSemi + 1)}
+                      aria-label="升半音"
+                      className="flex h-10 w-12 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-primary)] transition active:scale-90 disabled:opacity-35"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {/* Play Order & Auto-Play Policy Rack */}
           <section className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 p-3.5 backdrop-blur-xl">

@@ -1574,7 +1574,33 @@ impl QQMusicProvider {
         size: usize,
         search_type: u8,
     ) -> Result<serde_json::Value> {
+        self.ensure_qimei_once().await;
+        match self
+            .search_desktop_with_type_raw(keyword, page, size, search_type)
+            .await
+        {
+            Ok(v) => Ok(v),
+            Err(MiaosicError::ExternalApi { ref message, .. })
+                if message.contains("code 2001") =>
+            {
+                tracing::warn!("QQ Desktop search returned code 2001; rotating QIMEI36 and retrying once");
+                self.rotate_qimei36();
+                self.search_desktop_with_type_raw(keyword, page, size, search_type)
+                    .await
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn search_desktop_with_type_raw(
+        &self,
+        keyword: &str,
+        page: usize,
+        size: usize,
+        search_type: u8,
+    ) -> Result<serde_json::Value> {
         let cred = self.cred.read().clone();
+        let qimei = self.current_qimei36();
         let mut comm = serde_json::json!({
             "ct": "19",
             "cv": 1859,
@@ -1584,6 +1610,7 @@ impl QQMusicProvider {
             "platform": "yqq.json",
             "uin": if cred.is_valid() { cred.uin.as_str() } else { "0" },
             "needNewCode": 0,
+            "QIMEI36": qimei,
         });
         let mut cookie_parts = Vec::new();
         if cred.is_valid() {
@@ -1838,8 +1865,12 @@ impl MediaProvider for QQMusicProvider {
     }
 
     async fn get_media_lyrics(&self, meta: &MediaMeta) -> Result<Vec<Lyrics>> {
-        // Request encrypted QRC/LRC + translation + romaji (matches miaosic crypt=1)
-        let resp = self
+        let mut primary: Option<Lyrics> = None;
+        let mut trans: Option<Lyrics> = None;
+        let mut roma: Option<Lyrics> = None;
+
+        // 1. Primary: encrypted QRC/LRC + translation + romaji via `PlayLyricInfo`
+        if let Ok(resp) = self
             .api_request(
                 "music.musichallSong.PlayLyricInfo",
                 "GetPlayLyricInfo",
@@ -1858,56 +1889,94 @@ impl MediaProvider for QQMusicProvider {
                     "type": 1,
                 }),
             )
-            .await?;
-
-        let mut primary: Option<Lyrics> = None;
-        if let Some(raw) = resp["data"]["lyric"].as_str() {
-            if let Some(decrypted) = Self::decrypt_lyric_raw(raw) {
-                if let Some(rich_lines) = parse_qrc_rich(&decrypted) {
-                    if !rich_lines.is_empty() {
-                        let lang = detect_lyric_lang_from_lines(&rich_lines);
-                        primary = Some(Lyrics {
-                            lang,
-                            lines: rich_lines,
-                        });
+            .await
+        {
+            if let Some(raw) = resp["data"]["lyric"].as_str() {
+                if let Some(decrypted) = Self::decrypt_lyric_raw(raw) {
+                    if let Some(rich_lines) = parse_qrc_rich(&decrypted) {
+                        if !rich_lines.is_empty() {
+                            let lang = detect_lyric_lang_from_lines(&rich_lines);
+                            primary = Some(Lyrics {
+                                lang,
+                                lines: rich_lines,
+                            });
+                        }
+                    }
+                    if primary.is_none() {
+                        let normalized = normalize_qrc_to_lrc(&decrypted);
+                        let parsed = parse_lrc_auto_lang(&normalized);
+                        if !parsed.lines.is_empty() {
+                            primary = Some(parsed);
+                        }
                     }
                 }
-                if primary.is_none() {
-                    let normalized = normalize_qrc_to_lrc(&decrypted);
-                    let parsed = parse_lrc_auto_lang(&normalized);
+            }
+
+            if let Some(raw) = resp["data"]["trans"].as_str() {
+                if let Some(text) = Self::decode_lyric_field(raw) {
+                    let parsed = parse_trans_lrc("trans", &text);
                     if !parsed.lines.is_empty() {
-                        primary = Some(parsed);
+                        trans = Some(parsed);
+                    }
+                }
+            }
+
+            if let Some(raw) = resp["data"]["roma"].as_str() {
+                if let Some(decrypted) = Self::decrypt_lyric_raw(raw) {
+                    if let Some(rich_lines) = parse_qrc_rich(&decrypted) {
+                        if !rich_lines.is_empty() {
+                            roma = Some(Lyrics {
+                                lang: "roma".to_string(),
+                                lines: rich_lines,
+                            });
+                        }
+                    }
+                    if roma.is_none() {
+                        let normalized = normalize_qrc_to_lrc(&decrypted);
+                        let parsed = parse_lrc("roma", &normalized);
+                        if !parsed.lines.is_empty() {
+                            roma = Some(parsed);
+                        }
                     }
                 }
             }
         }
 
-        let mut trans: Option<Lyrics> = None;
-        if let Some(raw) = resp["data"]["trans"].as_str() {
-            if let Some(text) = Self::decode_lyric_field(raw) {
-                let parsed = parse_trans_lrc("trans", &text);
-                if !parsed.lines.is_empty() {
-                    trans = Some(parsed);
-                }
-            }
-        }
-
-        let mut roma: Option<Lyrics> = None;
-        if let Some(raw) = resp["data"]["roma"].as_str() {
-            if let Some(decrypted) = Self::decrypt_lyric_raw(raw) {
-                if let Some(rich_lines) = parse_qrc_rich(&decrypted) {
-                    if !rich_lines.is_empty() {
-                        roma = Some(Lyrics {
-                            lang: "roma".to_string(),
-                            lines: rich_lines,
-                        });
-                    }
-                }
-                if roma.is_none() {
-                    let normalized = normalize_qrc_to_lrc(&decrypted);
-                    let parsed = parse_lrc("roma", &normalized);
-                    if !parsed.lines.is_empty() {
-                        roma = Some(parsed);
+        // 2. Fallback: classic unsigned `fcg_query_lyric_new.fcg` endpoint (resilient when
+        //    signed `PlayLyricInfo` hits guest rate-limits or QIMEI rejection!).
+        if primary.is_none() {
+            if let Ok(resp) = self
+                .client
+                .get("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg")
+                .header("Referer", "https://y.qq.com/")
+                .query(&[
+                    ("songmid", meta.identifier.as_str()),
+                    ("format", "json"),
+                    ("nobase64", "1"),
+                ])
+                .send()
+                .await
+            {
+                if let Ok(j) = resp.json::<serde_json::Value>().await {
+                    if j["code"].as_i64().unwrap_or(-1) == 0 {
+                        if let Some(raw_lrc) = j["lyric"].as_str().filter(|s| !s.trim().is_empty()) {
+                            let decoded = Self::decrypt_lyric_raw(raw_lrc)
+                                .unwrap_or_else(|| raw_lrc.to_string());
+                            let parsed = parse_lrc_auto_lang(&decoded);
+                            if !parsed.lines.is_empty() {
+                                primary = Some(parsed);
+                            }
+                        }
+                        if trans.is_none() {
+                            if let Some(raw_tr) = j["trans"].as_str().filter(|s| !s.trim().is_empty()) {
+                                let decoded = Self::decrypt_lyric_raw(raw_tr)
+                                    .unwrap_or_else(|| raw_tr.to_string());
+                                let parsed = parse_trans_lrc("trans", &decoded);
+                                if !parsed.lines.is_empty() {
+                                    trans = Some(parsed);
+                                }
+                            }
+                        }
                     }
                 }
             }

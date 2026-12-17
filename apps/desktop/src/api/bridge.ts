@@ -11,11 +11,13 @@ import type {
   EngineEvent,
   ExternalSpoutSenderInfo,
   FireflyBackupBundle,
+  LyricCandidateSummary,
   MediaInfo,
   MpvProbeResult,
   ObsInjectResult,
   ObsProbeStatus,
   ObsSourceParam,
+  PitchStateResponse,
   PlaybackMode,
   PlayerCapRuntimeStatus,
   PlayOrderMode,
@@ -379,6 +381,118 @@ export const fireflyApi = {
     await apiJson("/api/config/lyric_offset", {
       method: "POST",
       body: JSON.stringify({ offset_ms: offsetMs }),
+    });
+  },
+
+  async searchLyricCandidates(
+    query: string,
+    targetDurationSecs?: number | null,
+  ): Promise<LyricCandidateSummary[]> {
+    if (isTauriRuntime()) {
+      return invoke<LyricCandidateSummary[]>("search_lyric_candidates", {
+        query,
+        targetDurationSecs: targetDurationSecs ?? null,
+      });
+    }
+    const data = await apiJson<{ items: LyricCandidateSummary[] }>("/api/lyrics/search", {
+      method: "POST",
+      body: JSON.stringify({
+        query,
+        target_duration_secs: targetDurationSecs ?? null,
+      }),
+    });
+    return data.items ?? [];
+  },
+
+  async applyLyricCandidate(
+    candidate: LyricCandidateSummary,
+    targetSourceId?: string | null,
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("apply_lyric_candidate", {
+        candidate,
+        targetSourceId: targetSourceId ?? null,
+      });
+    }
+    await apiJson("/api/lyrics/apply", {
+      method: "POST",
+      body: JSON.stringify({
+        candidate,
+        target_source_id: targetSourceId ?? null,
+      }),
+    });
+  },
+
+  async resetAutoLyrics(targetSourceId?: string | null): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("reset_auto_lyrics", {
+        targetSourceId: targetSourceId ?? null,
+      });
+    }
+    await apiJson("/api/lyrics/reset", {
+      method: "POST",
+      body: JSON.stringify({
+        target_source_id: targetSourceId ?? null,
+      }),
+    });
+  },
+
+  async setTrackLyricOffsetMs(
+    offsetMs: number,
+    targetSourceId?: string | null,
+  ): Promise<number> {
+    if (isTauriRuntime()) {
+      return invoke<number>("set_track_lyric_offset_ms", {
+        offsetMs,
+        targetSourceId: targetSourceId ?? null,
+      });
+    }
+    const data = await apiJson<{ offset_ms: number }>("/api/lyrics/offset", {
+      method: "POST",
+      body: JSON.stringify({
+        offset_ms: offsetMs,
+        target_source_id: targetSourceId ?? null,
+      }),
+    });
+    return data.offset_ms;
+  },
+
+  async setPitch(
+    semitones: number,
+    preserveFormants?: boolean,
+  ): Promise<PitchStateResponse> {
+    if (isTauriRuntime()) {
+      return invoke<PitchStateResponse>("set_pitch", {
+        semitones,
+        preserveFormants: preserveFormants ?? null,
+      });
+    }
+    return apiJson<PitchStateResponse>("/api/player/pitch", {
+      method: "POST",
+      body: JSON.stringify({
+        semitones,
+        preserve_formants: preserveFormants,
+      }),
+    });
+  },
+
+  async adjustPitch(delta: number): Promise<PitchStateResponse> {
+    if (isTauriRuntime()) {
+      return invoke<PitchStateResponse>("adjust_pitch", { delta });
+    }
+    return apiJson<PitchStateResponse>("/api/player/pitch", {
+      method: "POST",
+      body: JSON.stringify({ delta }),
+    });
+  },
+
+  async resetPitch(): Promise<PitchStateResponse> {
+    if (isTauriRuntime()) {
+      return invoke<PitchStateResponse>("reset_pitch");
+    }
+    return apiJson<PitchStateResponse>("/api/player/pitch", {
+      method: "POST",
+      body: JSON.stringify({ reset: true }),
     });
   },
 
@@ -820,6 +934,11 @@ export const fireflyApi = {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
     return invoke<SpoutStatusSnapshot>("apply_spout_preset", { preset });
+  },
+
+  async notifySpoutLayoutEditing(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke<void>("notify_spout_layout_editing").catch(() => {});
   },
 
   async openWindowsGraphicsSettings(): Promise<void> {

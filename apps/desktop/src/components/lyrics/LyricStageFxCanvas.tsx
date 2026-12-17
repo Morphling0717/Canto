@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import type { LyricEffectStyle, SpectrumFrame } from "../../types";
+import { useStageRenderScale } from "../../utils/stageViewport";
 import { createStageAudioTracker } from "../../utils/useSpectrumStream";
 import { hexToRgba, mixHex, type LyricFrontierState } from "./LyricWordTrack";
 
@@ -345,6 +346,7 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
   layerClassName = "z-30",
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderScale = useStageRenderScale();
   const propsRef = useRef({
     effectStyle,
     accentColor,
@@ -353,6 +355,7 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
     glowIntensity,
     audioReactive,
     isPlayingOrDemo,
+    renderScale,
   });
   propsRef.current = {
     effectStyle,
@@ -362,6 +365,7 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
     glowIntensity,
     audioReactive,
     isPlayingOrDemo,
+    renderScale,
   };
 
   const disabled = stageFxIntensity <= 0.01;
@@ -412,8 +416,8 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       const parent = canvas.parentElement;
       const logicalW = Math.max(1, Math.round(parent?.offsetWidth || rect.width || 1));
       const logicalH = Math.max(1, Math.round(parent?.offsetHeight || rect.height || 1));
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (logicalW !== width || logicalH !== height || nextDpr !== dpr) {
+      const nextDpr = Math.min(3, (window.devicePixelRatio || 1) * Math.max(1, propsRef.current.renderScale));
+      if (logicalW !== width || logicalH !== height || Math.abs(nextDpr - dpr) > 0.01) {
         width = logicalW;
         height = logicalH;
         dpr = nextDpr;
@@ -527,6 +531,10 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
         }
       }
 
+      const wantDpr = Math.min(3, (window.devicePixelRatio || 1) * Math.max(1, p.renderScale));
+      if (Math.abs(wantDpr - dpr) > 0.01) {
+        syncSize();
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
 

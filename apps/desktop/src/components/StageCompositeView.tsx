@@ -1,8 +1,16 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Film } from "lucide-react";
 import { ObsOverlayView } from "./ObsOverlayView";
-import { useStageViewport } from "../utils/stageViewport";
 import {
+  StageCompositeChildContext,
+  StageRenderScaleContext,
+  useStageViewport,
+} from "../utils/stageViewport";
+import {
+  computeAspectFitDstRect,
   DEFAULT_SPOUT_COMPOSITE,
+  resolveCompositeLayout,
+  type CompositeWidgetPlacement,
   type DiangeConfig,
   type NowPlaying,
   type ObsSourceParam,
@@ -12,6 +20,15 @@ import {
   type QueueItem,
   type SpoutCompositeConfig,
 } from "../types";
+
+export type CompositeWidgetId = "board" | "lyrics" | "spectrum" | "video";
+
+export interface CompositeMeasuredBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export interface StageCompositeViewProps {
   stageSource: ObsSourceParam;
@@ -33,22 +50,220 @@ export interface StageCompositeViewProps {
   lyricOffsetMs?: number;
   serverPort?: number;
   videoSeekSignal?: { seq: number; trackId: string; secs: number } | null;
-  /** When true (`&hud_only=1`), lightweight lyrics are omitted because Folia Effect PV renders underneath in D3D11 GPU Compositor. */
+  /** When true (`&hud_only=1`), lightweight lyrics are omitted unless `allow_lyrics_with_effect` is enabled. */
   hudOnly?: boolean;
   /** When true (`&no_video=1`), skip duplicate `<video>` decode because standalone `Canto - Video` is composited directly in D3D11. */
   disableVideo?: boolean;
   demoWhenIdle?: boolean;
   audioEnabled?: boolean;
+  /** Darkroom visual editor: show a crisp 16:9 placeholder for Video when no BV video is active */
+  editorShowVideoPlaceholder?: boolean;
+  /** Darkroom visual editor: live measured pixel boxes in canvas coordinates for selection handles */
+  onReportWidgetBox?: (id: CompositeWidgetId, box: CompositeMeasuredBox | null) => void;
   onVideoProgress?: (trackId: string, pos: number, dur: number) => void;
   onVideoEnded?: (trackId: string) => void;
 }
 
+// Lightweight built-in idle demo payload (kept self-contained so `overlay.html` never imports darkroom chunks)
+const DEMO_IDLE_NOW_PLAYING: NowPlaying = {
+  item: {
+    id: "demo-idle-composite",
+    media: {
+      title: "星光舞台 · 歌匣 Canto",
+      artist: "待机演示曲目",
+      artists: ["待机演示曲目"],
+      album: "Canto Stage",
+      cover: { url: "" },
+      duration_secs: 215,
+      media_kind: "audio",
+      meta: { provider: "netease", identifier: "demo" },
+    },
+    requester: { uid: "0", name: "点歌台待机", is_admin: false, guard_level: 0 },
+    playback_mode: "audio_only",
+    priority: "normal",
+    requested_at_ms: 0,
+    is_idle: true,
+  },
+  effective_mode: "audio_only",
+  duration_secs: 215,
+  position_secs: 12.2,
+  position_at_ms: 0,
+  lyrics: [
+    {
+      lang: "zh",
+      lines: [
+        {
+          time: 10.0,
+          end_time: 14.5,
+          text: "星光落满舞台 每一拍都为你亮起",
+          words: [
+            { start: 10.0, duration: 0.45, text: "星" },
+            { start: 10.45, duration: 0.45, text: "光" },
+            { start: 10.9, duration: 0.4, text: "落" },
+            { start: 11.3, duration: 0.45, text: "满" },
+            { start: 11.75, duration: 0.45, text: "舞" },
+            { start: 12.2, duration: 0.5, text: "台" },
+            { start: 12.7, duration: 0.35, text: " " },
+            { start: 13.05, duration: 0.45, text: "每" },
+            { start: 13.5, duration: 0.5, text: "一" },
+            { start: 14.0, duration: 0.5, text: "拍" },
+          ],
+        },
+        {
+          time: 14.8,
+          end_time: 19.2,
+          text: "把喜欢唱给世界听 歌匣与你同频",
+          words: [
+            { start: 14.8, duration: 0.45, text: "把" },
+            { start: 15.25, duration: 0.45, text: "喜" },
+            { start: 15.7, duration: 0.45, text: "欢" },
+            { start: 16.15, duration: 0.5, text: "唱" },
+            { start: 16.65, duration: 0.45, text: "给" },
+            { start: 17.1, duration: 0.5, text: "世" },
+            { start: 17.6, duration: 0.5, text: "界" },
+            { start: 18.1, duration: 0.6, text: "听" },
+          ],
+        },
+      ],
+    },
+    {
+      lang: "trans",
+      lines: [
+        { time: 10.0, end_time: 14.5, text: "Starlight fills the stage on every beat" },
+        { time: 14.8, end_time: 19.2, text: "Singing every favorite melody in sync" },
+      ],
+    },
+  ],
+};
+
+interface CompositeFreeSlotProps {
+  id: CompositeWidgetId;
+  placement: CompositeWidgetPlacement;
+  viewportW: number;
+  viewportH: number;
+  resScale: number;
+  clampToSafeBounds: boolean;
+  onReportBox?: (id: CompositeWidgetId, box: CompositeMeasuredBox | null) => void;
+  children: React.ReactNode;
+}
+
 /**
- * Responsive multi-aspect single-channel stage composite view (`overlay.html?widget=composite&spout=1`).
+ * Single-authority canonical transform slot inside `StageCompositeView`:
+ * - Positions widget center at `(placement.x * W, placement.y * H)`
+ * - Applies `resScale * placement.scale` ONCE via Chromium CSS `zoom` (>1) or `transform: scale` (<1)
+ * - Clamps measured visual bounds inside `[0, W] × [0, H]` when `clampToSafeBounds` is enabled
+ *   so switching to a wider/taller skin NEVER pushes a widget off-screen.
+ */
+const CompositeFreeSlot: React.FC<CompositeFreeSlotProps> = ({
+  id,
+  placement,
+  viewportW,
+  viewportH,
+  resScale,
+  clampToSafeBounds,
+  onReportBox,
+  children,
+}) => {
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [natSize, setNatSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      setNatSize((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const effScale = Math.round(Math.max(0.2, Math.min(3.0, resScale * placement.scale)) * 1000) / 1000;
+  const useZoom = effScale > 1.001;
+  const useShrink = effScale < 0.999;
+
+  // CSS `zoom` scales `offsetWidth`/`offsetHeight` in Chromium's layout box vs `transform: scale` which doesn't;
+  // measuring the unscaled inner content gives deterministic visual dimensions for BOTH paths!
+  const visualW = natSize.w > 0 ? natSize.w * effScale : 0;
+  const visualH = natSize.h > 0 ? natSize.h * effScale : 0;
+
+  let centerX = placement.x * viewportW;
+  let centerY = placement.y * viewportH;
+  if (clampToSafeBounds && visualW > 0 && visualH > 0) {
+    const halfW = visualW * 0.5;
+    const halfH = visualH * 0.5;
+    centerX = halfW * 2 >= viewportW ? viewportW * 0.5 : Math.max(halfW, Math.min(viewportW - halfW, centerX));
+    centerY = halfH * 2 >= viewportH ? viewportH * 0.5 : Math.max(halfH, Math.min(viewportH - halfH, centerY));
+  }
+
+  useEffect(() => {
+    if (!onReportBox) return;
+    if (visualW > 0 && visualH > 0) {
+      onReportBox(id, {
+        left: centerX - visualW * 0.5,
+        top: centerY - visualH * 0.5,
+        width: visualW,
+        height: visualH,
+      });
+    }
+    return () => {
+      onReportBox(id, null);
+    };
+  }, [onReportBox, id, centerX, centerY, visualW, visualH]);
+
+  return (
+    <div
+      className="pointer-events-none absolute"
+      style={{
+        left: `${Math.round(centerX)}px`,
+        top: `${Math.round(centerY)}px`,
+        transform: "translate(-50%, -50%)",
+        opacity: Math.max(0, Math.min(1, placement.opacity)),
+        zIndex: Math.max(20, Math.min(100, Math.round(placement.z_index))),
+      }}
+    >
+      <div
+        style={{
+          width: visualW > 0 ? `${Math.ceil(visualW)}px` : undefined,
+          height: visualH > 0 ? `${Math.ceil(visualH)}px` : undefined,
+          position: "relative",
+        }}
+      >
+        <div
+          ref={innerRef}
+          style={{
+            display: "inline-block",
+            position: visualW > 0 ? "absolute" : "relative",
+            top: 0,
+            left: 0,
+            zoom: useZoom ? effScale : undefined,
+            transform: useShrink ? `scale(${effScale})` : undefined,
+            transformOrigin: useShrink ? "top left" : undefined,
+          }}
+        >
+          <StageCompositeChildContext.Provider value={true}>
+            <StageRenderScaleContext.Provider value={useZoom ? effScale : 1}>
+              {children}
+            </StageRenderScaleContext.Provider>
+          </StageCompositeChildContext.Provider>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Responsive free-layout stage composite view (`overlay.html?widget=composite`).
  *
- * Adapts cleanly across 16:9 (720p/1080p/2K/4K), 16:10, 21:9, 32:9, 4:3, 1:1, and 9:16 portrait canvases.
- * Keeps a 100% pure transparent root (`rgba(0,0,0,0)`) so when `hudOnly = true` (Effect PV enabled),
- * the D3D11 Porter-Duff SrcOver GPU Compositor composites this HUD seamlessly above all 18 Folia Effect engines!
+ * Shared 1:1 across Darkroom `06 全包舞台`, OBS Browser Source, and Spout2 `Canto - Stage`:
+ * - Independent landscape & portrait layouts with normalized center coordinates
+ * - Single-authority canonical transform (`resScale * placement.scale`) with safe-bounds clamping
+ * - `Video` strictly locked beneath HUD widgets (`zIndex <= 10` vs `>= 20`) for 3-way parity
+ * - 100% pure transparent root (`rgba(0,0,0,0)`) for seamless VTuber `FgOnly` & GPU compositing
  */
 export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   stageSource,
@@ -73,6 +288,8 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   disableVideo = false,
   demoWhenIdle = false,
   audioEnabled = false,
+  editorShowVideoPlaceholder = false,
+  onReportWidgetBox,
   onVideoProgress,
   onVideoEnded,
 }) => {
@@ -86,207 +303,180 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
     [composite],
   );
 
-  const aspect = viewport.w / Math.max(1, viewport.h);
-  const isPortrait = aspect < 0.85;
-  const isSquare = aspect >= 0.85 && aspect < 1.2;
-  const isUltrawide = aspect >= 2.0;
+  const { layout } = useMemo(
+    () => resolveCompositeLayout(cfg, viewport.w, viewport.h),
+    [cfg, viewport.w, viewport.h],
+  );
 
+  const clampToSafeBounds = cfg.clamp_to_safe_bounds !== false;
   // Baseline proportional factor normalized against 1080p short edge
   const resScale = Math.max(0.45, Math.min(2.2, Math.min(viewport.w, viewport.h) / 1080));
-  const safePad = Math.round(28 * resScale);
 
   const effectiveVideoNp = videoNowPlaying ?? nowPlaying ?? null;
   const effectiveVideoStatus = videoStatus ?? status;
-  const hasActiveVideo =
+  const hasRealVideo =
     !disableVideo &&
     cfg.include_video &&
     Boolean(effectiveVideoNp) &&
     effectiveVideoNp?.effective_mode === "video_stage" &&
     Boolean(effectiveVideoNp?.proxy_url);
+  const showVideoSlot = hasRealVideo || (editorShowVideoPlaceholder && cfg.include_video && !disableVideo);
 
-  const showLightLyrics = !hudOnly && !cfg.include_effect && cfg.include_lyrics;
+  const allowLyricsWithEffect = Boolean(cfg.allow_lyrics_with_effect);
+  const showLightLyrics =
+    cfg.include_lyrics &&
+    (!cfg.include_effect || allowLyricsWithEffect) &&
+    (!hudOnly || allowLyricsWithEffect);
+
   const isIdle = status === "idle" && !nowPlaying;
   const demoLoop = demoWhenIdle && isIdle;
+  const effectiveNp = demoLoop ? DEMO_IDLE_NOW_PLAYING : nowPlaying;
+  const effectiveStatus: PlayerStatus = demoLoop ? "playing" : status;
 
-  // Responsive board scale & corner placement
-  const rawBoardScale = Number.isFinite(cfg.board_scale)
-    ? Math.max(0.5, Math.min(1.5, cfg.board_scale))
-    : 0.85;
-  const boardEffectiveScale = isPortrait
-    ? Math.min(rawBoardScale * resScale * 0.92, (viewport.w - safePad * 2) / 560)
-    : rawBoardScale * resScale * (isSquare ? 0.86 : 1.0);
+  const videoDstRect = useMemo(
+    () =>
+      computeAspectFitDstRect(
+        viewport.w,
+        viewport.h,
+        1920,
+        1080,
+        layout.video,
+        layout.video_fullscreen,
+        clampToSafeBounds,
+      ),
+    [viewport.w, viewport.h, layout.video, layout.video_fullscreen, clampToSafeBounds],
+  );
 
-  const boardCorner = cfg.board_corner || "top_right";
-  const boardPosStyle: React.CSSProperties = useMemo(() => {
-    if (isPortrait) {
-      const isBottom = boardCorner === "bottom_left" || boardCorner === "bottom_right";
-      return {
-        position: "absolute",
-        left: "50%",
-        ...(isBottom ? { bottom: `${Math.round(safePad * 3.8)}px` } : { top: `${safePad}px` }),
-        transform: `translateX(-50%) scale(${boardEffectiveScale.toFixed(4)})`,
-        transformOrigin: isBottom ? "bottom center" : "top center",
-      };
+  useEffect(() => {
+    if (!onReportWidgetBox) return;
+    if (showVideoSlot) {
+      onReportWidgetBox("video", {
+        left: videoDstRect[0] * viewport.w,
+        top: videoDstRect[1] * viewport.h,
+        width: videoDstRect[2] * viewport.w,
+        height: videoDstRect[3] * viewport.h,
+      });
+    } else {
+      onReportWidgetBox("video", null);
     }
-    const base: React.CSSProperties = {
-      position: "absolute",
-      transform: `scale(${boardEffectiveScale.toFixed(4)})`,
+    return () => {
+      onReportWidgetBox("video", null);
     };
-    switch (boardCorner) {
-      case "top_left":
-        return { ...base, top: `${safePad}px`, left: `${safePad}px`, transformOrigin: "top left" };
-      case "bottom_left":
-        return {
-          ...base,
-          bottom: `${safePad}px`,
-          left: `${safePad}px`,
-          transformOrigin: "bottom left",
-        };
-      case "bottom_right":
-        return {
-          ...base,
-          bottom: `${safePad}px`,
-          right: `${safePad}px`,
-          transformOrigin: "bottom right",
-        };
-      case "top_right":
-      default:
-        return {
-          ...base,
-          top: `${safePad}px`,
-          right: `${safePad}px`,
-          transformOrigin: "top right",
-        };
-    }
-  }, [isPortrait, boardCorner, safePad, boardEffectiveScale]);
-
-  const spectrumScale = isPortrait
-    ? Math.min(resScale * (hudOnly ? 0.78 : 0.88), (viewport.w - safePad * 2) / 900)
-    : resScale * (hudOnly ? 0.64 : isUltrawide ? 1.05 : 0.92);
-
-  // When composited over Effect PV (`hudOnly = true`), keep the bottom-center translation lane
-  // 100% unobstructed: place Spectrum in the opposite bottom corner on landscape/square,
-  // or cleanly above the bottom translation subtitle on 9:16 portrait.
-  const spectrumPosStyle: React.CSSProperties = useMemo(() => {
-    if (!hudOnly) {
-      return {
-        position: "absolute",
-        left: "50%",
-        bottom: `${Math.round(safePad * 0.7)}px`,
-        transform: `translateX(-50%) scale(${spectrumScale.toFixed(4)})`,
-        transformOrigin: "bottom center",
-      };
-    }
-    if (isPortrait) {
-      return {
-        position: "absolute",
-        left: "50%",
-        bottom: `${Math.round(112 * resScale)}px`,
-        transform: `translateX(-50%) scale(${spectrumScale.toFixed(4)})`,
-        transformOrigin: "bottom center",
-      };
-    }
-    const placeRight = boardCorner === "bottom_left";
-    return {
-      position: "absolute",
-      bottom: `${safePad}px`,
-      ...(placeRight
-        ? { right: `${safePad}px`, transformOrigin: "bottom right" }
-        : { left: `${Math.round(safePad * 1.4)}px`, transformOrigin: "bottom left" }),
-      transform: `scale(${spectrumScale.toFixed(4)})`,
-    };
-  }, [hudOnly, isPortrait, boardCorner, safePad, resScale, spectrumScale]);
-
-  const lyricsScale = isPortrait
-    ? Math.min(resScale * 0.95, (viewport.w - safePad * 2) / 760)
-    : resScale;
+  }, [onReportWidgetBox, showVideoSlot, videoDstRect, viewport.w, viewport.h]);
 
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none"
       style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
     >
-      {/* Layer 1: BV Video Stage (auto-appears ONLY during active video_stage playback; 100% transparent otherwise) */}
-      {hasActiveVideo && (
+      {/* Layer 1: BV Video Stage (strictly locked below HUD `zIndex <= 10` for 3-way Darkroom/OBS/Spout2 parity) */}
+      {showVideoSlot && (
         <div
-          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
-          style={{ padding: isPortrait ? `${safePad}px` : "0px" }}
-        >
-          <div className={isPortrait ? "w-full aspect-video" : "h-full w-full"}>
-            <ObsOverlayView
-              widget="video"
-              stageSource="internal"
-              status={effectiveVideoStatus}
-              nowPlaying={effectiveVideoNp}
-              queue={queue}
-              overlay={overlay}
-              diange={diange}
-              qiege={qiege}
-              volume={volume}
-              muted={true}
-              pauseFadeEnabled={pauseFadeEnabled}
-              pauseFadeMs={pauseFadeMs}
-              videoPlaybackRate={videoPlaybackRate}
-              lyricOffsetMs={lyricOffsetMs}
-              serverPort={serverPort}
-              videoSeekSignal={videoSeekSignal}
-              isLiveObs={true}
-              audioEnabled={audioEnabled}
-              onVideoProgress={onVideoProgress}
-              onVideoEnded={onVideoEnded}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Layer 2: Lightweight Scrolling Lyrics (only when Effect PV underlay is disabled) */}
-      {showLightLyrics && (
-        <div
-          className="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
+          className="pointer-events-none absolute overflow-hidden"
           style={{
-            bottom: cfg.include_spectrum
-              ? `${Math.round((isPortrait ? 200 : 150) * resScale)}px`
-              : `${Math.round(72 * resScale)}px`,
+            left: `${(videoDstRect[0] * 100).toFixed(4)}%`,
+            top: `${(videoDstRect[1] * 100).toFixed(4)}%`,
+            width: `${(videoDstRect[2] * 100).toFixed(4)}%`,
+            height: `${(videoDstRect[3] * 100).toFixed(4)}%`,
+            opacity: Math.max(0, Math.min(1, layout.video.opacity)),
+            zIndex: Math.max(0, Math.min(10, Math.round(layout.video.z_index))),
           }}
         >
-          <div
-            style={{
-              transform: `scale(${lyricsScale.toFixed(4)})`,
-              transformOrigin: "bottom center",
-            }}
-          >
-            <ObsOverlayView
-              widget="lyrics"
-              stageSource={stageSource}
-              status={status}
-              nowPlaying={nowPlaying}
-              queue={queue}
-              overlay={overlay}
-              diange={diange}
-              qiege={qiege}
-              volume={volume}
-              muted={muted}
-              pauseFadeEnabled={pauseFadeEnabled}
-              pauseFadeMs={pauseFadeMs}
-              videoPlaybackRate={videoPlaybackRate}
-              lyricOffsetMs={lyricOffsetMs}
-              serverPort={serverPort}
-              demoClockLoop={demoLoop}
-              isLiveObs={true}
-              audioEnabled={false}
-            />
-          </div>
+          {hasRealVideo ? (
+            <StageCompositeChildContext.Provider value={true}>
+              <ObsOverlayView
+                widget="video"
+                stageSource="internal"
+                status={effectiveVideoStatus}
+                nowPlaying={effectiveVideoNp}
+                queue={queue}
+                overlay={{
+                  ...overlay,
+                  video: {
+                    ...(overlay.video ?? {}),
+                    fill_canvas: true,
+                  } as OverlayConfig["video"],
+                }}
+                diange={diange}
+                qiege={qiege}
+                volume={volume}
+                muted={muted}
+                pauseFadeEnabled={pauseFadeEnabled}
+                pauseFadeMs={pauseFadeMs}
+                videoPlaybackRate={videoPlaybackRate}
+                lyricOffsetMs={lyricOffsetMs}
+                serverPort={serverPort}
+                videoSeekSignal={videoSeekSignal}
+                isLiveObs={true}
+                audioEnabled={audioEnabled}
+                onVideoProgress={onVideoProgress}
+                onVideoEnded={onVideoEnded}
+              />
+            </StageCompositeChildContext.Provider>
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-400/55 bg-slate-950/65 px-4 text-center backdrop-blur-sm">
+              <Film className="h-9 w-9 text-sky-400" />
+              <div className="mt-2 text-sm font-semibold text-slate-100">
+                B 站视频画面位（{layout.video_fullscreen ? "满屏自适应" : "画中画 PiP"}）
+              </div>
+              <div className="mt-0.5 text-xs text-slate-400">
+                有人点视频时自动浮现 · 平时 100% 透明隐藏 · 始终位于点歌板与字幕底层
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Layer 3: Real-time Audio Spectrum (avoids bottom-center Effect translation when hudOnly=true) */}
+      {/* Layer 2: Lightweight Scrolling Lyrics */}
+      {showLightLyrics && (
+        <CompositeFreeSlot
+          id="lyrics"
+          placement={layout.lyrics}
+          viewportW={viewport.w}
+          viewportH={viewport.h}
+          resScale={resScale}
+          clampToSafeBounds={clampToSafeBounds}
+          onReportBox={onReportWidgetBox}
+        >
+          <ObsOverlayView
+            widget="lyrics"
+            stageSource={stageSource}
+            status={effectiveStatus}
+            nowPlaying={effectiveNp}
+            queue={queue}
+            overlay={overlay}
+            diange={diange}
+            qiege={qiege}
+            volume={volume}
+            muted={muted}
+            pauseFadeEnabled={pauseFadeEnabled}
+            pauseFadeMs={pauseFadeMs}
+            videoPlaybackRate={videoPlaybackRate}
+            lyricOffsetMs={lyricOffsetMs}
+            serverPort={serverPort}
+            demoClockLoop={demoLoop}
+            isLiveObs={true}
+            audioEnabled={false}
+          />
+        </CompositeFreeSlot>
+      )}
+
+      {/* Layer 3: Real-time Audio Spectrum */}
       {cfg.include_spectrum && (
-        <div className="pointer-events-none z-30" style={spectrumPosStyle}>
+        <CompositeFreeSlot
+          id="spectrum"
+          placement={layout.spectrum}
+          viewportW={viewport.w}
+          viewportH={viewport.h}
+          resScale={resScale}
+          clampToSafeBounds={clampToSafeBounds}
+          onReportBox={onReportWidgetBox}
+        >
           <ObsOverlayView
             widget="spectrum"
             stageSource={stageSource}
-            status={status}
-            nowPlaying={nowPlaying}
+            status={effectiveStatus}
+            nowPlaying={effectiveNp}
             queue={queue}
             overlay={overlay}
             diange={diange}
@@ -302,17 +492,25 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
             isLiveObs={true}
             audioEnabled={false}
           />
-        </div>
+        </CompositeFreeSlot>
       )}
 
-      {/* Layer 4: Song Board HUD Card anchored to configurable corner */}
+      {/* Layer 4: Song Board HUD Card */}
       {cfg.include_board && (
-        <div className="pointer-events-none z-40" style={boardPosStyle}>
+        <CompositeFreeSlot
+          id="board"
+          placement={layout.board}
+          viewportW={viewport.w}
+          viewportH={viewport.h}
+          resScale={resScale}
+          clampToSafeBounds={clampToSafeBounds}
+          onReportBox={onReportWidgetBox}
+        >
           <ObsOverlayView
             widget="board"
             stageSource={stageSource}
-            status={status}
-            nowPlaying={nowPlaying}
+            status={effectiveStatus}
+            nowPlaying={effectiveNp}
             queue={queue}
             overlay={overlay}
             diange={diange}
@@ -328,7 +526,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
             isLiveObs={true}
             audioEnabled={false}
           />
-        </div>
+        </CompositeFreeSlot>
       )}
     </div>
   );

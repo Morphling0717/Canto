@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Film,
   Lock,
+  Minus,
   Music2,
   Pause,
   Play,
+  Plus,
   Repeat,
   Repeat1,
+  RotateCcw,
   Shuffle,
   SkipForward,
   Square,
@@ -25,6 +28,7 @@ import {
 } from "../../types";
 import { resolveLocalAssetUrl } from "../../utils/videoFade";
 import { CoverImage } from "../CoverImage";
+import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 
 interface FloatingTransportCapsuleProps {
   snapshot: StageSnapshot;
@@ -60,6 +64,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     Math.round((snapshot.config.video_volume ?? snapshot.config.volume) * 100),
   );
   const [volOpen, setVolOpen] = useState(false);
+  const [pitchOpen, setPitchOpen] = useState(false);
   const [hoverFrac, setHoverFrac] = useState<number | null>(null);
   const [draggingSecs, setDraggingSecs] = useState<number | null>(null);
   const volTimerRef = useRef<number | null>(null);
@@ -167,6 +172,18 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
 
   const isVideoStage = !isExternalActive && np?.effective_mode === "video_stage";
   const activeChannelVol = isVideoStage ? localVideoVol : localVol;
+  const pitchSemitones = snapshot.pitch_semitones ?? 0;
+  const pitchPreserveFormants = snapshot.pitch_preserve_formants !== false;
+  const pitchCap = snapshot.pitch_capability ?? { status: "supported" as const };
+  const pitchSupported = pitchCap.status === "supported";
+  const pitchDisabledReason =
+    pitchCap.status === "unsupported" ? pitchCap.reason : undefined;
+  const pitchLabel =
+    pitchSemitones === 0
+      ? "原调"
+      : pitchSemitones > 0
+      ? `+${pitchSemitones}K`
+      : `${pitchSemitones}K`;
 
   const cyclePlayOrder = () => {
     const order: PlayOrderMode[] = ["sequential", "shuffle", "repeat_one"];
@@ -471,6 +488,125 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               </div>
             )}
           </div>
+
+          {/* Ephemeral Real-Time Key Shift Pill (- / Key / +) with Hover Micro-Popover */}
+          <div
+            className="relative flex items-center"
+            onMouseEnter={() => setPitchOpen(true)}
+            onMouseLeave={() => setPitchOpen(false)}
+          >
+            <div
+              title={
+                pitchDisabledReason ||
+                "本首实时升降调（不改变速度，切歌自动归零；Alt+[ 降调 / Alt+] 升调 / Alt+0 原调）"
+              }
+              className={`inline-flex h-7 items-center rounded-full border px-0.5 transition-colors ${
+                !pitchSupported
+                  ? "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/40 opacity-45"
+                  : pitchSemitones !== 0
+                  ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
+                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/70 text-[var(--canto-ink-secondary)]"
+              }`}
+            >
+              <button
+                type="button"
+                disabled={!pitchSupported || pitchSemitones <= -6}
+                onClick={() => fireflyApi.adjustPitch(-1).catch(() => {})}
+                aria-label="降半音"
+                className="flex h-6 w-5 items-center justify-center rounded-full transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                disabled={!pitchSupported || pitchSemitones === 0}
+                onClick={() => fireflyApi.resetPitch().catch(() => {})}
+                aria-label="恢复原调"
+                className="canto-mono min-w-[30px] px-0.5 text-center text-[10px] font-semibold transition-colors hover:text-[var(--canto-ink)] disabled:cursor-default"
+              >
+                {pitchLabel}
+              </button>
+              <button
+                type="button"
+                disabled={!pitchSupported || pitchSemitones >= 6}
+                onClick={() => fireflyApi.adjustPitch(1).catch(() => {})}
+                aria-label="升半音"
+                className="flex h-6 w-5 items-center justify-center rounded-full transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+
+            {pitchOpen && (
+              <div className="absolute bottom-full right-0 z-50 pb-3">
+                <div className="canto-glass-sheet w-[238px] rounded-2xl border border-[var(--canto-hairline-strong)] p-3 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--canto-ink)]">
+                      实时升降调（仅本首生效）
+                    </span>
+                    {pitchSemitones !== 0 && pitchSupported && (
+                      <button
+                        type="button"
+                        onClick={() => fireflyApi.resetPitch().catch(() => {})}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        原调
+                      </button>
+                    )}
+                  </div>
+
+                  {!pitchSupported ? (
+                    <p className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-200">
+                      {pitchDisabledReason}
+                    </p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-7 gap-1">
+                        {[-3, -2, -1, 0, 1, 2, 3].map((k) => {
+                          const active = pitchSemitones === k;
+                          return (
+                            <button
+                              key={k}
+                              type="button"
+                              onClick={() => fireflyApi.setPitch(k).catch(() => {})}
+                              className={`canto-mono rounded-lg py-1 text-[10px] font-semibold transition-colors ${
+                                active
+                                  ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                                  : "border border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                              }`}
+                            >
+                              {k === 0 ? "0" : k > 0 ? `+${k}` : `${k}`}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <label className="mt-2.5 flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
+                        <span>人声共振峰保护（防花栗鼠）</span>
+                        <input
+                          type="checkbox"
+                          checked={pitchPreserveFormants}
+                          onChange={(e) =>
+                            fireflyApi.setPitch(pitchSemitones, e.target.checked).catch(() => {})
+                          }
+                          className="accent-[var(--canto-accent)]"
+                        />
+                      </label>
+
+                      <div className="mt-2 flex items-center justify-between text-[9.5px] text-[var(--canto-ink-muted)]">
+                        <span>切歌/停止自动回原调</span>
+                        <span className="canto-mono">Alt+[ / ] / 0</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Manual Lyric Switcher & Ephemeral ±0.5s Track Offset */}
+          <LyricPickerPopover snapshot={snapshot} variant="capsule" />
 
           {/* Desktop Teleprompter (`词`) */}
           {inTauri && (

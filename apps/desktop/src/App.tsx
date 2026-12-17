@@ -423,6 +423,19 @@ export const App: React.FC = () => {
         } else {
           fireflyApi.setVolume(Math.max(0, snap.config.volume - 0.05)).catch(() => {});
         }
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "BracketLeft") {
+        e.preventDefault();
+        fireflyApi
+          .adjustPitch(-1)
+          .catch((err) => pushLocalToast("warning", "当前无法降调", String(err)));
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "BracketRight") {
+        e.preventDefault();
+        fireflyApi
+          .adjustPitch(1)
+          .catch((err) => pushLocalToast("warning", "当前无法升调", String(err)));
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Digit0") {
+        e.preventDefault();
+        fireflyApi.resetPitch().catch(() => {});
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyL") {
         e.preventDefault();
         handleLocateNowPlaying();
@@ -433,7 +446,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleStageView, handleSelectStageView, handleLocateNowPlaying]);
+  }, [handleToggleStageView, handleSelectStageView, handleLocateNowPlaying, pushLocalToast]);
 
   const handleCheckUpdate = async () => {
     const currentUpd = snapshotRef.current?.last_update_check;

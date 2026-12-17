@@ -6,12 +6,54 @@ use crate::config::LoudnessConfig;
 use crate::player::PlayerBackendEvent;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc as tokio_mpsc;
+
+static MPV_RUBBERBAND_CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+
+/// Probe (and cache per executable path) whether `mpv` was compiled with the `rubberband` audio filter.
+pub fn probe_mpv_rubberband(mpv_path: &str) -> bool {
+    let bin = if mpv_path.trim().is_empty() {
+        "mpv"
+    } else {
+        mpv_path.trim()
+    };
+    let cache = MPV_RUBBERBAND_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(&cached) = cache.lock().get(bin) {
+        return cached;
+    }
+
+    let mut cmd = Command::new(bin);
+    cmd.arg("--af=help")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let supported = match cmd.output() {
+        Ok(out) if out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            stdout.lines().any(|line| {
+                line.split_whitespace()
+                    .next()
+                    .is_some_and(|tok| tok.eq_ignore_ascii_case("rubberband"))
+            })
+        }
+        _ => false,
+    };
+
+    cache.lock().insert(bin.to_string(), supported);
+    supported
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MpvProbeResult {
@@ -72,6 +114,8 @@ enum MpvCommand {
         path: PathBuf,
         volume: f32,
         loudness: LoudnessConfig,
+        pitch_semitones: i8,
+        preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
     },
@@ -83,6 +127,10 @@ enum MpvCommand {
     },
     Stop,
     SetVolume(f32),
+    SetPitch {
+        semitones: i8,
+        preserve_formants: bool,
+    },
     Seek(Duration),
     SetOutputDevice(Option<String>),
     UpdateLoudness(LoudnessConfig),
@@ -92,6 +140,7 @@ enum MpvCommand {
 pub struct MpvIpcPlayer {
     cmd_tx: tokio_mpsc::UnboundedSender<MpvCommand>,
     child: Arc<Mutex<Option<Child>>>,
+    rubberband_available: bool,
 }
 
 impl MpvIpcPlayer {
@@ -108,6 +157,7 @@ impl MpvIpcPlayer {
         } else {
             mpv_path.trim().to_string()
         };
+        let rubberband_available = probe_mpv_rubberband(&bin);
 
         let ipc_addr = make_ipc_endpoint();
         let mut cmd = Command::new(&bin);
@@ -123,8 +173,9 @@ impl MpvIpcPlayer {
         if let Some(dev) = initial_device.as_deref().filter(|s| !s.trim().is_empty()) {
             cmd.arg(format!("--audio-device={dev}"));
         }
-        if initial_loudness.enabled {
-            cmd.arg(format!("--af={}", build_mpv_loudnorm_filter(&initial_loudness)));
+        let init_af = build_mpv_af_chain(&initial_loudness, 0, true, rubberband_available);
+        if !init_af.is_empty() {
+            cmd.arg(format!("--af={init_af}"));
         }
         for arg in extra_args.split_whitespace() {
             cmd.arg(arg);
@@ -147,29 +198,37 @@ impl MpvIpcPlayer {
 
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
         rt_handle.spawn(async move {
-            mpv_ipc_loop(ipc_addr, cmd_rx, event_tx, child_for_task).await;
+            mpv_ipc_loop(
+                ipc_addr,
+                cmd_rx,
+                event_tx,
+                child_for_task,
+                initial_loudness,
+                rubberband_available,
+            )
+            .await;
         });
 
-        Ok(Self { cmd_tx, child })
+        Ok(Self {
+            cmd_tx,
+            child,
+            rubberband_available,
+        })
     }
 
-    pub fn play_file(
-        &self,
-        track_id: String,
-        path: PathBuf,
-        volume: f32,
-        loudness: LoudnessConfig,
-        start_paused: bool,
-    ) {
-        self.play_file_at(track_id, path, volume, loudness, start_paused, None);
+    pub fn supports_rubberband(&self) -> bool {
+        self.rubberband_available
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn play_file_at(
         &self,
         track_id: String,
         path: PathBuf,
         volume: f32,
         loudness: LoudnessConfig,
+        pitch_semitones: i8,
+        preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
     ) {
@@ -178,8 +237,17 @@ impl MpvIpcPlayer {
             path,
             volume,
             loudness,
+            pitch_semitones: pitch_semitones.clamp(-6, 6),
+            preserve_formants,
             start_paused,
             initial_seek,
+        });
+    }
+
+    pub fn set_pitch(&self, semitones: i8, preserve_formants: bool) {
+        let _ = self.cmd_tx.send(MpvCommand::SetPitch {
+            semitones: semitones.clamp(-6, 6),
+            preserve_formants,
         });
     }
 
@@ -241,6 +309,35 @@ impl Drop for MpvIpcPlayer {
 pub fn build_mpv_loudnorm_filter(cfg: &LoudnessConfig) -> String {
     let target = cfg.target_lufs.clamp(-24.0, -5.0);
     format!("lavfi=[loudnorm=I={target:.1}:TP=-1.5:LRA=11]")
+}
+
+/// Build the unified `mpv --af` audio filter chain combining optional EBU R128 `loudnorm`
+/// and labeled `@pitch:rubberband` key shift (only inserted when `pitch_semitones != 0` and
+/// `rubberband_available == true`, ensuring zero overhead at `0 Key`).
+pub fn build_mpv_af_chain(
+    loudness: &LoudnessConfig,
+    pitch_semitones: i8,
+    preserve_formants: bool,
+    rubberband_available: bool,
+) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(2);
+    let safe_loud = loudness.sanitized();
+    if safe_loud.enabled {
+        parts.push(build_mpv_loudnorm_filter(&safe_loud));
+    }
+    let semi = pitch_semitones.clamp(-6, 6);
+    if semi != 0 && rubberband_available {
+        let scale = firefly_pitch::semitones_to_ratio(semi as f64);
+        let formant = if preserve_formants {
+            "preserved"
+        } else {
+            "shifted"
+        };
+        parts.push(format!(
+            "@pitch:rubberband=pitch-scale={scale:.6}:formant={formant}"
+        ));
+    }
+    parts.join(",")
 }
 
 fn make_ipc_endpoint() -> String {
@@ -310,6 +407,8 @@ async fn mpv_ipc_loop(
     mut cmd_rx: tokio_mpsc::UnboundedReceiver<MpvCommand>,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
     child: Arc<Mutex<Option<Child>>>,
+    initial_loudness: LoudnessConfig,
+    rubberband_available: bool,
 ) {
     let stream = match connect_ipc(&ipc_addr).await {
         Ok(s) => s,
@@ -344,6 +443,10 @@ async fn mpv_ipc_loop(
 
     let mut current_track_id: Option<String> = None;
     let mut current_duration: Option<f64> = None;
+    let mut current_loudness = initial_loudness.sanitized();
+    let mut current_pitch_semitones: i8 = 0;
+    let mut current_preserve_formants: bool = true;
+    let mut pitch_filter_active: bool = false;
     let mut last_pos_emit = Instant::now();
     let mut target_vol_pct: f32 = 75.0;
     let mut current_vol_pct: f32 = 75.0;
@@ -401,7 +504,16 @@ async fn mpv_ipc_loop(
             }
             cmd = cmd_rx.recv() => {
                 match cmd {
-                    Some(MpvCommand::PlayFile { track_id, path, volume, loudness, start_paused, initial_seek }) => {
+                    Some(MpvCommand::PlayFile {
+                        track_id,
+                        path,
+                        volume,
+                        loudness,
+                        pitch_semitones,
+                        preserve_formants,
+                        start_paused,
+                        initial_seek,
+                    }) => {
                         active_fade = None;
                         current_track_id = Some(track_id);
                         current_duration = None;
@@ -414,12 +526,17 @@ async fn mpv_ipc_loop(
                         target_vol_pct = (volume * 100.0).clamp(0.0, 150.0);
                         current_vol_pct = if start_paused { 0.0 } else { target_vol_pct };
                         is_paused = start_paused;
-                        let safe_loudness = loudness.sanitized();
-                        let af = if safe_loudness.enabled {
-                            build_mpv_loudnorm_filter(&safe_loudness)
-                        } else {
-                            String::new()
-                        };
+                        current_loudness = loudness.sanitized();
+                        current_pitch_semitones = pitch_semitones.clamp(-6, 6);
+                        current_preserve_formants = preserve_formants;
+                        pitch_filter_active =
+                            current_pitch_semitones != 0 && rubberband_available;
+                        let af = build_mpv_af_chain(
+                            &current_loudness,
+                            current_pitch_semitones,
+                            current_preserve_formants,
+                            rubberband_available,
+                        );
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["set_property", "af", af]
                         })).await;
@@ -514,6 +631,44 @@ async fn mpv_ipc_loop(
                             })).await;
                         }
                     }
+                    Some(MpvCommand::SetPitch {
+                        semitones,
+                        preserve_formants,
+                    }) => {
+                        let next_semi = semitones.clamp(-6, 6);
+                        let formant_changed = preserve_formants != current_preserve_formants;
+                        current_pitch_semitones = next_semi;
+                        current_preserve_formants = preserve_formants;
+                        if !rubberband_available {
+                            continue;
+                        }
+                        if pitch_filter_active && next_semi != 0 && !formant_changed {
+                            // Fast live pitch update via `af-command` without tearing down the filter graph!
+                            let scale = firefly_pitch::semitones_to_ratio(next_semi as f64);
+                            let _ = send_ipc_json(
+                                &mut writer,
+                                serde_json::json!({
+                                    "command": ["af-command", "pitch", "set-pitch", format!("{scale:.6}")]
+                                }),
+                            )
+                            .await;
+                        } else {
+                            pitch_filter_active = next_semi != 0;
+                            let af = build_mpv_af_chain(
+                                &current_loudness,
+                                current_pitch_semitones,
+                                current_preserve_formants,
+                                rubberband_available,
+                            );
+                            let _ = send_ipc_json(
+                                &mut writer,
+                                serde_json::json!({
+                                    "command": ["set_property", "af", af]
+                                }),
+                            )
+                            .await;
+                        }
+                    }
                     Some(MpvCommand::Seek(pos)) => {
                         current_pos_secs = pos.as_secs_f64();
                         last_pos_emit = Instant::now() - Duration::from_millis(250);
@@ -528,12 +683,15 @@ async fn mpv_ipc_loop(
                         })).await;
                     }
                     Some(MpvCommand::UpdateLoudness(loudness)) => {
-                        let safe_loudness = loudness.sanitized();
-                        let af = if safe_loudness.enabled {
-                            build_mpv_loudnorm_filter(&safe_loudness)
-                        } else {
-                            String::new()
-                        };
+                        current_loudness = loudness.sanitized();
+                        pitch_filter_active =
+                            current_pitch_semitones != 0 && rubberband_available;
+                        let af = build_mpv_af_chain(
+                            &current_loudness,
+                            current_pitch_semitones,
+                            current_preserve_formants,
+                            rubberband_available,
+                        );
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["set_property", "af", af]
                         })).await;
@@ -666,6 +824,40 @@ mod tests {
         assert_eq!(
             build_mpv_loudnorm_filter(&cfg),
             "lavfi=[loudnorm=I=-14.0:TP=-1.5:LRA=11]"
+        );
+    }
+
+    #[test]
+    fn builds_combined_mpv_af_chain_for_loudness_and_pitch() {
+        let loud_on = LoudnessConfig {
+            enabled: true,
+            target_lufs: -14.0,
+            min_gain_db: -12.0,
+            max_gain_db: 6.0,
+        };
+        let loud_off = LoudnessConfig {
+            enabled: false,
+            ..loud_on
+        };
+
+        assert_eq!(build_mpv_af_chain(&loud_off, 0, true, true), "");
+        assert_eq!(
+            build_mpv_af_chain(&loud_on, 0, true, true),
+            "lavfi=[loudnorm=I=-14.0:TP=-1.5:LRA=11]"
+        );
+        // Rubberband unavailable omits @pitch gracefully
+        assert_eq!(
+            build_mpv_af_chain(&loud_on, 3, true, false),
+            "lavfi=[loudnorm=I=-14.0:TP=-1.5:LRA=11]"
+        );
+        // Combined loudness + pitch with formant preserved
+        let both = build_mpv_af_chain(&loud_on, 2, true, true);
+        assert!(both.starts_with("lavfi=[loudnorm=I=-14.0:TP=-1.5:LRA=11],@pitch:rubberband=pitch-scale=1.122462:formant=preserved"));
+        // Pitch only with formant shifted
+        let shifted = build_mpv_af_chain(&loud_off, -3, false, true);
+        assert_eq!(
+            shifted,
+            "@pitch:rubberband=pitch-scale=0.840896:formant=shifted"
         );
     }
 }

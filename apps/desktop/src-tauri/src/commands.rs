@@ -51,6 +51,9 @@ pub fn to_spout_runtime_config(
         firefly_core::config::SpoutAlphaMode::Premultiplied => {
             firefly_spout::SpoutAlphaMode::Premultiplied
         }
+        firefly_core::config::SpoutAlphaMode::UnityBlendCompat => {
+            firefly_spout::SpoutAlphaMode::UnityBlendCompat
+        }
     };
     let map_fx = |fx: &firefly_core::config::SpoutFxConfig| firefly_spout::PostFxParams {
         alpha_mode: map_alpha(fx.alpha_mode),
@@ -77,6 +80,25 @@ pub fn to_spout_runtime_config(
             fx: map_fx(&ch.fx),
         };
 
+    let map_placement = |p: &firefly_core::config::CompositeWidgetPlacement| {
+        firefly_spout::CompositeWidgetPlacement {
+            x: p.x,
+            y: p.y,
+            scale: p.scale,
+            opacity: p.opacity,
+            z_index: p.z_index,
+        }
+    };
+    let map_layout = |l: &firefly_core::config::CompositeLayoutSet| {
+        firefly_spout::CompositeLayoutSet {
+            board: map_placement(&l.board),
+            lyrics: map_placement(&l.lyrics),
+            spectrum: map_placement(&l.spectrum),
+            video: map_placement(&l.video),
+            video_fullscreen: l.video_fullscreen,
+        }
+    };
+
     firefly_spout::SpoutRuntimeConfig {
         master_enabled: cfg.master_enabled,
         gpu_adapter_luid: cfg.gpu_adapter_luid,
@@ -102,12 +124,25 @@ pub fn to_spout_runtime_config(
         },
         composite_options: firefly_spout::SpoutCompositeConfig {
             include_effect: cfg.composite_options.include_effect,
+            effect_layer_mode: match cfg.composite_options.effect_layer_mode {
+                firefly_core::config::CompositeEffectLayerMode::Full => {
+                    firefly_spout::CompositeEffectLayerMode::Full
+                }
+                firefly_core::config::CompositeEffectLayerMode::FgOnly => {
+                    firefly_spout::CompositeEffectLayerMode::FgOnly
+                }
+            },
+            include_stage_light: cfg.composite_options.include_stage_light,
             include_lyrics: cfg.composite_options.include_lyrics,
+            allow_lyrics_with_effect: cfg.composite_options.allow_lyrics_with_effect,
             include_board: cfg.composite_options.include_board,
             include_spectrum: cfg.composite_options.include_spectrum,
             include_video: cfg.composite_options.include_video,
+            clamp_to_safe_bounds: cfg.composite_options.clamp_to_safe_bounds,
             board_corner: cfg.composite_options.board_corner.clone(),
             board_scale: cfg.composite_options.board_scale,
+            landscape_layout: Some(map_layout(&cfg.composite_options.effective_landscape_layout())),
+            portrait_layout: Some(map_layout(&cfg.composite_options.effective_portrait_layout())),
         },
         stage_composite: map_ch(&cfg.stage_composite),
         board: map_ch(&cfg.board),
@@ -451,6 +486,103 @@ pub fn set_lyric_offset_ms(state: State<'_, AppState>, offset_ms: i32) -> Result
         .engine
         .set_lyric_offset_ms(offset_ms)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn search_lyric_candidates(
+    state: State<'_, AppState>,
+    query: String,
+    target_duration_secs: Option<u64>,
+) -> Result<Vec<firefly_miaosic::LyricCandidateSummary>, String> {
+    Ok(state
+        .engine
+        .search_lyric_candidates(query, target_duration_secs)
+        .await)
+}
+
+#[tauri::command]
+pub async fn apply_lyric_candidate(
+    state: State<'_, AppState>,
+    candidate: firefly_miaosic::LyricCandidateSummary,
+    target_source_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .engine
+        .apply_manual_lyrics(candidate, target_source_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn reset_auto_lyrics(
+    state: State<'_, AppState>,
+    target_source_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .engine
+        .reset_auto_lyrics(target_source_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_track_lyric_offset_ms(
+    state: State<'_, AppState>,
+    offset_ms: i32,
+    target_source_id: Option<String>,
+) -> i32 {
+    state
+        .engine
+        .set_track_lyric_offset_ms(offset_ms, target_source_id)
+}
+
+#[derive(serde::Serialize)]
+pub struct PitchStateResponse {
+    pub semitones: i8,
+    pub preserve_formants: bool,
+    pub capability: firefly_core::model::PitchCapability,
+}
+
+#[tauri::command]
+pub fn set_pitch(
+    state: State<'_, AppState>,
+    semitones: i8,
+    preserve_formants: Option<bool>,
+) -> Result<PitchStateResponse, String> {
+    state
+        .engine
+        .set_pitch(semitones, preserve_formants)
+        .map(|(semitones, preserve_formants, capability)| PitchStateResponse {
+            semitones,
+            preserve_formants,
+            capability,
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn adjust_pitch(
+    state: State<'_, AppState>,
+    delta: i8,
+) -> Result<PitchStateResponse, String> {
+    state
+        .engine
+        .adjust_pitch(delta)
+        .map(|(semitones, preserve_formants, capability)| PitchStateResponse {
+            semitones,
+            preserve_formants,
+            capability,
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn reset_pitch(state: State<'_, AppState>) -> PitchStateResponse {
+    let (semitones, preserve_formants, capability) = state.engine.reset_pitch();
+    PitchStateResponse {
+        semitones,
+        preserve_formants,
+        capability,
+    }
 }
 
 #[tauri::command]
@@ -1185,6 +1317,23 @@ pub async fn apply_spout_preset(
         .await
         .map_err(|e| format!("应用 Spout2 预设任务异常: {e}"))?
         .map_err(|e| format!("应用 Spout2 预设失败: {e}"))
+}
+
+#[tauri::command]
+pub fn notify_spout_layout_editing(state: State<'_, AppState>) {
+    let mgr = Arc::clone(&state.spout);
+    tauri::async_runtime::spawn(async move {
+        let mgr_pulse = Arc::clone(&mgr);
+        let _ = tokio::task::spawn_blocking(move || {
+            mgr_pulse.notify_layout_editing_pulse();
+        })
+        .await;
+        tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            mgr.flush_expired_layout_boost();
+        })
+        .await;
+    });
 }
 
 #[tauri::command]
