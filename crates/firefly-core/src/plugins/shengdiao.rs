@@ -169,10 +169,8 @@ fn parse_compact_delta(text: &str) -> Option<i8> {
     let trimmed = text.trim();
     let (sign, rest) = if let Some(r) = trimmed.strip_prefix('升') {
         (1i8, r)
-    } else if let Some(r) = trimmed.strip_prefix('降') {
-        (-1i8, r)
     } else {
-        return None;
+        (-1i8, trimmed.strip_prefix('降')?)
     };
     let lower = rest.trim().to_ascii_lowercase();
     // Must end with `调` / `个调` / `key` / `半音` so regular sentences starting with 升/降 never false-trigger!
