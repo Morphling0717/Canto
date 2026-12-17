@@ -917,8 +917,7 @@ impl PitchShifter {
                             let next_p = self.peaks[i + 1];
                             let mut min_k = (p + next_p) / 2;
                             let mut min_v = f32::INFINITY;
-                            for k in (p + 1)..next_p {
-                                let v = self.combined_mag[k];
+                            for (k, &v) in self.combined_mag.iter().enumerate().take(next_p).skip(p + 1) {
                                 if v < min_v {
                                     min_v = v;
                                     min_k = k;
@@ -928,9 +927,7 @@ impl PitchShifter {
                         } else {
                             bins - 1
                         };
-                        for k in region_start..=region_end {
-                            self.bin_peak_owner[k] = p;
-                        }
+                        self.bin_peak_owner[region_start..=region_end].fill(p);
                         region_start = region_end + 1;
                     }
 
