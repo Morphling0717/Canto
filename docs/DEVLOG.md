@@ -20,6 +20,28 @@
 
 ---
 
+## v1.4.1（2026-12-21）— 第一波基底止血：消死锁、防假死、反作弊热键兼容与 Spout2/UI 硬伤修复
+
+`v1.4.0` 发完之后停下来做了四路全仓代码深潜体检，挖出一批平时偶发但一旦撞上就卡死直播的底层隐患。这次按“低风险确定性止血 + 中风险原生兼容修复”两段独立提交验证后先发 `v1.4.1`，高风险的 Spout2 协调器与前端切片重构留给下一波 `v1.5.0`。
+
+### 1. 五处 P0 级死锁、实时线程死循环与静默配置覆盖全部清零
+- **消除两处真实 AB-BA 死锁**：`firefly-miaosic` 里 `providers` 与 `order` 两把锁加锁顺序相反，合并为单把 `RwLock<RegistryInner>` 并顺手把 `list_auth_statuses` 改成并发查询；退出主线程 `hotkeys.shutdown().join()` 与热键线程调 `MenuItem::set_text()` 互等主线程，改成 `shutting_down` 标记 + `run_on_main_thread` 异步 fire-and-forget，再也不卡退出。
+- **实时音频回调防死循环**：`firefly-pitch` 的 `wrap_pi` 以前靠 `while` 减 `TAU`，一旦解码脏包混进 `NaN` / `±Inf` 直接把音频线程锁死；改成 `x - TAU * (x / TAU).round()` O(1) 非有限数安全实现，并在 `extract_f32_samples` 与 `push_input_frame` 入口把非有限样本归零钳位。
+- **堵住两处静默配置回滚**：后端 `set_volume` / `set_video_volume` 220ms 防抖保存以前拿着旧快照落盘，会把这 220ms 内改过的静音/房间/排版冲掉——现在引入单调递增 `config_save_seq` 并在防抖结束后重读最新配置原子落盘；前端 `PlaylistsPanel` 切 `use_idle_playlist` 改成走根部 `snapshotRef` 回调，不再被 `React.memo` 旧闭包回滚。
+
+### 2. 播控、弹幕断流与渲染硬伤止血
+- **`mpv` 崩后不再永久卡 `Loading`**：给 `MpvIpcPlayer` 补了 `alive` 状态与 IPC 发送检测，进程崩掉或握手失败时带冷却尝试拉起，失败自动退回内置 `NativeRodio` 继续播歌。
+- **网络与本地代理超时补齐**：B 站直连弹幕与 OpenBLive 补全 connect/WS/write/AuthReply 超时和 ±25% 重连抖动，OpenBLive 容忍单次偶发 HTTP 心跳抖动（连续 2 次失败才重建会话）；媒体代理补 `read_timeout(20s)`、`file://` 改流式 206 Range 输出、`InFlightImageGuard::drop` 用 `Arc::ptr_eq` 防误删新请求；`PlayerCap` 重绑超时显式 `abort()` 防 `EADDRINUSE`。
+- **HLSL 舞台光与 Bloom 校准**：修掉 `STAGE_LIGHT_PS_HLSL` 拉低不透明度反过曝发白的预乘算术错，以及 `POST_FX_PS_HLSL` 预乘 Bloom 亮度被 `0.65 * glow_peak` 裁掉 35% 偏色的问题。
+- **Tailwind v4 级联层 & Lightbox 陷阱**：把 `index.css` 里的 `.canto-capsule` / `.canto-glass-sheet` / `.glass-panel` 等基础面类收进 `@layer components`，修回被覆盖掉的 Toast 状态条、顶栏热键锁底色与胶囊图标；删掉无边框标题栏重复 `onDoubleClick` 修复双击最大化自相抵消；教程全屏 Lightbox 与手机拉黑抽屉改 `createPortal(..., document.body)` 脱离 `transform`/`backdrop-filter` 剪裁，教程播放器加 `data-canto-keep-dark` 修复开灯模式黑框破损。
+
+### 3. Windows 原生热键、Spout2 WGC 生命周期与提词窗/单实例加固
+- **反作弊/管理员进程识别 & 消灭副屏误锁**：`hotkeys.rs` 在 `OpenProcess` 被 Vanguard/EAC/ACE 或提权 OBS 拒绝时，无句柄降级 `NtQuerySystemInformation(SystemProcessIdInformation = 88)` 再降级短缓存 `CreateToolhelp32Snapshot`；全屏判定结合 `SHQueryUserNotificationState(QUNS_RUNNING_D3D_FULL_SCREEN)` 并排除带 `WS_CAPTION` 的普通 `IsZoomed` 最大化窗，自动隐藏任务栏和副屏最大化浏览器不再误锁；顺手修掉游戏内手动解锁 1.5s 后回锁、UWP `ApplicationFrameWindow` 子进程解包、提词窗穿透竞态和 `effect_next_mode` 模组三段 ID。
+- **Spout2 WGC 防 `_1` 重名与冷启动卡 2 FPS 根治**：给 `SurfaceRuntimeState` 加 `closed` 墓碑与 `shutdown_locked` 在锁内同步释放 `SpoutSender` 与 `latest_captures`，迟到 WGC 帧直接丢弃；`LiveSurface::resize` 加锁保护 `frame_pool.Recreate` 并丢弃错尺寸旧帧；关掉 Bloom/色散/舞台光立刻释放临时显存 RT；看门狗严格限定在 `WM_TIMER` 执行并给 WGC 重建加指数退避；注册 `ICoreWebView2::add_NavigationCompleted` 配合 `window.__cantoPendingFps` 门栓彻底治好冷启动卡 2 FPS；用本地服务 `TcpListener::bind` 完成信号取代写死的 `sleep(1200ms)`；`SpoutSender::create` 改为先原子占位建共享内存与同步锁再注册名称，并补齐建面失败时的 HWND/Controller RAII 清理。
+- **SMTC 黑匣子保活、提词窗零后台空转与有序退出**：`souvlaki` WinRT 调用迁到独立合并线程 `canto-smtc-worker`，且只在 `PlayerStatus` 真正切换时写 breadcrumb（不再每 1.5s 把 64 条崩溃黑匣子冲满）；桌面提词窗隐藏时立即释放 `WebLock`、断 `/ws/spectrum`、卸粒子 Canvas 并停插值 `rAF`，重显前校验 `available_monitors()` 防拔副屏后飞出屏幕；单实例唤醒前调 `AllowSetForegroundWindow(ASFW_ANY)` + 1.5s 冷启动重试 + 退出删 `runtime_focus_token`，更新/提权重启统一按 `hotkeys → spout → desktop-lyrics → engine` 有序收尾。
+
+---
+
 ## v1.4.0（2026-12-21）— 进度条拖拽手感重构、皮套前后景自由分工、46 项自定义快捷键与防误触锁、1920×1140 实机新手教程
 
 `v1.3.0` 发出去之后，主播实际开播又撞上四个高频硬痛点：底部进度条只能点不能拖且偶尔回弹、一图全包没法单独决定每个挂件（尤其是特效 PV 歌词）放在皮套前还是皮套后、快捷键太少不能改而且打游戏容易误触、以及新主播第一次打开面对 OBS/Spout2/Shoost 还是不知道从哪点起。这一版把这四件事一口气做到位。
