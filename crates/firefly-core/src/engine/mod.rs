@@ -20,6 +20,7 @@ use crate::EngineState;
 use firefly_liveroom::{ConnectionState, RoomStatusInfo, SavedRoomProfile};
 use firefly_miaosic::{LyricContext, LyricLine, Lyrics, MediaKind, Quality};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use uuid::Uuid;
 
 
@@ -135,7 +136,7 @@ pub(crate) fn reserve_play_slot_with_options(
         initial_seek_secs: safe_seek,
         measured_lufs: None,
         loudness_gain_db: None,
-        lyrics: Vec::new(),
+        lyrics: Arc::new(Vec::new()),
         lyric_now: None,
         lyric_trans: None,
         lyric_roma: None,

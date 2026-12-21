@@ -4,6 +4,7 @@ use firefly_capture::CaptureSourceStatus;
 use firefly_liveroom::{ConnectionState, DanmakuMessage, LiveUser, RoomStatusInfo};
 use firefly_miaosic::{LyricContext, LyricLine, Lyrics, MediaInfo};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Active stage source family selected by `StageRouter`.
@@ -68,7 +69,7 @@ pub struct StageOutputView {
     #[serde(default = "default_stage_rate")]
     pub playback_rate: f32,
     #[serde(default)]
-    pub lyrics: Vec<Lyrics>,
+    pub lyrics: Arc<Vec<Lyrics>>,
     #[serde(default)]
     pub lyric_now: Option<LyricContext>,
     #[serde(default)]
@@ -286,7 +287,7 @@ pub struct NowPlaying {
     pub measured_lufs: Option<f32>,
     #[serde(default)]
     pub loudness_gain_db: Option<f32>,
-    pub lyrics: Vec<Lyrics>,
+    pub lyrics: Arc<Vec<Lyrics>>,
     pub lyric_now: Option<LyricContext>,
     pub lyric_trans: Option<LyricLine>,
     #[serde(default)]
@@ -427,6 +428,15 @@ pub struct StageSnapshot {
     #[serde(default)]
     pub capture: CaptureOverview,
     pub config: AppConfig,
+}
+
+/// Lightweight read-only stage view for PlayerCap HTTP/WS/SSE hot paths (12–30Hz).
+/// Avoids cloning `saved_playlists`, `queue`, `history`, `blacklist`, `recent_danmaku`, or `AppConfig`.
+#[derive(Debug, Clone)]
+pub struct PlayerCapEngineView {
+    pub stage_output: Option<StageOutputView>,
+    pub wesing_output: Option<StageOutputView>,
+    pub lyric_offset_ms: i32,
 }
 
 /// Portable JSON backup bundle for host configuration, playlists, and blacklist.

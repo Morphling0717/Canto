@@ -727,10 +727,12 @@ impl FireflyEngine {
             }
         }
 
-        let decision = self.reconcile_stage_router(false);
+        let need_stage_tick =
+            last_stage_tick_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(220));
+        let decision = self.reconcile_stage_router_with_hint(false, need_stage_tick);
 
         // Publish 4Hz StageProgressTick for smooth 60fps OBS / desktop teleprompter rAF interpolation
-        if last_stage_tick_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(220)) {
+        if need_stage_tick {
             let tick_view = decision
                 .auto_view
                 .as_ref()
@@ -919,6 +921,14 @@ impl FireflyEngine {
     }
 
     pub(crate) fn reconcile_stage_router(&self, force_emit: bool) -> stage_router::RouterDecision {
+        self.reconcile_stage_router_with_hint(force_emit, force_emit)
+    }
+
+    pub(crate) fn reconcile_stage_router_with_hint(
+        &self,
+        force_emit: bool,
+        need_views_if_unchanged: bool,
+    ) -> stage_router::RouterDecision {
         // Step 1: Snapshot internal state & drop `self.state` guard BEFORE touching `stage_router`
         let (status, now_playing, live_pos, rate, capture_cfg, lyric_offset_ms) = {
             let st = self.state.read();
@@ -948,13 +958,19 @@ impl FireflyEngine {
             )
         };
 
-        // Step 2: Evaluate StageRouter & drop `stage_router` guard BEFORE any side effects
+        // Step 2: Evaluate StageRouter with zero-clone fingerprint short-circuit
         let now_ms = chrono::Utc::now().timestamp_millis();
         let wasapi_status = self.loopback.status();
         let mut decision = {
             let mut router = self.stage_router.lock();
             router.update_internal(status, now_playing.as_ref(), live_pos, rate, now_ms);
-            router.evaluate(now_ms, &capture_cfg, lyric_offset_ms, wasapi_status)
+            router.evaluate_with_hint(
+                now_ms,
+                &capture_cfg,
+                lyric_offset_ms,
+                wasapi_status,
+                force_emit || need_views_if_unchanged,
+            )
         };
 
         // Step 3: Execute unified external ducking side effects safely with no locks held
@@ -1051,8 +1067,16 @@ impl FireflyEngine {
 
         let updated_wasapi = self.loopback.status();
         if updated_wasapi != wasapi_status {
-            decision.capture.wasapi_helper_active = updated_wasapi.0;
-            decision.capture.wasapi_helper_pid = updated_wasapi.1;
+            let post_ms = chrono::Utc::now().timestamp_millis();
+            let (av, wv, cap) = self.stage_router.lock().snapshot_views(
+                post_ms,
+                &capture_cfg,
+                lyric_offset_ms,
+                updated_wasapi,
+            );
+            decision.auto_view = av;
+            decision.wesing_view = wv;
+            decision.capture = cap;
             decision.view_changed = true;
         }
 
@@ -1107,26 +1131,17 @@ impl FireflyEngine {
         self.state.read().history.clone()
     }
 
-    /// Zero-clone, lock-minimal live clock sample for sub-millisecond `/ws/control` `sync_ping` replies.
-    /// Returns `(position_secs, duration_secs, is_playing, playback_rate)`.
+    /// True zero-clone, lock-minimal live clock sample for sub-millisecond `/ws/control`
+    /// `sync_ping` replies. Returns `(position_secs, duration_secs, is_playing, playback_rate)`.
     pub fn live_clock_sample(&self) -> (f64, f64, bool, f32) {
         let now_ms = chrono::Utc::now().timestamp_millis();
-        // Fast check if an external stage source (WeSing / GSMTC) currently owns output
+        // Fast zero-clone check if an external stage source (WeSing / GSMTC) currently owns output
         {
             let capture_cfg = self.state.read().config.capture.clone();
             if capture_cfg.enabled {
                 let router = self.stage_router.lock();
-                let (auto_view, _, _) =
-                    router.snapshot_views(now_ms, &capture_cfg, 0, self.loopback.status());
-                if let Some(st) = auto_view {
-                    if st.source != StageSourceKind::Internal {
-                        return (
-                            st.position_secs,
-                            st.duration_secs,
-                            st.status == PlayerStatus::Playing,
-                            st.playback_rate,
-                        );
-                    }
+                if let Some(sample) = router.external_live_clock_sample(now_ms, &capture_cfg) {
+                    return sample;
                 }
             }
         }
@@ -1146,6 +1161,49 @@ impl FireflyEngine {
             )
         } else {
             (0.0, 0.0, false, 1.0)
+        }
+    }
+
+    /// Lightweight stage output view for PlayerCap HTTP/WS/SSE loops (12–30Hz): avoids cloning
+    /// `saved_playlists`, `queue`, `history`, `blacklist`, `recent_danmaku`, or full `AppConfig`.
+    pub fn playercap_view(&self) -> crate::model::PlayerCapEngineView {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let (status, now_playing, live_pos, rate, capture_cfg, lyric_offset_ms) = {
+            let st = self.state.read();
+            let live_pos = st
+                .now_playing
+                .as_ref()
+                .map(|np| live_position_secs(&st, np))
+                .unwrap_or(0.0);
+            let rate = st
+                .now_playing
+                .as_ref()
+                .map(|np| {
+                    if np.effective_mode == PlaybackMode::VideoStage {
+                        st.config.video_playback_rate.clamp(0.5, 2.0)
+                    } else {
+                        1.0
+                    }
+                })
+                .unwrap_or(1.0);
+            (
+                st.status,
+                st.now_playing.clone(),
+                live_pos,
+                rate,
+                st.config.capture.clone(),
+                st.config.lyric_offset_ms,
+            )
+        };
+        let (stage_output, wesing_output) = {
+            let mut router = self.stage_router.lock();
+            router.update_internal(status, now_playing.as_ref(), live_pos, rate, now_ms);
+            router.playercap_views(now_ms, &capture_cfg, lyric_offset_ms)
+        };
+        crate::model::PlayerCapEngineView {
+            stage_output,
+            wesing_output,
+            lyric_offset_ms,
         }
     }
 

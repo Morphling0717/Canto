@@ -1375,7 +1375,7 @@ async fn mobile_slim_snapshot_proxy_vary_header_and_remote_diag_endpoint() {
         position_secs: 1.0,
         position_at_ms: 1000,
         playback_rate: 1.0,
-        lyrics: vec![Lyrics {
+        lyrics: std::sync::Arc::new(vec![Lyrics {
             lang: "orig".into(),
             lines: vec![LyricLine {
                 time: 0.0,
@@ -1385,7 +1385,7 @@ async fn mobile_slim_snapshot_proxy_vary_header_and_remote_diag_endpoint() {
                 roma_words: vec![],
                 furigana: vec![],
             }],
-        }],
+        }]),
         lyric_now: None,
         lyric_trans: None,
         lyric_roma: None,

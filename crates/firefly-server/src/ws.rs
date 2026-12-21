@@ -406,7 +406,7 @@ pub(crate) fn slim_snapshot_for_mobile(
     snap.wesing_output = None;
     if let Some(ref mut st) = snap.stage_output {
         if st.source == StageSourceKind::Internal {
-            st.lyrics.clear();
+            st.lyrics = std::sync::Arc::new(Vec::new());
         }
     }
     snap
@@ -426,7 +426,7 @@ pub(crate) fn prepare_ws_event(ev: EngineEvent, is_mobile_device: bool) -> Engin
         } => {
             if let Some(ref mut st) = auto_view {
                 if st.source == StageSourceKind::Internal {
-                    st.lyrics.clear();
+                    st.lyrics = std::sync::Arc::new(Vec::new());
                 }
             }
             EngineEvent::StageOutputChanged {

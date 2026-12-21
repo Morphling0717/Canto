@@ -427,7 +427,7 @@ impl FireflyEngine {
                     np.initial_seek_secs = slot.initial_seek_secs;
                     np.position_secs = slot.initial_seek_secs;
                     np.position_at_ms = chrono::Utc::now().timestamp_millis();
-                    np.lyrics = lyrics.clone();
+                    np.lyrics = Arc::new(lyrics.clone());
                     let eff_offset =
                         effective_lyric_offset_ms(lyric_offset_ms, np.track_lyric_offset_ms);
                     let (ln, lt, lr) =
@@ -595,7 +595,7 @@ impl FireflyEngine {
                     np.proxy_url = Some(proxy_url);
                     np.position_at_ms = chrono::Utc::now().timestamp_millis();
                     if !np.lyrics_manually_locked {
-                        np.lyrics = lyrics.clone();
+                        np.lyrics = Arc::new(lyrics.clone());
                         np.lyric_match_status = init_lyric_status;
                         np.lyric_matched_provider = lyric_source_provider.clone();
                     }
@@ -769,7 +769,7 @@ impl FireflyEngine {
                         if np.lyrics_manually_locked {
                             return;
                         }
-                        np.lyrics = base_lyrics.clone();
+                        np.lyrics = Arc::new(base_lyrics.clone());
                         np.lyric_match_status = LyricMatchStatus::Native;
                         np.lyric_matched_provider = Some(media.meta.provider.clone());
                         let eff_offset =
@@ -833,7 +833,7 @@ impl FireflyEngine {
                     return;
                 }
                 if !outcome.lyrics.is_empty() && outcome.lyrics != base_lyrics {
-                    np.lyrics = outcome.lyrics;
+                    np.lyrics = Arc::new(outcome.lyrics);
                     if let Some(prov) = outcome.matched_provider {
                         np.lyric_matched_provider = Some(prov);
                         np.lyric_match_status = if outcome.cross_version_fallback {
@@ -932,7 +932,7 @@ impl FireflyEngine {
                 let Some(np) = st.now_playing.as_mut() else {
                     return Err(anyhow!("当前没有正在播放的曲目"));
                 };
-                np.lyrics = fetched;
+                np.lyrics = Arc::new(fetched);
                 np.lyrics_manually_locked = true;
                 np.lyric_match_status = LyricMatchStatus::ManualLocked;
                 np.lyric_matched_provider = Some(candidate.provider.clone());
@@ -980,7 +980,7 @@ impl FireflyEngine {
                 let Some(np) = st.now_playing.as_mut() else {
                     return Err(anyhow!("当前没有正在播放的曲目"));
                 };
-                np.lyrics.clear();
+                np.lyrics = Arc::new(Vec::new());
                 np.lyric_now = None;
                 np.lyric_trans = None;
                 np.lyric_roma = None;

@@ -9,7 +9,9 @@ use base64::Engine as _;
 use firefly_audiocap::{LinearAudioFrame, SpectrumSubscription, LINEAR_SPECTRUM_BINS};
 use firefly_core::config::PlayerCapCompatConfig;
 use firefly_core::event::EngineEvent;
-use firefly_core::model::{PlayerStatus, StageOutputView, StageSnapshot, StageSourceKind};
+use firefly_core::model::{
+    PlayerCapEngineView, PlayerStatus, StageOutputView, StageSourceKind,
+};
 use firefly_core::FireflyEngine;
 use firefly_miaosic::{LyricLine, Lyrics};
 use futures_util::{SinkExt, StreamExt};
@@ -72,9 +74,9 @@ pub struct PlayerCapRuntime {
 
 impl PlayerCapRuntime {
     pub fn new(engine: Arc<FireflyEngine>) -> Arc<Self> {
-        let snap = engine.snapshot();
-        let initial_cfg = snap.config.playercap_compat.clone();
-        let initial_player = active_stage_view(&snap, None)
+        let initial_cfg = engine.config().playercap_compat;
+        let view = engine.playercap_view();
+        let initial_player = active_stage_view(&view, None)
             .map(stage_view_to_playercap_player)
             .unwrap_or_else(|| "firefly".to_string());
         Arc::new(Self {
@@ -91,8 +93,8 @@ impl PlayerCapRuntime {
         })
     }
 
-    pub fn refresh_cached_active_player(&self, snap: &StageSnapshot) {
-        let next = active_stage_view(snap, None)
+    pub fn refresh_cached_active_player(&self, view: &PlayerCapEngineView) {
+        let next = active_stage_view(view, None)
             .map(stage_view_to_playercap_player)
             .unwrap_or_else(|| "firefly".to_string());
         let mut guard = self.cached_active_player.write();
@@ -124,8 +126,8 @@ impl PlayerCapRuntime {
 
     pub fn status(&self) -> PlayerCapRuntimeStatus {
         let cfg = self.config.read().clone();
-        let snap = self.engine.snapshot();
-        let active_player = active_stage_view(&snap, None)
+        let view = self.engine.playercap_view();
+        let active_player = active_stage_view(&view, None)
             .map(stage_view_to_playercap_player)
             .unwrap_or_default();
         PlayerCapRuntimeStatus {
@@ -247,10 +249,11 @@ pub fn spawn_playercap_supervisor(runtime: Arc<PlayerCapRuntime>) -> tokio::task
         }
 
         // Initial reconcile on startup
-        let initial_snap = runtime.engine.snapshot();
-        runtime.refresh_cached_active_player(&initial_snap);
+        let initial_cfg = runtime.engine.config().playercap_compat;
+        let initial_view = runtime.engine.playercap_view();
+        runtime.refresh_cached_active_player(&initial_view);
         reconcile(
-            initial_snap.config.playercap_compat,
+            initial_cfg,
             &mut active_cfg,
             &mut shutdown_tx,
             &mut server_task,
@@ -271,7 +274,12 @@ pub fn spawn_playercap_supervisor(runtime: Arc<PlayerCapRuntime>) -> tokio::task
                     .await;
                 }
                 Ok(EngineEvent::Snapshot(snap)) => {
-                    runtime.refresh_cached_active_player(&snap);
+                    let view = PlayerCapEngineView {
+                        stage_output: snap.stage_output,
+                        wesing_output: snap.wesing_output,
+                        lyric_offset_ms: snap.config.lyric_offset_ms,
+                    };
+                    runtime.refresh_cached_active_player(&view);
                     reconcile(
                         snap.config.playercap_compat,
                         &mut active_cfg,
@@ -294,10 +302,11 @@ pub fn spawn_playercap_supervisor(runtime: Arc<PlayerCapRuntime>) -> tokio::task
                 }
                 Ok(_) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    let latest = runtime.engine.snapshot();
-                    runtime.refresh_cached_active_player(&latest);
+                    let latest_cfg = runtime.engine.config().playercap_compat;
+                    let latest_view = runtime.engine.playercap_view();
+                    runtime.refresh_cached_active_player(&latest_view);
                     reconcile(
-                        latest.config.playercap_compat,
+                        latest_cfg,
                         &mut active_cfg,
                         &mut shutdown_tx,
                         &mut server_task,
@@ -385,28 +394,27 @@ fn normalize_player_filter(raw: Option<&str>) -> Option<String> {
 }
 
 fn active_stage_view<'a>(
-    snap: &'a StageSnapshot,
+    view: &'a firefly_core::model::PlayerCapEngineView,
     player_filter: Option<&str>,
 ) -> Option<&'a StageOutputView> {
     let filter = normalize_player_filter(player_filter);
     if let Some(ref wanted) = filter {
         if wanted == "wesing" {
-            if let Some(ref w) = snap.wesing_output {
+            if let Some(ref w) = view.wesing_output {
                 if w.status != PlayerStatus::Idle {
                     return Some(w);
                 }
             }
         }
-        if let Some(ref view) = snap.stage_output {
-            if view.status != PlayerStatus::Idle && stage_view_to_playercap_player(view) == *wanted
-            {
-                return Some(view);
+        if let Some(ref v) = view.stage_output {
+            if v.status != PlayerStatus::Idle && stage_view_to_playercap_player(v) == *wanted {
+                return Some(v);
             }
         }
         return None;
     }
 
-    snap.stage_output
+    view.stage_output
         .as_ref()
         .filter(|v| v.status != PlayerStatus::Idle)
 }
@@ -496,17 +504,41 @@ fn select_lyric_tracks<'a>(
     (main, trans, roma)
 }
 
+/// O(log M) binary-search lookup on time-sorted auxiliary lyrics (`trans` / `roma`), replacing
+/// the O(N²) linear scan when building `all_lyrics` payloads for long karaoke tracks.
 fn match_aux_line<'a>(lines: &'a [LyricLine], target_time: f64, window: f64) -> Option<&'a LyricLine> {
+    if lines.is_empty() {
+        return None;
+    }
+    let idx = lines.partition_point(|l| l.time < target_time);
     let mut best: Option<&'a LyricLine> = None;
     let mut best_dt = window + 1e-6;
-    for l in lines {
+
+    // Scan rightward from `idx` while within `window`
+    for l in &lines[idx..] {
         let dt = (l.time - target_time).abs();
         if dt < best_dt {
-            best_dt = dt;
-            best = Some(l);
+            if !l.text.trim().is_empty() {
+                best_dt = dt;
+                best = Some(l);
+            }
+        } else if l.time - target_time > window {
+            break;
         }
     }
-    best.filter(|l| !l.text.trim().is_empty())
+    // Scan leftward from `idx` while within `window`
+    for l in lines[..idx].iter().rev() {
+        let dt = (l.time - target_time).abs();
+        if dt < best_dt {
+            if !l.text.trim().is_empty() {
+                best_dt = dt;
+                best = Some(l);
+            }
+        } else if target_time - l.time > window {
+            break;
+        }
+    }
+    best
 }
 
 fn build_text_detailed(line: &LyricLine, fallback_end: f64) -> Value {
@@ -821,7 +853,7 @@ async fn api_health_check() -> Json<Value> {
 }
 
 async fn api_service_status(State(rt): State<Arc<PlayerCapRuntime>>) -> Json<Value> {
-    let snap = rt.engine.snapshot();
+    let pc_view = rt.engine.playercap_view();
     let cfg = rt.config.read().clone();
     let ws_n = rt.ws_clients.load(Ordering::Relaxed);
     let audio_n = rt.audio_ws_clients.load(Ordering::Relaxed);
@@ -831,7 +863,7 @@ async fn api_service_status(State(rt): State<Arc<PlayerCapRuntime>>) -> Json<Val
     for &p in PLAYER_SUPPORT {
         player_status.insert(p, "standby".to_string());
     }
-    if let Some(ref view) = snap.stage_output {
+    if let Some(ref view) = pc_view.stage_output {
         if view.status != PlayerStatus::Idle {
             let p = stage_view_to_playercap_player(view);
             let st = status_str(view.status).to_string();
@@ -845,7 +877,7 @@ async fn api_service_status(State(rt): State<Arc<PlayerCapRuntime>>) -> Json<Val
             }
         }
     }
-    if let Some(ref w) = snap.wesing_output {
+    if let Some(ref w) = pc_view.wesing_output {
         if w.status != PlayerStatus::Idle {
             player_status.insert("wesing", status_str(w.status).to_string());
             if !player_running.iter().any(|p| p == "wesing") {
@@ -867,7 +899,7 @@ async fn api_service_status(State(rt): State<Arc<PlayerCapRuntime>>) -> Json<Val
             "version": PLAYERCAP_COMPAT_VERSION,
             "config": {
                 "addr": addr,
-                "offset": snap.config.lyric_offset_ms,
+                "offset": pc_view.lyric_offset_ms,
                 "poll": 50,
             },
             "config_overwritten": [],
@@ -904,8 +936,8 @@ async fn api_player_status(
 }
 
 fn api_status_impl(rt: &PlayerCapRuntime, filter: Option<&str>) -> Json<Value> {
-    let snap = rt.engine.snapshot();
-    let view = active_stage_view(&snap, filter);
+    let pc_view = rt.engine.playercap_view();
+    let view = active_stage_view(&pc_view, filter);
     let player = view
         .map(stage_view_to_playercap_player)
         .unwrap_or_else(|| normalize_player_filter(filter).unwrap_or_default());
@@ -929,8 +961,8 @@ async fn api_player_song_info(
 }
 
 fn api_song_info_impl(rt: &PlayerCapRuntime, filter: Option<&str>) -> Json<Value> {
-    let snap = rt.engine.snapshot();
-    let view = active_stage_view(&snap, filter);
+    let pc_view = rt.engine.playercap_view();
+    let view = active_stage_view(&pc_view, filter);
     let player = view
         .map(stage_view_to_playercap_player)
         .unwrap_or_else(|| normalize_player_filter(filter).unwrap_or_default());
@@ -961,8 +993,8 @@ async fn api_player_all_lyrics(
 }
 
 fn api_all_lyrics_impl(rt: &PlayerCapRuntime, filter: Option<&str>) -> Json<Value> {
-    let snap = rt.engine.snapshot();
-    let view = active_stage_view(&snap, filter);
+    let pc_view = rt.engine.playercap_view();
+    let view = active_stage_view(&pc_view, filter);
     let player = view
         .map(stage_view_to_playercap_player)
         .unwrap_or_else(|| normalize_player_filter(filter).unwrap_or_default());
@@ -998,15 +1030,14 @@ async fn api_player_lyric(
 }
 
 fn api_lyric_impl(rt: &PlayerCapRuntime, filter: Option<&str>) -> Json<Value> {
-    let snap = rt.engine.snapshot();
-    let view = active_stage_view(&snap, filter);
+    let pc_view = rt.engine.playercap_view();
+    let view = active_stage_view(&pc_view, filter);
     let player = view
         .map(stage_view_to_playercap_player)
         .unwrap_or_else(|| normalize_player_filter(filter).unwrap_or_default());
     let data = match view {
         Some(v) => {
-            let total_ms = snap
-                .config
+            let total_ms = pc_view
                 .lyric_offset_ms
                 .saturating_add(v.track_lyric_offset_ms)
                 .clamp(-10_000, 10_000);
@@ -1046,6 +1077,7 @@ struct SessionDiffState {
     last_track_key: String,
     last_cover_url: String,
     last_duration_secs: f64,
+    last_lyrics_ptr: usize,
     last_lyrics_sig: usize,
     last_status: Option<PlayerStatus>,
     last_lyric_idx: Option<Option<usize>>,
@@ -1062,6 +1094,7 @@ impl SessionDiffState {
             last_track_key: String::new(),
             last_cover_url: String::new(),
             last_duration_secs: 0.0,
+            last_lyrics_ptr: 0,
             last_lyrics_sig: 0,
             last_status: None,
             last_lyric_idx: None,
@@ -1071,9 +1104,13 @@ impl SessionDiffState {
         }
     }
 
-    fn compute_events(&mut self, rt: &PlayerCapRuntime, snap: &StageSnapshot) -> Vec<Value> {
+    fn compute_events(
+        &mut self,
+        rt: &PlayerCapRuntime,
+        pc_view: &firefly_core::model::PlayerCapEngineView,
+    ) -> Vec<Value> {
         let mut out = Vec::new();
-        let view_opt = active_stage_view(snap, self.filter.as_deref());
+        let view_opt = active_stage_view(pc_view, self.filter.as_deref());
         let now = Instant::now();
 
         let Some(view) = view_opt else {
@@ -1094,6 +1131,7 @@ impl SessionDiffState {
                 self.last_track_key.clear();
                 self.last_cover_url.clear();
                 self.last_duration_secs = 0.0;
+                self.last_lyrics_ptr = 0;
                 self.last_lyrics_sig = 0;
                 self.last_status = Some(PlayerStatus::Idle);
                 self.last_lyric_idx = None;
@@ -1104,29 +1142,32 @@ impl SessionDiffState {
 
         let player = stage_view_to_playercap_player(view);
         let pos = live_position_secs(view);
-        let total_offset_ms = snap
-            .config
+        let total_offset_ms = pc_view
             .lyric_offset_ms
             .saturating_add(view.track_lyric_offset_ms)
             .clamp(-10_000, 10_000);
         let lyric_pos = (pos + (total_offset_ms as f64) / 1000.0).max(0.0);
         let dur = view.duration_secs.max(0.0);
         let prog = progress_ratio(pos, dur);
-        let lyrics_sig = view
-            .lyrics
-            .iter()
-            .map(|t| {
-                t.lines.len() * 31
-                    + t.lines
-                        .iter()
-                        .map(|l| {
-                            l.words.len() * 7
-                                + l.roma_words.len() * 13
-                                + l.furigana.len() * 17
-                        })
-                        .sum::<usize>()
-            })
-            .sum::<usize>();
+        let lyrics_ptr = Arc::as_ptr(&view.lyrics) as usize;
+        let lyrics_sig = if lyrics_ptr != 0 && lyrics_ptr == self.last_lyrics_ptr {
+            self.last_lyrics_sig
+        } else {
+            view.lyrics
+                .iter()
+                .map(|t| {
+                    t.lines.len() * 31
+                        + t.lines
+                            .iter()
+                            .map(|l| {
+                                l.words.len() * 7
+                                    + l.roma_words.len() * 13
+                                    + l.furigana.len() * 17
+                            })
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+        };
 
         // 1. Player switch (root endpoint)
         if self.filter.is_none() && player != self.last_player {
@@ -1157,6 +1198,7 @@ impl SessionDiffState {
             self.last_track_key = view.track_key.clone();
             self.last_cover_url = view.cover_url.clone();
             self.last_duration_secs = dur;
+            self.last_lyrics_ptr = lyrics_ptr;
             self.last_lyrics_sig = lyrics_sig;
             self.last_lyric_idx = None;
             self.last_pos_secs = pos;
@@ -1190,6 +1232,7 @@ impl SessionDiffState {
                 ));
             }
             if lyrics_enriched {
+                self.last_lyrics_ptr = lyrics_ptr;
                 self.last_lyrics_sig = lyrics_sig;
                 self.last_lyric_idx = None;
                 out.push(make_event(
@@ -1309,8 +1352,8 @@ async fn handle_playercap_ws(
     let mut diff = SessionDiffState::new(normalize_player_filter(player_filter.as_deref()));
 
     // Emit initial state snapshot sequence immediately
-    let init_snap = rt.engine.snapshot();
-    for ev in diff.compute_events(&rt, &init_snap) {
+    let init_view = rt.engine.playercap_view();
+    for ev in diff.compute_events(&rt, &init_view) {
         if let Ok(text) = serde_json::to_string(&ev) {
             if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(text.into())))
                 .await
@@ -1338,8 +1381,8 @@ async fn handle_playercap_ws(
                         | EngineEvent::StageProgressTick { .. }
                         | EngineEvent::ConfigUpdated(_),
                     ) => {
-                        let snap = rt.engine.snapshot();
-                        for ev in diff.compute_events(&rt, &snap) {
+                        let view = rt.engine.playercap_view();
+                        for ev in diff.compute_events(&rt, &view) {
                             if let Ok(text) = serde_json::to_string(&ev) {
                                 if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(text.into())))
                                     .await
@@ -1356,8 +1399,8 @@ async fn handle_playercap_ws(
                 }
             }
             _ = tick.tick() => {
-                let snap = rt.engine.snapshot();
-                for ev in diff.compute_events(&rt, &snap) {
+                let view = rt.engine.playercap_view();
+                for ev in diff.compute_events(&rt, &view) {
                     if let Ok(text) = serde_json::to_string(&ev) {
                         if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(text.into())))
                             .await
@@ -1424,7 +1467,7 @@ fn build_sse_stream(
             true
         };
 
-        let init = rt.engine.snapshot();
+        let init = rt.engine.playercap_view();
         if !push_batch(diff.compute_events(&rt, &init), &tx) {
             return;
         }
@@ -1437,19 +1480,29 @@ fn build_sse_stream(
                 _ = tx.closed() => break,
                 ev_res = events_rx.recv() => {
                     match ev_res {
-                        Ok(_) => {
-                            let snap = rt.engine.snapshot();
-                            if !push_batch(diff.compute_events(&rt, &snap), &tx) {
+                        Ok(
+                            EngineEvent::Snapshot(_)
+                            | EngineEvent::StatusChanged(_)
+                            | EngineEvent::NowPlayingChanged(_)
+                            | EngineEvent::ProgressTick { .. }
+                            | EngineEvent::VideoSeek { .. }
+                            | EngineEvent::StageOutputChanged { .. }
+                            | EngineEvent::StageProgressTick { .. }
+                            | EngineEvent::ConfigUpdated(_),
+                        ) => {
+                            let view = rt.engine.playercap_view();
+                            if !push_batch(diff.compute_events(&rt, &view), &tx) {
                                 break;
                             }
                         }
+                        Ok(_) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
                 _ = tick.tick() => {
-                    let snap = rt.engine.snapshot();
-                    if !push_batch(diff.compute_events(&rt, &snap), &tx) {
+                    let view = rt.engine.playercap_view();
+                    if !push_batch(diff.compute_events(&rt, &view), &tx) {
                         break;
                     }
                 }
@@ -1867,7 +1920,7 @@ mod tests {
             position_secs: 1.5,
             position_at_ms: 0,
             playback_rate: 1.0,
-            lyrics: vec![main_track, trans_track, roma_track],
+            lyrics: std::sync::Arc::new(vec![main_track, trans_track, roma_track]),
             lyric_now: None,
             lyric_trans: None,
             lyric_roma: None,
@@ -1905,5 +1958,27 @@ mod tests {
         assert_eq!(lyric["roma_text"], "hoshi ga furu");
         assert_eq!(lyric["text_detailed"]["words"].as_array().unwrap().len(), 2);
         assert_eq!(lyric["furigana"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn match_aux_line_binary_search_handles_boundaries_and_tolerance() {
+        let aux = vec![
+            LyricLine::simple(1.0, "line 1"),
+            LyricLine::simple(5.0, "line 2"),
+            LyricLine::simple(5.2, "line 2b"),
+            LyricLine::simple(10.0, "line 3"),
+        ];
+        // Exact matches
+        assert_eq!(match_aux_line(&aux, 1.0, 0.35).map(|l| l.text.as_str()), Some("line 1"));
+        assert_eq!(match_aux_line(&aux, 10.0, 0.35).map(|l| l.text.as_str()), Some("line 3"));
+        // Picks nearer neighbor within 0.35s tolerance
+        assert_eq!(match_aux_line(&aux, 5.15, 0.35).map(|l| l.text.as_str()), Some("line 2b"));
+        assert_eq!(match_aux_line(&aux, 4.9, 0.35).map(|l| l.text.as_str()), Some("line 2"));
+        // Outside 0.35s tolerance -> None
+        assert!(match_aux_line(&aux, 3.0, 0.35).is_none());
+        assert!(match_aux_line(&aux, 0.2, 0.35).is_none());
+        assert!(match_aux_line(&aux, 12.0, 0.35).is_none());
+        // Empty slice -> None
+        assert!(match_aux_line(&[], 1.0, 0.35).is_none());
     }
 }

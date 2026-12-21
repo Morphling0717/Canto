@@ -2032,8 +2032,13 @@ mod win_impl {
     mod win_integration_tests {
         use super::*;
 
+        /// Serializes tests that register shared OS-global Win32 hotkeys (`Ctrl+Alt+U` / `Ctrl+Alt+F10`)
+        /// so parallel `cargo test` execution never collides on OS hotkey slots.
+        static WIN32_HOTKEY_TEST_LOCK: Mutex<()> = Mutex::new(());
+
         #[test]
         fn win32_live_global_pack_registers_all_14_combos_and_releases_on_lock() {
+            let _guard = WIN32_HOTKEY_TEST_LOCK.lock();
             let live_pack: [(&str, &str, bool); 14] = [
                 ("play_pause", "Ctrl+Alt+Space", false),
                 ("next_track", "Ctrl+Alt+ArrowRight", false),
@@ -2129,6 +2134,7 @@ mod win_impl {
 
         #[test]
         fn win32_rebind_same_id_leaves_zero_ghost_hotkeys_after_explicit_unregister() {
+            let _guard = WIN32_HOTKEY_TEST_LOCK.lock();
             let (mods_a, vk_a) = parse_win32_hotkey("Ctrl+Alt+U", false).unwrap();
             let (mods_b, vk_b) = parse_win32_hotkey("Ctrl+Alt+B", false).unwrap();
             let id = 7401;
@@ -2283,6 +2289,7 @@ mod win_impl {
 
         #[test]
         fn hidden_message_window_lifecycle_and_vkkeyscan_oem_mapping_work_cleanly() {
+            let _guard = WIN32_HOTKEY_TEST_LOCK.lock();
             // 1. Verify hidden message window registers WTS notifications, accepts RegisterHotKey,
             //    and destroys cleanly without leaking handles.
             let hwnd = create_hotkey_message_window();

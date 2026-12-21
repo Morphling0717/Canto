@@ -239,6 +239,11 @@ impl FireflyEngine {
     }
 
 
+    /// Lightweight clone of current `AppConfig` without building a full `StageSnapshot`.
+    pub fn config(&self) -> AppConfig {
+        self.state.read().config.clone()
+    }
+
     pub fn update_config(&self, mut new_cfg: AppConfig) -> Result<()> {
         new_cfg.sanitize();
         let (

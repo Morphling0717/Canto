@@ -24,6 +24,7 @@ use firefly_miaosic::{
     align_active_lyrics_rich, is_missing_lyrics_placeholder, is_pure_music_lyrics, Lyrics,
 };
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub const INTERNAL_SOURCE_ID: &str = "internal";
 pub const INTERNAL_SOURCE_LABEL: &str = "萤幕点歌台";
@@ -49,7 +50,7 @@ pub struct SourceTrackData {
     pub position_secs: f64,
     pub position_at_ms: i64,
     pub playback_rate: f32,
-    pub lyrics: Vec<Lyrics>,
+    pub lyrics: Arc<Vec<Lyrics>>,
     pub lyric_match_status: LyricMatchStatus,
     pub lyric_matched_provider: Option<String>,
     pub lyrics_manually_locked: bool,
@@ -292,7 +293,7 @@ impl StageRouter {
                 } else {
                     1.0
                 },
-                lyrics: np.lyrics.clone(),
+                lyrics: Arc::clone(&np.lyrics),
                 lyric_match_status: np.lyric_match_status,
                 lyric_matched_provider: np.lyric_matched_provider.clone(),
                 lyrics_manually_locked: np.lyrics_manually_locked,
@@ -429,20 +430,20 @@ impl StageRouter {
             if prev_manual_locked {
                 let d = slot.data.as_ref().unwrap();
                 (
-                    d.lyrics.clone(),
+                    Arc::clone(&d.lyrics),
                     d.lyric_match_status,
                     d.lyric_matched_provider.clone(),
                 )
             } else if incoming_native_valid {
                 if incoming_pure_music {
                     (
-                        Vec::new(),
+                        Arc::new(Vec::new()),
                         LyricMatchStatus::PureMusic,
                         Some(frame.source_id.clone()),
                     )
                 } else {
                     (
-                        frame.lyrics.clone(),
+                        Arc::new(frame.lyrics.clone()),
                         LyricMatchStatus::Native,
                         Some(frame.source_id.clone()),
                     )
@@ -450,12 +451,12 @@ impl StageRouter {
             } else if same_track {
                 let d = slot.data.as_ref().unwrap();
                 (
-                    d.lyrics.clone(),
+                    Arc::clone(&d.lyrics),
                     d.lyric_match_status,
                     d.lyric_matched_provider.clone(),
                 )
             } else {
-                (Vec::new(), LyricMatchStatus::Idle, None)
+                (Arc::new(Vec::new()), LyricMatchStatus::Idle, None)
             };
 
         let preserved_cover = resolved_cover_url
@@ -606,7 +607,7 @@ impl StageRouter {
                             data.duration_secs = sanitize_non_neg(inferred_end + 4.0);
                         }
                     }
-                    data.lyrics = ls;
+                    data.lyrics = Arc::new(ls);
                     if let Some(st) = match_status {
                         data.lyric_match_status = st;
                     }
@@ -691,7 +692,7 @@ impl StageRouter {
         let Some(data) = self.slots.get_mut(source_id).and_then(|s| s.data.as_mut()) else {
             return false;
         };
-        data.lyrics = lyrics;
+        data.lyrics = Arc::new(lyrics);
         data.lyrics_manually_locked = true;
         data.lyric_match_status = LyricMatchStatus::ManualLocked;
         data.lyric_matched_provider = Some(provider);
@@ -706,7 +707,7 @@ impl StageRouter {
     ) -> Option<(String, String, String, Option<u64>, StageSourceKind)> {
         let slot = self.slots.get_mut(source_id)?;
         let data = slot.data.as_mut()?;
-        data.lyrics.clear();
+        data.lyrics = Arc::new(Vec::new());
         data.lyrics_manually_locked = false;
         data.lyric_match_status = LyricMatchStatus::Searching;
         data.lyric_matched_provider = None;
@@ -760,16 +761,171 @@ impl StageRouter {
         ))
     }
 
-    /// Return the currently active stage `source_id` (e.g. `"internal"`, `"wesing"`, `"gsmtc:..."`).
-    pub fn active_source_id(&self, now_ms: i64, cfg: &CaptureRouterConfig) -> String {
-        let (_, _, cap) = self.snapshot_views(now_ms, cfg, 0, (false, None));
-        cap.active_source_id
+    /// Zero-allocation selection of the active `auto` slot without building `StageOutputView`.
+    fn select_auto_slot(
+        &self,
+        cfg: &CaptureRouterConfig,
+        selected_prior: Option<StageRoutingState>,
+    ) -> Option<(&str, &RouterSlot, StageRoutingState)> {
+        if let Some(prior_state) = selected_prior {
+            if let Some(slot) = self.slots.get("wesing") {
+                if slot.data.is_some() {
+                    return Some(("wesing", slot, prior_state));
+                }
+            }
+            return None;
+        }
+
+        let best_playing = self
+            .slots
+            .iter()
+            .filter(|(_, s)| {
+                s.source != StageSourceKind::WeSing
+                    && s.phase == CapturePhase::Playing
+                    && s.data.is_some()
+                    && (s.source == StageSourceKind::Internal
+                        || (cfg.enabled && cfg.gsmtc_enabled))
+            })
+            .max_by_key(|(id, s)| (s.last_active_at_ms, id.as_str() == INTERNAL_SOURCE_ID))
+            .map(|(id, s)| (id.as_str(), s));
+
+        let chosen = best_playing.or_else(|| {
+            self.slots
+                .iter()
+                .filter(|(id, s)| {
+                    s.source != StageSourceKind::WeSing
+                        && s.data.is_some()
+                        && !s.suppressed_until_playing
+                        && (s.phase == CapturePhase::Paused
+                            || (id.as_str() == INTERNAL_SOURCE_ID
+                                && s.phase == CapturePhase::Loading))
+                        && (s.source == StageSourceKind::Internal
+                            || (cfg.enabled && cfg.gsmtc_enabled))
+                })
+                .max_by_key(|(id, s)| {
+                    (
+                        id.as_str() == INTERNAL_SOURCE_ID && s.phase == CapturePhase::Loading,
+                        s.last_active_at_ms,
+                        id.as_str() == INTERNAL_SOURCE_ID,
+                    )
+                })
+                .map(|(id, s)| (id.as_str(), s))
+        });
+
+        chosen.map(|(id, slot)| (id, slot, StageRoutingState::Active))
     }
 
-    /// Return the currently active stage `StageSourceKind` (`Internal` / `WeSing` / `Gsmtc`).
+    fn compute_selected_prior_readonly(
+        &self,
+        now_ms: i64,
+        cfg: &CaptureRouterConfig,
+    ) -> Option<StageRoutingState> {
+        let prior_phase = if cfg.enabled && cfg.wesing_enabled {
+            self.slots
+                .get("wesing")
+                .map(|s| s.phase)
+                .unwrap_or(CapturePhase::Idle)
+        } else {
+            CapturePhase::Idle
+        };
+        match prior_phase {
+            CapturePhase::Playing => Some(StageRoutingState::Active),
+            CapturePhase::Paused if self.prior_was_active => {
+                self.prior_holding_until_ms.and_then(|until| {
+                    (now_ms < until).then_some(StageRoutingState::Holding {
+                        remaining_ms: (until - now_ms) as u64,
+                    })
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// True zero-clone, zero-allocation live clock sample for an active external stage source
+    /// (`WeSing` or `GSMTC`). Returns `None` when `Internal` owns output or idle.
+    pub fn external_live_clock_sample(
+        &self,
+        now_ms: i64,
+        cfg: &CaptureRouterConfig,
+    ) -> Option<(f64, f64, bool, f32)> {
+        let selected_prior = self.compute_selected_prior_readonly(now_ms, cfg);
+        let (_, slot, _) = self.select_auto_slot(cfg, selected_prior)?;
+        let data = slot.data.as_ref()?;
+        if data.source == StageSourceKind::Internal {
+            return None;
+        }
+        let status = match slot.phase {
+            CapturePhase::Playing => PlayerStatus::Playing,
+            CapturePhase::Paused => PlayerStatus::Paused,
+            CapturePhase::Loading => PlayerStatus::Loading,
+            CapturePhase::Idle => PlayerStatus::Idle,
+        };
+        let safe_dur = sanitize_non_neg(data.duration_secs);
+        let safe_base_pos = sanitize_non_neg(data.position_secs);
+        let safe_rate = if data.playback_rate.is_finite() && data.playback_rate > 0.0 {
+            data.playback_rate.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        let live_pos = if status == PlayerStatus::Playing {
+            let elapsed =
+                (now_ms.saturating_sub(data.position_at_ms).clamp(0, 2_500) as f64) / 1000.0;
+            let max_d = if safe_dur > 0.0 { safe_dur } else { 86_400.0 };
+            sanitize_non_neg(safe_base_pos + elapsed * (safe_rate as f64)).min(max_d)
+        } else {
+            safe_base_pos
+        };
+        Some((live_pos, safe_dur, status == PlayerStatus::Playing, safe_rate))
+    }
+
+    /// Lightweight read-only views for PlayerCap (skips building `CaptureOverview`).
+    pub fn playercap_views(
+        &self,
+        now_ms: i64,
+        cfg: &CaptureRouterConfig,
+        lyric_offset_ms: i32,
+    ) -> (Option<StageOutputView>, Option<StageOutputView>) {
+        let selected_prior = self.compute_selected_prior_readonly(now_ms, cfg);
+        let wesing_view = self
+            .slots
+            .get("wesing")
+            .filter(|s| cfg.enabled && cfg.wesing_enabled && s.phase != CapturePhase::Idle)
+            .and_then(|s| {
+                let rs = match selected_prior {
+                    Some(state) => state,
+                    None if s.phase == CapturePhase::Playing => StageRoutingState::Active,
+                    None => StageRoutingState::Idle,
+                };
+                build_stage_view(s, rs, lyric_offset_ms, now_ms)
+            });
+        let auto_view = self
+            .select_auto_slot(cfg, selected_prior)
+            .and_then(|(_, slot, rs)| build_stage_view(slot, rs, lyric_offset_ms, now_ms));
+        (auto_view, wesing_view)
+    }
+
+    /// Return the currently active stage `source_id` (e.g. `"internal"`, `"wesing"`, `"gsmtc:..."`)
+    /// without cloning any `StageOutputView` or lyrics.
+    pub fn active_source_id(&self, now_ms: i64, cfg: &CaptureRouterConfig) -> String {
+        let selected_prior = self.compute_selected_prior_readonly(now_ms, cfg);
+        if selected_prior.is_some() {
+            return "wesing".to_string();
+        }
+        self.select_auto_slot(cfg, None)
+            .map(|(id, _, _)| id.to_string())
+            .unwrap_or_else(|| INTERNAL_SOURCE_ID.to_string())
+    }
+
+    /// Return the currently active stage `StageSourceKind` (`Internal` / `WeSing` / `Gsmtc`)
+    /// without cloning any `StageOutputView` or lyrics.
     pub fn active_source_kind(&self, now_ms: i64, cfg: &CaptureRouterConfig) -> StageSourceKind {
-        let (_, _, cap) = self.snapshot_views(now_ms, cfg, 0, (false, None));
-        cap.active_source
+        let selected_prior = self.compute_selected_prior_readonly(now_ms, cfg);
+        if selected_prior.is_some() {
+            return StageSourceKind::WeSing;
+        }
+        self.select_auto_slot(cfg, None)
+            .map(|(_, slot, _)| slot.source)
+            .unwrap_or(StageSourceKind::Internal)
     }
 
     /// Evaluate the symmetric routing & unified external ducking state machine, returning
@@ -780,6 +936,20 @@ impl StageRouter {
         cfg: &CaptureRouterConfig,
         lyric_offset_ms: i32,
         wasapi_status: (bool, Option<u32>),
+    ) -> RouterDecision {
+        self.evaluate_with_hint(now_ms, cfg, lyric_offset_ms, wasapi_status, true)
+    }
+
+    /// Fast-path evaluate: computes the FNV-1a routing fingerprint directly from borrowed slots
+    /// first, skipping `StageOutputView` construction & lyric alignment when `view_changed == false`
+    /// and `!need_views_if_unchanged` (eliminating ~99% of steady-state heartbeat clones).
+    pub fn evaluate_with_hint(
+        &mut self,
+        now_ms: i64,
+        cfg: &CaptureRouterConfig,
+        lyric_offset_ms: i32,
+        wasapi_status: (bool, Option<u32>),
+        need_views_if_unchanged: bool,
     ) -> RouterDecision {
         let mut duck_action = DuckAction::None;
 
@@ -995,7 +1165,53 @@ impl StageRouter {
             }
         }
 
-        // 3. Build views + capture overview from current state
+        // 3. Fast fingerprint check directly from borrowed slots before constructing views!
+        let fp = self.compute_fingerprint_from_slots(cfg, wasapi_status, selected_prior);
+        let view_changed = fp != self.last_emitted_fingerprint;
+        if view_changed {
+            self.last_emitted_fingerprint = fp;
+        }
+
+        if !view_changed && !need_views_if_unchanged && duck_action == DuckAction::None {
+            let auto_sel = self.select_auto_slot(cfg, selected_prior);
+            let active_source = if selected_prior.is_some() {
+                StageSourceKind::WeSing
+            } else {
+                auto_sel
+                    .map(|(_, s, _)| s.source)
+                    .unwrap_or(StageSourceKind::Internal)
+            };
+            let desired_external_audio_pid = if !cfg.enabled || !cfg.process_loopback_spectrum {
+                None
+            } else if let Some((_, slot, _)) = auto_sel {
+                if slot.source != StageSourceKind::Internal && slot.phase == CapturePhase::Playing {
+                    slot.data.as_ref().and_then(|d| d.audio_pid)
+                } else {
+                    None
+                }
+            } else {
+                self.slots
+                    .get("wesing")
+                    .filter(|s| cfg.wesing_enabled && s.phase == CapturePhase::Playing)
+                    .and_then(|s| s.data.as_ref().and_then(|d| d.audio_pid))
+            };
+            return RouterDecision {
+                auto_view: None,
+                wesing_view: None,
+                capture: CaptureOverview {
+                    active_source,
+                    wasapi_helper_active: wasapi_status.0,
+                    wasapi_helper_pid: wasapi_status.1,
+                    ..Default::default()
+                },
+                active_source,
+                desired_external_audio_pid,
+                duck_action,
+                view_changed: false,
+            };
+        }
+
+        // 4. Build views + capture overview when structural state changed or caller requested views
         let (auto_view, wesing_view, capture, active_source) =
             self.compute_views(now_ms, cfg, lyric_offset_ms, wasapi_status, selected_prior);
 
@@ -1015,13 +1231,6 @@ impl StageRouter {
                 .and_then(|v| v.audio_pid)
         };
 
-        // Anti-flicker FNV-1a fingerprint of structural stage output (excluding smooth position tick)
-        let fp = compute_router_fingerprint(&auto_view, &wesing_view, &capture);
-        let view_changed = fp != self.last_emitted_fingerprint;
-        if view_changed {
-            self.last_emitted_fingerprint = fp;
-        }
-
         RouterDecision {
             auto_view,
             wesing_view,
@@ -1033,6 +1242,115 @@ impl StageRouter {
         }
     }
 
+    /// Compute the exact same structural FNV-1a fingerprint as `compute_router_fingerprint`
+    /// directly from borrowed slots (zero `StageOutputView` / `CaptureOverview` cloning).
+    fn compute_fingerprint_from_slots(
+        &self,
+        cfg: &CaptureRouterConfig,
+        wasapi_status: (bool, Option<u32>),
+        selected_prior: Option<StageRoutingState>,
+    ) -> u64 {
+        let mut buf = String::with_capacity(320);
+
+        let auto_sel = self.select_auto_slot(cfg, selected_prior);
+        if let Some((_, slot, rs)) = auto_sel {
+            if let Some(d) = slot.data.as_ref() {
+                let status = phase_to_player_status(slot.phase);
+                let lsig = lyrics_summary_sig(&d.lyrics);
+                let rq = quantize_routing_state_key(rs);
+                buf.push_str(&d.source_id);
+                buf.push('|');
+                buf.push_str(&d.track_key);
+                buf.push('|');
+                buf.push_str(&d.cover_url);
+                buf.push('|');
+                buf.push_str(&format!(
+                    "{:?}|{}:{}|{}:{}:{}:{}|{:?}|{:?}|{}|{}|",
+                    status,
+                    rq.0,
+                    rq.1,
+                    lsig.0,
+                    lsig.1,
+                    lsig.2,
+                    lsig.3,
+                    d.lyric_match_status,
+                    d.lyric_matched_provider,
+                    d.lyrics_manually_locked,
+                    d.track_lyric_offset_ms,
+                ));
+            } else {
+                buf.push_str("auto:none|");
+            }
+        } else {
+            buf.push_str("auto:none|");
+        }
+
+        if cfg.enabled && cfg.wesing_enabled {
+            if let Some(ws) = self.slots.get("wesing") {
+                if ws.phase != CapturePhase::Idle {
+                    if let Some(d) = ws.data.as_ref() {
+                        let status = phase_to_player_status(ws.phase);
+                        let wsig = lyrics_summary_sig(&d.lyrics);
+                        buf.push_str(&format!(
+                            "ws:{}|{}|{:?}|{}:{}:{}:{}|{:?}|{:?}|{}|{}|",
+                            d.track_key,
+                            d.cover_url,
+                            status,
+                            wsig.0,
+                            wsig.1,
+                            wsig.2,
+                            wsig.3,
+                            d.lyric_match_status,
+                            d.lyric_matched_provider,
+                            d.lyrics_manually_locked,
+                            d.track_lyric_offset_ms,
+                        ));
+                    }
+                }
+            }
+        }
+
+        let (active_source, cap_routing_state) = if let Some(prior_state) = selected_prior {
+            (StageSourceKind::WeSing, prior_state)
+        } else if let Some((_, slot, rs)) = auto_sel {
+            (slot.source, rs)
+        } else {
+            (StageSourceKind::Internal, StageRoutingState::Idle)
+        };
+        let internal_ducked_by_external =
+            self.internal_ducked_by_prior || self.internal_ducked_by_gsmtc;
+        let ducked_by_label: Option<&str> = if self.internal_ducked_by_prior {
+            Some("全民K歌")
+        } else if self.internal_ducked_by_gsmtc {
+            Some(self.gsmtc_ducked_label.as_deref().unwrap_or("外部播放器"))
+        } else {
+            None
+        };
+        let cap_rq = quantize_routing_state_key(cap_routing_state);
+        buf.push_str(&format!(
+            "cap:{:?}|{}:{}|{}|{}|{:?}|{}|{:?}|{}",
+            active_source,
+            cap_rq.0,
+            cap_rq.1,
+            self.internal_ducked_by_prior,
+            internal_ducked_by_external,
+            ducked_by_label,
+            wasapi_status.0,
+            wasapi_status.1,
+            self.collector_statuses.len()
+        ));
+        let mut sorted_sources: Vec<&CaptureSourceStatus> =
+            self.collector_statuses.values().collect();
+        sorted_sources.sort_by(|a, b| a.id.cmp(&b.id));
+        for s in sorted_sources {
+            buf.push_str(&format!(
+                "|{}:{:?}:{:?}:{:?}:{:?}:{:?}:{:?}",
+                s.id, s.phase, s.permission, s.active_title, s.active_artist, s.audio_pid, s.message
+            ));
+        }
+        fnv1a_64(buf.as_bytes())
+    }
+
     /// Read-only snapshot view computation (NEVER mutates holding/ducking state or fingerprint,
     /// so `GET /api/snapshot` cannot silently swallow `DuckAction::ResumeInternal` or suppress WS).
     pub fn snapshot_views(
@@ -1042,27 +1360,7 @@ impl StageRouter {
         lyric_offset_ms: i32,
         wasapi_status: (bool, Option<u32>),
     ) -> (Option<StageOutputView>, Option<StageOutputView>, CaptureOverview) {
-        let prior_phase = if cfg.enabled && cfg.wesing_enabled {
-            self.slots
-                .get("wesing")
-                .map(|s| s.phase)
-                .unwrap_or(CapturePhase::Idle)
-        } else {
-            CapturePhase::Idle
-        };
-
-        let selected_prior = match prior_phase {
-            CapturePhase::Playing => Some(StageRoutingState::Active),
-            CapturePhase::Paused if self.prior_was_active => {
-                self.prior_holding_until_ms.and_then(|until| {
-                    (now_ms < until).then_some(StageRoutingState::Holding {
-                        remaining_ms: (until - now_ms) as u64,
-                    })
-                })
-            }
-            _ => None,
-        };
-
+        let selected_prior = self.compute_selected_prior_readonly(now_ms, cfg);
         let (auto_view, wesing_view, capture, _) =
             self.compute_views(now_ms, cfg, lyric_offset_ms, wasapi_status, selected_prior);
         (auto_view, wesing_view, capture)
@@ -1222,6 +1520,15 @@ fn sanitize_non_neg(v: f64) -> f64 {
     }
 }
 
+fn phase_to_player_status(phase: CapturePhase) -> PlayerStatus {
+    match phase {
+        CapturePhase::Playing => PlayerStatus::Playing,
+        CapturePhase::Paused => PlayerStatus::Paused,
+        CapturePhase::Loading => PlayerStatus::Loading,
+        CapturePhase::Idle => PlayerStatus::Idle,
+    }
+}
+
 fn build_stage_view(
     slot: &RouterSlot,
     routing_state: StageRoutingState,
@@ -1229,12 +1536,7 @@ fn build_stage_view(
     now_ms: i64,
 ) -> Option<StageOutputView> {
     let data = slot.data.as_ref()?;
-    let status = match slot.phase {
-        CapturePhase::Playing => PlayerStatus::Playing,
-        CapturePhase::Paused => PlayerStatus::Paused,
-        CapturePhase::Loading => PlayerStatus::Loading,
-        CapturePhase::Idle => PlayerStatus::Idle,
-    };
+    let status = phase_to_player_status(slot.phase);
 
     let safe_dur = sanitize_non_neg(data.duration_secs);
     let safe_base_pos = sanitize_non_neg(data.position_secs);
@@ -1275,7 +1577,7 @@ fn build_stage_view(
         position_secs: live_pos,
         position_at_ms: now_ms,
         playback_rate: safe_rate,
-        lyrics: data.lyrics.clone(),
+        lyrics: Arc::clone(&data.lyrics),
         lyric_now,
         lyric_trans,
         lyric_roma,
@@ -1429,7 +1731,7 @@ mod tests {
             initial_seek_secs: 0.0,
             measured_lufs: None,
             loudness_gain_db: None,
-            lyrics: Vec::new(),
+            lyrics: Arc::new(Vec::new()),
             lyric_now: None,
             lyric_trans: None,
             lyric_roma: None,
@@ -1926,5 +2228,64 @@ mod tests {
         assert!(!v2.lyrics_manually_locked);
         assert_eq!(v2.track_lyric_offset_ms, 0);
         assert!(v2.lyrics.is_empty());
+    }
+
+    #[test]
+    fn phase3a_arc_lyrics_zero_clone_fingerprint_short_circuit_and_clock_sample() {
+        let mut router = StageRouter::new();
+        let cfg = CaptureRouterConfig::default();
+
+        // 1. Internal lyrics share the exact Arc allocation across router & StageOutputView.
+        let mut np = make_internal_np("晴天");
+        np.lyrics = Arc::new(vec![Lyrics {
+            lang: "zh".into(),
+            lines: vec![firefly_miaosic::LyricLine::simple(10.0, "故事的小黄花")],
+        }]);
+        router.update_internal(PlayerStatus::Playing, Some(&np), 12.0, 1.0, 1_000);
+
+        let d1 = router.evaluate_with_hint(1_000, &cfg, 0, (false, None), false);
+        assert!(d1.view_changed);
+        let v1 = d1.auto_view.expect("first eval must emit view");
+        assert!(
+            Arc::ptr_eq(&v1.lyrics, &np.lyrics),
+            "StageOutputView must share Arc<Vec<Lyrics>> without deep cloning"
+        );
+
+        // 2. Steady-state tick with unchanged fingerprint skips StageOutputView construction!
+        let d2 = router.evaluate_with_hint(1_100, &cfg, 0, (false, None), false);
+        assert!(!d2.view_changed);
+        assert!(
+            d2.auto_view.is_none(),
+            "unchanged tick with include_views_if_unchanged=false must short-circuit view build"
+        );
+
+        // 3. When caller explicitly needs stage tick views, view is still produced cleanly.
+        let d3 = router.evaluate_with_hint(1_250, &cfg, 0, (false, None), true);
+        assert!(!d3.view_changed);
+        let v3 = d3.auto_view.expect("include_views_if_unchanged=true must return view");
+        assert!(Arc::ptr_eq(&v3.lyrics, &np.lyrics));
+
+        // 4. External live clock sample & playercap_views operate cleanly without full StageSnapshot.
+        let ws = make_ext(
+            CaptureSourceKind::WeSing,
+            "wesing",
+            "全民K歌",
+            CapturePhase::Playing,
+            "Lemon",
+            Some(8888),
+        );
+        router.update_external(&ws, None, 2_000);
+        // Frame was sampled at 5000ms -> evaluate at 5500ms (+0.5s extrapolation)
+        let (live_pos, dur, is_playing, rate) = router
+            .external_live_clock_sample(5_500, &cfg)
+            .expect("playing WeSing must produce live clock sample");
+        assert!((live_pos - 12.5).abs() < 0.05);
+        assert_eq!(dur, 240.0);
+        assert!(is_playing);
+        assert!((rate - 1.0).abs() < 1e-4);
+
+        let (pc_auto, pc_ws) = router.playercap_views(5_500, &cfg, 0);
+        assert_eq!(pc_auto.as_ref().map(|v| v.source), Some(StageSourceKind::WeSing));
+        assert_eq!(pc_ws.as_ref().map(|v| v.title.as_str()), Some("Lemon"));
     }
 }

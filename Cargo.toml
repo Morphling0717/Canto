@@ -29,7 +29,7 @@ parking_lot = "0.12"
 dashmap = "6.1"
 
 # Serialization & data
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
 uuid = { version = "1.12", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
