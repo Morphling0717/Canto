@@ -407,19 +407,24 @@ pub async fn search_media(
 }
 
 #[tauri::command]
-pub fn enqueue_media(
+pub async fn enqueue_media(
     state: State<'_, AppState>,
     media: MediaInfo,
     mode: PlaybackMode,
     play_now: bool,
 ) -> Result<QueueItem, String> {
-    Ok(state.engine.enqueue_manual_nowait(media, mode, play_now))
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.enqueue_manual_nowait(media, mode, play_now))
+        .await
+        .map_err(|e| format!("加入待播列表任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn play_next(state: State<'_, AppState>) -> Result<(), String> {
-    state.engine.play_next_nowait();
-    Ok(())
+pub async fn play_next(state: State<'_, AppState>) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.play_next_nowait())
+        .await
+        .map_err(|e| format!("切歌任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -514,8 +519,11 @@ pub fn set_video_volume(state: State<'_, AppState>, volume: f32) {
 }
 
 #[tauri::command]
-pub fn set_muted(state: State<'_, AppState>, muted: bool) {
-    state.engine.set_muted(muted);
+pub async fn set_muted(state: State<'_, AppState>, muted: bool) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_muted(muted))
+        .await
+        .map_err(|e| format!("切换静音状态任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -540,23 +548,39 @@ pub async fn toggle_item_mode(state: State<'_, AppState>, item_id: String) -> Re
 }
 
 #[tauri::command]
-pub fn remove_queue_item(state: State<'_, AppState>, item_id: String) {
-    state.engine.remove_queue_item(&item_id);
+pub async fn remove_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.remove_queue_item(&item_id))
+        .await
+        .map_err(|e| format!("移除待播项任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn promote_queue_item(state: State<'_, AppState>, item_id: String) {
-    state.engine.promote_queue_item(&item_id);
+pub async fn promote_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.promote_queue_item(&item_id))
+        .await
+        .map_err(|e| format!("置顶待播项任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn reorder_queue(state: State<'_, AppState>, from: usize, to: usize) {
-    state.engine.reorder_queue(from, to);
+pub async fn reorder_queue(
+    state: State<'_, AppState>,
+    from: usize,
+    to: usize,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.reorder_queue(from, to))
+        .await
+        .map_err(|e| format!("调整队列顺序任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn clear_queue(state: State<'_, AppState>) {
-    state.engine.clear_queue();
+pub async fn clear_queue(state: State<'_, AppState>) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.clear_queue())
+        .await
+        .map_err(|e| format!("清空待播列表任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -572,45 +596,66 @@ pub async fn import_idle_playlist(
 }
 
 #[tauri::command]
-pub fn remove_idle_item(state: State<'_, AppState>, item_id: String) {
-    state.engine.remove_idle_item(&item_id);
+pub async fn remove_idle_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.remove_idle_item(&item_id))
+        .await
+        .map_err(|e| format!("移除空闲歌单项任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn clear_idle_playlist(state: State<'_, AppState>) {
-    state.engine.clear_idle_playlist();
+pub async fn clear_idle_playlist(state: State<'_, AppState>) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.clear_idle_playlist())
+        .await
+        .map_err(|e| format!("清空空闲歌单任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn add_blacklist(
+pub async fn add_blacklist(
     state: State<'_, AppState>,
     kind: BlacklistKind,
     value: String,
     exact: bool,
     reason: String,
 ) -> Result<BlacklistEntry, String> {
-    state
-        .engine
-        .add_blacklist(kind, value, exact, reason)
-        .map_err(|e| e.to_string())
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.add_blacklist(kind, value, exact, reason)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("添加黑名单任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn remove_blacklist(state: State<'_, AppState>, id: String) {
-    state.engine.remove_blacklist(&id);
+pub async fn remove_blacklist(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.remove_blacklist(&id))
+        .await
+        .map_err(|e| format!("移除黑名单任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn update_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
-    state.engine.update_config(config).map_err(|e| e.to_string())
+pub async fn update_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.update_config(config).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("保存配置任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn set_lyric_offset_ms(state: State<'_, AppState>, offset_ms: i32) -> Result<i32, String> {
-    state
-        .engine
-        .set_lyric_offset_ms(offset_ms)
-        .map_err(|e| e.to_string())
+pub async fn set_lyric_offset_ms(
+    state: State<'_, AppState>,
+    offset_ms: i32,
+) -> Result<i32, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.set_lyric_offset_ms(offset_ms)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("保存歌词偏移任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -639,14 +684,17 @@ pub async fn apply_lyric_candidate(
 }
 
 #[tauri::command]
-pub fn reset_auto_lyrics(
+pub async fn reset_auto_lyrics(
     state: State<'_, AppState>,
     target_source_id: Option<String>,
 ) -> Result<(), String> {
-    state
-        .engine
-        .reset_auto_lyrics(target_source_id)
-        .map_err(|e| e.to_string())
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.reset_auto_lyrics(target_source_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("恢复自动歌词任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -711,8 +759,15 @@ pub fn reset_pitch(state: State<'_, AppState>) -> PitchStateResponse {
 }
 
 #[tauri::command]
-pub fn connect_room(state: State<'_, AppState>, room_id: u64, cookie: Option<String>) {
-    state.engine.connect_room(room_id, cookie);
+pub async fn connect_room(
+    state: State<'_, AppState>,
+    room_id: u64,
+    cookie: Option<String>,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.connect_room(room_id, cookie))
+        .await
+        .map_err(|e| format!("连接直播间任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -721,8 +776,14 @@ pub fn disconnect_room(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub fn connect_room_profile(state: State<'_, AppState>, profile: SavedRoomProfile) {
-    state.engine.connect_room_profile(profile);
+pub async fn connect_room_profile(
+    state: State<'_, AppState>,
+    profile: SavedRoomProfile,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.connect_room_profile(profile))
+        .await
+        .map_err(|e| format!("连接直播间配置任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -731,8 +792,14 @@ pub fn disconnect_room_slot(state: State<'_, AppState>, slot_id: String) {
 }
 
 #[tauri::command]
-pub fn remove_room_profile(state: State<'_, AppState>, slot_id: String) {
-    state.engine.remove_room_profile(&slot_id);
+pub async fn remove_room_profile(
+    state: State<'_, AppState>,
+    slot_id: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.remove_room_profile(&slot_id))
+        .await
+        .map_err(|e| format!("移除直播间配置任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -841,13 +908,24 @@ pub async fn report_video_ended(
 }
 
 #[tauri::command]
-pub fn list_audio_devices(state: State<'_, AppState>) -> Vec<AudioDeviceInfo> {
-    state.engine.list_audio_devices()
+pub async fn list_audio_devices(
+    state: State<'_, AppState>,
+) -> Result<Vec<AudioDeviceInfo>, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.list_audio_devices())
+        .await
+        .map_err(|e| format!("枚举音频设备任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn set_audio_output_device(state: State<'_, AppState>, device_name: Option<String>) {
-    state.engine.set_audio_output_device(device_name);
+pub async fn set_audio_output_device(
+    state: State<'_, AppState>,
+    device_name: Option<String>,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_audio_output_device(device_name))
+        .await
+        .map_err(|e| format!("切换音频设备任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -859,28 +937,59 @@ pub async fn rescan_local_library(state: State<'_, AppState>) -> Result<usize, S
 }
 
 #[tauri::command]
-pub fn set_play_order_mode(state: State<'_, AppState>, mode: PlayOrderMode) {
-    state.engine.set_play_order_mode(mode);
+pub async fn set_play_order_mode(
+    state: State<'_, AppState>,
+    mode: PlayOrderMode,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_play_order_mode(mode))
+        .await
+        .map_err(|e| format!("切换播放顺序任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn create_playlist(state: State<'_, AppState>, name: String) -> SavedPlaylist {
-    state.engine.create_playlist(name)
+pub async fn create_playlist(
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<SavedPlaylist, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.create_playlist(name))
+        .await
+        .map_err(|e| format!("创建歌单任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn rename_playlist(state: State<'_, AppState>, playlist_id: String, name: String) {
-    state.engine.rename_playlist(&playlist_id, name);
+pub async fn rename_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    name: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.rename_playlist(&playlist_id, name))
+        .await
+        .map_err(|e| format!("重命名歌单任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn delete_playlist(state: State<'_, AppState>, playlist_id: String) {
-    state.engine.delete_playlist(&playlist_id);
+pub async fn delete_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.delete_playlist(&playlist_id))
+        .await
+        .map_err(|e| format!("删除歌单任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn set_active_playlist(state: State<'_, AppState>, playlist_id: String) {
-    state.engine.set_active_playlist(&playlist_id);
+pub async fn set_active_playlist(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_active_playlist(&playlist_id))
+        .await
+        .map_err(|e| format!("切换活动歌单任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -897,14 +1006,15 @@ pub async fn import_playlist_to(
 }
 
 #[tauri::command]
-pub fn add_media_to_playlist(
+pub async fn add_media_to_playlist(
     state: State<'_, AppState>,
     playlist_id: Option<String>,
     media: MediaInfo,
-) {
-    state
-        .engine
-        .add_media_to_playlist(playlist_id.as_deref(), media);
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.add_media_to_playlist(playlist_id.as_deref(), media))
+        .await
+        .map_err(|e| format!("添加歌曲到歌单任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -920,22 +1030,30 @@ pub async fn refresh_playlist(
 }
 
 #[tauri::command]
-pub fn play_playlist_item(
+pub async fn play_playlist_item(
     state: State<'_, AppState>,
     playlist_id: String,
     item_id: String,
 ) -> Result<(), String> {
-    state
-        .engine
-        .play_playlist_item_nowait(&playlist_id, &item_id)
-        .map_err(|e| e.to_string())
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.play_playlist_item_nowait(&playlist_id, &item_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("播放歌单曲目任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn remove_playlist_item(state: State<'_, AppState>, playlist_id: String, item_id: String) {
-    state
-        .engine
-        .remove_playlist_item(&playlist_id, &item_id);
+pub async fn remove_playlist_item(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    item_id: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.remove_playlist_item(&playlist_id, &item_id))
+        .await
+        .map_err(|e| format!("移除歌单曲目任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -1061,62 +1179,91 @@ pub async fn install_downloaded_update(
 }
 
 #[tauri::command]
-pub fn set_manual_only_mode(state: State<'_, AppState>, enabled: bool) {
-    state.engine.set_manual_only_mode(enabled);
+pub async fn set_manual_only_mode(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_manual_only_mode(enabled))
+        .await
+        .map_err(|e| format!("切换点歌模式任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn set_auto_play_mode(state: State<'_, AppState>, mode: AutoPlayMode) {
-    state.engine.set_auto_play_mode(mode);
+pub async fn set_auto_play_mode(
+    state: State<'_, AppState>,
+    mode: AutoPlayMode,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.set_auto_play_mode(mode))
+        .await
+        .map_err(|e| format!("切换连播模式任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn play_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
-    state
-        .engine
-        .play_queue_item_nowait(&item_id)
-        .map_err(|e| e.to_string())
+pub async fn play_queue_item(state: State<'_, AppState>, item_id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.play_queue_item_nowait(&item_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("插播待播项任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    let trimmed = url.trim();
+pub async fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let trimmed = url.trim().to_string();
     if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
         return Err("仅支持打开 http/https 外部链接".into());
     }
-    use tauri_plugin_shell::ShellExt;
-    #[allow(deprecated)]
-    app.shell()
-        .open(trimmed, None)
-        .map_err(|e| format!("打开系统浏览器失败: {e}"))
+    tokio::task::spawn_blocking(move || {
+        use tauri_plugin_shell::ShellExt;
+        #[allow(deprecated)]
+        app.shell()
+            .open(&trimmed, None)
+            .map_err(|e| format!("打开系统浏览器失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("打开外部链接任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn export_backup(state: State<'_, AppState>) -> FireflyBackupBundle {
-    state.engine.export_backup()
+pub async fn export_backup(state: State<'_, AppState>) -> Result<FireflyBackupBundle, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.export_backup())
+        .await
+        .map_err(|e| format!("导出备份任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn import_backup(
+pub async fn import_backup(
     state: State<'_, AppState>,
     bundle: FireflyBackupBundle,
 ) -> Result<String, String> {
-    state
-        .engine
-        .import_backup(bundle)
-        .map_err(|e| e.to_string())
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.import_backup(bundle).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("导入备份任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn open_logs_dir(state: State<'_, AppState>) -> Result<(), String> {
-    firefly_core::logging::open_directory_in_os(&state.engine.logs_dir())
-        .map_err(|e| format!("打开日志目录失败: {e}"))
+pub async fn open_logs_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.engine.logs_dir();
+    tokio::task::spawn_blocking(move || {
+        firefly_core::logging::open_directory_in_os(&dir)
+            .map_err(|e| format!("打开日志目录失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("打开日志目录任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
-    firefly_core::logging::open_directory_in_os(&state.engine.data_dir())
-        .map_err(|e| format!("打开数据目录失败: {e}"))
+pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.engine.data_dir();
+    tokio::task::spawn_blocking(move || {
+        firefly_core::logging::open_directory_in_os(&dir)
+            .map_err(|e| format!("打开数据目录失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("打开数据目录任务异常: {e}"))?
 }
 
 /// IMPORTANT: Must be `async` + off the main UI thread on Windows!
@@ -1241,8 +1388,11 @@ pub fn get_playercap_status(
 }
 
 #[tauri::command]
-pub fn list_effect_mods(state: State<'_, AppState>) -> Vec<EffectModInfo> {
-    state.engine.list_effect_mods()
+pub async fn list_effect_mods(state: State<'_, AppState>) -> Result<Vec<EffectModInfo>, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.list_effect_mods())
+        .await
+        .map_err(|e| format!("读取特效模组列表任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -1262,24 +1412,27 @@ pub async fn import_effect_mod_zip(
 }
 
 #[tauri::command]
-pub fn toggle_effect_mod(
+pub async fn toggle_effect_mod(
     state: State<'_, AppState>,
     id: String,
     enabled: bool,
     expected_sha256: Option<String>,
 ) -> Result<EffectModInfo, String> {
-    state
-        .engine
-        .toggle_effect_mod_verified(&id, enabled, expected_sha256.as_deref())
-        .map_err(|e| e.to_string())
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.toggle_effect_mod_verified(&id, enabled, expected_sha256.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("切换特效模组任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn delete_effect_mod(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state
-        .engine
-        .delete_effect_mod(&id)
-        .map_err(|e| e.to_string())
+pub async fn delete_effect_mod(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.delete_effect_mod(&id).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("删除特效模组任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -1348,17 +1501,26 @@ pub async fn set_remote_preferred_ip(
 }
 
 #[tauri::command]
-pub fn revoke_remote_device(state: State<'_, AppState>, device_id: String) -> bool {
-    state.remote_hub.revoke_device(&device_id)
+pub async fn revoke_remote_device(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<bool, String> {
+    let hub = Arc::clone(&state.remote_hub);
+    tokio::task::spawn_blocking(move || hub.revoke_device(&device_id))
+        .await
+        .map_err(|e| format!("吊销遥控设备任务异常: {e}"))
 }
 
 #[tauri::command]
-pub fn rename_remote_device(
+pub async fn rename_remote_device(
     state: State<'_, AppState>,
     device_id: String,
     name: String,
-) -> bool {
-    state.remote_hub.rename_device(&device_id, &name)
+) -> Result<bool, String> {
+    let hub = Arc::clone(&state.remote_hub);
+    tokio::task::spawn_blocking(move || hub.rename_device(&device_id, &name))
+        .await
+        .map_err(|e| format!("重命名遥控设备任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -1499,12 +1661,16 @@ pub async fn open_windows_graphics_settings() -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", "ms-settings:display-advancedgraphics"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("无法打开 Windows 图形性能设置页: {e}"))?;
-        Ok(())
+        tokio::task::spawn_blocking(move || {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", "ms-settings:display-advancedgraphics"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("无法打开 Windows 图形性能设置页: {e}"))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("打开 Windows 图形设置任务异常: {e}"))?
     }
     #[cfg(not(target_os = "windows"))]
     {
