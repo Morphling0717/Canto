@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../api/bridge";
+import { patchDesktopConfig } from "../api/configWriter";
 import type { RemoteDeviceView, RemotePairingInfo, StageSnapshot, ToastNotice } from "../types";
 
 interface MobileRemoteModalProps {
@@ -224,10 +225,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
     if (enablingLan) return;
     setEnablingLan(true);
     try {
-      await fireflyApi.updateConfig({
-        ...snapshot.config,
-        allow_lan_remote: true,
-      });
+      await patchDesktopConfig({ allow_lan_remote: true }, { debounceMs: 0 }, snapshot.config);
       onToast?.("success", "已启用局域网遥控配置", "重启歌匣后开始监听局域网端口");
       await fetchPairingInfo(true);
     } catch (e) {

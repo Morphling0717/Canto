@@ -30,6 +30,7 @@ import {
 } from "../../types";
 import { resolveLocalAssetUrl } from "../../utils/videoFade";
 import { getActionShortcutLabel } from "../../utils/shortcuts";
+import { playbackClockFeed } from "../../utils/playbackClockFeed";
 import { CoverImage } from "../CoverImage";
 import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 
@@ -45,24 +46,14 @@ interface FloatingTransportCapsuleProps {
   onSeekVideoPreview?: (secs: number) => void;
 }
 
-interface PendingSeekLatch {
-  trackId: string;
-  targetSecs: number;
-  committedPerfMs: number;
-  wasPlaying: boolean;
-  rate: number;
-  baselineKey: string;
-  isVideo: boolean;
-}
-
 /**
  * Bottom-Center Sculptural Floating Optical Transport Capsule:
  * - Zero full-width bottom bar — floats serenely 16px above the bottom edge over full-bleed visuals
  * - Circular/mini cover (click triggers M-02 Cover Flight to Stage) + stark circular Play/Pause focal block
- * - Track title + live timecode + interactive hairline optical scrubber with hover/drag timecode bubble
+ * - Track title + live timecode + direct-DOM hairline optical scrubber (0Hz React re-renders during playback!)
  * - Play order, hover-expanded hairline volume, and `词` desktop teleprompter toggle/lock
  */
-export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> = ({
+export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> = React.memo(({
   snapshot,
   activeTab,
   desktopLyrics,
@@ -81,23 +72,21 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const [volOpen, setVolOpen] = useState(false);
   const [pitchOpen, setPitchOpen] = useState(false);
   const [hoverFrac, setHoverFrac] = useState<number | null>(null);
-  const [dragSecs, setDragSecs] = useState<number | null>(null);
-  const [pendingSeek, setPendingSeek] = useState<PendingSeekLatch | null>(null);
-  const [liveNowPerf, setLiveNowPerf] = useState<number>(() => performance.now());
+  const [isDragging, setIsDragging] = useState(false);
   const volTimerRef = useRef<number | null>(null);
   const lastVolSendRef = useRef(0);
   const videoVolTimerRef = useRef<number | null>(null);
   const lastVideoVolSendRef = useRef(0);
   const railRef = useRef<HTMLDivElement | null>(null);
+  const elapsedTextRef = useRef<HTMLSpanElement | null>(null);
+  const fillBarRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const dragFlagRef = useRef<HTMLDivElement | null>(null);
+  const dragFlagTextRef = useRef<HTMLSpanElement | null>(null);
   const coverRef = useRef<HTMLButtonElement | null>(null);
   const dragPointerIdRef = useRef<number | null>(null);
   const dragSecsRef = useRef<number | null>(null);
-  const pendingSeekTimerRef = useRef<number | null>(null);
-  const liveAnchorRef = useRef<{
-    trackId: string | null;
-    basePos: number;
-    anchorPerfMs: number;
-  }>({ trackId: null, basePos: 0, anchorPerfMs: performance.now() });
+  const progressFracRef = useRef<number>(0);
 
   useEffect(() => {
     setLocalVol(snapshot.config.muted ? 0 : Math.round(snapshot.config.volume * 100));
@@ -112,7 +101,6 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     return () => {
       if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
       if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
-      if (pendingSeekTimerRef.current) window.clearTimeout(pendingSeekTimerRef.current);
     };
   }, []);
 
@@ -150,129 +138,63 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const duration = extOut
     ? Math.max(0, extOut.duration_secs || 0)
     : Math.max(0, np?.duration_secs || np?.item.media.duration_secs || 0);
-  const rawElapsed = extOut ? extOut.position_secs || 0 : np?.position_secs || 0;
-  const rawPosAtMs = extOut ? extOut.position_at_ms || 0 : np?.position_at_ms || 0;
-  const activeRate = extOut
-    ? extOut.playback_rate ?? 1
-    : isVideoStage
-    ? snapshot.config.video_playback_rate ?? 1
-    : 1;
-  const rawTickKey = `${activeTrackId ?? ""}|${rawElapsed.toFixed(3)}|${rawPosAtMs}`;
   const canSeek = Boolean(np) && !isExternalActive && duration > 0;
 
-  const clearPendingSeek = () => {
-    if (pendingSeekTimerRef.current) {
-      window.clearTimeout(pendingSeekTimerRef.current);
-      pendingSeekTimerRef.current = null;
-    }
-    setPendingSeek(null);
-  };
-
-  // Re-anchor live playback interpolation whenever a fresh authoritative tick arrives
+  // Clear local drag pointer state if track switches or seeking becomes unavailable
   useEffect(() => {
-    liveAnchorRef.current = {
-      trackId: activeTrackId,
-      basePos: rawElapsed,
-      anchorPerfMs: performance.now(),
-    };
-    setLiveNowPerf(performance.now());
-  }, [activeTrackId, rawElapsed, rawPosAtMs, isPlaying, activeRate]);
-
-  // Clear drag/pending latch immediately if track switches, stops, or external capture takes over
-  useEffect(() => {
-    if (pendingSeek && (!np || isExternalActive || activeTrackId !== pendingSeek.trackId)) {
-      clearPendingSeek();
-    }
     if (!canSeek && dragPointerIdRef.current !== null) {
       dragPointerIdRef.current = null;
       dragSecsRef.current = null;
-      setDragSecs(null);
+      playbackClockFeed.cancelDrag();
+      setIsDragging(false);
       setHoverFrac(null);
     }
-  }, [activeTrackId, canSeek, isExternalActive, np, pendingSeek]);
+  }, [activeTrackId, canSeek]);
 
-  // Keep pending optimistic latch aligned if user pauses/resumes right after seeking
+  // Direct-DOM subscription to `playbackClockFeed`: 0 React re-renders during steady playback or scrubbing!
   useEffect(() => {
-    setPendingSeek((prev) => {
-      if (!prev || prev.wasPlaying === isPlaying) return prev;
-      const nowPerf = performance.now();
-      const currentTarget = prev.wasPlaying
-        ? Math.min(
-            duration,
-            prev.targetSecs + (Math.max(0, nowPerf - prev.committedPerfMs) / 1000) * prev.rate,
-          )
-        : prev.targetSecs;
-      return {
-        ...prev,
-        targetSecs: currentTarget,
-        committedPerfMs: nowPerf,
-        wasPlaying: isPlaying,
-        rate: activeRate,
-      };
-    });
-  }, [isPlaying, activeRate, duration]);
+    let lastElapsedText = "";
+    let lastAriaSec = -1;
+    let lastDurText = "";
 
-  // Release pending seek latch seamlessly ONLY once a genuine post-seek tick converges
-  useEffect(() => {
-    if (!pendingSeek) return;
-    if (rawTickKey === pendingSeek.baselineKey) return;
-    const elapsedSec = Math.max(0, (performance.now() - pendingSeek.committedPerfMs) / 1000);
-    const minHoldSec = pendingSeek.isVideo ? 0.28 : 0.14;
-    if (elapsedSec < minHoldSec) return;
-    const expectedPos = pendingSeek.wasPlaying
-      ? Math.min(duration, pendingSeek.targetSecs + elapsedSec * pendingSeek.rate)
-      : pendingSeek.targetSecs;
-    const behindTol = pendingSeek.isVideo ? 0.35 : 0.14;
-    const tol = pendingSeek.isVideo ? 1.0 : 0.65;
-    if (
-      rawElapsed + behindTol >= pendingSeek.targetSecs &&
-      Math.abs(rawElapsed - expectedPos) <= tol
-    ) {
-      clearPendingSeek();
-    }
-  }, [rawTickKey, rawElapsed, duration, pendingSeek]);
+    return playbackClockFeed.subscribe((sample) => {
+      progressFracRef.current = sample.progressFrac;
+      const pct = sample.progressFrac * 100;
 
-  // Smooth ~15Hz visual glide between 4Hz backend progress ticks while actively playing
-  useEffect(() => {
-    if (!isPlaying || dragSecs !== null || duration <= 0) return;
-    let rafId = 0;
-    let lastPaint = 0;
-    const step = (now: number) => {
-      if (now - lastPaint >= 66) {
-        lastPaint = now;
-        setLiveNowPerf(now);
+      if (fillBarRef.current) {
+        fillBarRef.current.style.transform = `scaleX(${sample.progressFrac.toFixed(5)})`;
       }
-      rafId = window.requestAnimationFrame(step);
-    };
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isPlaying, dragSecs !== null, duration]);
+      if (thumbRef.current) {
+        thumbRef.current.style.left = `${pct.toFixed(3)}%`;
+      }
 
-  const isDragging = dragSecs !== null;
+      const elapsedStr = formatTime(sample.elapsed);
+      if (elapsedTextRef.current && elapsedStr !== lastElapsedText) {
+        lastElapsedText = elapsedStr;
+        elapsedTextRef.current.textContent = elapsedStr;
+      }
 
-  const computeEffectiveElapsed = (): number => {
-    if (dragSecs !== null) {
-      return Math.max(0, Math.min(duration, dragSecs));
-    }
-    if (pendingSeek && activeTrackId === pendingSeek.trackId) {
-      const dtSec = pendingSeek.wasPlaying
-        ? Math.max(0, (liveNowPerf - pendingSeek.committedPerfMs) / 1000) * pendingSeek.rate
-        : 0;
-      return Math.max(0, Math.min(duration, pendingSeek.targetSecs + dtSec));
-    }
-    if (isPlaying && duration > 0 && liveAnchorRef.current.trackId === activeTrackId) {
-      // Cap local extrapolation between 4Hz ticks to 0.45s so a stalled buffer never runs away
-      const dtSec = Math.min(
-        0.45,
-        Math.max(0, (liveNowPerf - liveAnchorRef.current.anchorPerfMs) / 1000),
-      );
-      return Math.max(0, Math.min(duration, liveAnchorRef.current.basePos + dtSec * activeRate));
-    }
-    return Math.max(0, Math.min(duration > 0 ? duration : rawElapsed, rawElapsed));
-  };
+      if (sample.isDragging && dragFlagRef.current) {
+        dragFlagRef.current.style.left = `${Math.min(93, Math.max(7, pct)).toFixed(2)}%`;
+        if (dragFlagTextRef.current) {
+          dragFlagTextRef.current.textContent = elapsedStr;
+        }
+      }
 
-  const elapsed = computeEffectiveElapsed();
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (elapsed / duration) * 100)) : 0;
+      const roundedSec = Math.round(sample.elapsed);
+      const durStr = formatTime(sample.duration);
+      if (railRef.current && (roundedSec !== lastAriaSec || durStr !== lastDurText)) {
+        lastAriaSec = roundedSec;
+        lastDurText = durStr;
+        railRef.current.setAttribute("aria-valuenow", String(roundedSec));
+        railRef.current.setAttribute("aria-valuetext", `${elapsedStr} / ${durStr}`);
+      }
+    });
+  }, []);
+
+  const initialSample = playbackClockFeed.getSample();
+  const initialElapsed = initialSample.elapsed;
+  const initialPct = initialSample.progressFrac * 100;
 
   const computeFracFromClientX = (clientX: number): number => {
     const rect = railRef.current?.getBoundingClientRect();
@@ -282,35 +204,10 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
 
   const commitSeekSecs = (targetSecs: number) => {
     if (!canSeek || !activeTrackId) return;
-    const clampedSecs = Math.max(0, Math.min(duration, targetSecs));
-    const nowPerf = performance.now();
-    if (pendingSeekTimerRef.current) {
-      window.clearTimeout(pendingSeekTimerRef.current);
-    }
-    liveAnchorRef.current = {
-      trackId: activeTrackId,
-      basePos: clampedSecs,
-      anchorPerfMs: nowPerf,
-    };
-    setLiveNowPerf(nowPerf);
-    setPendingSeek({
-      trackId: activeTrackId,
-      targetSecs: clampedSecs,
-      committedPerfMs: nowPerf,
-      wasPlaying: isPlaying,
-      rate: activeRate,
-      baselineKey: rawTickKey,
-      isVideo: isVideoStage,
-    });
+    const clampedSecs = playbackClockFeed.commitSeek(targetSecs);
     dragSecsRef.current = null;
-    setDragSecs(null);
-
-    const fallbackMs = isVideoStage ? 2400 : 1200;
-    pendingSeekTimerRef.current = window.setTimeout(() => {
-      pendingSeekTimerRef.current = null;
-      setPendingSeek(null);
-    }, fallbackMs);
-
+    setIsDragging(false);
+    if (clampedSecs === null) return;
     fireflyApi.seekPlayback(clampedSecs).catch(() => {});
     onSeekVideoPreview?.(clampedSecs);
   };
@@ -321,7 +218,6 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     e.preventDefault();
     e.stopPropagation();
 
-    clearPendingSeek();
     dragPointerIdRef.current = e.pointerId;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -333,8 +229,9 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     const frac = computeFracFromClientX(e.clientX);
     const secs = frac * duration;
     dragSecsRef.current = secs;
-    setDragSecs(secs);
+    setIsDragging(true);
     setHoverFrac(frac);
+    playbackClockFeed.beginDrag(secs);
   };
 
   const handleScrubberPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -344,8 +241,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
       e.preventDefault();
       const secs = frac * duration;
       dragSecsRef.current = secs;
-      setDragSecs(secs);
-      setHoverFrac(frac);
+      // Direct-DOM update during drag: zero React re-renders per mousemove pixel!
+      playbackClockFeed.updateDrag(secs);
     } else if (e.pointerType === "mouse") {
       setHoverFrac(frac);
     }
@@ -392,7 +289,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
       }
     }
     dragSecsRef.current = null;
-    setDragSecs(null);
+    playbackClockFeed.cancelDrag();
+    setIsDragging(false);
     setHoverFrac(null);
   };
 
@@ -406,12 +304,13 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const step = e.shiftKey ? 1 : 5;
+    const curElapsed = playbackClockFeed.getSample().elapsed;
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      commitSeekSecs(elapsed + step);
+      commitSeekSecs(curElapsed + step);
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      commitSeekSecs(elapsed - step);
+      commitSeekSecs(curElapsed - step);
     } else if (e.key === "Home") {
       e.preventDefault();
       commitSeekSecs(0);
@@ -592,13 +491,13 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               )}
             </div>
             <span className="canto-mono shrink-0 text-[10px] text-[var(--canto-ink-secondary)]">
-              {formatTime(elapsed)}
+              <span ref={elapsedTextRef}>{formatTime(initialElapsed)}</span>
               <span className="mx-0.5 opacity-40">/</span>
               {formatTime(duration)}
             </span>
           </div>
 
-          {/* Interactive Optical Hairline Scrubber (Full Drag + Click + Keyboard, Zero Snap-Back) */}
+          {/* Interactive Optical Hairline Scrubber (Direct-DOM 60fps Drag + Click + Keyboard, Zero Snap-Back) */}
           <div
             ref={railRef}
             role="slider"
@@ -606,8 +505,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             aria-label="播放进度"
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
-            aria-valuenow={Math.round(elapsed)}
-            aria-valuetext={`${formatTime(elapsed)} / ${formatTime(duration)}`}
+            aria-valuenow={Math.round(initialElapsed)}
+            aria-valuetext={`${formatTime(initialElapsed)} / ${formatTime(duration)}`}
             aria-disabled={!canSeek}
             onPointerDown={handleScrubberPointerDown}
             onPointerMove={handleScrubberPointerMove}
@@ -624,7 +523,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                 if (pending !== null) {
                   commitSeekSecs(pending);
                 } else {
-                  setDragSecs(null);
+                  playbackClockFeed.cancelDrag();
+                  setIsDragging(false);
                 }
                 setHoverFrac(null);
               }
@@ -647,10 +547,14 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             {/* Hover / Active Drag Timecode Flag */}
             {(isDragging || hoverFrac !== null) && canSeek && (
               <div
+                ref={dragFlagRef}
                 style={{
                   left: `${Math.min(
                     93,
-                    Math.max(7, isDragging ? progressPct : (hoverFrac ?? 0) * 100),
+                    Math.max(
+                      7,
+                      isDragging ? progressFracRef.current * 100 : (hoverFrac ?? 0) * 100,
+                    ),
                   )}%`,
                 }}
                 className={`canto-mono pointer-events-none absolute -top-10 -translate-x-1/2 rounded-full px-2 py-0.5 text-[9.5px] font-semibold shadow-lg ${
@@ -659,7 +563,13 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                     : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
                 }`}
               >
-                {formatTime(isDragging ? elapsed : (hoverFrac ?? 0) * duration)}
+                <span ref={dragFlagTextRef}>
+                  {formatTime(
+                    isDragging
+                      ? playbackClockFeed.getSample().elapsed
+                      : (hoverFrac ?? 0) * duration,
+                  )}
+                </span>
               </div>
             )}
 
@@ -669,23 +579,25 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               }`}
             >
               {/* Subtle Hover Preview Fill when hovering ahead of current position */}
-              {!isDragging && hoverFrac !== null && canSeek && hoverFrac * 100 > progressPct && (
+              {!isDragging && hoverFrac !== null && canSeek && hoverFrac > progressFracRef.current && (
                 <div
                   className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-[var(--canto-ink)]/20"
                   style={{ width: `${hoverFrac * 100}%` }}
                 />
               )}
 
-              {/* Active Progress Fill (Zero Width Transition -> 1:1 Pixel-Locked to Thumb!) */}
+              {/* Active Progress Fill (GPU scaleX compositor transform -> 0 layout thrash, 1:1 locked to thumb!) */}
               <div
-                className="relative h-full rounded-full bg-[var(--canto-accent)]"
-                style={{ width: `${progressPct}%` }}
+                ref={fillBarRef}
+                className="relative h-full w-full origin-left rounded-full bg-[var(--canto-accent)] will-change-transform"
+                style={{ transform: `scaleX(${(initialPct / 100).toFixed(5)})` }}
               />
 
               {/* Precision Tactile Thumb */}
               {duration > 0 && (
                 <div
-                  style={{ left: `${progressPct}%` }}
+                  ref={thumbRef}
+                  style={{ left: `${initialPct.toFixed(3)}%` }}
                   className={`pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--canto-bg)] bg-[var(--canto-ink)] transition-transform duration-100 ${
                     isDragging
                       ? "scale-[1.35] shadow-[0_0_12px_var(--canto-accent)] ring-2 ring-[var(--canto-accent)]/40"
@@ -1063,4 +975,5 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
       </div>
     </div>
   );
-};
+});
+FloatingTransportCapsule.displayName = "FloatingTransportCapsule";

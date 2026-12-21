@@ -797,9 +797,33 @@ export function validateGlobalHotkeyCombo(combo: string): { ok: true } | { ok: f
   return { ok: true };
 }
 
+const SHORTCUTS_CFG_CACHE = new WeakMap<AppConfig, ShortcutsConfig>();
+const SHORTCUTS_INDEX_CACHE = new WeakMap<ShortcutsConfig, ResolvedShortcutsIndex>();
+const SHORTCUTS_LABELS_CACHE = new WeakMap<
+  ResolvedShortcutsIndex,
+  Record<ShortcutActionId, string>
+>();
+let DEFAULT_SHORTCUTS_CFG_SINGLETON: ShortcutsConfig | null = null;
+let DEFAULT_SHORTCUTS_INDEX_SINGLETON: ResolvedShortcutsIndex | null = null;
+
 export function resolveShortcutsConfig(cfg?: AppConfig | null): ShortcutsConfig {
-  const raw = cfg?.shortcuts;
-  return {
+  if (!cfg) {
+    if (!DEFAULT_SHORTCUTS_CFG_SINGLETON) {
+      DEFAULT_SHORTCUTS_CFG_SINGLETON = {
+        global_enabled: DEFAULT_SHORTCUTS_CONFIG.global_enabled,
+        lock_in_app_when_locked: DEFAULT_SHORTCUTS_CONFIG.lock_in_app_when_locked,
+        auto_lock_fullscreen_game: DEFAULT_SHORTCUTS_CONFIG.auto_lock_fullscreen_game,
+        auto_lock_exempt_apps: [...DEFAULT_AUTO_LOCK_EXEMPT_APPS],
+        auto_lock_apps: [],
+        bindings: {},
+      };
+    }
+    return DEFAULT_SHORTCUTS_CFG_SINGLETON;
+  }
+  const cached = SHORTCUTS_CFG_CACHE.get(cfg);
+  if (cached) return cached;
+  const raw = cfg.shortcuts;
+  const resolved: ShortcutsConfig = {
     global_enabled: raw?.global_enabled ?? DEFAULT_SHORTCUTS_CONFIG.global_enabled,
     lock_in_app_when_locked:
       raw?.lock_in_app_when_locked ?? DEFAULT_SHORTCUTS_CONFIG.lock_in_app_when_locked,
@@ -811,6 +835,8 @@ export function resolveShortcutsConfig(cfg?: AppConfig | null): ShortcutsConfig 
     auto_lock_apps: Array.isArray(raw?.auto_lock_apps) ? raw.auto_lock_apps : [],
     bindings: raw?.bindings ? { ...raw.bindings } : {},
   };
+  SHORTCUTS_CFG_CACHE.set(cfg, resolved);
+  return resolved;
 }
 
 export interface ResolvedShortcutEntry {
@@ -835,7 +861,12 @@ export interface ResolvedShortcutsIndex {
 }
 
 export function resolveShortcutsIndex(cfg?: AppConfig | null): ResolvedShortcutsIndex {
+  if (!cfg && DEFAULT_SHORTCUTS_INDEX_SINGLETON) {
+    return DEFAULT_SHORTCUTS_INDEX_SINGLETON;
+  }
   const sc = resolveShortcutsConfig(cfg);
+  const cached = SHORTCUTS_INDEX_CACHE.get(sc);
+  if (cached) return cached;
   const appOwners = new Map<string, ShortcutActionId[]>();
   const globalOwners = new Map<string, ShortcutActionId[]>();
 
@@ -892,7 +923,7 @@ export function resolveShortcutsIndex(cfg?: AppConfig | null): ResolvedShortcuts
     return entry;
   });
 
-  return {
+  const index: ResolvedShortcutsIndex = {
     config: sc,
     entries,
     byId,
@@ -902,6 +933,11 @@ export function resolveShortcutsIndex(cfg?: AppConfig | null): ResolvedShortcuts
     appConflictCount,
     globalConflictCount,
   };
+  SHORTCUTS_INDEX_CACHE.set(sc, index);
+  if (!cfg) {
+    DEFAULT_SHORTCUTS_INDEX_SINGLETON = index;
+  }
+  return index;
 }
 
 /** Produce a clean delta-override `ShortcutsConfig` patch for updating a single action's app or global key. */
@@ -1049,13 +1085,19 @@ export function formatShortcutLabel(combo?: string | null): string {
   return parts.join("+");
 }
 
-/** Helper to read the live formatted in-app shortcut for any action (empty string if unbound). */
+/** O(1) WeakMap-cached helper to read the live formatted in-app shortcut for any action (empty string if unbound). */
 export function getActionShortcutLabel(
   cfg: AppConfig | null | undefined,
   actionId: ShortcutActionId,
 ): string {
-  const sc = resolveShortcutsConfig(cfg);
-  const ov = sc.bindings[actionId];
-  const raw = ov && ov.app !== undefined ? ov.app : SHORTCUT_ACTION_MAP[actionId].defaultApp;
-  return formatShortcutLabel(raw);
+  const index = resolveShortcutsIndex(cfg);
+  let labels = SHORTCUTS_LABELS_CACHE.get(index);
+  if (!labels) {
+    labels = {} as Record<ShortcutActionId, string>;
+    for (const entry of index.entries) {
+      labels[entry.def.id] = formatShortcutLabel(entry.app);
+    }
+    SHORTCUTS_LABELS_CACHE.set(index, labels);
+  }
+  return labels[actionId] ?? "";
 }

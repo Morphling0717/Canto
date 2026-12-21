@@ -12,6 +12,16 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
+import { patchDesktopConfig } from "./api/configWriter";
+import {
+  applyStageEngineEvent,
+  getStageSnapshot,
+  hydrateStageSnapshot,
+  useShallowStageStore,
+  useStageDanmakuCount,
+  useStageSnapshot,
+  useStageStableSnapshot,
+} from "./store/stageStore";
 import type { OverlayFocusRequest } from "./components/OverlayStudio";
 import type { LocateTrackRequest } from "./components/PlaylistsPanel";
 import type { RulesBankId } from "./components/RulesPanel";
@@ -82,7 +92,6 @@ import {
   type StageViewMode,
 } from "./theme/stageTheme";
 import { useCoverColors } from "./utils/coverColor";
-import { applyEngineEvent } from "./utils/engineEvents";
 import {
   SHORTCUT_ACTION_MAP,
   eventToCanonicalShortcut,
@@ -102,7 +111,6 @@ import {
   type EngineEvent,
   type GlobalHotkeyStatusSnapshot,
   type PlayOrderMode,
-  type StageSnapshot,
   type ToastNotice,
   type UpdateCheckResult,
 } from "./types";
@@ -127,9 +135,474 @@ const DEFAULT_HOTKEY_STATUS: GlobalHotkeyStatusSnapshot = {
   entries: [],
 };
 
+// ── Isolated Slice-Connected Shell Slots (0Hz re-renders on 4Hz progress ticks & danmaku) ──
+
+const FramelessChromeSlot = React.memo(
+  ({
+    checkingUpdate,
+    remoteOnlineCount,
+    hotkeyStatus,
+    onToggleHotkeyLock,
+    onNavigateRoom,
+    onCheckUpdate,
+    onOpenCommandPalette,
+    onOpenMobileRemote,
+    onOpenTutorial,
+    showTutorialDot,
+  }: {
+    checkingUpdate: boolean;
+    remoteOnlineCount: number;
+    hotkeyStatus: GlobalHotkeyStatusSnapshot;
+    onToggleHotkeyLock: () => void;
+    onNavigateRoom: () => void;
+    onCheckUpdate: () => void;
+    onOpenCommandPalette: () => void;
+    onOpenMobileRemote: () => void;
+    onOpenTutorial: () => void;
+    showTutorialDot: boolean;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    const shortcutsIdx = resolveShortcutsIndex(snap.config);
+    return (
+      <FramelessWindowChrome
+        roomState={snap.room_state}
+        roomId={snap.room_id}
+        rooms={snap.rooms ?? []}
+        lastUpdate={snap.last_update_check}
+        checkingUpdate={checkingUpdate}
+        remoteOnlineCount={remoteOnlineCount}
+        commandPaletteShortcut={getActionShortcutLabel(snap.config, "open_command_palette")}
+        hotkeyLockShortcut={getActionShortcutLabel(snap.config, "toggle_hotkey_lock")}
+        hotkeyStatus={hotkeyStatus}
+        hasGlobalHotkeys={shortcutsIdx.globalCount > 0}
+        onToggleHotkeyLock={onToggleHotkeyLock}
+        onNavigateRoom={onNavigateRoom}
+        onCheckUpdate={onCheckUpdate}
+        onOpenCommandPalette={onOpenCommandPalette}
+        onOpenMobileRemote={onOpenMobileRemote}
+        onOpenTutorial={onOpenTutorial}
+        showTutorialDot={showTutorialDot}
+      />
+    );
+  },
+);
+FramelessChromeSlot.displayName = "FramelessChromeSlot";
+
+const BreathingSpineSlot = React.memo(
+  ({
+    active,
+    onSelect,
+    stageView,
+    onToggleStageView,
+  }: {
+    active: NavTab;
+    onSelect: (t: NavTab) => void;
+    stageView: StageViewMode;
+    onToggleStageView: () => void;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    return (
+      <BreathingStageSpine
+        active={active}
+        onSelect={onSelect}
+        queueCount={snap.queue.length}
+        playlistCount={(snap.saved_playlists ?? []).length}
+        stageView={stageView}
+        onToggleStageView={onToggleStageView}
+        stageViewShortcut={getActionShortcutLabel(snap.config, "toggle_stage_view")}
+      />
+    );
+  },
+);
+BreathingSpineSlot.displayName = "BreathingSpineSlot";
+
+const StageDashboardSlot = React.memo(
+  ({
+    videoSeekSignal,
+    previewVideoRef,
+    onSelectStageView,
+    onOpenSearch,
+    onOpenRackDrawer,
+    onLocateNowPlaying,
+    onOpenVideoInBrowser,
+    onOpenTutorial,
+  }: {
+    videoSeekSignal: { seq: number; trackId: string; secs: number } | null;
+    previewVideoRef: React.RefObject<HTMLVideoElement | null>;
+    onSelectStageView: (next: StageViewMode) => void;
+    onOpenSearch: () => void;
+    onOpenRackDrawer: () => void;
+    onLocateNowPlaying: () => void;
+    onOpenVideoInBrowser: () => void;
+    onOpenTutorial: () => void;
+  }) => {
+    const snap = useStageSnapshot();
+    if (!snap) return null;
+    return (
+      <StageDashboard
+        snapshot={snap}
+        videoSeekSignal={videoSeekSignal}
+        previewVideoRef={previewVideoRef}
+        onSelectStageView={onSelectStageView}
+        onOpenSearch={onOpenSearch}
+        onOpenRackDrawer={onOpenRackDrawer}
+        onLocateNowPlaying={onLocateNowPlaying}
+        onOpenVideoInBrowser={onOpenVideoInBrowser}
+        onOpenTutorial={onOpenTutorial}
+      />
+    );
+  },
+);
+StageDashboardSlot.displayName = "StageDashboardSlot";
+
+const LiveOverlayTabSlot = React.memo(
+  ({ focusRequest }: { focusRequest: OverlayFocusRequest | null }) => {
+    const snap = useStageSnapshot();
+    if (!snap) return null;
+    return <OverlayStudio snapshot={snap} focusRequest={focusRequest} />;
+  },
+);
+LiveOverlayTabSlot.displayName = "LiveOverlayTabSlot";
+
+const NonStageTabSlot = React.memo(
+  ({
+    tab,
+    focusSearchNonce,
+    locateRequest,
+    overlayFocusRequest,
+    remoteOnlineCount,
+    inTauri,
+    hotkeyStatus,
+    rulesBankRequest,
+    checkingUpdate,
+    onOpenPlaylists,
+    onNavigateStage,
+    onOpenRoomAuth,
+    onLocateNowPlaying,
+    onToggleUseIdlePlaylist,
+    onOpenMobileRemote,
+    onToggleHotkeyLock,
+    onCheckUpdate,
+  }: {
+    tab: NavTab;
+    focusSearchNonce: number;
+    locateRequest: LocateTrackRequest | null;
+    overlayFocusRequest: OverlayFocusRequest | null;
+    remoteOnlineCount: number;
+    inTauri: boolean;
+    hotkeyStatus: GlobalHotkeyStatusSnapshot;
+    rulesBankRequest: { bank: RulesBankId; seq: number } | null;
+    checkingUpdate: boolean;
+    onOpenPlaylists: () => void;
+    onNavigateStage: () => void;
+    onOpenRoomAuth: () => void;
+    onLocateNowPlaying: () => void;
+    onToggleUseIdlePlaylist: () => void;
+    onOpenMobileRemote: () => void;
+    onToggleHotkeyLock: () => void;
+    onCheckUpdate: () => void;
+  }) => {
+    const stableSnap = useStageStableSnapshot();
+    if (!stableSnap) return null;
+    if (tab === "overlay") {
+      return <LiveOverlayTabSlot focusRequest={overlayFocusRequest} />;
+    }
+    if (tab === "search") {
+      return (
+        <SearchRequestPanel
+          snapshot={stableSnap}
+          focusSearchNonce={focusSearchNonce}
+          onOpenPlaylists={onOpenPlaylists}
+          onNavigateStage={onNavigateStage}
+        />
+      );
+    }
+    if (tab === "playlists") {
+      return (
+        <PlaylistsPanel
+          snapshot={stableSnap}
+          onOpenRoomAuth={onOpenRoomAuth}
+          locateRequest={locateRequest}
+          onLocateNowPlaying={onLocateNowPlaying}
+          onToggleUseIdlePlaylist={onToggleUseIdlePlaylist}
+        />
+      );
+    }
+    if (tab === "room") {
+      return (
+        <RoomAccountPanel
+          snapshot={stableSnap}
+          remoteOnlineCount={remoteOnlineCount}
+          onOpenMobileRemote={inTauri ? onOpenMobileRemote : undefined}
+        />
+      );
+    }
+    if (tab === "rules") {
+      return (
+        <RulesPanel
+          snapshot={stableSnap}
+          hotkeyStatus={hotkeyStatus}
+          onToggleHotkeyLock={onToggleHotkeyLock}
+          focusBankRequest={rulesBankRequest}
+          onCheckUpdate={onCheckUpdate}
+          checkingUpdate={checkingUpdate}
+        />
+      );
+    }
+    return null;
+  },
+);
+NonStageTabSlot.displayName = "NonStageTabSlot";
+
+const FloatingTransportSlot = React.memo(
+  ({
+    activeTab,
+    desktopLyrics,
+    drawerOpen,
+    lyricPickerOpenNonce,
+    onNavigateStage,
+    onToggleDesktopLyrics,
+    onToggleClickThrough,
+    onSeekVideoPreview,
+  }: {
+    activeTab: NavTab;
+    desktopLyrics: DesktopLyricsStatus;
+    drawerOpen: boolean;
+    lyricPickerOpenNonce: number;
+    onNavigateStage: () => void;
+    onToggleDesktopLyrics: () => void;
+    onToggleClickThrough: () => void;
+    onSeekVideoPreview: (secs: number) => void;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    return (
+      <FloatingTransportCapsule
+        snapshot={snap}
+        activeTab={activeTab}
+        desktopLyrics={desktopLyrics}
+        drawerOpen={drawerOpen}
+        lyricPickerOpenNonce={lyricPickerOpenNonce}
+        onNavigateStage={onNavigateStage}
+        onToggleDesktopLyrics={onToggleDesktopLyrics}
+        onToggleClickThrough={onToggleClickThrough}
+        onSeekVideoPreview={onSeekVideoPreview}
+      />
+    );
+  },
+);
+FloatingTransportSlot.displayName = "FloatingTransportSlot";
+
+const StageUtilitySlot = React.memo(
+  ({
+    drawerOpen,
+    coverPrimaryHex,
+    onToggleDrawer,
+    onSelectStageView,
+  }: {
+    drawerOpen: boolean;
+    coverPrimaryHex: string | null;
+    onToggleDrawer: () => void;
+    onSelectStageView: (next: StageViewMode) => void;
+  }) => {
+    const danmakuCount = useStageDanmakuCount();
+    return (
+      <StageUtilityPopover
+        danmakuCount={danmakuCount}
+        drawerOpen={drawerOpen}
+        coverPrimaryHex={coverPrimaryHex}
+        onToggleDrawer={onToggleDrawer}
+        onSelectStageView={onSelectStageView}
+      />
+    );
+  },
+);
+StageUtilitySlot.displayName = "StageUtilitySlot";
+
+const BroadcastRackDrawerSlot = React.memo(({ onClose }: { onClose: () => void }) => {
+  const snap = useStageSnapshot();
+  if (!snap) return null;
+  return (
+    <Suspense fallback={null}>
+      <BroadcastRackDrawer open snapshot={snap} onClose={onClose} />
+    </Suspense>
+  );
+});
+BroadcastRackDrawerSlot.displayName = "BroadcastRackDrawerSlot";
+
+const CommandPaletteSlot = React.memo(
+  ({
+    desktopLyrics,
+    coverPrimaryHex,
+    inTauri,
+    hotkeyStatus,
+    onClose,
+    onNavigate,
+    onToggleStageView,
+    onToggleDesktopLyrics,
+    onToggleClickThrough,
+    onToggleRackDrawer,
+    onOpenMobileRemote,
+    onCheckUpdate,
+    onLocateNowPlaying,
+    onOpenVideoInBrowser,
+    onToggleHotkeyLock,
+    onOpenShortcutsSettings,
+    onOpenShortcutsHelp,
+    onOpenTutorial,
+  }: {
+    desktopLyrics: DesktopLyricsStatus;
+    coverPrimaryHex: string | null;
+    inTauri: boolean;
+    hotkeyStatus: GlobalHotkeyStatusSnapshot;
+    onClose: () => void;
+    onNavigate: (tab: NavTab) => void;
+    onToggleStageView: () => void;
+    onToggleDesktopLyrics: () => void;
+    onToggleClickThrough: () => void;
+    onToggleRackDrawer: () => void;
+    onOpenMobileRemote: () => void;
+    onCheckUpdate: () => void;
+    onLocateNowPlaying: () => void;
+    onOpenVideoInBrowser: () => void;
+    onToggleHotkeyLock: () => void;
+    onOpenShortcutsSettings: () => void;
+    onOpenShortcutsHelp: () => void;
+    onOpenTutorial: () => void;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    return (
+      <Suspense fallback={null}>
+        <CommandPalette
+          open
+          snapshot={snap}
+          desktopLyrics={desktopLyrics}
+          coverPrimaryHex={coverPrimaryHex}
+          onClose={onClose}
+          onNavigate={onNavigate}
+          onToggleStageView={onToggleStageView}
+          onToggleDesktopLyrics={onToggleDesktopLyrics}
+          onToggleClickThrough={onToggleClickThrough}
+          onToggleRackDrawer={onToggleRackDrawer}
+          onOpenMobileRemote={inTauri ? onOpenMobileRemote : undefined}
+          onCheckUpdate={onCheckUpdate}
+          onLocateNowPlaying={onLocateNowPlaying}
+          onOpenVideoInBrowser={onOpenVideoInBrowser}
+          hotkeyStatus={hotkeyStatus}
+          onToggleHotkeyLock={onToggleHotkeyLock}
+          onOpenShortcutsSettings={onOpenShortcutsSettings}
+          onOpenShortcutsHelp={onOpenShortcutsHelp}
+          onOpenTutorial={onOpenTutorial}
+        />
+      </Suspense>
+    );
+  },
+);
+CommandPaletteSlot.displayName = "CommandPaletteSlot";
+
+const ShortcutsCheatsheetSlot = React.memo(
+  ({
+    hotkeyStatus,
+    onClose,
+    onOpenCustomize,
+    onToggleHotkeyLock,
+  }: {
+    hotkeyStatus: GlobalHotkeyStatusSnapshot;
+    onClose: () => void;
+    onOpenCustomize: () => void;
+    onToggleHotkeyLock: () => void;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    return (
+      <Suspense fallback={null}>
+        <ShortcutsCheatsheetModal
+          open
+          config={snap.config}
+          hotkeyStatus={hotkeyStatus}
+          onClose={onClose}
+          onOpenCustomize={onOpenCustomize}
+          onToggleHotkeyLock={onToggleHotkeyLock}
+        />
+      </Suspense>
+    );
+  },
+);
+ShortcutsCheatsheetSlot.displayName = "ShortcutsCheatsheetSlot";
+
+const MobileRemoteModalSlot = React.memo(
+  ({
+    onClose,
+    onOnlineCountChange,
+    onToast,
+  }: {
+    onClose: () => void;
+    onOnlineCountChange: (count: number) => void;
+    onToast: (level: ToastNotice["level"], title: string, detail?: string) => void;
+  }) => {
+    const snap = useStageStableSnapshot();
+    if (!snap) return null;
+    return (
+      <Suspense fallback={null}>
+        <MobileRemoteModal
+          open
+          snapshot={snap}
+          onClose={onClose}
+          onOnlineCountChange={onOnlineCountChange}
+          onToast={onToast}
+        />
+      </Suspense>
+    );
+  },
+);
+MobileRemoteModalSlot.displayName = "MobileRemoteModalSlot";
+
 export const App: React.FC = () => {
   const [tab, setTab] = useState<NavTab>("stage");
-  const [snapshot, setSnapshot] = useState<StageSnapshot | null>(null);
+  // Subscribe ONLY to coarse shell-level slices so App.tsx does 0 re-renders on 4Hz ticks/danmaku!
+  const shellMeta = useShallowStageStore((s) => {
+    const snap = s.stableSnapshot;
+    if (!snap) {
+      return {
+        ready: false,
+        activeCoverUrl: null as string | null,
+        activeTitle: "",
+        serverPort: 29580,
+        isPlayingLive: false,
+        lastUpdateCheck: null as UpdateCheckResult | null,
+        showPrivilegeBanner: false,
+        isBrandNewUser: false,
+      };
+    }
+    const isExt =
+      Boolean(snap.capture?.active_source) &&
+      snap.capture?.active_source !== "internal" &&
+      Boolean(snap.stage_output);
+    const cover =
+      isExt && snap.stage_output?.cover_url
+        ? resolveLocalAssetUrl(snap.stage_output.cover_url) ?? snap.stage_output.cover_url
+        : snap.now_playing?.item.media.cover.url ?? null;
+    const title =
+      isExt && snap.stage_output?.title
+        ? snap.stage_output.title
+        : snap.now_playing?.item.media.title ?? "";
+    const playing = isExt ? snap.stage_output?.status === "playing" : snap.status === "playing";
+    return {
+      ready: true,
+      activeCoverUrl: cover,
+      activeTitle: title,
+      serverPort: snap.config.server_port ?? 29580,
+      isPlayingLive: playing,
+      lastUpdateCheck: snap.last_update_check ?? null,
+      showPrivilegeBanner:
+        !snap.config.privilege_notice_acknowledged &&
+        (snap.config.privileged_uids ?? []).includes("8628183"),
+      isBrandNewUser: (snap.rooms?.length ?? 0) === 0 && (snap.history?.length ?? 0) === 0,
+    };
+  });
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
@@ -194,8 +667,6 @@ export const App: React.FC = () => {
   } | null>(null);
   const [locateRequest, setLocateRequest] = useState<LocateTrackRequest | null>(null);
   const locateSeqRef = useRef(0);
-  const snapshotRef = useRef<StageSnapshot | null>(null);
-  snapshotRef.current = snapshot;
 
   const theme = useStageThemeStore((s) => s.theme);
   const accentMode = useStageThemeStore((s) => s.accentMode);
@@ -204,39 +675,17 @@ export const App: React.FC = () => {
   const inTauri = isTauriRuntime();
 
   const handleToggleUseIdlePlaylist = useCallback(() => {
-    const latest = snapshotRef.current?.config;
+    const latest = getStageSnapshot()?.config;
     if (!latest) return;
-    void fireflyApi.updateConfig({
-      ...latest,
-      use_idle_playlist: !latest.use_idle_playlist,
-    });
+    void patchDesktopConfig(
+      (cfg) => ({ use_idle_playlist: !cfg.use_idle_playlist }),
+      { debounceMs: 0 },
+      latest,
+    ).catch(() => {});
   }, []);
 
-  const activeCoverUrl = (() => {
-    if (!snapshot) return null;
-    if (
-      snapshot.capture?.active_source &&
-      snapshot.capture.active_source !== "internal" &&
-      snapshot.stage_output?.cover_url
-    ) {
-      return (
-        resolveLocalAssetUrl(snapshot.stage_output.cover_url) ?? snapshot.stage_output.cover_url
-      );
-    }
-    return snapshot.now_playing?.item.media.cover.url ?? null;
-  })();
-
-  const activeTitle = (() => {
-    if (!snapshot) return "";
-    if (
-      snapshot.capture?.active_source &&
-      snapshot.capture.active_source !== "internal" &&
-      snapshot.stage_output?.title
-    ) {
-      return snapshot.stage_output.title;
-    }
-    return snapshot.now_playing?.item.media.title ?? "";
-  })();
+  const activeCoverUrl = shellMeta.activeCoverUrl;
+  const activeTitle = shellMeta.activeTitle;
 
   const activeCoverRef = useRef<string | null>(null);
   activeCoverRef.current = activeCoverUrl;
@@ -246,7 +695,7 @@ export const App: React.FC = () => {
   const coverPalette = useCoverColors(
     activeCoverUrl,
     Boolean(activeCoverUrl),
-    snapshot?.config.server_port ?? 29580,
+    shellMeta.serverPort,
   );
 
   // Sync OKLab palette tokens & ambient aura RGB to CSS custom properties
@@ -278,13 +727,13 @@ export const App: React.FC = () => {
     handleSelectStageView(cur === "cinema" ? "carousel" : "cinema");
   }, [handleSelectStageView]);
 
-  // Subscribe to backend engine snapshot & live events
+  // Subscribe to backend engine snapshot & live events into slice-based `stageStore`
   useEffect(() => {
     let mounted = true;
     fireflyApi
       .getSnapshot()
       .then((snap) => {
-        if (mounted) setSnapshot(snap);
+        if (mounted) hydrateStageSnapshot(snap);
       })
       .catch(() => {});
 
@@ -303,7 +752,7 @@ export const App: React.FC = () => {
         }, 4200);
         return;
       }
-      setSnapshot((prev) => applyEngineEvent(prev, ev));
+      applyStageEngineEvent(ev);
     });
 
     return () => {
@@ -374,7 +823,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleLocateNowPlaying = useCallback(() => {
-    const snap = snapshotRef.current;
+    const snap = getStageSnapshot();
     const loc = locateNowPlayingInPlaylists(snap);
     if (!loc) {
       pushLocalToast(
@@ -396,7 +845,7 @@ export const App: React.FC = () => {
   }, [pushLocalToast]);
 
   const handleOpenCurrentVideoInBrowser = useCallback(async () => {
-    const snap = snapshotRef.current;
+    const snap = getStageSnapshot();
     const np = snap?.now_playing;
     if (!snap || !np) return;
     const videoEl = previewVideoRef.current;
@@ -445,7 +894,7 @@ export const App: React.FC = () => {
           setHotkeyStatus(next);
           if (next.manual_locked) {
             const scLock = getActionShortcutLabel(
-              snapshotRef.current?.config,
+              getStageSnapshot()?.config,
               "toggle_hotkey_lock",
             );
             pushLocalToast(
@@ -497,7 +946,7 @@ export const App: React.FC = () => {
   }, []);
 
   const syncLocalVideoPreviewSeek = useCallback((targetSecs: number) => {
-    const snap = snapshotRef.current;
+    const snap = getStageSnapshot();
     if (previewVideoRef.current) {
       try {
         previewVideoRef.current.currentTime = targetSecs;
@@ -516,7 +965,7 @@ export const App: React.FC = () => {
 
   const executeShortcutAction = useCallback(
     (actionId: ShortcutActionId) => {
-      const snap = snapshotRef.current;
+      const snap = getStageSnapshot();
       if (!snap) return;
 
       switch (actionId) {
@@ -721,7 +1170,7 @@ export const App: React.FC = () => {
           };
           const req = inTauri
             ? fireflyApi.applySpoutConfig(nextSpout)
-            : fireflyApi.updateConfig({ ...snap.config, spout: nextSpout });
+            : patchDesktopConfig({ spout: nextSpout }, { debounceMs: 0 }, snap.config);
           req
             .then(() => {
               pushLocalToast(
@@ -744,7 +1193,7 @@ export const App: React.FC = () => {
           const dir = actionId === "effect_next_mode" ? 1 : -1;
           void import("./components/darkroom/darkroomPresets")
             .then(({ EFFECT_VISUALIZER_PRESETS }) => {
-              const latest = snapshotRef.current;
+              const latest = getStageSnapshot();
               if (!latest?.config.overlay.effect) return;
               const builtIns = EFFECT_VISUALIZER_PRESETS.map((p) => ({ id: p.id, name: p.name }));
               const idx = builtIns.findIndex((p) => p.id === curMode);
@@ -756,14 +1205,16 @@ export const App: React.FC = () => {
                   : idx - 1;
               const chosen = builtIns[nextIdx];
               if (!chosen) return;
-              fireflyApi
-                .updateConfig({
-                  ...latest.config,
+              patchDesktopConfig(
+                (cfg) => ({
                   overlay: {
-                    ...latest.config.overlay,
-                    effect: { ...latest.config.overlay.effect, mode: chosen.id },
+                    ...cfg.overlay,
+                    effect: { ...(cfg.overlay.effect ?? latest.config.overlay.effect!), mode: chosen.id },
                   },
-                })
+                }),
+                { debounceMs: 0 },
+                latest.config,
+              )
                 .then(() => {
                   pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
                 })
@@ -785,11 +1236,11 @@ export const App: React.FC = () => {
         }
         case "toggle_diange_enabled": {
           const nextEnabled = !snap.config.diange.enabled;
-          fireflyApi
-            .updateConfig({
-              ...snap.config,
-              diange: { ...snap.config.diange, enabled: nextEnabled },
-            })
+          patchDesktopConfig(
+            (cfg) => ({ diange: { ...cfg.diange, enabled: nextEnabled } }),
+            { debounceMs: 0 },
+            snap.config,
+          )
             .then(() => {
               pushLocalToast(
                 nextEnabled ? "success" : "warning",
@@ -883,7 +1334,7 @@ export const App: React.FC = () => {
         }
       }
 
-      const snap = snapshotRef.current;
+      const snap = getStageSnapshot();
       if (!snap) return;
 
       const combo = eventToCanonicalShortcut(e);
@@ -1050,8 +1501,8 @@ export const App: React.FC = () => {
     [inTauri, handleToggleDesktopLyrics, pushLocalToast],
   );
 
-  const handleCheckUpdate = async () => {
-    const currentUpd = snapshotRef.current?.last_update_check;
+  const handleCheckUpdate = useCallback(async () => {
+    const currentUpd = getStageSnapshot()?.last_update_check;
     if (
       currentUpd &&
       (currentUpd.stage === "downloading" ||
@@ -1071,7 +1522,31 @@ export const App: React.FC = () => {
     } finally {
       setCheckingUpdate(false);
     }
-  };
+  }, [pushLocalToast]);
+
+  const handleNavigateStage = useCallback(() => setTab("stage"), []);
+  const handleNavigateRoom = useCallback(() => setTab("room"), []);
+  const handleNavigateSearch = useCallback(() => setTab("search"), []);
+  const handleNavigatePlaylists = useCallback(() => setTab("playlists"), []);
+  const handleOpenCommandPalette = useCallback(() => setPaletteOpen(true), []);
+  const handleCloseCommandPalette = useCallback(() => setPaletteOpen(false), []);
+  const handleOpenMobileRemote = useCallback(() => setRemoteModalOpen(true), []);
+  const handleCloseMobileRemote = useCallback(() => setRemoteModalOpen(false), []);
+  const handleOpenRackDrawer = useCallback(() => setDrawerOpen(true), []);
+  const handleCloseRackDrawer = useCallback(() => setDrawerOpen(false), []);
+  const handleToggleRackDrawer = useCallback(() => setDrawerOpen((v) => !v), []);
+  const handleOpenCheatsheet = useCallback(() => setCheatsheetOpen(true), []);
+  const handleCloseCheatsheet = useCallback(() => setCheatsheetOpen(false), []);
+  const handleOpenTutorialDefault = useCallback(() => handleOpenTutorial(), [handleOpenTutorial]);
+  const handleSeekVideoPreview = useCallback((secs: number) => {
+    if (previewVideoRef.current) {
+      try {
+        previewVideoRef.current.currentTime = secs;
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
 
   const handleDownloadUpdate = async () => {
     if (downloadingUpdate) return;
@@ -1105,105 +1580,83 @@ export const App: React.FC = () => {
     }
   };
 
-  const activeUpdate: UpdateCheckResult | null = snapshot?.last_update_check ?? fallbackUpdate;
-  const shortcutsIdx = snapshot ? resolveShortcutsIndex(snapshot.config) : null;
-  const isPlayingLive = snapshot
-    ? snapshot.capture?.active_source &&
-      snapshot.capture.active_source !== "internal" &&
-      snapshot.stage_output
-      ? snapshot.stage_output.status === "playing"
-      : snapshot.status === "playing"
-    : false;
+  const activeUpdate: UpdateCheckResult | null = shellMeta.lastUpdateCheck ?? fallbackUpdate;
+  const isPlayingLive = shellMeta.isPlayingLive;
 
   return (
     <div className="canto-grain relative h-screen w-screen overflow-hidden">
       {/* Full-Bleed 100vw × 100vh Living Cover Atmosphere Backdrop */}
       <LivingBackdropCanvas
         coverUrl={activeCoverUrl}
-        serverPort={snapshot?.config.server_port ?? 29580}
+        serverPort={shellMeta.serverPort}
         isPlaying={isPlayingLive}
         blurDeep={tab !== "stage" || paletteOpen}
       />
 
       {/* M-01: Two-Door Theater Launch Curtain */}
-      <StageCurtainSplash ready={Boolean(snapshot)} />
+      <StageCurtainSplash ready={shellMeta.ready} />
 
       {/* M-02: Shared-Element Cover Flight & Cinema<->Mosaic FLIP Carrier */}
       <FlightPortal />
 
-      {snapshot && (
+      {shellMeta.ready && (
         <>
           {/* Zero-Chrome Top Drag Strip + Naked Floating Top-Right Window Cluster */}
-          <FramelessWindowChrome
-            roomState={snapshot.room_state}
-            roomId={snapshot.room_id}
-            rooms={snapshot.rooms ?? []}
-            lastUpdate={snapshot.last_update_check}
+          <FramelessChromeSlot
             checkingUpdate={checkingUpdate}
             remoteOnlineCount={remoteOnlineCount}
-            commandPaletteShortcut={getActionShortcutLabel(
-              snapshot.config,
-              "open_command_palette",
-            )}
-            hotkeyLockShortcut={getActionShortcutLabel(snapshot.config, "toggle_hotkey_lock")}
             hotkeyStatus={hotkeyStatus}
-            hasGlobalHotkeys={(shortcutsIdx?.globalCount ?? 0) > 0}
             onToggleHotkeyLock={handleToggleHotkeyLock}
-            onNavigateRoom={() => setTab("room")}
+            onNavigateRoom={handleNavigateRoom}
             onCheckUpdate={handleCheckUpdate}
-            onOpenCommandPalette={() => setPaletteOpen(true)}
-            onOpenMobileRemote={() => setRemoteModalOpen(true)}
-            onOpenTutorial={() => handleOpenTutorial()}
+            onOpenCommandPalette={handleOpenCommandPalette}
+            onOpenMobileRemote={handleOpenMobileRemote}
+            onOpenTutorial={handleOpenTutorialDefault}
             showTutorialDot={!tutorialSeen}
           />
 
           {/* Left-Edge Breathing Architectural Spine (`2A`) */}
-          <BreathingStageSpine
+          <BreathingSpineSlot
             active={tab}
             onSelect={setTab}
-            queueCount={snapshot.queue.length}
-            playlistCount={(snapshot.saved_playlists ?? []).length}
             stageView={stageView}
             onToggleStageView={handleToggleStageView}
-            stageViewShortcut={getActionShortcutLabel(snapshot.config, "toggle_stage_view")}
           />
 
           {/* Floating Developer Privilege Disclosure Pill (if unacknowledged) */}
-          {!snapshot.config.privilege_notice_acknowledged &&
-            (snapshot.config.privileged_uids ?? []).includes("8628183") && (
-              <div className="canto-glass-sheet fixed left-16 top-12 z-40 flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-xs text-[var(--canto-ink)]">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
-                  <span className="truncate">
-                    默认开发者联调账号 <strong className="canto-mono">UID: 8628183</strong>{" "}
-                    已启用，可在「06 规则」随时一键关闭。
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTab("rules")}
-                    className="rounded-full border border-[var(--canto-hairline-strong)] px-2.5 py-0.5 text-[10px] hover:border-[var(--canto-accent)]"
-                  >
-                    查看
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      fireflyApi
-                        .updateConfig({
-                          ...snapshot.config,
-                          privilege_notice_acknowledged: true,
-                        })
-                        .catch(() => {})
-                    }
-                    className="rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)]"
-                  >
-                    已知晓
-                  </button>
-                </div>
+          {shellMeta.showPrivilegeBanner && (
+            <div className="canto-glass-sheet fixed left-16 top-12 z-40 flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-xs text-[var(--canto-ink)]">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
+                <span className="truncate">
+                  默认开发者联调账号 <strong className="canto-mono">UID: 8628183</strong>{" "}
+                  已启用，可在「06 规则」随时一键关闭。
+                </span>
               </div>
-            )}
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTab("rules")}
+                  className="rounded-full border border-[var(--canto-hairline-strong)] px-2.5 py-0.5 text-[10px] hover:border-[var(--canto-accent)]"
+                >
+                  查看
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchDesktopConfig(
+                      { privilege_notice_acknowledged: true },
+                      { debounceMs: 0 },
+                      getStageSnapshot()?.config,
+                    ).catch(() => {})
+                  }
+                  className="rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)]"
+                >
+                  已知晓
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* FULL-BLEED 100vw × 100vh MAIN THEATER VIEWPORT (no z-index so fixed view toolbars can layer above drag strip) */}
           <main className="relative h-full w-full overflow-hidden">
@@ -1217,16 +1670,15 @@ export const App: React.FC = () => {
               aria-hidden={tab !== "stage"}
             >
               <StagePageTransition tab="stage" active={tab === "stage"}>
-                <StageDashboard
-                  snapshot={snapshot}
+                <StageDashboardSlot
                   videoSeekSignal={videoSeekSignal}
                   previewVideoRef={previewVideoRef}
                   onSelectStageView={handleSelectStageView}
-                  onOpenSearch={() => setTab("search")}
-                  onOpenRackDrawer={() => setDrawerOpen(true)}
+                  onOpenSearch={handleNavigateSearch}
+                  onOpenRackDrawer={handleOpenRackDrawer}
                   onLocateNowPlaying={handleLocateNowPlaying}
                   onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
-                  onOpenTutorial={() => handleOpenTutorial()}
+                  onOpenTutorial={handleOpenTutorialDefault}
                 />
               </StagePageTransition>
             </div>
@@ -1235,43 +1687,25 @@ export const App: React.FC = () => {
               <div className="relative h-full w-full overflow-hidden">
                 <StagePageTransition tab={tab}>
                   <Suspense fallback={<LazyTabFallback />}>
-                    {tab === "search" && (
-                      <SearchRequestPanel
-                        snapshot={snapshot}
-                        focusSearchNonce={focusSearchNonce}
-                        onOpenPlaylists={() => setTab("playlists")}
-                        onNavigateStage={() => setTab("stage")}
-                      />
-                    )}
-                    {tab === "playlists" && (
-                      <PlaylistsPanel
-                        snapshot={snapshot}
-                        onOpenRoomAuth={handleOpenRoomAuth}
-                        locateRequest={locateRequest}
-                        onLocateNowPlaying={handleLocateNowPlaying}
-                        onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
-                      />
-                    )}
-                    {tab === "overlay" && (
-                      <OverlayStudio snapshot={snapshot} focusRequest={overlayFocusRequest} />
-                    )}
-                    {tab === "room" && (
-                      <RoomAccountPanel
-                        snapshot={snapshot}
-                        remoteOnlineCount={remoteOnlineCount}
-                        onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
-                      />
-                    )}
-                    {tab === "rules" && (
-                      <RulesPanel
-                        snapshot={snapshot}
-                        hotkeyStatus={hotkeyStatus}
-                        onToggleHotkeyLock={handleToggleHotkeyLock}
-                        focusBankRequest={rulesBankRequest}
-                        onCheckUpdate={handleCheckUpdate}
-                        checkingUpdate={checkingUpdate}
-                      />
-                    )}
+                    <NonStageTabSlot
+                      tab={tab}
+                      focusSearchNonce={focusSearchNonce}
+                      locateRequest={locateRequest}
+                      overlayFocusRequest={overlayFocusRequest}
+                      remoteOnlineCount={remoteOnlineCount}
+                      inTauri={inTauri}
+                      hotkeyStatus={hotkeyStatus}
+                      rulesBankRequest={rulesBankRequest}
+                      checkingUpdate={checkingUpdate}
+                      onOpenPlaylists={handleNavigatePlaylists}
+                      onNavigateStage={handleNavigateStage}
+                      onOpenRoomAuth={handleOpenRoomAuth}
+                      onLocateNowPlaying={handleLocateNowPlaying}
+                      onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
+                      onOpenMobileRemote={handleOpenMobileRemote}
+                      onToggleHotkeyLock={handleToggleHotkeyLock}
+                      onCheckUpdate={handleCheckUpdate}
+                    />
                   </Suspense>
                 </StagePageTransition>
               </div>
@@ -1279,71 +1713,50 @@ export const App: React.FC = () => {
           </main>
 
           {/* Bottom-Center Sculptural Floating Optical Transport Capsule */}
-          <FloatingTransportCapsule
-            snapshot={snapshot}
+          <FloatingTransportSlot
             activeTab={tab}
             desktopLyrics={desktopLyrics}
             drawerOpen={drawerOpen}
             lyricPickerOpenNonce={lyricPickerOpenNonce}
-            onNavigateStage={() => setTab("stage")}
+            onNavigateStage={handleNavigateStage}
             onToggleDesktopLyrics={handleToggleDesktopLyrics}
             onToggleClickThrough={handleToggleClickThrough}
-            onSeekVideoPreview={(secs) => {
-              if (previewVideoRef.current) {
-                try {
-                  previewVideoRef.current.currentTime = secs;
-                } catch {
-                  // ignore
-                }
-              }
-            }}
+            onSeekVideoPreview={handleSeekVideoPreview}
           />
 
           {/* Bottom-Right Floating Twin Orbs (Backstage Pass + Stage Utility Popover) */}
-          <StageUtilityPopover
-            danmakuCount={snapshot.recent_danmaku.length}
+          <StageUtilitySlot
             drawerOpen={drawerOpen}
             coverPrimaryHex={coverPalette?.primary ?? null}
-            onToggleDrawer={() => setDrawerOpen((v) => !v)}
+            onToggleDrawer={handleToggleRackDrawer}
             onSelectStageView={handleSelectStageView}
           />
 
           {/* Right-Edge Broadcast Teletype & Hardware Patchbay Rack (`2A`, Ctrl+D) */}
-          {drawerOpen && (
-            <Suspense fallback={null}>
-              <BroadcastRackDrawer
-                open={drawerOpen}
-                snapshot={snapshot}
-                onClose={() => setDrawerOpen(false)}
-              />
-            </Suspense>
-          )}
+          {drawerOpen && <BroadcastRackDrawerSlot onClose={handleCloseRackDrawer} />}
 
           {/* M-06: Full-Bleed Bokeh Command Stage (`Ctrl+K`) */}
           {paletteOpen && (
-            <Suspense fallback={null}>
-              <CommandPalette
-                open={paletteOpen}
-                snapshot={snapshot}
-                desktopLyrics={desktopLyrics}
-                coverPrimaryHex={coverPalette?.primary ?? null}
-                onClose={() => setPaletteOpen(false)}
-                onNavigate={setTab}
-                onToggleStageView={handleToggleStageView}
-                onToggleDesktopLyrics={handleToggleDesktopLyrics}
-                onToggleClickThrough={handleToggleClickThrough}
-                onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
-                onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
-                onCheckUpdate={handleCheckUpdate}
-                onLocateNowPlaying={handleLocateNowPlaying}
-                onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
-                hotkeyStatus={hotkeyStatus}
-                onToggleHotkeyLock={handleToggleHotkeyLock}
-                onOpenShortcutsSettings={handleOpenShortcutsSettings}
-                onOpenShortcutsHelp={() => setCheatsheetOpen(true)}
-                onOpenTutorial={() => handleOpenTutorial()}
-              />
-            </Suspense>
+            <CommandPaletteSlot
+              desktopLyrics={desktopLyrics}
+              coverPrimaryHex={coverPalette?.primary ?? null}
+              inTauri={inTauri}
+              hotkeyStatus={hotkeyStatus}
+              onClose={handleCloseCommandPalette}
+              onNavigate={setTab}
+              onToggleStageView={handleToggleStageView}
+              onToggleDesktopLyrics={handleToggleDesktopLyrics}
+              onToggleClickThrough={handleToggleClickThrough}
+              onToggleRackDrawer={handleToggleRackDrawer}
+              onOpenMobileRemote={handleOpenMobileRemote}
+              onCheckUpdate={handleCheckUpdate}
+              onLocateNowPlaying={handleLocateNowPlaying}
+              onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
+              onToggleHotkeyLock={handleToggleHotkeyLock}
+              onOpenShortcutsSettings={handleOpenShortcutsSettings}
+              onOpenShortcutsHelp={handleOpenCheatsheet}
+              onOpenTutorial={handleOpenTutorialDefault}
+            />
           )}
 
           {/* Beginner Illustrated & Animated Tutorial Guide */}
@@ -1359,77 +1772,65 @@ export const App: React.FC = () => {
           )}
 
           {/* Gentle Non-Intrusive First-Run Welcome Card (only for brand-new users) */}
-          {!tutorialSeen &&
-            !welcomeDismissed &&
-            !tutorialOpen &&
-            (snapshot.rooms?.length ?? 0) === 0 &&
-            (snapshot.history?.length ?? 0) === 0 && (
-              <div className="canto-glass-sheet animate-toast-in fixed bottom-[86px] left-[66px] z-40 w-[320px] max-w-[calc(100vw-88px)] rounded-2xl border border-[var(--canto-accent)]/45 p-4 text-[var(--canto-ink)] shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
-                      <BookOpen className="h-3.5 w-3.5" />
-                    </span>
-                    <div>
-                      <div className="text-xs font-semibold">第一次用歌匣？</div>
-                      <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
-                        3 分钟动图教程，手把手连房间与接画面
-                      </div>
+          {!tutorialSeen && !welcomeDismissed && !tutorialOpen && shellMeta.isBrandNewUser && (
+            <div className="canto-glass-sheet animate-toast-in fixed bottom-[86px] left-[66px] z-40 w-[320px] max-w-[calc(100vw-88px)] rounded-2xl border border-[var(--canto-accent)]/45 p-4 text-[var(--canto-ink)] shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
+                    <BookOpen className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-semibold">第一次用歌匣？</div>
+                    <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
+                      3 分钟动图教程，手把手连房间与接画面
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleDismissWelcome}
-                    aria-label="忽略新手欢迎提示"
-                    className="rounded-full p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenTutorial("01-connect-room")}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--canto-cta-ink)] shadow-sm transition-transform hover:scale-[1.02]"
-                  >
-                    看动图新手教程 →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDismissWelcome}
-                    className="rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
-                  >
-                    先自己逛逛
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleDismissWelcome}
+                  aria-label="忽略新手欢迎提示"
+                  className="rounded-full p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-            )}
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenTutorial("01-connect-room")}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--canto-cta-ink)] shadow-sm transition-transform hover:scale-[1.02]"
+                >
+                  看动图新手教程 →
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissWelcome}
+                  className="rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
+                >
+                  先自己逛逛
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Instant Shortcut Cheatsheet Overlay (`Ctrl+/`) */}
           {cheatsheetOpen && (
-            <Suspense fallback={null}>
-              <ShortcutsCheatsheetModal
-                open={cheatsheetOpen}
-                config={snapshot.config}
-                hotkeyStatus={hotkeyStatus}
-                onClose={() => setCheatsheetOpen(false)}
-                onOpenCustomize={handleOpenShortcutsSettings}
-                onToggleHotkeyLock={handleToggleHotkeyLock}
-              />
-            </Suspense>
+            <ShortcutsCheatsheetSlot
+              hotkeyStatus={hotkeyStatus}
+              onClose={handleCloseCheatsheet}
+              onOpenCustomize={handleOpenShortcutsSettings}
+              onToggleHotkeyLock={handleToggleHotkeyLock}
+            />
           )}
 
           {/* Mobile Wireless Remote Pairing & Device Management Modal */}
           {remoteModalOpen && (
-            <Suspense fallback={null}>
-              <MobileRemoteModal
-                open={remoteModalOpen}
-                snapshot={snapshot}
-                onClose={() => setRemoteModalOpen(false)}
-                onOnlineCountChange={setRemoteOnlineCount}
-                onToast={pushLocalToast}
-              />
-            </Suspense>
+            <MobileRemoteModalSlot
+              onClose={handleCloseMobileRemote}
+              onOnlineCountChange={setRemoteOnlineCount}
+              onToast={pushLocalToast}
+            />
           )}
 
           {/* Floating Frosted Toast Stack (above modals, shifts left when Backstage Pass Drawer is open) */}

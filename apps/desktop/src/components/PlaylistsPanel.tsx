@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
+import { patchDesktopConfig } from "../api/configWriter";
 import { getActionShortcutLabel } from "../utils/shortcuts";
 import { launchCoverFlight } from "../motion/FlightPortal";
 import { useTrackPointerDrag } from "../motion/useTrackPointerDrag";
@@ -1451,10 +1452,11 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                         if (onToggleUseIdlePlaylist) {
                           onToggleUseIdlePlaylist();
                         } else {
-                          void fireflyApi.updateConfig({
-                            ...snapshot.config,
-                            use_idle_playlist: !snapshot.config.use_idle_playlist,
-                          });
+                          void patchDesktopConfig(
+                            (latest) => ({ use_idle_playlist: !latest.use_idle_playlist }),
+                            { debounceMs: 0 },
+                            snapshot.config,
+                          ).catch(() => {});
                         }
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-all ${

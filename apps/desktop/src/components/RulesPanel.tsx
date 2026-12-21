@@ -18,6 +18,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
+import { desktopConfigWriter, patchDesktopConfig } from "../api/configWriter";
 
 const PlayerCapCompatCard = React.lazy(() =>
   import("./PlayerCapCompatCard").then((m) => ({ default: m.PlayerCapCompatCard })),
@@ -295,11 +296,23 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
   const patchConfig = (next: AppConfig) => {
     cfgRef.current = next;
-    fireflyApi.updateConfig(next).catch(() => {});
+    // Compute changed top-level keys against latest authoritative config so unrelated
+    // concurrent edits (e.g. volume / overlay sliders) are never clobbered.
+    const base = desktopConfigWriter.getEffectiveConfig(snapshot.config) ?? snapshot.config;
+    const baseRec = base as unknown as Record<string, unknown>;
+    const nextRec = next as unknown as Record<string, unknown>;
+    const diff: Record<string, unknown> = {};
+    for (const k of Object.keys(nextRec)) {
+      if (!Object.is(baseRec[k], nextRec[k])) {
+        diff[k] = nextRec[k];
+      }
+    }
+    patchDesktopConfig(diff as Partial<AppConfig>, { debounceMs: 0 }, base).catch(() => {});
   };
 
   const updateCfg = (mutate: (latest: AppConfig) => AppConfig) => {
-    patchConfig(mutate(cfgRef.current));
+    const base = desktopConfigWriter.getEffectiveConfig(cfgRef.current) ?? cfgRef.current;
+    patchConfig(mutate(base));
   };
 
   const patchCapture = (patch: Partial<CaptureRouterConfig>) => {

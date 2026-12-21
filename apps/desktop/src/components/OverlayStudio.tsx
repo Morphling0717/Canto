@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../api/bridge";
+import { flushDesktopConfig, patchDesktopConfig } from "../api/configWriter";
 import {
   cloneCompositeLayout,
   REDACTED_OBS_PASSWORD,
@@ -302,14 +303,17 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
     if (pendingOverlayRef.current || flushedSpout) {
       const toSave = pendingOverlayRef.current;
       pendingOverlayRef.current = null;
-      await fireflyApi
-        .updateConfig({
-          ...cfgRef.current,
+      await patchDesktopConfig(
+        {
           ...(flushedLyricOffset !== undefined ? { lyric_offset_ms: flushedLyricOffset } : {}),
           ...(toSave ? { overlay: toSave } : {}),
           ...(flushedSpout ? { spout: flushedSpout } : {}),
-        })
-        .catch(() => {});
+        },
+        { debounceMs: 0 },
+        cfgRef.current,
+      ).catch(() => {});
+    } else {
+      await flushDesktopConfig().catch(() => {});
     }
   };
 
@@ -496,12 +500,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
       const toSave = pendingSpoutRef.current;
       pendingSpoutRef.current = null;
       if (toSave) {
-        fireflyApi
-          .updateConfig({
-            ...cfgRef.current,
-            spout: toSave,
-          })
-          .catch(() => {});
+        patchDesktopConfig({ spout: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
       }
     };
     if (immediate) {
@@ -667,12 +666,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
       const toSave = pendingOverlayRef.current;
       pendingOverlayRef.current = null;
       if (toSave) {
-        fireflyApi
-          .updateConfig({
-            ...cfgRef.current,
-            overlay: toSave,
-          })
-          .catch(() => {});
+        patchDesktopConfig({ overlay: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
       }
     }, 90);
   };
@@ -1106,10 +1100,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   const handleUpdatePlayerCap = (next: AppConfig) => {
     void flushPendingOverlay()
       .then(() =>
-        fireflyApi.updateConfig({
-          ...cfgRef.current,
-          playercap_compat: next.playercap_compat,
-        }),
+        patchDesktopConfig(
+          { playercap_compat: next.playercap_compat },
+          { debounceMs: 0 },
+          cfgRef.current,
+        ),
       )
       .catch(() => {});
   };
@@ -1631,11 +1626,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
               status: spoutStatus,
               onStatusChange: setSpoutStatus,
               onSwitchVideoAudioToDesktop: async () => {
-                const next: AppConfig = {
-                  ...cfgRef.current,
-                  video_audio_output: "desktop_preview",
-                };
-                await fireflyApi.updateConfig(next);
+                await patchDesktopConfig(
+                  { video_audio_output: "desktop_preview" },
+                  { debounceMs: 0 },
+                  cfgRef.current,
+                );
               },
               onOpenCompositeEditor: () => {
                 setOutputModalTab(null);
