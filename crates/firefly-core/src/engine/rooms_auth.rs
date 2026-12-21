@@ -27,7 +27,7 @@ impl FireflyEngine {
             .get("bilibili-video")
             .and_then(|p| p.save_session());
 
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             // P0 security/integrity guard: if a browser/LAN client echoes redacted credentials
             // (e.g. clicking "重连" on an OpenBLive or custom-cookie room), restore the real stored
@@ -47,7 +47,6 @@ impl FireflyEngine {
             if let RoomConnectionKind::BilibiliDirect { room_id, .. } = &profile.target {
                 st.config.room_id = Some(*room_id);
             }
-            let _ = self.storage.save_config(&st.config);
 
             st.room_statuses.insert(
                 profile.id.clone(),
@@ -64,7 +63,9 @@ impl FireflyEngine {
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
 
         self.liveroom
             .lock()
@@ -90,16 +91,17 @@ impl FireflyEngine {
 
     pub fn remove_room_profile(&self, slot_id: &str) {
         self.liveroom.lock().disconnect_slot(slot_id);
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.config.saved_rooms.retain(|r| r.id != slot_id);
             st.room_statuses.remove(slot_id);
-            let _ = self.storage.save_config(&st.config);
             let (rid, st_agg, msg_agg) = recompute_aggregate_room(&st.room_statuses);
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         self.publish_full_snapshot();
     }
 

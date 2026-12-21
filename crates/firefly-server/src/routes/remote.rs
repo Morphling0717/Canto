@@ -82,7 +82,22 @@ pub fn router(
             "/api/remote/discover",
             get(move || {
                 let hub = Arc::clone(&hub_discover);
-                async move { Json(hub.discover_info()) }
+                async move {
+                    let info = tokio::task::spawn_blocking(move || hub.discover_info())
+                        .await
+                        .unwrap_or_else(|_| crate::remote::RemoteDiscoverInfo {
+                            app: "Canto".to_string(),
+                            version: env!("CARGO_PKG_VERSION").to_string(),
+                            protocol_version: crate::remote::REMOTE_PROTOCOL_VERSION,
+                            mdns_host: crate::remote::REMOTE_MDNS_HOST.to_string(),
+                            preferred_ip: "127.0.0.1".to_string(),
+                            lan_ips: Vec::new(),
+                            port: 0,
+                            apk_available: false,
+                            apk_download_path: None,
+                        });
+                    Json(info)
+                }
             }),
         )
         .route(
@@ -93,7 +108,7 @@ pub fn router(
                       headers: HeaderMap,
                       Json(req): Json<PairRequest>| {
                     let hub = Arc::clone(&hub_pair);
-                    async move { handle_pair_exchange(engine, hub, ext, headers, req) }
+                    async move { handle_pair_exchange(engine, hub, ext, headers, req).await }
                 },
             ),
         )
@@ -284,7 +299,7 @@ fn infer_name_from_ua(ua: &str, platform: &str) -> String {
     "无线遥控终端".to_string()
 }
 
-fn handle_pair_exchange(
+async fn handle_pair_exchange(
     engine: Arc<FireflyEngine>,
     hub: Arc<RemoteHub>,
     ext: axum::http::Extensions,
@@ -299,18 +314,27 @@ fn handle_pair_exchange(
         .platform
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| infer_platform_from_ua(ua));
-    let inferred_name = infer_name_from_ua(ua, platform);
+        .unwrap_or_else(|| infer_platform_from_ua(ua))
+        .to_string();
+    let inferred_name = infer_name_from_ua(ua, &platform);
     let device_name = req
         .device_name
         .as_deref()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&inferred_name);
+        .unwrap_or(&inferred_name)
+        .to_string();
     let peer_ip = ext
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(sa)| sa.ip().to_string());
+    let pair_code = req.pair_code;
 
-    match hub.exchange_pairing_ticket(&req.pair_code, Some(device_name), Some(platform), peer_ip) {
+    let res = tokio::task::spawn_blocking(move || {
+        hub.exchange_pairing_ticket(&pair_code, Some(&device_name), Some(&platform), peer_ip)
+    })
+    .await
+    .unwrap_or(Err(PairExchangeError::InvalidOrExpired));
+
+    match res {
         Ok(res) => {
             engine.emit_toast(
                 "success",

@@ -211,7 +211,7 @@ impl FireflyEngine {
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let now_ms = chrono::Utc::now().timestamp_millis();
 
-        {
+        let cfg_to_save = {
             let mut st = self.state.write();
             let create_new = matches!(playlist_id, None | Some("") | Some("__new__"));
             if create_new {
@@ -225,7 +225,7 @@ impl FireflyEngine {
                 st.config.active_playlist_id = new_id;
                 st.idle_cursor = 0;
                 st.last_idle_index = None;
-                let _ = self.storage.save_config(&st.config);
+                Some(st.config.clone())
             } else {
                 let target_id = playlist_id
                     .unwrap_or(&st.config.active_playlist_id)
@@ -241,7 +241,11 @@ impl FireflyEngine {
                     first.items.extend(new_items);
                     first.updated_at_ms = now_ms;
                 }
+                None
             }
+        };
+        if let Some(cfg) = cfg_to_save {
+            self.storage.enqueue_save_config(cfg);
         }
         self.persist_playlists();
         self.emit_toast(
@@ -431,30 +435,34 @@ impl FireflyEngine {
         playlist_id: &str,
         item_id: &str,
     ) -> Result<QueueItem> {
-        let mut st = self.state.write();
-        let Some(pl_idx) = st.saved_playlists.iter().position(|p| p.id == playlist_id) else {
-            return Err(anyhow!("歌单不存在"));
-        };
-        let Some(item_idx) = st.saved_playlists[pl_idx]
-            .items
-            .iter()
-            .position(|i| i.id == item_id)
-        else {
-            return Err(anyhow!("歌单中未找到该曲目"));
-        };
-        st.config.active_playlist_id = playlist_id.to_string();
-        let len = st.saved_playlists[pl_idx].items.len();
-        st.idle_cursor = (item_idx + 1) % len.max(1);
-        st.last_idle_index = Some(item_idx);
-        let _ = self.storage.save_config(&st.config);
+        let (item, updated_cfg) = {
+            let mut st = self.state.write();
+            let Some(pl_idx) = st.saved_playlists.iter().position(|p| p.id == playlist_id) else {
+                return Err(anyhow!("歌单不存在"));
+            };
+            let Some(item_idx) = st.saved_playlists[pl_idx]
+                .items
+                .iter()
+                .position(|i| i.id == item_id)
+            else {
+                return Err(anyhow!("歌单中未找到该曲目"));
+            };
+            st.config.active_playlist_id = playlist_id.to_string();
+            let len = st.saved_playlists[pl_idx].items.len();
+            st.idle_cursor = (item_idx + 1) % len.max(1);
+            st.last_idle_index = Some(item_idx);
+            let cfg_clone = st.config.clone();
 
-        let source_pl_id = st.saved_playlists[pl_idx].id.clone();
-        let source_item_id = st.saved_playlists[pl_idx].items[item_idx].id.clone();
-        let mut item = st.saved_playlists[pl_idx].items[item_idx].clone();
-        item.id = Uuid::new_v4().to_string();
-        item.is_idle = true;
-        item.source_playlist_id = Some(source_pl_id);
-        item.source_playlist_item_id = Some(source_item_id);
+            let source_pl_id = st.saved_playlists[pl_idx].id.clone();
+            let source_item_id = st.saved_playlists[pl_idx].items[item_idx].id.clone();
+            let mut item = st.saved_playlists[pl_idx].items[item_idx].clone();
+            item.id = Uuid::new_v4().to_string();
+            item.is_idle = true;
+            item.source_playlist_id = Some(source_pl_id);
+            item.source_playlist_item_id = Some(source_item_id);
+            (item, cfg_clone)
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         Ok(item)
     }
 
@@ -465,14 +473,15 @@ impl FireflyEngine {
             name.trim().to_string()
         };
         let pl = SavedPlaylist::new(Uuid::new_v4().simple().to_string(), title, Vec::new());
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.saved_playlists.push(pl.clone());
             st.config.active_playlist_id = pl.id.clone();
             st.idle_cursor = 0;
             st.last_idle_index = None;
-            let _ = self.storage.save_config(&st.config);
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         self.persist_playlists();
         self.publish_full_snapshot();
         pl
@@ -494,13 +503,14 @@ impl FireflyEngine {
     }
 
     pub fn delete_playlist(&self, playlist_id: &str) {
-        {
+        let cfg_to_save = {
             let mut st = self.state.write();
             if st.saved_playlists.len() <= 1 {
                 // Keep at least one playlist; just clear it instead
                 if let Some(only) = st.saved_playlists.first_mut() {
                     only.items.clear();
                 }
+                None
             } else {
                 st.saved_playlists.retain(|p| p.id != playlist_id);
                 if st.config.active_playlist_id == playlist_id {
@@ -508,24 +518,36 @@ impl FireflyEngine {
                         st.config.active_playlist_id = first.id.clone();
                         st.idle_cursor = 0;
                         st.last_idle_index = None;
-                        let _ = self.storage.save_config(&st.config);
+                        Some(st.config.clone())
+                    } else {
+                        None
                     }
+                } else {
+                    None
                 }
             }
+        };
+        if let Some(cfg) = cfg_to_save {
+            self.storage.enqueue_save_config(cfg);
         }
         self.persist_playlists();
         self.publish_full_snapshot();
     }
 
     pub fn set_active_playlist(&self, playlist_id: &str) {
-        {
+        let cfg_to_save = {
             let mut st = self.state.write();
             if st.saved_playlists.iter().any(|p| p.id == playlist_id) {
                 st.config.active_playlist_id = playlist_id.to_string();
                 st.idle_cursor = 0;
                 st.last_idle_index = None;
-                let _ = self.storage.save_config(&st.config);
+                Some(st.config.clone())
+            } else {
+                None
             }
+        };
+        if let Some(cfg) = cfg_to_save {
+            self.storage.enqueue_save_config(cfg);
         }
         self.publish_full_snapshot();
     }
@@ -562,11 +584,12 @@ impl FireflyEngine {
     }
 
     pub fn set_play_order_mode(&self, mode: PlayOrderMode) {
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.config.play_order_mode = mode;
-            let _ = self.storage.save_config(&st.config);
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         self.publish_full_snapshot();
     }
 
@@ -712,21 +735,32 @@ impl FireflyEngine {
             return Err(anyhow!("黑名单匹配内容不能为空"));
         }
         let entry = BlacklistEntry::new(kind, trimmed_value, exact, reason.trim().to_string());
-        {
+        // Persist to SQLite BEFORE mutating in-memory state (and strictly OUTSIDE `state.write()`)
+        // so disk errors never leave memory diverged from SQLite.
+        let mut candidate = self.state.read().blacklist.clone();
+        candidate.push(entry.clone());
+        let expected_len = candidate.len();
+        self.storage.save_blacklist(&candidate)?;
+
+        let reconcile_list = {
             let mut st = self.state.write();
             st.blacklist.push(entry.clone());
-            self.storage.save_blacklist(&st.blacklist)?;
+            (st.blacklist.len() != expected_len).then(|| st.blacklist.clone())
+        };
+        if let Some(latest) = reconcile_list {
+            self.storage.enqueue_save_blacklist(latest);
         }
         self.publish_full_snapshot();
         Ok(entry)
     }
 
     pub fn remove_blacklist(&self, id: &str) {
-        {
+        let updated = {
             let mut st = self.state.write();
             st.blacklist.retain(|b| b.id != id);
-            let _ = self.storage.save_blacklist(&st.blacklist);
-        }
+            st.blacklist.clone()
+        };
+        self.storage.enqueue_save_blacklist(updated);
         self.publish_full_snapshot();
     }
 

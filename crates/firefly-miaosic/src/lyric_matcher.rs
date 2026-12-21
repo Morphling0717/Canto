@@ -1610,17 +1610,31 @@ pub async fn enrich_media_lyrics_detailed_with_budget(
             None
         };
         if let Some(donor_tracks) = donor {
-            let overlap_ok = match (
-                existing.iter().find(|l| l.lang != "trans" && l.lang != "roma"),
-                donor_tracks.iter().find(|l| l.lang != "trans" && l.lang != "roma"),
-            ) {
-                (Some(tp), Some(dp)) => lyric_text_overlap(tp, dp) >= 0.30,
-                _ => false,
-            };
-            if overlap_ok {
-                let stats = borrow_roma_words_via_lcs(&mut existing, &donor_tracks);
-                if stats.matched > 0 {
-                    diag_parts.push(format!("lcs_roma={}", stats.matched));
+            // Offload CPU/memory-heavy O(N*M) LCS DP alignment (up to 16 MB table) off Tokio workers.
+            let target_owned = std::mem::take(&mut existing);
+            let aligned = tokio::task::spawn_blocking(move || {
+                let mut tracks = target_owned;
+                let overlap_ok = match (
+                    tracks.iter().find(|l| l.lang != "trans" && l.lang != "roma"),
+                    donor_tracks
+                        .iter()
+                        .find(|l| l.lang != "trans" && l.lang != "roma"),
+                ) {
+                    (Some(tp), Some(dp)) => lyric_text_overlap(tp, dp) >= 0.30,
+                    _ => false,
+                };
+                let matched = if overlap_ok {
+                    borrow_roma_words_via_lcs(&mut tracks, &donor_tracks).matched
+                } else {
+                    0
+                };
+                (tracks, matched)
+            })
+            .await;
+            if let Ok((tracks, matched)) = aligned {
+                existing = tracks;
+                if matched > 0 {
+                    diag_parts.push(format!("lcs_roma={matched}"));
                 }
             }
         }

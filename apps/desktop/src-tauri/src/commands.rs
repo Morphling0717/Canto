@@ -1459,9 +1459,9 @@ pub async fn get_remote_pairing_info(
     state: State<'_, AppState>,
 ) -> Result<firefly_server::remote::RemotePairingInfo, String> {
     let hub = Arc::clone(&state.remote_hub);
-    let snap = state.engine.snapshot();
-    let allow_lan = snap.config.allow_lan_remote;
-    let port = snap.config.server_port;
+    let cfg = state.engine.config();
+    let allow_lan = cfg.allow_lan_remote;
+    let port = cfg.server_port;
     tokio::task::spawn_blocking(move || hub.pairing_info(allow_lan, port))
         .await
         .map_err(|e| format!("获取手机遥控信息失败: {e}"))
@@ -1472,9 +1472,9 @@ pub async fn refresh_remote_pairing_code(
     state: State<'_, AppState>,
 ) -> Result<firefly_server::remote::RemotePairingInfo, String> {
     let hub = Arc::clone(&state.remote_hub);
-    let snap = state.engine.snapshot();
-    let allow_lan = snap.config.allow_lan_remote;
-    let port = snap.config.server_port;
+    let cfg = state.engine.config();
+    let allow_lan = cfg.allow_lan_remote;
+    let port = cfg.server_port;
     tokio::task::spawn_blocking(move || {
         hub.refresh_pairing_ticket();
         hub.pairing_info(allow_lan, port)
@@ -1489,9 +1489,9 @@ pub async fn set_remote_preferred_ip(
     ip: String,
 ) -> Result<firefly_server::remote::RemotePairingInfo, String> {
     let hub = Arc::clone(&state.remote_hub);
-    let snap = state.engine.snapshot();
-    let allow_lan = snap.config.allow_lan_remote;
-    let port = snap.config.server_port;
+    let cfg = state.engine.config();
+    let allow_lan = cfg.allow_lan_remote;
+    let port = cfg.server_port;
     tokio::task::spawn_blocking(move || {
         hub.set_preferred_ip(ip);
         hub.pairing_info(allow_lan, port)
@@ -1525,7 +1525,7 @@ pub async fn rename_remote_device(
 
 #[tauri::command]
 pub async fn repair_windows_firewall(state: State<'_, AppState>) -> Result<String, String> {
-    let port = state.engine.snapshot().config.server_port;
+    let port = state.engine.config().server_port;
     tokio::task::spawn_blocking(move || firefly_server::remote::repair_windows_firewall_rule(port))
         .await
         .map_err(|e| format!("防火墙放行任务异常: {e}"))?

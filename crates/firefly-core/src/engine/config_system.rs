@@ -95,10 +95,13 @@ impl FireflyEngine {
     /// never submits a full redacted `AppConfig` blob back through IPC).
     pub fn set_lyric_offset_ms(&self, offset_ms: i32) -> Result<i32> {
         let clamped = offset_ms.clamp(-2000, 2000);
+        // Write-before-memory OUTSIDE `self.state.write()` so disk I/O never stalls EngineState.
+        let mut candidate = self.state.read().config.clone();
+        candidate.lyric_offset_ms = clamped;
+        self.storage.save_config(&candidate)?;
         let updated_cfg = {
             let mut st = self.state.write();
             st.config.lyric_offset_ms = clamped;
-            self.storage.save_config(&st.config)?;
             st.config.clone()
         };
         self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
@@ -117,41 +120,45 @@ impl FireflyEngine {
         port: Option<u16>,
         password: Option<String>,
     ) -> (String, u16, String, AppConfig) {
-        let mut st = self.state.write();
-        let mut changed = false;
-        if let Some(h) = host {
-            let trimmed = h.trim().to_string();
-            let final_h = if trimmed.is_empty() {
-                "127.0.0.1".to_string()
-            } else {
-                trimmed
-            };
-            if st.config.obs_ws.host != final_h {
-                st.config.obs_ws.host = final_h;
-                changed = true;
+        let (host_out, port_out, pw_out, cfg_out, changed) = {
+            let mut st = self.state.write();
+            let mut changed = false;
+            if let Some(h) = host {
+                let trimmed = h.trim().to_string();
+                let final_h = if trimmed.is_empty() {
+                    "127.0.0.1".to_string()
+                } else {
+                    trimmed
+                };
+                if st.config.obs_ws.host != final_h {
+                    st.config.obs_ws.host = final_h;
+                    changed = true;
+                }
             }
-        }
-        if let Some(p) = port {
-            if p > 0 && st.config.obs_ws.port != p {
-                st.config.obs_ws.port = p;
-                changed = true;
+            if let Some(p) = port {
+                if p > 0 && st.config.obs_ws.port != p {
+                    st.config.obs_ws.port = p;
+                    changed = true;
+                }
             }
-        }
-        if let Some(pw) = password {
-            if pw != config::REDACTED_OBS_PASSWORD && st.config.obs_ws.password != pw {
-                st.config.obs_ws.password = pw;
-                changed = true;
+            if let Some(pw) = password {
+                if pw != config::REDACTED_OBS_PASSWORD && st.config.obs_ws.password != pw {
+                    st.config.obs_ws.password = pw;
+                    changed = true;
+                }
             }
-        }
+            (
+                st.config.obs_ws.host.clone(),
+                st.config.obs_ws.port,
+                st.config.obs_ws.password.clone(),
+                st.config.clone(),
+                changed,
+            )
+        };
         if changed {
-            let _ = self.storage.save_config(&st.config);
+            self.storage.enqueue_save_config(cfg_out.clone());
         }
-        (
-            st.config.obs_ws.host.clone(),
-            st.config.obs_ws.port,
-            st.config.obs_ws.password.clone(),
-            st.config.clone(),
-        )
+        (host_out, port_out, pw_out, cfg_out)
     }
 
     pub async fn probe_obs(
@@ -224,11 +231,12 @@ impl FireflyEngine {
         let normalized = device_name
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.config.audio_output_device = normalized.clone();
-            let _ = self.storage.save_config(&st.config);
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         self.audio.set_output_device(normalized.clone());
         self.emit_toast(
             "info",
@@ -317,7 +325,7 @@ impl FireflyEngine {
                 Ok(active) => {
                     if new_cfg.audio_backend != active {
                         new_cfg.audio_backend = active;
-                        let _ = self.storage.save_config(&new_cfg);
+                        self.storage.enqueue_save_config(new_cfg.clone());
                     }
                     self.emit_toast(
                         "success",
@@ -330,7 +338,7 @@ impl FireflyEngine {
                 }
                 Err(err) => {
                     new_cfg.audio_backend = config::AudioBackendKind::NativeRodio;
-                    let _ = self.storage.save_config(&new_cfg);
+                    self.storage.enqueue_save_config(new_cfg.clone());
                     self.emit_toast(
                         "warning",
                         "mpv 后端启动失败，已回退原生内核",

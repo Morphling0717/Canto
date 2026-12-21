@@ -1340,11 +1340,11 @@ impl FireflyEngine {
             (st.config.preserve_queue_on_exit, st.queue.clone(), np_item)
         };
         if preserve {
-            let _ = self.storage.save_queue(&queue);
-            let _ = self.storage.save_last_now_playing(active_non_idle.as_ref());
+            self.storage.enqueue_save_queue(queue);
+            self.storage.enqueue_save_last_now_playing(active_non_idle);
         } else {
-            let _ = self.storage.save_queue(&[]);
-            let _ = self.storage.save_last_now_playing(None);
+            self.storage.enqueue_save_queue(Vec::new());
+            self.storage.enqueue_save_last_now_playing(None);
         }
     }
 
@@ -1357,10 +1357,13 @@ impl FireflyEngine {
         self.cancel_all_lyric_tasks();
         {
             let cfg = self.state.read().config.clone();
-            let _ = self.storage.save_config(&cfg);
+            self.storage.enqueue_save_config(cfg);
         }
         self.persist_queue();
         self.persist_playlists();
+        if let Err(err) = self.storage.flush_and_checkpoint_truncate() {
+            tracing::warn!(%err, "SQLite WAL checkpoint(TRUNCATE) on shutdown returned error");
+        }
         if let Some(mgr) = self.capture_manager.lock().as_ref() {
             mgr.shutdown();
         }
@@ -1371,12 +1374,12 @@ impl FireflyEngine {
 
     pub(crate) fn persist_playlists(&self) {
         let playlists = self.state.read().saved_playlists.clone();
-        let _ = self.storage.save_saved_playlists(&playlists);
+        self.storage.enqueue_save_saved_playlists(playlists);
     }
 
     pub(crate) fn persist_sessions(&self) {
         let sessions = self.registry.save_all_sessions();
-        let _ = self.storage.save_sessions(&sessions);
+        self.storage.enqueue_save_sessions(sessions);
     }
 
     pub(crate) fn update_playback_position(

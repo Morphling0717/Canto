@@ -381,7 +381,7 @@ impl FireflyEngine {
                 st.history.truncate(50);
             }
         }
-        let _ = self.storage.append_history(&item);
+        self.storage.enqueue_append_history(item.clone());
 
         if effective_mode == PlaybackMode::VideoStage && chosen.stream_kind == MediaKind::Video {
             if let Some(h) = primary_lyrics_task.take() {
@@ -1773,9 +1773,9 @@ impl FireflyEngine {
                 st.position_sample_instant = Some(std::time::Instant::now());
             }
             st.config.video_playback_rate = clamped;
-            let _ = self.storage.save_config(&st.config);
             st.config.clone()
         };
+        self.storage.enqueue_save_config(updated_cfg.clone());
         self.events
             .publish(EngineEvent::VideoPlaybackRateChanged(clamped));
         self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
@@ -1791,12 +1791,11 @@ impl FireflyEngine {
         }
         .to_string();
 
-        let (active_video, server_port, quality_gen) = {
+        let (active_video, server_port, quality_gen, updated_cfg) = {
             let mut st = self.state.write();
             st.config.video_quality = normalized.clone();
             st.video_quality_gen = st.video_quality_gen.wrapping_add(1);
             let qgen = st.video_quality_gen;
-            let _ = self.storage.save_config(&st.config);
             let active = st.now_playing.as_ref().and_then(|np| {
                 if np.effective_mode == PlaybackMode::VideoStage {
                     Some((
@@ -1808,8 +1807,9 @@ impl FireflyEngine {
                     None
                 }
             });
-            (active, self.runtime_port(), qgen)
+            (active, self.runtime_port(), qgen, st.config.clone())
         };
+        self.storage.enqueue_save_config(updated_cfg);
 
         if let Some((track_id, meta, fallback_pos)) = active_video {
             let q = parse_video_quality_pref(&normalized);
@@ -1905,10 +1905,7 @@ impl FireflyEngine {
                 return;
             }
             let fresh_cfg = state.read().config.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                let _ = storage.save_config_if_seq(my_seq, &fresh_cfg);
-            })
-            .await;
+            storage.enqueue_save_config_if_seq(my_seq, fresh_cfg);
         });
     }
 
@@ -1942,31 +1939,28 @@ impl FireflyEngine {
                 return;
             }
             let fresh_cfg = state.read().config.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                let _ = storage.save_config_if_seq(my_seq, &fresh_cfg);
-            })
-            .await;
+            storage.enqueue_save_config_if_seq(my_seq, fresh_cfg);
         });
     }
 
     pub fn set_muted(&self, muted: bool) {
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.config.muted = muted;
-            let _ = self.storage.save_config(&st.config);
             let actual = if muted { 0.0 } else { st.config.volume };
             self.audio.set_volume(actual);
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         self.publish_full_snapshot();
     }
 
     /// Host master switch: toggle BV video stage display ON/OFF even mid-playback!
     pub async fn set_global_video_enabled(self: &Arc<Self>, enabled: bool) -> Result<()> {
-        let replay_item = {
+        let (replay_item, updated_cfg) = {
             let mut st = self.state.write();
             st.config.global_video_enabled = enabled;
-            let _ = self.storage.save_config(&st.config);
-            st.now_playing.as_ref().and_then(|np| {
+            let replay = st.now_playing.as_ref().and_then(|np| {
                 if np.item.media.media_kind == MediaKind::Video
                     && np.item.playback_mode == PlaybackMode::VideoStage
                 {
@@ -1974,8 +1968,10 @@ impl FireflyEngine {
                 } else {
                     None
                 }
-            })
+            });
+            (replay, st.config.clone())
         };
+        self.storage.enqueue_save_config(updated_cfg);
 
         self.emit_toast(
             "info",
@@ -2037,12 +2033,13 @@ impl FireflyEngine {
 
     /// Host master switch: select 3-way auto-play mode (`AutoAll` | `AudioOnlyAuto` | `ManualAll`).
     pub fn set_auto_play_mode(&self, mode: AutoPlayMode) {
-        {
+        let updated_cfg = {
             let mut st = self.state.write();
             st.config.diange.auto_play_mode = mode;
             st.config.diange.manual_only_mode = mode == AutoPlayMode::ManualAll;
-            let _ = self.storage.save_config(&st.config);
-        }
+            st.config.clone()
+        };
+        self.storage.enqueue_save_config(updated_cfg);
         let (title, detail) = match mode {
             AutoPlayMode::AutoAll => (
                 "已切换为全部自动播放",

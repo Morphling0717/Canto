@@ -864,13 +864,19 @@ async fn api_import_backup(
     State(engine): State<Arc<FireflyEngine>>,
     Json(mut bundle): Json<FireflyBackupBundle>,
 ) -> impl IntoResponse {
-    let current = engine.snapshot().config;
+    let current = engine.config();
     sanitize_http_config(&mut bundle.config, &current);
-    match engine.import_backup(bundle) {
+    let eng = Arc::clone(&engine);
+    let res = tokio::task::spawn_blocking(move || {
+        eng.import_backup(bundle).map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("备份导入任务异常: {e}")));
+    match res {
         Ok(msg) => (StatusCode::OK, Json(serde_json::json!({ "message": msg }))).into_response(),
-        Err(e) => (
+        Err(err_msg) => (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": e.to_string() })),
+            Json(serde_json::json!({ "error": err_msg })),
         )
             .into_response(),
     }

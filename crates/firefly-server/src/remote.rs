@@ -306,9 +306,13 @@ impl RemoteHub {
                 }
                 let msg = std::str::from_utf8(&buf[..len]).unwrap_or("").trim();
                 if msg == "CANTO_DISCOVER_V1" {
-                    let info = hub.discover_info();
-                    if let Ok(payload) = serde_json::to_vec(&info) {
-                        let _ = sock.send_to(&payload, peer).await;
+                    let hub_bg = Arc::clone(&hub);
+                    if let Ok(info) =
+                        tokio::task::spawn_blocking(move || hub_bg.discover_info()).await
+                    {
+                        if let Ok(payload) = serde_json::to_vec(&info) {
+                            let _ = sock.send_to(&payload, peer).await;
+                        }
                     }
                 }
             }

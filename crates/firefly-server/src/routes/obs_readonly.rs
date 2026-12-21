@@ -209,14 +209,24 @@ async fn api_font_face(Query(q): Query<FontFamilyQuery>) -> impl IntoResponse {
 }
 
 async fn api_list_effect_mods(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
-    Json(engine.list_effect_mods())
+    let eng = Arc::clone(&engine);
+    let mods = tokio::task::spawn_blocking(move || eng.list_effect_mods())
+        .await
+        .unwrap_or_default();
+    Json(mods)
 }
 
 async fn api_serve_effect_mod_asset(
     State(engine): State<Arc<FireflyEngine>>,
     Path((mod_id, rel_path)): Path<(String, String)>,
 ) -> impl IntoResponse {
-    let Ok((file_path, mime)) = engine.resolve_effect_mod_file(&mod_id, &rel_path) else {
+    let eng = Arc::clone(&engine);
+    let resolved =
+        tokio::task::spawn_blocking(move || eng.resolve_effect_mod_file(&mod_id, &rel_path))
+            .await
+            .ok()
+            .and_then(|r| r.ok());
+    let Some((file_path, mime)) = resolved else {
         return (StatusCode::NOT_FOUND, "Effect mod asset not found").into_response();
     };
     match tokio::fs::read(&file_path).await {

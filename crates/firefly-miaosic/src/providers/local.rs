@@ -64,21 +64,8 @@ impl LocalProvider {
     /// Validate that `raw` is a safe local path strictly inside at least one configured `self.dirs`.
     /// Fails closed when `self.dirs` is empty or the path escapes configured music directories.
     fn resolve_allowed_path(&self, raw: &str) -> Option<PathBuf> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || Self::is_forbidden_network_path(trimmed) {
-            return None;
-        }
         let dirs = self.dirs.read();
-        if dirs.is_empty() {
-            return None;
-        }
-        let canon = std::fs::canonicalize(Path::new(trimmed)).ok()?;
-        let allowed = dirs.iter().any(|root| {
-            std::fs::canonicalize(root)
-                .map(|croot| canon.starts_with(&croot))
-                .unwrap_or(false)
-        });
-        allowed.then_some(canon)
+        resolve_allowed_path_in_dirs(&dirs, raw)
     }
 
     pub fn rescan(&self) {
@@ -102,6 +89,115 @@ impl LocalProvider {
         }
         *self.index.write() = found;
     }
+}
+
+fn resolve_allowed_path_in_dirs(dirs: &[PathBuf], raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || LocalProvider::is_forbidden_network_path(trimmed) || dirs.is_empty() {
+        return None;
+    }
+    let canon = std::fs::canonicalize(Path::new(trimmed)).ok()?;
+    let allowed = dirs.iter().any(|root| {
+        std::fs::canonicalize(root)
+            .map(|croot| canon.starts_with(&croot))
+            .unwrap_or(false)
+    });
+    allowed.then_some(canon)
+}
+
+fn read_local_media_lyrics_in_dirs(dirs: &[PathBuf], identifier: &str) -> Vec<Lyrics> {
+    let Some(canon) = resolve_allowed_path_in_dirs(dirs, identifier) else {
+        return Vec::new();
+    };
+    let base = canon.as_path();
+
+    // 1. Prefer word-level sidecar lyric files in priority order: .krc -> .qrc -> .yrc -> .lrc
+    let krc_path = base.with_extension("krc");
+    if krc_path.is_file() {
+        if let Ok(bytes) = std::fs::read(&krc_path) {
+            let text = decode_krc_bytes(&bytes).or_else(|| String::from_utf8(bytes).ok());
+            if let Some(raw) = text {
+                let tracks = parse_krc_lyrics(&raw);
+                if !tracks.is_empty() {
+                    return tracks;
+                }
+            }
+        }
+    }
+
+    let qrc_path = base.with_extension("qrc");
+    if qrc_path.is_file() {
+        if let Ok(bytes) = std::fs::read(&qrc_path) {
+            let decoded_opt = crate::providers::qq_qrc::decode_qrc_bytes(&bytes)
+                .ok()
+                .or_else(|| {
+                    String::from_utf8(bytes)
+                        .ok()
+                        .map(|raw| decode_qrc_hex(raw.trim()).unwrap_or(raw))
+                });
+            if let Some(decoded) = decoded_opt {
+                if let Some(lines) = parse_qrc_rich(&decoded) {
+                    if !lines.is_empty() {
+                        let lang = detect_lyric_lang_from_lines(&lines);
+                        return vec![Lyrics { lang, lines }];
+                    }
+                }
+                let fallback = parse_lrc_auto_lang(&normalize_qrc_to_lrc(&decoded));
+                if !fallback.lines.is_empty() {
+                    return vec![fallback];
+                }
+            }
+        }
+    }
+
+    let yrc_path = base.with_extension("yrc");
+    if yrc_path.is_file() {
+        if let Ok(raw) = std::fs::read_to_string(&yrc_path) {
+            let lines = parse_yrc_lyrics(&raw);
+            if lines.iter().any(|l| !l.text.trim().is_empty()) {
+                let lang = detect_lyric_lang_from_lines(&lines);
+                return vec![Lyrics { lang, lines }];
+            }
+            let fallback = parse_lrc_auto_lang(&raw);
+            if !fallback.lines.is_empty() {
+                return vec![fallback];
+            }
+        }
+    }
+
+    let lrc_path = base.with_extension("lrc");
+    if lrc_path.is_file() {
+        if let Ok(raw) = std::fs::read_to_string(&lrc_path) {
+            let parsed = parse_lrc_auto_lang(&raw);
+            if !parsed.lines.is_empty() {
+                return vec![parsed];
+            }
+        }
+    }
+
+    // 2. Fallback: read embedded lyrics from audio container tags (ID3 USLT, Vorbis LYRICS, MP4 ©lyr)
+    // Iterate ALL ItemKey::Lyrics frames so an empty first USLT tag doesn't hide a real second tag!
+    if let Ok(tagged) = lofty::read_from_path(base) {
+        let mut embedded: Option<String> = None;
+        'tags: for tag in tagged.primary_tag().into_iter().chain(tagged.tags().iter()) {
+            for item in tag.items().filter(|i| *i.key() == ItemKey::Lyrics) {
+                if let Some(txt) = item.value().text() {
+                    if !txt.trim().is_empty() {
+                        embedded = Some(txt.to_string());
+                        break 'tags;
+                    }
+                }
+            }
+        }
+        if let Some(raw) = embedded {
+            let tracks = parse_auto_embedded_lyrics(&raw);
+            if !tracks.is_empty() {
+                return tracks;
+            }
+        }
+    }
+
+    Vec::new()
 }
 
 fn is_supported_audio(path: &Path) -> bool {
@@ -225,13 +321,18 @@ impl MediaProvider for LocalProvider {
     }
 
     async fn get_media_info(&self, meta: &MediaMeta) -> Result<MediaInfo> {
-        let canon = self
-            .resolve_allowed_path(&meta.identifier)
-            .ok_or_else(|| MiaosicError::NotFound(meta.identifier.clone()))?;
-        if !canon.is_file() || !is_supported_audio(&canon) {
-            return Err(MiaosicError::NotFound(meta.identifier.clone()));
-        }
-        Ok(read_local_media_info(&canon))
+        let dirs = self.dirs.read().clone();
+        let identifier = meta.identifier.clone();
+        tokio::task::spawn_blocking(move || {
+            let canon = resolve_allowed_path_in_dirs(&dirs, &identifier)
+                .ok_or_else(|| MiaosicError::NotFound(identifier.clone()))?;
+            if !canon.is_file() || !is_supported_audio(&canon) {
+                return Err(MiaosicError::NotFound(identifier));
+            }
+            Ok(read_local_media_info(&canon))
+        })
+        .await
+        .map_err(|e| MiaosicError::Io(std::io::Error::other(format!("local get_media_info task panicked: {e}"))))?
     }
 
     async fn get_media_urls(
@@ -240,12 +341,18 @@ impl MediaProvider for LocalProvider {
         _quality: Quality,
         _prefer_video: bool,
     ) -> Result<Vec<MediaUrl>> {
-        let canon = self
-            .resolve_allowed_path(&meta.identifier)
-            .ok_or_else(|| MiaosicError::NotFound(meta.identifier.clone()))?;
-        if !canon.is_file() || !is_supported_audio(&canon) {
-            return Err(MiaosicError::NotFound(meta.identifier.clone()));
-        }
+        let dirs = self.dirs.read().clone();
+        let identifier = meta.identifier.clone();
+        let canon = tokio::task::spawn_blocking(move || {
+            let canon = resolve_allowed_path_in_dirs(&dirs, &identifier)
+                .ok_or_else(|| MiaosicError::NotFound(identifier.clone()))?;
+            if !canon.is_file() || !is_supported_audio(&canon) {
+                return Err(MiaosicError::NotFound(identifier));
+            }
+            Ok(canon)
+        })
+        .await
+        .map_err(|e| MiaosicError::Io(std::io::Error::other(format!("local get_media_urls task panicked: {e}"))))??;
         Ok(vec![MediaUrl {
             url: format!("file://{}", canon.to_string_lossy()),
             quality: Quality::Sq,
@@ -256,99 +363,11 @@ impl MediaProvider for LocalProvider {
     }
 
     async fn get_media_lyrics(&self, meta: &MediaMeta) -> Result<Vec<Lyrics>> {
-        let Some(canon) = self.resolve_allowed_path(&meta.identifier) else {
-            return Ok(Vec::new());
-        };
-        let base = canon.as_path();
-
-        // 1. Prefer word-level sidecar lyric files in priority order: .krc -> .qrc -> .yrc -> .lrc
-        let krc_path = base.with_extension("krc");
-        if krc_path.is_file() {
-            if let Ok(bytes) = std::fs::read(&krc_path) {
-                let text = decode_krc_bytes(&bytes)
-                    .or_else(|| String::from_utf8(bytes).ok());
-                if let Some(raw) = text {
-                    let tracks = parse_krc_lyrics(&raw);
-                    if !tracks.is_empty() {
-                        return Ok(tracks);
-                    }
-                }
-            }
-        }
-
-        let qrc_path = base.with_extension("qrc");
-        if qrc_path.is_file() {
-            if let Ok(bytes) = std::fs::read(&qrc_path) {
-                let decoded_opt = crate::providers::qq_qrc::decode_qrc_bytes(&bytes)
-                    .ok()
-                    .or_else(|| {
-                        String::from_utf8(bytes)
-                            .ok()
-                            .map(|raw| decode_qrc_hex(raw.trim()).unwrap_or(raw))
-                    });
-                if let Some(decoded) = decoded_opt {
-                    if let Some(lines) = parse_qrc_rich(&decoded) {
-                        if !lines.is_empty() {
-                            let lang = detect_lyric_lang_from_lines(&lines);
-                            return Ok(vec![Lyrics { lang, lines }]);
-                        }
-                    }
-                    let fallback = parse_lrc_auto_lang(&normalize_qrc_to_lrc(&decoded));
-                    if !fallback.lines.is_empty() {
-                        return Ok(vec![fallback]);
-                    }
-                }
-            }
-        }
-
-        let yrc_path = base.with_extension("yrc");
-        if yrc_path.is_file() {
-            if let Ok(raw) = std::fs::read_to_string(&yrc_path) {
-                let lines = parse_yrc_lyrics(&raw);
-                if lines.iter().any(|l| !l.text.trim().is_empty()) {
-                    let lang = detect_lyric_lang_from_lines(&lines);
-                    return Ok(vec![Lyrics { lang, lines }]);
-                }
-                let fallback = parse_lrc_auto_lang(&raw);
-                if !fallback.lines.is_empty() {
-                    return Ok(vec![fallback]);
-                }
-            }
-        }
-
-        let lrc_path = base.with_extension("lrc");
-        if lrc_path.is_file() {
-            if let Ok(raw) = std::fs::read_to_string(&lrc_path) {
-                let parsed = parse_lrc_auto_lang(&raw);
-                if !parsed.lines.is_empty() {
-                    return Ok(vec![parsed]);
-                }
-            }
-        }
-
-        // 2. Fallback: read embedded lyrics from audio container tags (ID3 USLT, Vorbis LYRICS, MP4 ©lyr)
-        // Iterate ALL ItemKey::Lyrics frames so an empty first USLT tag doesn't hide a real second tag!
-        if let Ok(tagged) = lofty::read_from_path(base) {
-            let mut embedded: Option<String> = None;
-            'tags: for tag in tagged.primary_tag().into_iter().chain(tagged.tags().iter()) {
-                for item in tag.items().filter(|i| *i.key() == ItemKey::Lyrics) {
-                    if let Some(txt) = item.value().text() {
-                        if !txt.trim().is_empty() {
-                            embedded = Some(txt.to_string());
-                            break 'tags;
-                        }
-                    }
-                }
-            }
-            if let Some(raw) = embedded {
-                let tracks = parse_auto_embedded_lyrics(&raw);
-                if !tracks.is_empty() {
-                    return Ok(tracks);
-                }
-            }
-        }
-
-        Ok(Vec::new())
+        let dirs = self.dirs.read().clone();
+        let identifier = meta.identifier.clone();
+        tokio::task::spawn_blocking(move || read_local_media_lyrics_in_dirs(&dirs, &identifier))
+            .await
+            .map_err(|e| MiaosicError::Io(std::io::Error::other(format!("local get_media_lyrics task panicked: {e}"))))
     }
 
     fn match_playlist(&self, input: &str) -> Option<MediaMeta> {
@@ -361,29 +380,34 @@ impl MediaProvider for LocalProvider {
     }
 
     async fn get_playlist(&self, meta: &MediaMeta) -> Result<Playlist> {
-        let dir = self
-            .resolve_allowed_path(&meta.identifier)
-            .ok_or_else(|| MiaosicError::NotFound(meta.identifier.clone()))?;
-        if !dir.is_dir() {
-            return Err(MiaosicError::NotFound(meta.identifier.clone()));
-        }
-        let mut medias = Vec::new();
-        for entry in WalkDir::new(&dir).into_iter().filter_map(|e| e.ok()) {
-            let path = entry.path();
-            if path.is_file() && is_supported_audio(path) {
-                medias.push(read_local_media_info(path));
+        let dirs = self.dirs.read().clone();
+        let meta_owned = meta.clone();
+        tokio::task::spawn_blocking(move || {
+            let dir = resolve_allowed_path_in_dirs(&dirs, &meta_owned.identifier)
+                .ok_or_else(|| MiaosicError::NotFound(meta_owned.identifier.clone()))?;
+            if !dir.is_dir() {
+                return Err(MiaosicError::NotFound(meta_owned.identifier.clone()));
             }
-        }
-        let title = dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("本地歌单")
-            .to_string();
-        Ok(Playlist {
-            title,
-            medias,
-            meta: meta.clone(),
+            let mut medias = Vec::new();
+            for entry in WalkDir::new(&dir).into_iter().filter_map(|e| e.ok()) {
+                let path = entry.path();
+                if path.is_file() && is_supported_audio(path) {
+                    medias.push(read_local_media_info(path));
+                }
+            }
+            let title = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("本地歌单")
+                .to_string();
+            Ok(Playlist {
+                title,
+                medias,
+                meta: meta_owned,
+            })
         })
+        .await
+        .map_err(|e| MiaosicError::Io(std::io::Error::other(format!("local get_playlist task panicked: {e}"))))?
     }
 }
 
