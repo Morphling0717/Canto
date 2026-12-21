@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -34,7 +34,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{
     CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler,
 };
 use windows::core::{Interface, IInspectable, HSTRING, PCWSTR};
 use windows::Foundation::TypedEventHandler;
@@ -67,7 +67,7 @@ use windows::Win32::System::WinRT::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
     PostThreadMessageW, RegisterClassW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, MSG,
-    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WNDCLASSW, WS_EX_NOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows_numerics::Vector2;
@@ -624,6 +624,22 @@ impl OutputChannelSlot {
         }
     }
 
+    /// Immediately release transient GPU render targets whenever their governing effect/overlay
+    /// is turned off so disabling Bloom, Chromatic, or Stage Light reclaims VRAM right away.
+    fn trim_unused_gpu_targets(&mut self) {
+        if self.post_fx.bloom_intensity <= 1e-4 {
+            self.bloom_scratch.clear();
+        }
+        if !self.post_fx.requires_multipass_fx()
+            || (self.underlay_channels.is_empty() && self.stage_light_overlay.is_none())
+        {
+            self.composite_rt = None;
+        }
+        if self.stage_light_overlay.is_none() {
+            self.stage_light_rt = None;
+        }
+    }
+
     fn record_published_frame(&mut self, now: Instant) {
         self.frames_published += 1;
         self.fps_window_frames += 1;
@@ -1047,6 +1063,10 @@ struct SurfaceRuntimeState {
     surface_id: String,
     expected_width: u32,
     expected_height: u32,
+    /// Tombstone set synchronously under `state.lock()` on close, eviction, or shutdown so any
+    /// late WinRT WGC MTA `FrameArrived` callback or underlay tick immediately drops its frame
+    /// without re-allocating VRAM or publishing to stale channels.
+    closed: bool,
     /// Persistent cached owned GPU texture + SRV (0 per-frame `CreateShaderResourceView` churn,
     /// deterministic WGC GPU-fence-before-Close lifetime, instant paused/static FX previews,
     /// and shared underlay consumption).
@@ -1062,6 +1082,28 @@ struct SurfaceRuntimeState {
 }
 
 impl SurfaceRuntimeState {
+    /// Atomically mark this surface closed under `state.lock()`, purge all `latest_captures`
+    /// entries, drop `owned_capture_rt`/`batch_fence`, and drain every `OutputChannelSlot`
+    /// (either recycling live `SpoutSender`s into `recycled_senders` or releasing them immediately
+    /// so subsequent sender creation never suffers `_1` collisions from late WGC callbacks).
+    fn shutdown_locked(
+        &mut self,
+        shared: &SharedGpuPipeline,
+        mut recycled_senders: Option<&mut HashMap<(String, String), SpoutSender>>,
+    ) {
+        self.closed = true;
+        self.owned_capture_rt = None;
+        self.batch_fence = None;
+        for mut slot in self.outputs.drain(..) {
+            shared.remove_latest_capture(&slot.channel_id);
+            if let Some(ref mut pool) = recycled_senders {
+                if let Some(snd) = slot.sender.take() {
+                    pool.insert((slot.channel_id.clone(), snd.name().to_string()), snd);
+                }
+            }
+        }
+    }
+
     fn flush_batch_fence_locked_opt(batch_fence: &Option<ID3D11Query>, shared: &SharedGpuPipeline) {
         unsafe {
             if let Some(q) = batch_fence {
@@ -1085,13 +1127,21 @@ impl SurfaceRuntimeState {
         frame_surface: &ID3D11Texture2D,
         frame_to_close: Direct3D11CaptureFrame,
     ) -> Vec<Arc<Mutex<SurfaceRuntimeState>>> {
+        if self.closed {
+            let _ = frame_to_close.Close();
+            return Vec::new();
+        }
         let now = Instant::now();
 
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe {
             frame_surface.GetDesc(&mut desc);
         }
-        if desc.Width == 0 || desc.Height == 0 {
+        if desc.Width == 0
+            || desc.Height == 0
+            || desc.Width != self.expected_width
+            || desc.Height != self.expected_height
+        {
             let _ = frame_to_close.Close();
             return Vec::new();
         }
@@ -1237,6 +1287,9 @@ impl SurfaceRuntimeState {
     /// Triggered whenever an underlay channel publishes a fresh GPU frame so dependent outputs
     /// (e.g. `Canto - Stage`) keep outputting at exact `target_fps` even when their top HUD is static.
     fn publish_from_underlay_tick(&mut self, shared: &SharedGpuPipeline) {
+        if self.closed {
+            return;
+        }
         let now = Instant::now();
         let due_indices: Vec<usize> = self
             .outputs
@@ -1303,6 +1356,9 @@ impl SurfaceRuntimeState {
         shared: &SharedGpuPipeline,
         only_channel: Option<&str>,
     ) -> bool {
+        if self.closed {
+            return false;
+        }
         let now = Instant::now();
         let mut need_repaint_poke = false;
         let has_owned = self.owned_capture_rt.is_some();
@@ -1370,6 +1426,66 @@ impl SurfaceRuntimeState {
         };
         locked_batch.finish(fence_ok, &recorded_indices, now);
         need_repaint_poke
+    }
+
+    /// Timer-driven calibration publish restricted strictly to `test_pattern == true` slots
+    /// whose `TokenBucketPacer` is due, so sibling non-calibration tiles in an atlas are never
+    /// over-rendered and calibration obeys `target_fps`.
+    fn republish_test_pattern_slots(&mut self, shared: &SharedGpuPipeline) {
+        if self.closed {
+            return;
+        }
+        let now = Instant::now();
+        let due_indices: Vec<usize> = self
+            .outputs
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| {
+                slot.sender.is_some()
+                    && slot.test_pattern
+                    && slot.pacer.is_due(now, slot.effective_fps())
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if due_indices.is_empty() {
+            return;
+        }
+
+        let locked_batch = LockedBatchOutputs::acquire(
+            &mut self.outputs,
+            shared,
+            &due_indices,
+            SPOUT_BATCH_MUTEX_WAIT_MS,
+        );
+        if locked_batch.locked_indices.is_empty() {
+            return;
+        }
+
+        let mut recorded_indices: Vec<usize> = Vec::with_capacity(due_indices.len());
+        {
+            let _gpu_guard = shared.lock.lock();
+            for &idx in &due_indices {
+                if !locked_batch.is_locked(idx) {
+                    continue;
+                }
+                let slot = &mut locked_batch.outputs[idx];
+                let eff_fps = slot.effective_fps();
+                if slot.pacer.try_consume(now, eff_fps)
+                    && slot.record_into_batch_prelocked(shared, None, None, (0, 0), now)
+                {
+                    recorded_indices.push(idx);
+                }
+            }
+            if !recorded_indices.is_empty() {
+                Self::flush_batch_fence_locked_opt(&self.batch_fence, shared);
+            }
+        }
+        let fence_ok = if !recorded_indices.is_empty() {
+            Self::wait_batch_fence_opt(&self.batch_fence, shared)
+        } else {
+            true
+        };
+        locked_batch.finish(fence_ok, &recorded_indices, now);
     }
 
     fn any_test_pattern(&self) -> bool {
@@ -1475,17 +1591,22 @@ struct LiveSurface {
     comp_controller: ICoreWebView2CompositionController,
     controller: ICoreWebView2Controller,
     webview: ICoreWebView2,
+    nav_completed_token: i64,
     capture_item: GraphicsCaptureItem,
     frame_pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
     frame_arrived_token: i64,
     closed_token: i64,
     capture_closed: Arc<AtomicBool>,
+    wgc_rebuild_failures: u32,
+    next_wgc_rebuild_at: Option<Instant>,
     state: Arc<Mutex<SurfaceRuntimeState>>,
     current_base_url: String,
     current_atlas_json: Option<String>,
+    desired_atlas_json_shared: Arc<Mutex<Option<String>>>,
     current_muted: bool,
     current_js_fps: u32,
+    desired_js_fps_shared: Arc<AtomicU32>,
 }
 
 impl LiveSurface {
@@ -1528,6 +1649,11 @@ impl LiveSurface {
                 })
                 .context("controller.SetBounds failed")?;
         }
+        // Hold `self.state` lock across `frame_pool.Recreate` + updating `expected_width/height`
+        // so any concurrent WGC `FrameArrived` callback sees the updated expected size and drops
+        // stale pre-resize frames cleanly. (Deadlock-free: MTA `FrameArrived` finishes
+        // `TryGetNextFrame` BEFORE acquiring `self.state.lock()`.)
+        let mut st = self.state.lock();
         self.frame_pool
             .Recreate(
                 &shared.winrt_device,
@@ -1540,7 +1666,6 @@ impl LiveSurface {
             )
             .context("frame_pool.Recreate failed")?;
 
-        let mut st = self.state.lock();
         st.expected_width = w;
         st.expected_height = h;
         st.owned_capture_rt = None;
@@ -1578,6 +1703,7 @@ impl LiveSurface {
         if self.current_atlas_json == next {
             return;
         }
+        *self.desired_atlas_json_shared.lock() = next.clone();
         if let Some(ref json_str) = next {
             if let Ok(quoted) = serde_json::to_string(json_str) {
                 let js = format!(
@@ -1595,7 +1721,10 @@ impl LiveSurface {
             return;
         }
         self.current_js_fps = clamped;
-        let js = format!("window.__cantoSetSpoutFps&&window.__cantoSetSpoutFps({clamped});");
+        self.desired_js_fps_shared.store(clamped, Ordering::Release);
+        let js = format!(
+            "window.__cantoPendingFps={clamped};window.__cantoSetSpoutFps&&window.__cantoSetSpoutFps({clamped});"
+        );
         self.execute_js(&js);
     }
 
@@ -1652,6 +1781,9 @@ impl Drop for LiveSurface {
         let _ = self.session.Close();
         let _ = self.frame_pool.Close();
         unsafe {
+            if self.nav_completed_token != 0 {
+                let _ = self.webview.remove_NavigationCompleted(self.nav_completed_token);
+            }
             let _ = self.comp_controller.SetRootVisualTarget(None);
             let _ = self.controller.Close();
             if !self.hwnd.0.is_null() {
@@ -2011,6 +2143,7 @@ fn sta_host_main(
     // automatically elevated to 33ms ONLY while any channel enables animated `test_pattern`.
     let mut timer_id: usize = 0;
     let mut fast_timer = false;
+    let mut last_msg_was_timer = false;
     update_sta_watchdog_timer(&mut timer_id, &mut fast_timer, false);
 
     loop {
@@ -2094,6 +2227,7 @@ fn sta_host_main(
                                         if let Some(sl) = stage_light_overlay {
                                             slot.stage_light_overlay = sl;
                                         }
+                                        slot.trim_unused_gpu_targets();
                                         slot.pacer.reset();
                                         matched = true;
                                     }
@@ -2117,10 +2251,7 @@ fn sta_host_main(
                 HostCommand::CloseSurface { channel_id, reply } => {
                     if let Some(removed) = surfaces.remove(&channel_id) {
                         shared_gpu.unregister_dependent(&removed.state);
-                        let st = removed.state.lock();
-                        for slot in &st.outputs {
-                            shared_gpu.remove_latest_capture(&slot.channel_id);
-                        }
+                        removed.state.lock().shutdown_locked(&shared_gpu, None);
                     }
                     standby_senders.remove(&channel_id);
                     shared_gpu.remove_latest_capture(&channel_id);
@@ -2190,7 +2321,10 @@ fn sta_host_main(
                     let _ = reply.send(res);
                 }
                 HostCommand::Shutdown { reply } => {
-                    surfaces.clear();
+                    for (_, removed) in surfaces.drain() {
+                        shared_gpu.unregister_dependent(&removed.state);
+                        removed.state.lock().shutdown_locked(&shared_gpu, None);
+                    }
                     standby_senders.clear();
                     surface_count.store(0, Ordering::Relaxed);
                     let _ = reply.send(());
@@ -2208,29 +2342,47 @@ fn sta_host_main(
             update_sta_watchdog_timer(&mut timer_id, &mut fast_timer, want_fast);
         }
 
-        // Lock-free atomic check for WGC auto-heal; ONLY lock surfaces if `fast_timer` is active!
-        for surf in surfaces.values_mut() {
-            if surf.capture_closed.load(Ordering::Relaxed) {
-                let sid = surf.state.lock().surface_id.clone();
-                tracing::warn!(surface = %sid, "WGC capture closed; attempting rebuild");
-                if let Err(err) = surf.rebuild_wgc_session(&shared_gpu) {
+        // Run WGC watchdog & calibration tick STRICTLY on `WM_TIMER` messages (never on arbitrary
+        // Win32/WebView2 IPC wakeups), with exponential backoff (`500ms -> 5s`) on WGC rebuilds.
+        if last_msg_was_timer {
+            let now = Instant::now();
+            for surf in surfaces.values_mut() {
+                if surf.capture_closed.load(Ordering::Acquire) {
+                    if surf.next_wgc_rebuild_at.is_none_or(|next_at| now >= next_at) {
+                        let sid = surf.state.lock().surface_id.clone();
+                        tracing::warn!(surface = %sid, "WGC capture closed; attempting rebuild");
+                        match surf.rebuild_wgc_session(&shared_gpu) {
+                            Ok(()) => {
+                                surf.wgc_rebuild_failures = 0;
+                                surf.next_wgc_rebuild_at = None;
+                            }
+                            Err(err) => {
+                                surf.wgc_rebuild_failures =
+                                    surf.wgc_rebuild_failures.saturating_add(1);
+                                let backoff_ms =
+                                    (500u64 << (surf.wgc_rebuild_failures - 1).min(4)).min(5000);
+                                surf.next_wgc_rebuild_at =
+                                    Some(now + Duration::from_millis(backoff_ms));
+                                let mut st = surf.state.lock();
+                                let msg = format!("WGC rebuild failed: {err}");
+                                for slot in &mut st.outputs {
+                                    slot.last_error = Some(msg.clone());
+                                }
+                            }
+                        }
+                    }
+                } else if fast_timer {
                     let mut st = surf.state.lock();
-                    let msg = format!("WGC rebuild failed: {err}");
-                    for slot in &mut st.outputs {
-                        slot.last_error = Some(msg.clone());
+                    if st.any_test_pattern() {
+                        st.republish_test_pattern_slots(&shared_gpu);
                     }
                 }
-            } else if fast_timer {
-                let mut st = surf.state.lock();
-                if st.any_test_pattern() {
-                    let _ = st.republish_slots(&shared_gpu, None);
-                }
             }
-        }
-        if fast_timer {
-            for sb in standby_senders.values_mut() {
-                if sb.test_pattern {
-                    sb.render_calibration_if_enabled(&shared_gpu);
+            if fast_timer {
+                for sb in standby_senders.values_mut() {
+                    if sb.test_pattern {
+                        sb.render_calibration_if_enabled(&shared_gpu);
+                    }
                 }
             }
         }
@@ -2239,6 +2391,7 @@ fn sta_host_main(
         if got <= 0 {
             break;
         }
+        last_msg_was_timer = msg.message == WM_TIMER;
         if msg.message != WM_APP_WAKE {
             unsafe {
                 let _ = TranslateMessage(&msg);
@@ -2252,7 +2405,10 @@ fn sta_host_main(
             let _ = KillTimer(None, timer_id);
         }
     }
-    surfaces.clear();
+    for (_, removed) in surfaces.drain() {
+        shared_gpu.unregister_dependent(&removed.state);
+        removed.state.lock().shutdown_locked(&shared_gpu, None);
+    }
     standby_senders.clear();
     unsafe { CoUninitialize() };
 }
@@ -2297,14 +2453,10 @@ fn handle_reconcile_plan(
     for id in obsolete_surface_ids {
         if let Some(removed) = surfaces.remove(&id) {
             shared_gpu.unregister_dependent(&removed.state);
-            let mut st = removed.state.lock();
-            for slot in &mut st.outputs {
-                shared_gpu.remove_latest_capture(&slot.channel_id);
-                if let Some(snd) = slot.sender.take() {
-                    let key = (slot.channel_id.clone(), snd.name().to_string());
-                    recycled_senders.insert(key, snd);
-                }
-            }
+            removed
+                .state
+                .lock()
+                .shutdown_locked(shared_gpu, Some(&mut recycled_senders));
         }
     }
 
@@ -2576,6 +2728,7 @@ fn handle_upsert_surface_plan(
                             old.underlay_channels = out_spec.underlay_channels.clone();
                             old.stage_light_overlay = out_spec.stage_light_overlay;
                             old.sender = sender;
+                            old.trim_unused_gpu_targets();
                             old.pacer.reset();
                             old
                         }
@@ -2636,16 +2789,80 @@ fn handle_upsert_surface_plan(
         // `host_mode` changed -> harvest senders and recreate host HWND
         if let Some(removed) = surfaces.remove(&spec.surface_id) {
             shared_gpu.unregister_dependent(&removed.state);
-            let mut st = removed.state.lock();
-            for slot in &mut st.outputs {
-                if let Some(snd) = slot.sender.take() {
-                    recycled_senders.insert((slot.channel_id.clone(), snd.name().to_string()), snd);
+            removed
+                .state
+                .lock()
+                .shutdown_locked(shared_gpu, Some(recycled_senders));
+        }
+    }
+
+    // RAII setup guard guarantees zero leaked Win32 HWNDs, WebView2 controllers, WGC sessions,
+    // or SpoutSenders if any intermediate step in `handle_upsert_surface_plan` returns `Err`.
+    struct SurfaceSetupGuard {
+        hwnd: Option<HWND>,
+        comp_controller: Option<ICoreWebView2CompositionController>,
+        controller: Option<ICoreWebView2Controller>,
+        nav_completed: Option<(ICoreWebView2, i64)>,
+        wgc: Option<(
+            GraphicsCaptureItem,
+            Direct3D11CaptureFramePool,
+            GraphicsCaptureSession,
+            i64,
+            i64,
+        )>,
+        state: Option<(Arc<SharedGpuPipeline>, Arc<Mutex<SurfaceRuntimeState>>)>,
+    }
+
+    impl Drop for SurfaceSetupGuard {
+        fn drop(&mut self) {
+            if let Some((item, pool, session, fa_tok, cl_tok)) = self.wgc.take() {
+                let _ = pool.RemoveFrameArrived(fa_tok);
+                let _ = item.RemoveClosed(cl_tok);
+                let _ = session.Close();
+                let _ = pool.Close();
+            }
+            if let Some((gpu, st)) = self.state.take() {
+                gpu.unregister_dependent(&st);
+                st.lock().shutdown_locked(&gpu, None);
+            }
+            if let Some((wv, tok)) = self.nav_completed.take() {
+                if tok != 0 {
+                    unsafe {
+                        let _ = wv.remove_NavigationCompleted(tok);
+                    }
+                }
+            }
+            if let Some(cc) = self.comp_controller.take() {
+                unsafe {
+                    let _ = cc.SetRootVisualTarget(None);
+                }
+            }
+            if let Some(c) = self.controller.take() {
+                unsafe {
+                    let _ = c.Close();
+                }
+            }
+            if let Some(h) = self.hwnd.take() {
+                if !h.0.is_null() {
+                    unsafe {
+                        let _ = DestroyWindow(h);
+                    }
                 }
             }
         }
     }
 
+    let mut guard = SurfaceSetupGuard {
+        hwnd: None,
+        comp_controller: None,
+        controller: None,
+        nav_completed: None,
+        wgc: None,
+        state: None,
+    };
+
     let hwnd = create_offscreen_host_hwnd(surf_w, surf_h, spec.host_mode)?;
+    guard.hwnd = Some(hwnd);
     let interop: ICompositorDesktopInterop = compositor
         .cast()
         .context("QueryInterface(ICompositorDesktopInterop) failed")?;
@@ -2674,10 +2891,52 @@ fn handle_upsert_surface_plan(
     desktop_target.SetRoot(&root_visual.cast::<Visual>()?)?;
 
     let comp_controller = create_composition_controller(env3, hwnd)?;
+    guard.comp_controller = Some(comp_controller.clone());
     let controller: ICoreWebView2Controller = comp_controller
         .cast()
         .context("Cast to ICoreWebView2Controller failed")?;
+    guard.controller = Some(controller.clone());
     let webview = unsafe { controller.CoreWebView2().context("CoreWebView2() failed")? };
+
+    let desired_js_fps_shared = Arc::new(AtomicU32::new(desired_js_fps.clamp(1, 240)));
+    let desired_atlas_json_shared = Arc::new(Mutex::new(spec.atlas_json.clone()));
+
+    let nav_completed_token = {
+        let nav_fps = Arc::clone(&desired_js_fps_shared);
+        let nav_atlas = Arc::clone(&desired_atlas_json_shared);
+        let handler = NavigationCompletedEventHandler::create(Box::new(move |wv_opt, _| {
+            let Some(wv) = wv_opt else {
+                return Ok(());
+            };
+            if let Some(ref json_str) = *nav_atlas.lock() {
+                if let Ok(quoted) = serde_json::to_string(json_str) {
+                    let js = format!(
+                        "window.__cantoPendingAtlas={quoted};window.__cantoUpdateSpoutAtlas&&window.__cantoUpdateSpoutAtlas({quoted});"
+                    );
+                    let wide: Vec<u16> = js.encode_utf16().chain(std::iter::once(0)).collect();
+                    unsafe {
+                        let _ = wv.ExecuteScript(PCWSTR::from_raw(wide.as_ptr()), None);
+                    }
+                }
+            }
+            let fps = nav_fps.load(Ordering::Acquire).clamp(1, 240);
+            let fps_js = format!(
+                "window.__cantoPendingFps={fps};window.__cantoSetSpoutFps&&window.__cantoSetSpoutFps({fps});"
+            );
+            let wide_fps: Vec<u16> = fps_js.encode_utf16().chain(std::iter::once(0)).collect();
+            unsafe {
+                let _ = wv.ExecuteScript(PCWSTR::from_raw(wide_fps.as_ptr()), None);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if unsafe { webview.add_NavigationCompleted(&handler, &mut token) }.is_ok() {
+            guard.nav_completed = Some((webview.clone(), token));
+            token
+        } else {
+            0
+        }
+    };
 
     unsafe {
         if let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() {
@@ -2774,11 +3033,13 @@ fn handle_upsert_surface_plan(
         surface_id: spec.surface_id.clone(),
         expected_width: surf_w,
         expected_height: surf_h,
+        closed: false,
         owned_capture_rt: None,
         capture_pacer: TokenBucketPacer::new(),
         batch_fence: create_gpu_event_query(shared_gpu.gpu.device()),
         outputs,
     }));
+    guard.state = Some((Arc::clone(shared_gpu), Arc::clone(&state)));
 
     let mut registered_underlays: HashSet<String> = HashSet::new();
     for out in &spec.outputs {
@@ -2799,6 +3060,13 @@ fn handle_upsert_surface_plan(
             Arc::clone(&state),
             Arc::clone(&capture_closed),
         )?;
+    guard.wgc = Some((
+        capture_item,
+        frame_pool,
+        session,
+        frame_arrived_token,
+        closed_token,
+    ));
 
     // Navigate to target initial URL
     let wide_url: Vec<u16> = spec
@@ -2816,6 +3084,15 @@ fn handle_upsert_surface_plan(
         let _ = state.lock().republish_slots(shared_gpu, None);
     }
 
+    // Setup succeeded — transfer ownership out of RAII guard into `LiveSurface`
+    let hwnd = guard.hwnd.take().unwrap();
+    let comp_controller = guard.comp_controller.take().unwrap();
+    let controller = guard.controller.take().unwrap();
+    let _ = guard.nav_completed.take();
+    let _ = guard.state.take();
+    let (capture_item, frame_pool, session, frame_arrived_token, closed_token) =
+        guard.wgc.take().unwrap();
+
     surfaces.insert(
         spec.surface_id,
         LiveSurface {
@@ -2827,17 +3104,22 @@ fn handle_upsert_surface_plan(
             comp_controller,
             controller,
             webview,
+            nav_completed_token,
             capture_item,
             frame_pool,
             session,
             frame_arrived_token,
             closed_token,
             capture_closed,
+            wgc_rebuild_failures: 0,
+            next_wgc_rebuild_at: None,
             state,
             current_base_url: spec.base_url,
             current_atlas_json: spec.atlas_json,
+            desired_atlas_json_shared,
             current_muted: spec.muted,
             current_js_fps: desired_js_fps,
+            desired_js_fps_shared,
         },
     );
 
@@ -3115,4 +3397,128 @@ unsafe extern "system" fn host_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod phase2a_tests {
+    use super::*;
+    use crate::protocol::has_shared_info;
+
+    #[test]
+    fn closed_surface_tombstone_releases_sender_without_suffix_collision_and_ignores_late_ticks() {
+        let shared = SharedGpuPipeline::new(None).expect("D3D11 GPU context required");
+        let unique_name = format!(
+            "CantoTestTombstone_{}",
+            std::process::id()
+        );
+        let sender = {
+            let _g = shared.lock.lock();
+            SpoutSender::create(
+                shared.gpu.device().clone(),
+                shared.gpu.context().clone(),
+                &unique_name,
+                256,
+                256,
+                FrameCountPolicy::FromRegistry,
+            )
+            .expect("create initial SpoutSender")
+        };
+        assert_eq!(sender.name(), unique_name);
+        assert!(has_shared_info(&unique_name));
+
+        let owned_rt = GpuRenderTarget::new(shared.gpu.device(), 256, 256).unwrap();
+        shared.set_latest_capture("ch_tombstone", owned_rt.clone());
+        assert!(shared.get_latest_capture("ch_tombstone").is_some());
+
+        let mut slot = OutputChannelSlot {
+            channel_id: "ch_tombstone".to_string(),
+            crop_x: 0,
+            crop_y: 0,
+            width: 256,
+            height: 256,
+            target_fps: 60,
+            test_pattern: true,
+            idle_low_power: false,
+            post_fx: PostFxParams::default(),
+            publish_spout: true,
+            underlay_channels: vec![UnderlayLayerSpec::full("u1")],
+            stage_light_overlay: Some(StageLightOverlaySpec {
+                style: SpoutStageLightStyle::Aurora,
+                insert_after_underlay_count: 0,
+                on_top_of_self: false,
+                opacity: 0.8,
+            }),
+            composite_rt: Some(owned_rt.clone()),
+            stage_light_rt: Some(owned_rt.clone()),
+            smooth_palette: [[1.0; 3]; 3],
+            bloom_scratch: BloomScratch::default(),
+            sender: Some(sender),
+            pacer: TokenBucketPacer::new(),
+            fps_window_start: Instant::now(),
+            fps_window_frames: 0,
+            current_fps: 0.0,
+            frames_published: 0,
+            start_instant: Instant::now(),
+            last_error: None,
+        };
+
+        // Turning off stage light & multipass FX must drop transient GPU targets immediately
+        slot.stage_light_overlay = None;
+        slot.post_fx.bloom_intensity = 0.0;
+        slot.post_fx.bass_chromatic = 0.0;
+        slot.trim_unused_gpu_targets();
+        assert!(slot.stage_light_rt.is_none());
+        assert!(slot.composite_rt.is_none());
+
+        let state = Arc::new(Mutex::new(SurfaceRuntimeState {
+            surface_id: "surf_tombstone".to_string(),
+            expected_width: 256,
+            expected_height: 256,
+            closed: false,
+            owned_capture_rt: Some(owned_rt),
+            capture_pacer: TokenBucketPacer::new(),
+            batch_fence: create_gpu_event_query(shared.gpu.device()),
+            outputs: vec![slot],
+        }));
+
+        // Simulate STA shutdown while a second Arc handle (like an in-flight WGC callback) is still alive
+        let late_cb_ref = Arc::clone(&state);
+        state.lock().shutdown_locked(&shared, None);
+
+        // Even while `late_cb_ref` is still alive, sender + latest_captures + owned_rt MUST be freed!
+        assert!(shared.get_latest_capture("ch_tombstone").is_none());
+        assert!(!has_shared_info(&unique_name));
+
+        // Recreating a sender with the exact same name MUST NOT get `_1` suffix!
+        let recreated = {
+            let _g = shared.lock.lock();
+            SpoutSender::create(
+                shared.gpu.device().clone(),
+                shared.gpu.context().clone(),
+                &unique_name,
+                256,
+                256,
+                FrameCountPolicy::FromRegistry,
+            )
+            .expect("recreate SpoutSender with same exact name")
+        };
+        assert_eq!(
+            recreated.name(),
+            unique_name,
+            "Re-created sender must retain exact name without `_1` collision"
+        );
+
+        // Late callback paths on tombstoned state must cleanly no-op
+        {
+            let mut late = late_cb_ref.lock();
+            assert!(late.closed);
+            assert!(late.owned_capture_rt.is_none());
+            assert!(late.outputs.is_empty());
+            late.publish_from_underlay_tick(&shared);
+            assert!(!late.republish_slots(&shared, None));
+            late.republish_test_pattern_slots(&shared);
+        }
+
+        drop(recreated);
+    }
 }

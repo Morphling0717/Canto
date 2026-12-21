@@ -24,6 +24,10 @@ impl FireflyEngine {
         effect_mods::list_effect_mods(&self.data_dir)
     }
 
+    pub fn list_enabled_effect_mod_modes(&self) -> Vec<String> {
+        effect_mods::discover_enabled_mod_visualizer_modes(&self.data_dir)
+    }
+
     pub fn import_effect_mod_zip(&self, zip_bytes: &[u8]) -> Result<effect_mods::EffectModInfo> {
         let info = effect_mods::import_effect_mod_zip_bytes(&self.data_dir, zip_bytes)?;
         let cfg = self.state.read().config.clone();

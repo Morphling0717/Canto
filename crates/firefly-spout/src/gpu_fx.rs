@@ -1098,6 +1098,13 @@ impl BloomScratch {
         self.size = (hw, hh);
         Ok(())
     }
+
+    pub fn clear(&mut self) {
+        self.half_a = None;
+        self.quarter = None;
+        self.half_b = None;
+        self.size = (0, 0);
+    }
 }
 
 fn create_internal_rt_tex(device: &ID3D11Device, w: u32, h: u32) -> Result<ID3D11Texture2D> {

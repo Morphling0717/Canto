@@ -162,9 +162,11 @@ const DesktopLyricsApp: React.FC = () => {
     };
   }, [tuningOpen]);
 
-  // Layer 1: Hold a lightweight WebLock while mounted so Windows Edge WebView2 never suspends
-  // or intensively throttles this unfocused/click-through floating window (see Tauri #5250).
+  // Layer 1: Hold a lightweight WebLock ONLY while visible so Windows Edge WebView2 never suspends
+  // an active unfocused/click-through floating teleprompter, yet immediately releases the lock when
+  // hidden so Chromium can suspend background timers and reclaim CPU/memory.
   useEffect(() => {
+    if (!winState.visible) return;
     let released = false;
     let releaseLock: (() => void) | null = null;
     try {
@@ -198,7 +200,7 @@ const DesktopLyricsApp: React.FC = () => {
         releaseLock = null;
       }
     };
-  }, []);
+  }, [winState.visible]);
 
   // Layer 2: Bootstrap initial snapshot & Tauri window click-through state
   useEffect(() => {
@@ -411,9 +413,12 @@ const DesktopLyricsApp: React.FC = () => {
     [prefs.preset, prefs.colorMode, coverPalette, obsLyricsCfg.accent_color],
   );
 
-  // Zero-rerender 60fps Rust FFT audio telemetry (disabled automatically in `studio` or `fxLevel=off`)
+  // Zero-rerender 60fps Rust FFT audio telemetry (disabled automatically when hidden, `studio`, or `fxLevel=off`)
   const spectrumEnabled =
-    activeStatus === "playing" && prefs.preset !== "studio" && prefs.fxLevel !== "off";
+    winState.visible &&
+    activeStatus === "playing" &&
+    prefs.preset !== "studio" &&
+    prefs.fxLevel !== "off";
   const audioRef = useTeleprompterSpectrum(spectrumEnabled, serverPort);
 
   const lyricCapability = useMemo(() => {
@@ -498,15 +503,17 @@ const DesktopLyricsApp: React.FC = () => {
             }
       }
     >
-      {/* Layer A: Full-window DPR-crisp transparent Canvas 2D Acoustic & Particle FX */}
-      <TeleprompterFxCanvas
-        preset={prefs.preset}
-        fxLevel={prefs.fxLevel}
-        palette={palette}
-        isPlaying={activeStatus === "playing"}
-        audioRef={audioRef}
-        anchorRef={anchorRef}
-      />
+      {/* Layer A: Full-window DPR-crisp transparent Canvas 2D Acoustic & Particle FX (unmounted when hidden -> 0 rAF) */}
+      {winState.visible && (
+        <TeleprompterFxCanvas
+          preset={prefs.preset}
+          fxLevel={prefs.fxLevel}
+          palette={palette}
+          isPlaying={activeStatus === "playing"}
+          audioRef={audioRef}
+          anchorRef={anchorRef}
+        />
+      )}
 
       {/* Layer B: Canto Anodized Floating Micro-Console (opacity-0 when locked -> ZERO layout shift!) */}
       <div
@@ -938,7 +945,7 @@ const DesktopLyricsApp: React.FC = () => {
             </div>
           ) : (
             <TeleprompterStage
-              status={activeStatus}
+              status={winState.visible ? activeStatus : "paused"}
               nowPlaying={activeNp}
               prefs={prefs}
               palette={palette}

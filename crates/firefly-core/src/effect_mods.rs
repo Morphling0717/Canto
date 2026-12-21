@@ -745,6 +745,188 @@ pub fn list_effect_mods(data_dir: &Path) -> Vec<EffectModInfo> {
     out
 }
 
+/// Best-effort static extractor for Folium visualizer IDs registered by a mod's JS/MJS sources
+/// (`registries.visualizers.register({ id: "..." })`).
+fn extract_registered_visualizer_ids(source: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let needle = "visualizers.register(";
+    let mut search_from = 0usize;
+    while let Some(rel) = source[search_from..].find(needle) {
+        let start = search_from + rel + needle.len();
+        search_from = start;
+        let window_end = source
+            .floor_char_boundary((start + 512).min(source.len()));
+        let slice = &source[start..window_end];
+        let Some(brace_pos) = slice.find('{') else {
+            continue;
+        };
+        let obj = &slice[brace_pos + 1..];
+        if let Some(viz_id) = extract_object_string_prop(obj, "id") {
+            if !viz_id.is_empty()
+                && viz_id.len() <= 64
+                && !viz_id.contains(':')
+                && !viz_id.chars().any(|c| c.is_whitespace() || c.is_control())
+                && !ids.iter().any(|existing| existing == &viz_id)
+            {
+                ids.push(viz_id);
+            }
+        }
+    }
+    ids
+}
+
+fn extract_object_string_prop(obj: &str, key: &str) -> Option<String> {
+    let bytes = obj.as_bytes();
+    let kbytes = key.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'}' {
+            break;
+        }
+        // Skip whitespace and separators
+        if b.is_ascii_whitespace() || b == b',' {
+            i += 1;
+            continue;
+        }
+        // Skip line/block comments
+        if b == b'/' && i + 1 < bytes.len() {
+            if bytes[i + 1] == b'/' {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+        }
+        // Match unquoted `id:` or quoted `"id":` / `'id':`
+        let key_matched = if b == b'"' || b == b'\'' {
+            let quote = b;
+            let end_q = i + 1 + kbytes.len();
+            if end_q < bytes.len()
+                && &bytes[i + 1..end_q] == kbytes
+                && bytes[end_q] == quote
+            {
+                i = end_q + 1;
+                true
+            } else {
+                false
+            }
+        } else if i + kbytes.len() <= bytes.len() && &bytes[i..i + kbytes.len()] == kbytes {
+            let after = i + kbytes.len();
+            let boundary_ok = after >= bytes.len()
+                || !(bytes[after].is_ascii_alphanumeric()
+                    || bytes[after] == b'_'
+                    || bytes[after] == b'$');
+            if boundary_ok {
+                i = after;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if key_matched {
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b':' {
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                    let quote = bytes[i];
+                    i += 1;
+                    let val_start = i;
+                    while i < bytes.len() && bytes[i] != quote {
+                        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                            i += 2;
+                            continue;
+                        }
+                        i += 1;
+                    }
+                    if i < bytes.len() && bytes[i] == quote {
+                        return Some(obj[val_start..i].trim().to_string());
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Advance to next potential property boundary
+        i += 1;
+    }
+    None
+}
+
+/// Discovers valid 3-segment `mod:{mod_id}:{visualizer_id}` mode identifiers for all
+/// currently enabled, verified Folium effect mods. Runs disk I/O and should be invoked
+/// from a blocking thread pool (`spawn_blocking`).
+pub fn discover_enabled_mod_visualizer_modes(data_dir: &Path) -> Vec<String> {
+    let mods = list_effect_mods(data_dir);
+    let root = effects_root_dir(data_dir);
+    let mut modes = Vec::new();
+
+    for m in mods {
+        if !m.enabled || m.error.is_some() {
+            continue;
+        }
+        let mod_dir = root.join(&m.id);
+        let mut candidate_files: Vec<PathBuf> = Vec::new();
+        let entry = mod_dir.join(&m.client);
+        if entry.is_file() {
+            candidate_files.push(entry);
+        }
+        // Also scan shallow `.js`/`.mjs` files in the mod directory in case entry re-exports
+        if let Ok(rd) = fs::read_dir(&mod_dir) {
+            let mut extra: Vec<PathBuf> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && matches!(
+                            p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+                            Some("js" | "mjs")
+                        )
+                        && !candidate_files.iter().any(|c| c == p)
+                })
+                .collect();
+            extra.sort();
+            candidate_files.extend(extra.into_iter().take(15));
+        }
+
+        for path in candidate_files {
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            if meta.len() > 512 * 1024 {
+                continue;
+            }
+            let Ok(src) = fs::read_to_string(&path) else {
+                continue;
+            };
+            for viz_id in extract_registered_visualizer_ids(&src) {
+                let full_mode = format!("mod:{}:{}", m.id, viz_id);
+                if !modes.iter().any(|existing| existing == &full_mode) {
+                    modes.push(full_mode);
+                }
+            }
+        }
+    }
+
+    modes
+}
+
 pub fn toggle_effect_mod(data_dir: &Path, id: &str, enabled: bool) -> Result<EffectModInfo> {
     toggle_effect_mod_verified(data_dir, id, enabled, None)
 }
@@ -1085,6 +1267,44 @@ mod tests {
         ]);
         let err = import_effect_mod_zip_bytes(&dir, &huge_zip).unwrap_err();
         assert!(err.to_string().contains("超出体积上限"), "got: {err}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discovers_three_segment_visualizer_modes_for_enabled_mods_only() {
+        let dir = temp_data_dir();
+        let manifest = br#"{"folium":1,"id":"morpho-blue","name":"Morpho","version":"1.0.0","client":"client.mjs"}"#;
+        let client_js = br#"
+            export default function activate(folium) {
+                folium.registries.visualizers.register({
+                    id: "morpho-ribbon",
+                    label: "Morpho Ribbon",
+                    mount() {}
+                });
+                folium.registries.visualizers.register({
+                    // comment before id
+                    'id': 'morpho-halo',
+                    mount() {}
+                });
+            }
+        "#;
+        let zip_bytes = make_zip(&[("mod.json", manifest), ("client.mjs", client_js)]);
+        let info = import_effect_mod_zip_bytes(&dir, &zip_bytes).unwrap();
+
+        // Disabled mod yields no modes
+        assert!(discover_enabled_mod_visualizer_modes(&dir).is_empty());
+
+        // Enabled mod yields 3-segment `mod:{mod_id}:{viz_id}` modes in order
+        let _ = toggle_effect_mod_verified(&dir, "morpho-blue", true, Some(&info.content_sha256))
+            .unwrap();
+        assert_eq!(
+            discover_enabled_mod_visualizer_modes(&dir),
+            vec![
+                "mod:morpho-blue:morpho-ribbon".to_string(),
+                "mod:morpho-blue:morpho-halo".to_string(),
+            ]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

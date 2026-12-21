@@ -80,6 +80,28 @@ pub fn spawn_server_with_remote(
     playercap_rt: Arc<playercap::PlayerCapRuntime>,
     remote_hub: Arc<remote::RemoteHub>,
 ) -> tokio::task::JoinHandle<()> {
+    spawn_server_with_remote_and_ready(
+        engine,
+        port,
+        allow_lan,
+        static_dist_dir,
+        playercap_rt,
+        remote_hub,
+        None,
+    )
+}
+
+/// Same as [`spawn_server_with_remote`], plus an optional oneshot channel signaled with `true`
+/// immediately after `TcpListener::bind` succeeds (or `false` if binding fails).
+pub fn spawn_server_with_remote_and_ready(
+    engine: Arc<FireflyEngine>,
+    port: u16,
+    allow_lan: bool,
+    static_dist_dir: Option<PathBuf>,
+    playercap_rt: Arc<playercap::PlayerCapRuntime>,
+    remote_hub: Arc<remote::RemoteHub>,
+    ready_tx: Option<tokio::sync::oneshot::Sender<bool>>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let _pc_supervisor = playercap::spawn_playercap_supervisor(Arc::clone(&playercap_rt));
 
@@ -109,9 +131,15 @@ pub fn spawn_server_with_remote(
                 // single-instance focus signals never target an unrelated app on a conflicted port
                 // and cannot be forged by browser JS or LAN peers.
                 let data_dir = engine.data_dir();
-                let _ = std::fs::write(data_dir.join("runtime_port"), port.to_string());
-                let _ = std::fs::write(data_dir.join(FOCUS_TOKEN_FILE), auth.focus_token());
+                let _ = write_file_atomic(&data_dir.join("runtime_port"), port.to_string().as_bytes());
+                let _ = write_file_atomic(
+                    &data_dir.join(FOCUS_TOKEN_FILE),
+                    auth.focus_token().as_bytes(),
+                );
                 tracing::info!("Canto local server listening on http://{addr}");
+                if let Some(tx) = ready_tx {
+                    let _ = tx.send(true);
+                }
                 if let Err(err) = axum::serve(
                     listener,
                     app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -123,6 +151,9 @@ pub fn spawn_server_with_remote(
             }
             Err(err) => {
                 tracing::error!(%err, %addr, "Failed to bind Canto server port");
+                if let Some(tx) = ready_tx {
+                    let _ = tx.send(false);
+                }
                 engine.emit_toast(
                     "error",
                     "本地 OBS / API 服务端口被占用",
@@ -131,4 +162,19 @@ pub fn spawn_server_with_remote(
             }
         }
     })
+}
+
+fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            // On Windows, `rename` may fail if another reader transiently holds the destination;
+            // fall back to direct write and clean up the temporary file.
+            let res = std::fs::write(path, bytes);
+            let _ = std::fs::remove_file(&tmp);
+            res
+        }
+    }
 }

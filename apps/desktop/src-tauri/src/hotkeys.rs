@@ -11,7 +11,8 @@
 //! retain ghost hotkeys for a previously registered `(hwnd, id)` pair.
 
 use crate::commands::{
-    set_desktop_lyrics_click_through_state, to_spout_runtime_config, toggle_desktop_lyrics_window,
+    to_spout_runtime_config, toggle_desktop_lyrics_click_through_state,
+    toggle_desktop_lyrics_window,
 };
 use firefly_core::config::{
     is_valid_global_hotkey, normalize_shortcut_combo, AutoPlayMode, CompositePlane, PlayOrderMode,
@@ -420,10 +421,9 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
                 .await;
             }
             "toggle_desktop_lyrics_lock" => {
-                let next_ct = !ct.load(Ordering::SeqCst);
                 let h = app.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    let _ = set_desktop_lyrics_click_through_state(&h, &ct, &lyrics_lock, next_ct);
+                    let _ = toggle_desktop_lyrics_click_through_state(&h, &ct, &lyrics_lock);
                 })
                 .await;
             }
@@ -459,17 +459,29 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
                     .await;
             }
             "effect_next_mode" | "effect_prev_mode" => {
+                let eng_mods = Arc::clone(&eng);
+                let mod_modes = tokio::task::spawn_blocking(move || {
+                    eng_mods.list_enabled_effect_mod_modes()
+                })
+                .await
+                .unwrap_or_default();
                 let mut modes: Vec<String> = BUILTIN_EFFECT_MODES
                     .iter()
                     .map(|s| (*s).to_string())
                     .collect();
-                for m in eng.list_effect_mods() {
-                    if m.enabled {
-                        modes.push(format!("mod:{}", m.id));
+                for mode in mod_modes {
+                    if !modes.iter().any(|existing| existing == &mode) {
+                        modes.push(mode);
                     }
                 }
+                let cur = snap.config.overlay.effect.mode.as_str();
+                if cur.starts_with("mod:")
+                    && cur.split(':').count() == 3
+                    && !modes.iter().any(|existing| existing == cur)
+                {
+                    modes.push(cur.to_string());
+                }
                 if !modes.is_empty() {
-                    let cur = snap.config.overlay.effect.mode.as_str();
                     let idx = modes.iter().position(|m| m == cur).unwrap_or(0);
                     let next_idx = if action == "effect_next_mode" {
                         (idx + 1) % modes.len()
@@ -590,8 +602,51 @@ mod win_impl {
     const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
     const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const GWL_STYLE: i32 = -16;
+    const WS_CAPTION: u32 = 0x00C0_0000;
+    const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
+    const SYSTEM_PROCESS_ID_INFORMATION_CLASS: u32 = 88;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
 
     static HOOK_WORKER_TID: AtomicU32 = AtomicU32::new(0);
+
+    #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
+    struct UNICODE_STRING {
+        length: u16,
+        maximum_length: u16,
+        buffer: *mut u16,
+    }
+
+    #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
+    struct SYSTEM_PROCESS_ID_INFORMATION {
+        process_id: usize,
+        image_name: UNICODE_STRING,
+    }
+
+    #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
+    struct PROCESSENTRY32W {
+        dw_size: u32,
+        cnt_usage: u32,
+        th32_process_id: u32,
+        th32_default_heap_id: usize,
+        th32_module_id: u32,
+        cnt_threads: u32,
+        th32_parent_process_id: u32,
+        pc_pri_class_base: i32,
+        dw_flags: u32,
+        sz_exe_file: [u16; 260],
+    }
+
+    type NtQuerySystemInformationFn = unsafe extern "system" fn(
+        system_information_class: u32,
+        system_information: *mut c_void,
+        system_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
 
     #[repr(C)]
     #[allow(clippy::upper_case_acronyms)]
@@ -687,9 +742,21 @@ mod win_impl {
         fn GetWindowTextLengthW(hwnd: *mut c_void) -> i32;
         fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+        fn GetWindowLongW(hwnd: *mut c_void, n_index: i32) -> i32;
         fn MonitorFromWindow(hwnd: *mut c_void, dw_flags: u32) -> *mut c_void;
         fn GetMonitorInfoW(h_monitor: *mut c_void, lpmi: *mut MONITORINFO) -> i32;
         fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: isize) -> i32;
+        fn EnumChildWindows(
+            hwnd_parent: *mut c_void,
+            lp_enum_func: EnumWindowsProc,
+            l_param: isize,
+        ) -> i32;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHQueryUserNotificationState(pquns: *mut i32) -> i32;
     }
 
     #[link(name = "dwmapi")]
@@ -706,6 +773,11 @@ mod win_impl {
     extern "system" {
         fn GetCurrentThreadId() -> u32;
         fn GetLastError() -> u32;
+        fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
+        fn GetProcAddress(
+            h_module: *mut c_void,
+            lp_proc_name: *const std::ffi::c_char,
+        ) -> *const c_void;
         fn OpenProcess(
             dw_desired_access: u32,
             b_inherit_handle: i32,
@@ -717,6 +789,9 @@ mod win_impl {
             lp_exe_name: *mut u16,
             lpdw_size: *mut u32,
         ) -> i32;
+        fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut c_void;
+        fn Process32FirstW(h_snapshot: *mut c_void, lppe: *mut PROCESSENTRY32W) -> i32;
+        fn Process32NextW(h_snapshot: *mut c_void, lppe: *mut PROCESSENTRY32W) -> i32;
         fn CloseHandle(h_object: *mut c_void) -> i32;
     }
 
@@ -735,28 +810,217 @@ mod win_impl {
         }
     }
 
+    fn extract_basename(path: &str) -> Option<String> {
+        path.rsplit(['\\', '/'])
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+    }
+
+    /// Handle-less process image name lookup via `NtQuerySystemInformation(SystemProcessIdInformation = 88)`.
+    /// Works even when anti-cheat (Vanguard / EAC / ACE / mhyprot) or elevated processes deny `OpenProcess`.
+    fn query_process_basename_via_ntdll(pid: u32) -> Option<String> {
+        static NT_QUERY_FN: std::sync::OnceLock<Option<NtQuerySystemInformationFn>> =
+            std::sync::OnceLock::new();
+        let func = (*NT_QUERY_FN.get_or_init(|| unsafe {
+            let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
+            let module = GetModuleHandleW(ntdll.as_ptr());
+            if module.is_null() {
+                return None;
+            }
+            let proc = GetProcAddress(module, c"NtQuerySystemInformation".as_ptr());
+            if proc.is_null() {
+                return None;
+            }
+            Some(std::mem::transmute::<
+                *const c_void,
+                NtQuerySystemInformationFn,
+            >(proc))
+        }))?;
+
+        unsafe {
+            let mut buf = vec![0u16; 512];
+            let mut info = SYSTEM_PROCESS_ID_INFORMATION {
+                process_id: pid as usize,
+                image_name: UNICODE_STRING {
+                    length: 0,
+                    maximum_length: (buf.len() * 2) as u16,
+                    buffer: buf.as_mut_ptr(),
+                },
+            };
+            let mut ret_len = 0u32;
+            let mut status = func(
+                SYSTEM_PROCESS_ID_INFORMATION_CLASS,
+                (&mut info as *mut SYSTEM_PROCESS_ID_INFORMATION).cast::<c_void>(),
+                std::mem::size_of::<SYSTEM_PROCESS_ID_INFORMATION>() as u32,
+                &mut ret_len,
+            );
+            if status == STATUS_INFO_LENGTH_MISMATCH && info.image_name.maximum_length > 0 {
+                let needed_u16 = (info.image_name.maximum_length as usize / 2) + 2;
+                buf.resize(needed_u16.min(4096), 0);
+                info.image_name.length = 0;
+                info.image_name.maximum_length = (buf.len() * 2).min(u16::MAX as usize) as u16;
+                info.image_name.buffer = buf.as_mut_ptr();
+                status = func(
+                    SYSTEM_PROCESS_ID_INFORMATION_CLASS,
+                    (&mut info as *mut SYSTEM_PROCESS_ID_INFORMATION).cast::<c_void>(),
+                    std::mem::size_of::<SYSTEM_PROCESS_ID_INFORMATION>() as u32,
+                    &mut ret_len,
+                );
+            }
+            if status < 0 || info.image_name.length == 0 {
+                return None;
+            }
+            let char_len = (info.image_name.length as usize / 2).min(buf.len());
+            let full = String::from_utf16_lossy(&buf[..char_len]);
+            extract_basename(&full)
+        }
+    }
+
+    /// Short-cached `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` fallback for PID -> exe basename.
+    fn query_process_basename_via_toolhelp(pid: u32) -> Option<String> {
+        struct Cache {
+            updated_at: std::time::Instant,
+            map: HashMap<u32, String>,
+        }
+        static TOOLHELP_CACHE: std::sync::OnceLock<Mutex<Option<Cache>>> =
+            std::sync::OnceLock::new();
+        let cache = TOOLHELP_CACHE.get_or_init(|| Mutex::new(None));
+        let now = std::time::Instant::now();
+
+        {
+            let guard = cache.lock();
+            if let Some(ref c) = *guard {
+                let age = now.saturating_duration_since(c.updated_at);
+                if let Some(name) = c.map.get(&pid) {
+                    if age < std::time::Duration::from_secs(2) {
+                        return Some(name.clone());
+                    }
+                } else if age < std::time::Duration::from_millis(400) {
+                    return None;
+                }
+            }
+        }
+
+        let mut fresh = HashMap::new();
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            let invalid = (-1isize) as *mut c_void;
+            if snap.is_null() || snap == invalid {
+                return None;
+            }
+            let mut entry = std::mem::zeroed::<PROCESSENTRY32W>();
+            entry.dw_size = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let nul = entry
+                        .sz_exe_file
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.sz_exe_file.len());
+                    if nul > 0 {
+                        let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul]);
+                        if let Some(base) = extract_basename(&name) {
+                            fresh.insert(entry.th32_process_id, base);
+                        }
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+        }
+
+        let found = fresh.get(&pid).cloned();
+        *cache.lock() = Some(Cache {
+            updated_at: now,
+            map: fresh,
+        });
+        found
+    }
+
     fn query_process_basename(pid: u32) -> Option<String> {
         if pid == 0 {
             return None;
         }
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return None;
+            if !h.is_null() {
+                let mut buf = vec![0u16; 512];
+                let mut len = buf.len() as u32;
+                let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+                let _ = CloseHandle(h);
+                if ok != 0 && len > 0 {
+                    let full = String::from_utf16_lossy(&buf[..len as usize]);
+                    if let Some(base) = extract_basename(&full) {
+                        return Some(base);
+                    }
+                }
             }
-            let mut buf = vec![0u16; 512];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-            let _ = CloseHandle(h);
-            if ok == 0 || len == 0 {
-                return None;
-            }
-            let full = String::from_utf16_lossy(&buf[..len as usize]);
-            std::path::Path::new(&full)
-                .file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .filter(|s| !s.is_empty())
         }
+        query_process_basename_via_ntdll(pid).or_else(|| query_process_basename_via_toolhelp(pid))
+    }
+
+    /// Unwrap UWP `ApplicationFrameWindow` (hosted by `ApplicationFrameHost.exe`) to its actual
+    /// child window's PID so Microsoft Store / UWP games are properly identified.
+    fn resolve_effective_window_pid(hwnd: *mut c_void, class_name: &str, host_pid: u32) -> u32 {
+        if class_name != "ApplicationFrameWindow" {
+            return host_pid;
+        }
+        struct ChildPidCtx {
+            host_pid: u32,
+            found_pid: u32,
+        }
+        unsafe extern "system" fn enum_child_cb(child: *mut c_void, l_param: isize) -> i32 {
+            let ctx = &mut *(l_param as *mut ChildPidCtx);
+            let mut cpid: u32 = 0;
+            let _ = GetWindowThreadProcessId(child, &mut cpid);
+            if cpid != 0 && cpid != ctx.host_pid {
+                ctx.found_pid = cpid;
+                return 0; // stop enumeration
+            }
+            1
+        }
+        let mut ctx = ChildPidCtx {
+            host_pid,
+            found_pid: 0,
+        };
+        unsafe {
+            let _ = EnumChildWindows(hwnd, enum_child_cb, (&mut ctx as *mut ChildPidCtx) as isize);
+        }
+        if ctx.found_pid != 0 {
+            ctx.found_pid
+        } else {
+            host_pid
+        }
+    }
+
+    fn query_user_notification_state() -> Option<i32> {
+        let mut state: i32 = 0;
+        let hr = unsafe { SHQueryUserNotificationState(&mut state) };
+        if hr == 0 {
+            Some(state)
+        } else {
+            None
+        }
+    }
+
+    fn should_trigger_fullscreen_avoidance(
+        covers_full_monitor: bool,
+        is_zoomed: bool,
+        window_style: u32,
+        is_d3d_fullscreen: bool,
+    ) -> bool {
+        if !covers_full_monitor {
+            return false;
+        }
+        if is_d3d_fullscreen {
+            return true;
+        }
+        let has_standard_caption = (window_style & WS_CAPTION) == WS_CAPTION;
+        !(is_zoomed && has_standard_caption)
     }
 
     fn query_window_class(hwnd: *mut c_void) -> String {
@@ -809,7 +1073,24 @@ mod win_impl {
                 | "Shell_TrayWnd"
                 | "Shell_SecondaryTrayWnd"
                 | "NotifyIconOverflowWindow"
-                | "Windows.UI.Core.CoreWindow"
+                | "TaskListThumbnailWnd"
+        )
+    }
+
+    fn is_system_shell_process(proc_name: &str) -> bool {
+        matches!(
+            proc_name.to_ascii_lowercase().as_str(),
+            "explorer.exe"
+                | "applicationframehost.exe"
+                | "shellexperiencehost.exe"
+                | "startmenuexperiencehost.exe"
+                | "searchhost.exe"
+                | "searchapp.exe"
+                | "lockapp.exe"
+                | "textinputhost.exe"
+                | "systemsettings.exe"
+                | "screenclippinghost.exe"
+                | "widgets.exe"
         )
     }
 
@@ -819,13 +1100,18 @@ mod win_impl {
             if hwnd.is_null() || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
                 return None;
             }
-            let mut pid: u32 = 0;
-            let _ = GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid == 0 || pid == std::process::id() {
+            let mut host_pid: u32 = 0;
+            let _ = GetWindowThreadProcessId(hwnd, &mut host_pid);
+            if host_pid == 0 || host_pid == std::process::id() {
                 return None;
             }
             let cls = query_window_class(hwnd);
             if is_desktop_shell_class(&cls) {
+                return None;
+            }
+
+            let pid = resolve_effective_window_pid(hwnd, &cls, host_pid);
+            if pid == 0 || pid == std::process::id() {
                 return None;
             }
 
@@ -847,9 +1133,9 @@ mod win_impl {
                 return None;
             }
 
-            // 2. Live companion exempt allowlist (e.g. obs64.exe, VTube Studio.exe, Shoost.exe)
+            // 2. Windows shell processes & live companion exempt allowlist (e.g. obs64.exe, Shoost.exe)
             if let Some(ref pname) = proc_name {
-                if pname.eq_ignore_ascii_case("explorer.exe")
+                if is_system_shell_process(pname)
                     || cfg
                         .auto_lock_exempt_apps
                         .iter()
@@ -859,7 +1145,9 @@ mod win_impl {
                 }
             }
 
-            // 3. Accurate visible bounds vs physical monitor bounds (normal maximized windows stop at rcWork)
+            // 3. Accurate visible bounds vs physical monitor bounds, plus SHQueryUserNotificationState
+            //    and WS_CAPTION + IsZoomed guard so maximized desktop apps on auto-hide taskbar or
+            //    secondary monitors without a taskbar never false-lock.
             let rect = query_visible_bounds(hwnd)?;
             let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             if hmon.is_null() {
@@ -882,7 +1170,17 @@ mod win_impl {
                 && rect.bottom >= mon.bottom - tol
                 && (rect.right - rect.left) >= (mon.right - mon.left) - tol * 2
                 && (rect.bottom - rect.top) >= (mon.bottom - mon.top) - tol * 2;
-            if covers_full_monitor {
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            let is_zoomed = IsZoomed(hwnd) != 0;
+            let is_d3d_fullscreen =
+                query_user_notification_state() == Some(QUNS_RUNNING_D3D_FULL_SCREEN);
+
+            if should_trigger_fullscreen_avoidance(
+                covers_full_monitor,
+                is_zoomed,
+                style,
+                is_d3d_fullscreen,
+            ) {
                 let label = proc_name.unwrap_or_else(|| {
                     let t = query_window_title(hwnd);
                     if t.trim().is_empty() {
@@ -913,28 +1211,24 @@ mod win_impl {
             if title_trimmed.is_empty() {
                 return 1;
             }
-            let mut pid: u32 = 0;
-            let _ = GetWindowThreadProcessId(hwnd, &mut pid);
-            if pid == 0 || pid == ctx.self_pid {
+            let mut host_pid: u32 = 0;
+            let _ = GetWindowThreadProcessId(hwnd, &mut host_pid);
+            if host_pid == 0 || host_pid == ctx.self_pid {
                 return 1;
             }
             let cls = query_window_class(hwnd);
             if is_desktop_shell_class(&cls) {
                 return 1;
             }
+            let pid = resolve_effective_window_pid(hwnd, &cls, host_pid);
+            if pid == 0 || pid == ctx.self_pid {
+                return 1;
+            }
             if let Some(pname) = query_process_basename(pid) {
-                let lower = pname.to_ascii_lowercase();
-                if matches!(
-                    lower.as_str(),
-                    "explorer.exe"
-                        | "applicationframehost.exe"
-                        | "textinputhost.exe"
-                        | "shellexperiencehost.exe"
-                        | "searchhost.exe"
-                        | "systemsettings.exe"
-                ) {
+                if is_system_shell_process(&pname) {
                     return 1;
                 }
+                let lower = pname.to_ascii_lowercase();
                 if ctx.seen.insert(lower) {
                     ctx.out.push(RunningAppCandidate {
                         process_name: pname,
@@ -1051,6 +1345,23 @@ mod win_impl {
         }
 
         pub fn set_manual_lock(&self, locked: bool) -> GlobalHotkeyStatusSnapshot {
+            // When unlocking while currently inside a lockable game/fullscreen window, evaluate
+            // foreground BEFORE taking `state.lock()` so we can immediately record
+            // `auto_lock_bypass_hwnd` and prevent the 1.5s fallback timer from re-locking.
+            let unlock_fg = if !locked {
+                let (was_manual, cfg) = {
+                    let g = self.state.lock();
+                    (g.manual_locked, g.config.clone())
+                };
+                if was_manual {
+                    evaluate_foreground_lock(&cfg)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
             let target_gen = {
                 let mut guard = self.state.lock();
                 let changed = guard.manual_locked != locked
@@ -1058,10 +1369,21 @@ mod win_impl {
                 if !changed {
                     return guard.status.clone();
                 }
+                let was_manual = guard.manual_locked;
                 guard.manual_locked = locked;
-                if !locked && guard.auto_locked_hwnd.is_some() {
-                    guard.auto_lock_bypass_hwnd = guard.auto_locked_hwnd;
-                } else if locked {
+                if !locked {
+                    if was_manual {
+                        if let Some((fg_hwnd, fg_label)) = unlock_fg {
+                            guard.auto_locked_hwnd = Some(fg_hwnd);
+                            guard.auto_locked_app = Some(fg_label);
+                            guard.auto_lock_bypass_hwnd = Some(fg_hwnd);
+                        } else if guard.auto_locked_hwnd.is_some() {
+                            guard.auto_lock_bypass_hwnd = guard.auto_locked_hwnd;
+                        }
+                    } else if guard.auto_locked_hwnd.is_some() {
+                        guard.auto_lock_bypass_hwnd = guard.auto_locked_hwnd;
+                    }
+                } else {
                     guard.auto_lock_bypass_hwnd = None;
                 }
                 guard.desired_gen = guard.desired_gen.wrapping_add(1);
@@ -1393,40 +1715,61 @@ mod win_impl {
                         );
                     }
                     WM_APP_FOREGROUND_CHANGED | WM_TIMER => {
-                        // Fast check: only reconcile if foreground lock evaluation actually changed!
-                        let need_reconcile = {
+                        // Fast check OUTSIDE `state.lock()` so Win32 queries never block callers!
+                        let (cfg, prev_app, prev_hwnd, want_check) = {
                             let g = state.lock();
-                            let prev_app = g.auto_locked_app.clone();
-                            let prev_hwnd = g.auto_locked_hwnd;
-                            let next = evaluate_foreground_lock(&g.config);
-                            match next {
+                            (
+                                g.config.clone(),
+                                g.auto_locked_app.clone(),
+                                g.auto_locked_hwnd,
+                                g.config.global_enabled && !g.suspended && !g.manual_locked,
+                            )
+                        };
+                        if want_check {
+                            let next = evaluate_foreground_lock(&cfg);
+                            let need_reconcile = match next {
                                 Some((h, label)) => {
                                     prev_hwnd != Some(h) || prev_app.as_deref() != Some(&label)
                                 }
                                 None => prev_hwnd.is_some() || prev_app.is_some(),
+                            };
+                            if need_reconcile {
+                                reconcile(
+                                    &mut registered_ids,
+                                    &mut id_to_action,
+                                    &mut fg_hook,
+                                    &mut fg_timer,
+                                    true,
+                                );
                             }
-                        };
-                        if need_reconcile {
-                            reconcile(
-                                &mut registered_ids,
-                                &mut id_to_action,
-                                &mut fg_hook,
-                                &mut fg_timer,
-                                true,
-                            );
                         }
                     }
                     WM_HOTKEY => {
                         let id = msg.w_param as i32;
                         if let Some(action_id) = id_to_action.get(&id).cloned() {
                             if action_id == TOGGLE_HOTKEY_LOCK_ACTION {
+                                let unlock_fg = {
+                                    let (is_manual, cfg) = {
+                                        let g = state.lock();
+                                        (g.manual_locked, g.config.clone())
+                                    };
+                                    if is_manual {
+                                        evaluate_foreground_lock(&cfg)
+                                    } else {
+                                        None
+                                    }
+                                };
                                 {
                                     let mut g = state.lock();
                                     let auto_active = g.auto_locked_app.is_some()
                                         && g.auto_lock_bypass_hwnd != g.auto_locked_hwnd;
                                     if g.manual_locked {
                                         g.manual_locked = false;
-                                        if g.auto_locked_hwnd.is_some() {
+                                        if let Some((fg_hwnd, fg_label)) = unlock_fg {
+                                            g.auto_locked_hwnd = Some(fg_hwnd);
+                                            g.auto_locked_app = Some(fg_label);
+                                            g.auto_lock_bypass_hwnd = Some(fg_hwnd);
+                                        } else if g.auto_locked_hwnd.is_some() {
                                             g.auto_lock_bypass_hwnd = g.auto_locked_hwnd;
                                         }
                                     } else if auto_active {
@@ -1647,6 +1990,70 @@ mod win_impl {
                     "Foreground app {proc_name} in auto_lock_exempt_apps must never be auto-locked"
                 );
             }
+        }
+
+        #[test]
+        fn ntdll_and_toolhelp_resolve_current_process_basename_without_openprocess() {
+            let pid = std::process::id();
+            let expected = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
+                .expect("current_exe should have a filename");
+
+            let via_ntdll = query_process_basename_via_ntdll(pid)
+                .expect("NtQuerySystemInformation(SystemProcessIdInformation) must resolve own PID");
+            assert!(
+                via_ntdll.eq_ignore_ascii_case(&expected),
+                "ntdll returned `{via_ntdll}`, expected `{expected}`"
+            );
+
+            let via_toolhelp = query_process_basename_via_toolhelp(pid)
+                .expect("CreateToolhelp32Snapshot must resolve own PID");
+            assert!(
+                via_toolhelp.eq_ignore_ascii_case(&expected),
+                "toolhelp returned `{via_toolhelp}`, expected `{expected}`"
+            );
+        }
+
+        #[test]
+        fn fullscreen_avoidance_ignores_maximized_caption_window_but_locks_borderless_and_d3d_games()
+        {
+            const WS_POPUP: u32 = 0x8000_0000;
+            // Normal maximized Chrome/OBS/VSCode on auto-hide taskbar or secondary monitor:
+            // covers full monitor, zoomed, has WS_CAPTION, NOT D3D fullscreen -> MUST NOT lock!
+            assert!(!should_trigger_fullscreen_avoidance(
+                true,
+                true,
+                WS_CAPTION,
+                false
+            ));
+            // Borderless fullscreen game (WS_POPUP, no WS_CAPTION) -> MUST lock!
+            assert!(should_trigger_fullscreen_avoidance(
+                true,
+                false,
+                WS_POPUP,
+                false
+            ));
+            assert!(should_trigger_fullscreen_avoidance(
+                true,
+                true,
+                WS_POPUP,
+                false
+            ));
+            // Exclusive D3D fullscreen game (even if engine kept WS_CAPTION) -> MUST lock!
+            assert!(should_trigger_fullscreen_avoidance(
+                true,
+                true,
+                WS_CAPTION,
+                true
+            ));
+            // Windowed non-covering app -> never triggers fullscreen rule
+            assert!(!should_trigger_fullscreen_avoidance(
+                false,
+                false,
+                WS_POPUP,
+                true
+            ));
         }
     }
 }

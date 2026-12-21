@@ -10,8 +10,8 @@ pub struct SingleInstanceGuard {
 #[cfg(target_os = "windows")]
 unsafe impl Send for SingleInstanceGuard {}
 
-/// If relaunched with `--wait-pid <OLD_PID>` (e.g. from `restart_as_admin`), wait up to 6 seconds
-/// for the old process to finish shutting down and releasing its mutex & TCP port before continuing.
+/// If relaunched with `--wait-pid <OLD_PID>` (e.g. from `restart_as_admin`), wait up to 15 seconds
+/// for the old process to finish shutting down and releasing its mutex, Spout2 & TCP port before continuing.
 pub fn wait_for_parent_exit_if_requested() {
     #[cfg(target_os = "windows")]
     {
@@ -31,7 +31,7 @@ pub fn wait_for_parent_exit_if_requested() {
             unsafe {
                 let h = win32::OpenProcess(SYNCHRONIZE, 0, pid);
                 if !h.is_null() {
-                    let _ = win32::WaitForSingleObject(h, 6000);
+                    let _ = win32::WaitForSingleObject(h, 15_000);
                     let _ = win32::CloseHandle(h);
                 }
             }
@@ -47,6 +47,47 @@ impl Drop for SingleInstanceGuard {
                 win32::CloseHandle(self.handle);
             }
         }
+    }
+}
+
+/// Remove ephemeral local-session runtime files (`runtime_focus_token`, `runtime_port`) on clean exit
+/// so stale tokens never linger on disk between runs.
+pub fn cleanup_runtime_session_files(data_dir: &std::path::Path) {
+    let _ = std::fs::remove_file(data_dir.join(firefly_server::FOCUS_TOKEN_FILE));
+    let _ = std::fs::remove_file(data_dir.join("runtime_port"));
+}
+
+/// Re-acquire the single-instance mutex without attempting to focus another instance
+/// (used to recover cleanly if the user cancels a UAC prompt during `restart_as_admin` or update).
+pub fn reacquire_mutex_only() -> Option<SingleInstanceGuard> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        let wide_name: Vec<u16> = OsStr::new("Local\\FireflyStage_SingleInstance_Mutex_v1")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+
+        const ERROR_ALREADY_EXISTS: u32 = 183;
+        let handle = unsafe { win32::CreateMutexW(std::ptr::null_mut(), 0, wide_name.as_ptr()) };
+        if handle.is_null() {
+            return None;
+        }
+        let last_err = unsafe { win32::GetLastError() };
+        if last_err == ERROR_ALREADY_EXISTS {
+            unsafe {
+                win32::CloseHandle(handle);
+            }
+            return None;
+        }
+        Some(SingleInstanceGuard { handle })
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Some(SingleInstanceGuard {})
     }
 }
 
@@ -105,41 +146,54 @@ fn notify_existing_instance() {
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
 
-    // 1. Primary path: ask the running Canto HTTP server to restore/show its tray window.
-    // Reads active port & per-session local focus token recorded at startup without touching SQLite locks.
-    let data_dir = firefly_core::FireflyEngine::default_data_dir();
-    let port: u16 = std::fs::read_to_string(data_dir.join("runtime_port"))
-        .ok()
-        .and_then(|s| s.trim().parse::<u16>().ok())
-        .filter(|&p| p > 0)
-        .unwrap_or(29580);
-    let focus_token: Option<String> =
-        std::fs::read_to_string(data_dir.join(firefly_server::FOCUS_TOKEN_FILE))
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+    // Grant Windows foreground activation permission to the already-running instance BEFORE
+    // sending the HTTP wake-up so `SetForegroundWindow` succeeds instead of only flashing taskbar.
+    const ASFW_ANY: u32 = u32::MAX;
+    unsafe {
+        let _ = win32::AllowSetForegroundWindow(ASFW_ANY);
+    }
 
-    if let Some(tok) = focus_token {
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
-            let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
-            let _ = stream.set_read_timeout(Some(Duration::from_millis(400)));
-            let raw_req = format!(
-                "POST /api/system/focus_window HTTP/1.1\r\nHost: 127.0.0.1\r\n{}: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                firefly_server::FOCUS_TOKEN_HEADER,
-                tok
-            );
-            let write_ok = stream.write_all(raw_req.as_bytes()).is_ok() && stream.flush().is_ok();
-            if write_ok {
-                let mut resp = [0u8; 256];
-                if let Ok(n) = stream.read(&mut resp) {
-                    let header = std::str::from_utf8(&resp[..n]).unwrap_or("");
-                    if header.starts_with("HTTP/1.1 2") || header.starts_with("HTTP/1.0 2") {
-                        // Existing instance already received FocusMainWindow and focused itself cleanly.
-                        return;
+    // 1. Primary path: ask the running Canto HTTP server to restore/show its tray window.
+    // Retry briefly (~1.5s total) in case the primary instance is still in cold boot and has not
+    // yet finished binding its local port or atomically writing `runtime_focus_token`.
+    let data_dir = firefly_core::FireflyEngine::default_data_dir();
+    for attempt in 0..6 {
+        let port: u16 = std::fs::read_to_string(data_dir.join("runtime_port"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u16>().ok())
+            .filter(|&p| p > 0)
+            .unwrap_or(29580);
+        let focus_token: Option<String> =
+            std::fs::read_to_string(data_dir.join(firefly_server::FOCUS_TOKEN_FILE))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+        if let Some(tok) = focus_token {
+            let addr = SocketAddr::from(([127, 0, 0, 1], port));
+            if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(350)) {
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(350)));
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(350)));
+                let raw_req = format!(
+                    "POST /api/system/focus_window HTTP/1.1\r\nHost: 127.0.0.1\r\n{}: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    firefly_server::FOCUS_TOKEN_HEADER,
+                    tok
+                );
+                let write_ok = stream.write_all(raw_req.as_bytes()).is_ok() && stream.flush().is_ok();
+                if write_ok {
+                    let mut resp = [0u8; 256];
+                    if let Ok(n) = stream.read(&mut resp) {
+                        let header = std::str::from_utf8(&resp[..n]).unwrap_or("");
+                        if header.starts_with("HTTP/1.1 2") || header.starts_with("HTTP/1.0 2") {
+                            // Existing instance already received FocusMainWindow and focused itself cleanly.
+                            return;
+                        }
                     }
                 }
             }
+        }
+        if attempt < 5 {
+            std::thread::sleep(Duration::from_millis(250));
         }
     }
 
@@ -191,6 +245,7 @@ mod win32 {
 
     #[link(name = "user32")]
     extern "system" {
+        pub fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
         pub fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> *mut c_void;
         pub fn IsIconic(h_wnd: *mut c_void) -> i32;
         pub fn ShowWindow(h_wnd: *mut c_void, n_cmd_show: i32) -> i32;

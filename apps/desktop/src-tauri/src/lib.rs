@@ -168,24 +168,46 @@ pub fn run() {
             });
             spout.notify_video_stage_needed(snapshot_needs_spout_video(&snap));
 
+            let (server_ready_tx, server_ready_rx) = tokio::sync::oneshot::channel::<bool>();
             tauri::async_runtime::spawn(async move {
-                firefly_server::spawn_server_with_remote(
+                firefly_server::spawn_server_with_remote_and_ready(
                     server_engine,
                     port,
                     allow_lan,
                     dist_dir,
                     server_pc_rt,
                     server_remote_hub,
+                    Some(server_ready_tx),
                 );
             });
 
-            // Auto-start configured Spout2 channels once local Axum server has bound its port
+            // Auto-start configured Spout2 channels immediately after local Axum server binds its port
+            // (replaces hardcoded 1200ms sleep so fast boots start instantly and slow boots never race).
             let last_spout_cfg = Arc::new(parking_lot::Mutex::new(snap.config.spout.clone()));
             if snap.config.spout.master_enabled && snap.config.spout.any_channel_enabled() {
                 let boot_spout = Arc::clone(&spout);
                 let boot_cfg = to_spout_runtime_config(&snap.config.spout);
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                    let bound = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        server_ready_rx,
+                    )
+                    .await;
+                    match bound {
+                        Ok(Ok(true)) => {}
+                        Ok(Ok(false)) => {
+                            tracing::warn!(
+                                "Skipping Spout2 auto-start because local server failed to bind"
+                            );
+                            return;
+                        }
+                        Ok(Err(_)) | Err(_) => {
+                            tracing::warn!(
+                                "Timed out waiting for local server bind; skipping Spout2 auto-start"
+                            );
+                            return;
+                        }
+                    }
                     let res = tokio::task::spawn_blocking(move || boot_spout.apply_config(boot_cfg))
                         .await;
                     match res {
@@ -620,14 +642,15 @@ pub fn run() {
                         });
                     }
                     "quit" => {
-                        if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
-                            let _ = w.destroy();
-                        }
                         if let Some(state) = app.try_state::<AppState>() {
-                            state.hotkeys.shutdown();
-                            state.spout.shutdown();
+                            commands::shutdown_desktop_subsystems(app, &state);
+                        } else {
+                            if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
+                                let _ = w.destroy();
+                            }
+                            tray_engine.prepare_shutdown();
+                            single_instance::cleanup_runtime_session_files(&tray_engine.data_dir());
                         }
-                        tray_engine.prepare_shutdown();
                         app.exit(0);
                     }
                     _ => {}
@@ -681,12 +704,7 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
-                    if let Some(w) = window.app_handle().get_webview_window(DESKTOP_LYRICS_LABEL) {
-                        let _ = w.destroy();
-                    }
-                    state.hotkeys.shutdown();
-                    state.spout.shutdown();
-                    state.engine.prepare_shutdown();
+                    commands::shutdown_desktop_subsystems(window.app_handle(), &state);
                 }
             }
         })
@@ -803,13 +821,10 @@ pub fn run() {
         .expect("error while building FireflyStage desktop application")
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
-                if let Some(w) = app_handle.get_webview_window(DESKTOP_LYRICS_LABEL) {
-                    let _ = w.destroy();
-                }
                 if let Some(state) = app_handle.try_state::<AppState>() {
-                    state.hotkeys.shutdown();
-                    state.spout.shutdown();
-                    state.engine.prepare_shutdown();
+                    commands::shutdown_desktop_subsystems(app_handle, &state);
+                } else if let Some(w) = app_handle.get_webview_window(DESKTOP_LYRICS_LABEL) {
+                    let _ = w.destroy();
                 }
             }
         });

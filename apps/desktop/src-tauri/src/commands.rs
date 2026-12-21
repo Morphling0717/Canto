@@ -198,6 +198,75 @@ pub fn current_desktop_lyrics_status(
     }
 }
 
+/// Ordered, idempotent shutdown of all native desktop subsystems:
+/// `hotkeys` -> `spout` -> `desktop-lyrics` window -> `engine` -> runtime session files.
+pub fn shutdown_desktop_subsystems(app: &tauri::AppHandle, state: &AppState) {
+    state.hotkeys.shutdown();
+    state.spout.shutdown();
+    if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
+        let _ = w.destroy();
+    }
+    state.engine.prepare_shutdown();
+    crate::single_instance::cleanup_runtime_session_files(&state.engine.data_dir());
+}
+
+/// Ensure a previously positioned desktop-lyrics window still intersects at least one currently
+/// connected monitor (e.g. after unplugging a secondary display). If off-screen, recenter it at
+/// the bottom of the primary monitor so the user never loses the teleprompter window.
+fn ensure_desktop_lyrics_on_screen(app: &tauri::AppHandle, w: &tauri::WebviewWindow) {
+    let Ok(pos) = w.outer_position() else {
+        return;
+    };
+    let Ok(size) = w.outer_size() else {
+        return;
+    };
+    let Ok(monitors) = app.available_monitors() else {
+        return;
+    };
+    if monitors.is_empty() {
+        return;
+    }
+
+    let win_left = pos.x;
+    let win_top = pos.y;
+    let win_right = pos.x.saturating_add(size.width as i32);
+    let win_bottom = pos.y.saturating_add(size.height as i32);
+    let min_overlap_x = (size.width as i32).clamp(40, 120);
+    let min_overlap_y = (size.height as i32).clamp(40, 80);
+
+    let on_any_monitor = monitors.iter().any(|m| {
+        let mx = m.position().x;
+        let my = m.position().y;
+        let mr = mx.saturating_add(m.size().width as i32);
+        let mb = my.saturating_add(m.size().height as i32);
+        let overlap_x = win_right.min(mr) - win_left.max(mx);
+        let overlap_y = win_bottom.min(mb) - win_top.max(my);
+        overlap_x >= min_overlap_x && overlap_y >= min_overlap_y
+    });
+
+    if !on_any_monitor {
+        if let Ok(Some(mon)) = app.primary_monitor() {
+            let scale = mon.scale_factor().max(0.5);
+            let mon_w = mon.size().width as f64 / scale;
+            let mon_h = mon.size().height as f64 / scale;
+            let mon_x = mon.position().x as f64 / scale;
+            let mon_y = mon.position().y as f64 / scale;
+            let win_w = (size.width as f64 / scale).clamp(440.0, (mon_w - 40.0).max(440.0));
+            let win_h = (size.height as f64 / scale).clamp(140.0, (mon_h - 80.0).max(140.0));
+            let x = mon_x + ((mon_w - win_w) / 2.0).max(20.0);
+            let y = mon_y + (mon_h - win_h - 40.0).max(40.0);
+            tracing::info!(
+                old_x = pos.x,
+                old_y = pos.y,
+                new_x = x,
+                new_y = y,
+                "Desktop-lyrics window was off-screen after monitor change; recentering on primary display"
+            );
+            let _ = w.set_position(tauri::LogicalPosition::new(x, y));
+        }
+    }
+}
+
 pub fn toggle_desktop_lyrics_window(
     app: &tauri::AppHandle,
     click_through: &AtomicBool,
@@ -210,8 +279,9 @@ pub fn toggle_desktop_lyrics_window(
             tracing::info!("Hiding desktop-lyrics teleprompter window");
             let _ = w.hide();
         } else {
-            let ct = click_through.load(Ordering::Relaxed);
+            let ct = click_through.load(Ordering::Acquire);
             tracing::info!(click_through = ct, "Showing existing desktop-lyrics teleprompter window");
+            ensure_desktop_lyrics_on_screen(app, &w);
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_always_on_top(true);
@@ -278,6 +348,24 @@ pub fn set_desktop_lyrics_click_through_state(
     ignore: bool,
 ) -> Result<DesktopLyricsStatus, String> {
     let _guard = lock.lock();
+    apply_desktop_lyrics_click_through_locked(app, click_through, ignore)
+}
+
+pub fn toggle_desktop_lyrics_click_through_state(
+    app: &tauri::AppHandle,
+    click_through: &AtomicBool,
+    lock: &parking_lot::Mutex<()>,
+) -> Result<DesktopLyricsStatus, String> {
+    let _guard = lock.lock();
+    let next = !click_through.load(Ordering::Acquire);
+    apply_desktop_lyrics_click_through_locked(app, click_through, next)
+}
+
+fn apply_desktop_lyrics_click_through_locked(
+    app: &tauri::AppHandle,
+    click_through: &AtomicBool,
+    ignore: bool,
+) -> Result<DesktopLyricsStatus, String> {
     if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
         w.set_ignore_cursor_events(ignore)
             .map_err(|e| format!("设置提词窗鼠标穿透失败: {e}"))?;
@@ -285,7 +373,7 @@ pub fn set_desktop_lyrics_click_through_state(
             let _ = w.set_always_on_top(true);
         }
     }
-    click_through.store(ignore, Ordering::Relaxed);
+    click_through.store(ignore, Ordering::Release);
     let status = current_desktop_lyrics_status(app, click_through);
     let _ = app.emit(DESKTOP_LYRICS_STATE_EVENT, status);
     Ok(status)
@@ -912,46 +1000,48 @@ pub async fn install_downloaded_update(
 
         let installer_dir = installer_path
             .parent()
-            .ok_or_else(|| "无法解析安装包所在目录".to_string())?;
-
-        let verb: Vec<u16> = OsStr::new("runas")
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let file: Vec<u16> = installer_path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let dir: Vec<u16> = installer_dir
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
+            .ok_or_else(|| "无法解析安装包所在目录".to_string())?
+            .to_path_buf();
 
         // Release single-instance mutex before spawning the installer so the upgraded app can launch cleanly.
         let prev_guard = state.single_instance.lock().take();
         drop(prev_guard);
 
-        let ret = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                dir.as_ptr(),
-                1, // SW_SHOWNORMAL
-            )
-        };
+        let ret = tokio::task::spawn_blocking(move || {
+            let verb: Vec<u16> = OsStr::new("runas")
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let file: Vec<u16> = installer_path
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let dir: Vec<u16> = installer_dir
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                ShellExecuteW(
+                    std::ptr::null_mut(),
+                    verb.as_ptr(),
+                    file.as_ptr(),
+                    std::ptr::null(),
+                    dir.as_ptr(),
+                    1, // SW_SHOWNORMAL
+                )
+            }
+        })
+        .await
+        .map_err(|e| format!("启动安装程序任务异常: {e}"))?;
+
         if ret <= 32 {
-            *state.single_instance.lock() = crate::single_instance::acquire_or_focus_existing();
+            *state.single_instance.lock() = crate::single_instance::reacquire_mutex_only();
             return Err("启动安装程序失败或已取消管理员授权弹窗".into());
         }
 
-        if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
-            let _ = w.destroy();
-        }
-        state.engine.prepare_shutdown();
+        shutdown_desktop_subsystems(&app, &state);
         app.exit(0);
         Ok(())
     }
@@ -1121,13 +1211,10 @@ pub async fn restart_as_admin(
         .map_err(|e| format!("管理员重启任务异常: {e}"))?;
 
         if ret <= 32 {
-            *state.single_instance.lock() = crate::single_instance::acquire_or_focus_existing();
+            *state.single_instance.lock() = crate::single_instance::reacquire_mutex_only();
             return Err("未获得管理员权限或用户取消了 UAC 提权弹窗".into());
         }
-        if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
-            let _ = w.destroy();
-        }
-        state.engine.prepare_shutdown();
+        shutdown_desktop_subsystems(&app, &state);
         app.exit(0);
         Ok(())
     }

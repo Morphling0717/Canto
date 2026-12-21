@@ -1126,20 +1126,43 @@ impl SpoutSender {
         let mut registry = SpoutSenderNamesRegistry::open_or_create()?;
         let _ = registry.clean_orphaned_senders();
 
-        // Create DX11 shared texture + cached RTV first so share handle is valid before registering name.
+        // Create DX11 shared texture + cached RTV first so share handle is valid before publishing.
         let (shared_texture, shared_rtv, share_handle) =
             create_shared_dx11_texture(&device, &context, width, height, format)?;
 
-        // Register unique name (handles live collision via `_1`, `_2`, ...)
-        let sender_name = registry.register_sender(desired_name, true)?;
+        // Atomically claim a globally unique sender name at the OS kernel file-mapping level,
+        // populate its 280B SharedTextureInfo map, and initialize SpoutFrameSync BEFORE
+        // registering the name in `SpoutSenderNames`. This ensures:
+        // 1. Receivers polling `SpoutSenderNames` never observe a half-initialized sender.
+        // 2. Any setup error drops `sender_info_map` & `frame_sync` cleanly with zero registry leak.
+        let base = sanitize_sender_name(desired_name, "Canto - Stage");
+        let (sender_name, mut sender_info_map) = {
+            let mut claimed: Option<(String, SpoutSharedMemory)> = None;
+            for suffix in 0u32..=64 {
+                let candidate = if suffix == 0 {
+                    base.clone()
+                } else {
+                    format!("{base}_{suffix}")
+                };
+                let (mem, already_exists) =
+                    SpoutSharedMemory::create(&candidate, size_of::<SharedTextureInfo>())?;
+                if !already_exists || suffix == 64 {
+                    claimed = Some((candidate, mem));
+                    break;
+                }
+                drop(mem);
+            }
+            claimed.expect("loop always claims a sender name")
+        };
 
-        // Create per-sender 280B SharedTextureInfo map & populate it.
-        let (mut sender_info_map, _) =
-            SpoutSharedMemory::create(&sender_name, size_of::<SharedTextureInfo>())?;
         write_sender_info_map(&mut sender_info_map, width, height, share_handle, format)?;
-
         let frame_sync = SpoutFrameSync::new(&sender_name, framecount_policy)?;
         let flush_query = create_gpu_event_query(&device);
+
+        // Publish into `SpoutSenderNames` ONLY after shared texture, info map, and sync primitives
+        // are fully ready (`increment_on_collision = false` because `sender_name` is already unique).
+        let registered_name = registry.register_sender(&sender_name, false)?;
+        debug_assert_eq!(registered_name, sender_name);
 
         tracing::info!(
             sender = %sender_name,

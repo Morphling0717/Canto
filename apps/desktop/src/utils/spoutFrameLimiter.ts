@@ -99,6 +99,7 @@ type SpoutPacedWindow = Window & {
   __cantoSetSpoutFps?: (fps: number) => void;
   __cantoRequestSpoutRepaint?: () => void;
   __cantoSpoutFpsInstalled?: boolean;
+  __cantoPendingFps?: number;
 };
 
 function installSpoutFrameRateLimiterIfNeeded(): void {
@@ -109,7 +110,14 @@ function installSpoutFrameRateLimiterIfNeeded(): void {
   const params = new URLSearchParams(window.location.search);
   if (params.get("spout") !== "1") return;
 
-  const rawFps = Number(params.get("fps") || "60");
+  const pendingFps =
+    typeof win.__cantoPendingFps === "number" && Number.isFinite(win.__cantoPendingFps)
+      ? win.__cantoPendingFps
+      : null;
+  if (pendingFps !== null) {
+    delete win.__cantoPendingFps;
+  }
+  const rawFps = pendingFps ?? Number(params.get("fps") || "60");
   const state = createPhasePacerState(rawFps);
 
   const nativeRaf: RafFn = (cb) => (win.__cantoNativeRaf ?? window.requestAnimationFrame).call(window, cb);

@@ -9,7 +9,7 @@ use firefly_core::config::AutoPlayMode;
 use firefly_core::event::EngineEvent;
 use firefly_core::model::{NowPlaying, PlayerStatus};
 use firefly_core::FireflyEngine;
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
@@ -24,16 +24,48 @@ fn safe_duration(secs: f64) -> Option<Duration> {
     }
 }
 
-pub struct SmtcController {
-    controls: Mutex<MediaControls>,
-    last_track_id: Mutex<Option<String>>,
-    last_progress_push: Mutex<Instant>,
+struct OwnedMetadata {
+    track_id: String,
+    title: String,
+    artist: String,
+    album: String,
+    cover_url: Option<String>,
+    duration: Option<Duration>,
 }
 
-// `souvlaki::MediaControls` interacts with WinRT agile SMTC / D-Bus / MPRIS / NowPlaying
-// and is synchronized through an internal `Mutex` here.
-unsafe impl Send for SmtcController {}
-unsafe impl Sync for SmtcController {}
+struct SmtcSyncTask {
+    enabled: bool,
+    status: PlayerStatus,
+    position_secs: f64,
+    metadata: Option<OwnedMetadata>,
+    force_meta: bool,
+}
+
+#[derive(Default)]
+struct PendingSmtcWork {
+    sync: Option<SmtcSyncTask>,
+    playback_only: Option<(PlayerStatus, f64)>,
+    shutdown: bool,
+}
+
+pub struct SmtcController {
+    pending: Arc<(Mutex<PendingSmtcWork>, Condvar)>,
+    last_progress_push: Mutex<Instant>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Drop for SmtcController {
+    fn drop(&mut self) {
+        {
+            let mut w = self.pending.0.lock();
+            w.shutdown = true;
+            self.pending.1.notify_all();
+        }
+        if let Some(handle) = self.worker.lock().take() {
+            let _ = handle.join();
+        }
+    }
+}
 
 impl SmtcController {
     pub fn init(
@@ -124,16 +156,27 @@ impl SmtcController {
             return None;
         }
 
+        // Move `MediaControls` onto a dedicated coalescing background thread so WinRT SMTC calls
+        // NEVER block Tokio async workers, and burst updates collapse to the newest state.
+        let pending = Arc::new((Mutex::new(PendingSmtcWork::default()), Condvar::new()));
+        let worker_pending = Arc::clone(&pending);
+        let worker_handle = std::thread::Builder::new()
+            .name("canto-smtc-worker".into())
+            .spawn(move || {
+                smtc_worker_loop(controls, worker_pending);
+            })
+            .ok()?;
+
         let ctrl = Arc::new(Self {
-            controls: Mutex::new(controls),
-            last_track_id: Mutex::new(None),
+            pending,
             last_progress_push: Mutex::new(Instant::now() - Duration::from_secs(10)),
+            worker: Mutex::new(Some(worker_handle)),
         });
 
         // Push initial state & subscribe to EngineEvent updates
         let snap = engine.snapshot();
         let (_, _, ext_active) = engine.smtc_playback_state();
-        ctrl.sync_state(
+        ctrl.enqueue_sync(
             snap.config.smtc_enabled && !ext_active,
             snap.status,
             snap.now_playing.as_ref(),
@@ -148,7 +191,7 @@ impl SmtcController {
                 match rx.recv().await {
                     Ok(EngineEvent::Snapshot(s)) => {
                         let (_, _, ext_active) = eng_for_loop.smtc_playback_state();
-                        ctrl_for_loop.sync_state(
+                        ctrl_for_loop.enqueue_sync(
                             s.config.smtc_enabled && !ext_active,
                             s.status,
                             s.now_playing.as_ref(),
@@ -158,30 +201,35 @@ impl SmtcController {
                     Ok(EngineEvent::StatusChanged(status)) => {
                         let (enabled, _, ext_active) = eng_for_loop.smtc_playback_state();
                         if !enabled || ext_active {
-                            ctrl_for_loop.sync_state(false, status, None, false);
+                            ctrl_for_loop.enqueue_sync(false, status, None, false);
                         } else {
                             let s = eng_for_loop.snapshot();
-                            ctrl_for_loop.sync_state(true, status, s.now_playing.as_ref(), false);
+                            ctrl_for_loop.enqueue_sync(true, status, s.now_playing.as_ref(), false);
                         }
                     }
                     Ok(EngineEvent::NowPlayingChanged(np)) => {
                         let (enabled, status, ext_active) = eng_for_loop.smtc_playback_state();
-                        ctrl_for_loop.sync_state(enabled && !ext_active, status, np.as_ref(), true);
+                        ctrl_for_loop.enqueue_sync(
+                            enabled && !ext_active,
+                            status,
+                            np.as_ref(),
+                            true,
+                        );
                     }
                     Ok(EngineEvent::StageOutputChanged { .. }) => {
                         let (enabled, status, ext_active) = eng_for_loop.smtc_playback_state();
                         if !enabled || ext_active {
-                            ctrl_for_loop.sync_state(false, status, None, false);
+                            ctrl_for_loop.enqueue_sync(false, status, None, false);
                         } else {
                             let s = eng_for_loop.snapshot();
-                            ctrl_for_loop.sync_state(true, status, s.now_playing.as_ref(), true);
+                            ctrl_for_loop.enqueue_sync(true, status, s.now_playing.as_ref(), true);
                         }
                     }
                     Ok(EngineEvent::VideoSeek { position_secs, .. }) => {
                         let (enabled, status, ext_active) = eng_for_loop.smtc_playback_state();
                         if enabled && !ext_active {
                             *ctrl_for_loop.last_progress_push.lock() = Instant::now();
-                            ctrl_for_loop.push_playback_only(status, position_secs);
+                            ctrl_for_loop.enqueue_playback_only(status, position_secs);
                         }
                     }
                     Ok(EngineEvent::ProgressTick { position_secs, .. }) => {
@@ -197,26 +245,26 @@ impl SmtcController {
                         if should_push {
                             let (enabled, status, ext_active) = eng_for_loop.smtc_playback_state();
                             if enabled && !ext_active {
-                                ctrl_for_loop.push_playback_only(status, position_secs);
+                                ctrl_for_loop.enqueue_playback_only(status, position_secs);
                             }
                         }
                     }
                     Ok(EngineEvent::ConfigUpdated(cfg)) => {
                         let (_, status, ext_active) = eng_for_loop.smtc_playback_state();
                         if !cfg.smtc_enabled || ext_active {
-                            ctrl_for_loop.sync_state(false, status, None, true);
+                            ctrl_for_loop.enqueue_sync(false, status, None, true);
                         } else {
                             let s = eng_for_loop.snapshot();
-                            ctrl_for_loop.sync_state(true, status, s.now_playing.as_ref(), true);
+                            ctrl_for_loop.enqueue_sync(true, status, s.now_playing.as_ref(), true);
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                         let (enabled, status, ext_active) = eng_for_loop.smtc_playback_state();
                         if !enabled || ext_active {
-                            ctrl_for_loop.sync_state(false, status, None, false);
+                            ctrl_for_loop.enqueue_sync(false, status, None, false);
                         } else {
                             let s = eng_for_loop.snapshot();
-                            ctrl_for_loop.sync_state(true, status, s.now_playing.as_ref(), false);
+                            ctrl_for_loop.enqueue_sync(true, status, s.now_playing.as_ref(), false);
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -229,87 +277,156 @@ impl SmtcController {
         Some(ctrl)
     }
 
-    fn push_playback_only(&self, status: PlayerStatus, position_secs: f64) {
-        let pos = safe_duration(position_secs).map(MediaPosition);
-        let playback = match status {
-            PlayerStatus::Playing | PlayerStatus::Loading => {
-                MediaPlayback::Playing { progress: pos }
-            }
-            PlayerStatus::Paused => MediaPlayback::Paused { progress: pos },
-            PlayerStatus::Idle | PlayerStatus::Error => MediaPlayback::Stopped,
-        };
-        firefly_core::logging::record_breadcrumb(format!("smtc: set_playback({status:?})"));
-        let mut ctrl = self.controls.lock();
-        let _ = ctrl.set_playback(playback);
+    fn enqueue_playback_only(&self, status: PlayerStatus, position_secs: f64) {
+        let mut work = self.pending.0.lock();
+        work.playback_only = Some((status, position_secs));
+        self.pending.1.notify_one();
     }
 
-    fn sync_state(
+    fn enqueue_sync(
         &self,
         enabled: bool,
         status: PlayerStatus,
         now_playing: Option<&NowPlaying>,
         force_meta: bool,
     ) {
-        let mut ctrl = self.controls.lock();
-        if !enabled {
-            *self.last_track_id.lock() = None;
-            let _ = ctrl.set_metadata(MediaMetadata::default());
-            let _ = ctrl.set_playback(MediaPlayback::Stopped);
-            return;
-        }
-
-        if let Some(np) = now_playing {
-            let track_changed = {
-                let mut prev = self.last_track_id.lock();
-                if prev.as_deref() != Some(np.item.id.as_str()) {
-                    *prev = Some(np.item.id.clone());
-                    true
-                } else {
-                    false
-                }
-            };
-
-            if track_changed || force_meta {
+        let (position_secs, metadata) = if enabled {
+            if let Some(np) = now_playing {
                 let dur = (np.duration_secs > 0.0)
                     .then(|| safe_duration(np.duration_secs))
                     .flatten();
-                let cover = if np.item.media.cover.exists() {
-                    Some(np.item.media.cover.url.as_str())
+                let cover_url = if np.item.media.cover.exists() {
+                    Some(np.item.media.cover.url.clone())
                 } else {
                     None
                 };
-                let artist_line = if np.item.media.artist.is_empty() {
+                let artist = if np.item.media.artist.is_empty() {
                     format!("点播：{}", np.item.requester.name)
                 } else {
                     format!("{} · 点播：{}", np.item.media.artist, np.item.requester.name)
                 };
                 let album = if np.item.media.album.is_empty() {
-                    "歌匣 · Canto"
+                    "歌匣 · Canto".to_string()
                 } else {
-                    np.item.media.album.as_str()
+                    np.item.media.album.clone()
                 };
-                firefly_core::logging::record_breadcrumb(format!(
-                    "smtc: set_metadata(title='{}', has_cover={}, dur={:?})",
-                    np.item.media.title,
-                    cover.is_some(),
-                    dur
-                ));
-                tracing::info!(
-                    title = %np.item.media.title,
-                    has_cover = cover.is_some(),
-                    "SMTC pushing metadata"
-                );
-                let _ = ctrl.set_metadata(MediaMetadata {
-                    title: Some(np.item.media.title.as_str()),
-                    artist: Some(artist_line.as_str()),
-                    album: Some(album),
-                    cover_url: cover,
-                    duration: dur,
-                });
-                firefly_core::logging::record_breadcrumb("smtc: set_metadata ok");
+                (
+                    np.position_secs,
+                    Some(OwnedMetadata {
+                        track_id: np.item.id.clone(),
+                        title: np.item.media.title.clone(),
+                        artist,
+                        album,
+                        cover_url,
+                        duration: dur,
+                    }),
+                )
+            } else {
+                (0.0, None)
+            }
+        } else {
+            (0.0, None)
+        };
+
+        let mut work = self.pending.0.lock();
+        // Preserve `force_meta = true` if an earlier unconsumed sync requested it
+        let merged_force = force_meta || work.sync.as_ref().is_some_and(|s| s.force_meta);
+        work.sync = Some(SmtcSyncTask {
+            enabled,
+            status,
+            position_secs,
+            metadata,
+            force_meta: merged_force,
+        });
+        work.playback_only = None;
+        self.pending.1.notify_one();
+    }
+}
+
+fn smtc_worker_loop(
+    mut controls: MediaControls,
+    pending: Arc<(Mutex<PendingSmtcWork>, Condvar)>,
+) {
+    let mut last_track_id: Option<String> = None;
+    let mut last_status: Option<PlayerStatus> = None;
+
+    loop {
+        let (sync_task, playback_task) = {
+            let mut guard = pending.0.lock();
+            while !guard.shutdown && guard.sync.is_none() && guard.playback_only.is_none() {
+                pending.1.wait(&mut guard);
+            }
+            if guard.shutdown {
+                break;
+            }
+            (guard.sync.take(), guard.playback_only.take())
+        };
+
+        if let Some(task) = sync_task {
+            if !task.enabled {
+                last_track_id = None;
+                if last_status != Some(PlayerStatus::Idle) {
+                    last_status = Some(PlayerStatus::Idle);
+                    firefly_core::logging::record_breadcrumb("smtc: disabled/stopped");
+                }
+                let _ = controls.set_metadata(MediaMetadata::default());
+                let _ = controls.set_playback(MediaPlayback::Stopped);
+                continue;
             }
 
-            let pos = safe_duration(np.position_secs).map(MediaPosition);
+            if let Some(meta) = task.metadata {
+                let track_changed = last_track_id.as_deref() != Some(meta.track_id.as_str());
+                if track_changed {
+                    last_track_id = Some(meta.track_id);
+                }
+                if track_changed || task.force_meta {
+                    firefly_core::logging::record_breadcrumb(format!(
+                        "smtc: set_metadata(title='{}', has_cover={}, dur={:?})",
+                        meta.title,
+                        meta.cover_url.is_some(),
+                        meta.duration
+                    ));
+                    tracing::info!(
+                        title = %meta.title,
+                        has_cover = meta.cover_url.is_some(),
+                        "SMTC pushing metadata"
+                    );
+                    let _ = controls.set_metadata(MediaMetadata {
+                        title: Some(meta.title.as_str()),
+                        artist: Some(meta.artist.as_str()),
+                        album: Some(meta.album.as_str()),
+                        cover_url: meta.cover_url.as_deref(),
+                        duration: meta.duration,
+                    });
+                }
+
+                let pos = safe_duration(task.position_secs).map(MediaPosition);
+                let playback = match task.status {
+                    PlayerStatus::Playing | PlayerStatus::Loading => {
+                        MediaPlayback::Playing { progress: pos }
+                    }
+                    PlayerStatus::Paused => MediaPlayback::Paused { progress: pos },
+                    PlayerStatus::Idle | PlayerStatus::Error => MediaPlayback::Stopped,
+                };
+                if last_status != Some(task.status) {
+                    last_status = Some(task.status);
+                    firefly_core::logging::record_breadcrumb(format!(
+                        "smtc: status -> {:?}",
+                        task.status
+                    ));
+                }
+                let _ = controls.set_playback(playback);
+            } else {
+                last_track_id = None;
+                if last_status != Some(PlayerStatus::Idle) {
+                    last_status = Some(PlayerStatus::Idle);
+                    firefly_core::logging::record_breadcrumb("smtc: cleared -> Stopped");
+                }
+                let _ = controls.set_metadata(MediaMetadata::default());
+                let _ = controls.set_playback(MediaPlayback::Stopped);
+            }
+        } else if let Some((status, position_secs)) = playback_task {
+            let pos = safe_duration(position_secs).map(MediaPosition);
             let playback = match status {
                 PlayerStatus::Playing | PlayerStatus::Loading => {
                     MediaPlayback::Playing { progress: pos }
@@ -317,13 +434,13 @@ impl SmtcController {
                 PlayerStatus::Paused => MediaPlayback::Paused { progress: pos },
                 PlayerStatus::Idle | PlayerStatus::Error => MediaPlayback::Stopped,
             };
-            firefly_core::logging::record_breadcrumb(format!("smtc: sync set_playback({status:?})"));
-            let _ = ctrl.set_playback(playback);
-            firefly_core::logging::record_breadcrumb("smtc: sync set_playback ok");
-        } else {
-            *self.last_track_id.lock() = None;
-            let _ = ctrl.set_metadata(MediaMetadata::default());
-            let _ = ctrl.set_playback(MediaPlayback::Stopped);
+            // Record crash breadcrumb ONLY when `PlayerStatus` actually changes — NEVER on every
+            // 1.5s `ProgressTick`, preserving the 64-entry crash black-box ring buffer!
+            if last_status != Some(status) {
+                last_status = Some(status);
+                firefly_core::logging::record_breadcrumb(format!("smtc: status -> {status:?}"));
+            }
+            let _ = controls.set_playback(playback);
         }
     }
 }
