@@ -2,8 +2,9 @@
 //! 1. Global Rust `std::panic::set_hook` capturing thread, payload, location, full `Backtrace`,
 //!    and recent playback/audio/SMTC breadcrumbs -> synchronously flushed to `logs/crash-*-panic.log`.
 //! 2. Windows SEH `SetUnhandledExceptionFilter` capturing native crashes (`0xC0000005` AV,
-//!    audio driver / WASAPI / WinRT / COM crashes) with exact faulting DLL/EXE module + RVA offset
-//!    and a compact Windows MiniDump (`logs/crash-*-seh.dmp`) via `dbghelp.dll`.
+//!    `0xC00000FD` stack overflow, `0xC0000374` heap corruption, audio driver / WASAPI / WinRT / COM
+//!    crashes) via a **pre-loaded `dbghelp.dll` + dedicated 1 MiB standby dump thread** so the
+//!    crashed thread performs zero heap allocations and zero `LoadLibrary` calls.
 
 use chrono::Local;
 use firefly_core::logging::{append_crash_banner, snapshot_breadcrumbs};
@@ -109,7 +110,12 @@ fn write_synced_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    if let Ok(mut f) = OpenOptions::new().create(true).write(true).truncate(true).open(path) {
+    if let Ok(mut f) = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(path)
+    {
         let _ = f.write_all(content.as_bytes());
         let _ = f.flush();
         let _ = f.sync_all();
@@ -121,10 +127,12 @@ mod win_seh {
     use super::*;
     use std::ffi::{c_char, c_void, OsString};
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::sync::atomic::AtomicUsize;
 
     type Hmodule = *mut c_void;
     type Handle = *mut c_void;
     type Dword = u32;
+    type Word = u16;
     type Bool = i32;
     type Long = i32;
 
@@ -135,9 +143,24 @@ mod win_seh {
     const CREATE_ALWAYS: Dword = 2;
     const FILE_ATTRIBUTE_NORMAL: Dword = 0x0000_0080;
     const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+    const INFINITE: Dword = 0xFFFF_FFFF;
+    const SEH_DUMP_WAIT_TIMEOUT_MS: Dword = 15_000;
+    const MAX_WIDE_PATH: usize = 520;
 
     // MiniDumpNormal (0x0) | MiniDumpWithUnloadedModules (0x20) | MiniDumpWithThreadInfo (0x1000)
     const MINIDUMP_FLAGS: Dword = 0x0000_1020;
+
+    #[repr(C)]
+    struct SystemTime {
+        year: Word,
+        month: Word,
+        day_of_week: Word,
+        day: Word,
+        hour: Word,
+        minute: Word,
+        second: Word,
+        milliseconds: Word,
+    }
 
     #[repr(C)]
     struct ExceptionRecord {
@@ -181,6 +204,7 @@ mod win_seh {
         fn GetCurrentProcess() -> Handle;
         fn GetCurrentProcessId() -> Dword;
         fn GetCurrentThreadId() -> Dword;
+        fn GetLocalTime(lp_system_time: *mut SystemTime);
         fn GetModuleHandleExW(
             dw_flags: Dword,
             lp_module_name: *const c_void,
@@ -189,7 +213,14 @@ mod win_seh {
         fn GetModuleFileNameW(h_module: Hmodule, lp_filename: *mut u16, n_size: Dword) -> Dword;
         fn LoadLibraryA(lp_lib_file_name: *const c_char) -> Hmodule;
         fn GetProcAddress(h_module: Hmodule, lp_proc_name: *const c_char) -> *const c_void;
-        fn FreeLibrary(h_lib_module: Hmodule) -> Bool;
+        fn CreateEventW(
+            lp_event_attributes: *const c_void,
+            b_manual_reset: Bool,
+            b_initial_state: Bool,
+            lp_name: *const u16,
+        ) -> Handle;
+        fn SetEvent(h_event: Handle) -> Bool;
+        fn WaitForSingleObject(h_handle: Handle, dw_milliseconds: Dword) -> Dword;
         fn CreateFileW(
             lp_file_name: *const u16,
             dw_desired_access: Dword,
@@ -202,9 +233,261 @@ mod win_seh {
         fn CloseHandle(h_object: Handle) -> Bool;
     }
 
+    /// Pre-initialized standby SEH dumper state (all DLL loading, Win32 Events, and UTF-16
+    /// directory prefix buffer prepared at startup while the process is healthy).
+    struct StandbySehState {
+        trigger_event: usize,
+        done_event: usize,
+        dump_fn: Option<MiniDumpWriteDumpFn>,
+        /// Pre-encoded UTF-16 `logs_dir` prefix (guaranteed trailing `\`, no NUL).
+        logs_dir_wide: Vec<u16>,
+        fault_tid: AtomicU32,
+        exc_ptrs: AtomicUsize,
+        dump_ok: AtomicBool,
+    }
+
+    static STANDBY_SEH: OnceLock<StandbySehState> = OnceLock::new();
+
+    fn preload_minidump_fn() -> Option<MiniDumpWriteDumpFn> {
+        unsafe {
+            // Intentionally keep `dbghelp.dll` loaded for the process lifetime so the SEH
+            // handler never calls `LoadLibraryA` / `FreeLibrary` under a potentially held
+            // Windows loader lock during a crash.
+            let dbghelp = LoadLibraryA(c"dbghelp.dll".as_ptr());
+            if dbghelp.is_null() {
+                return None;
+            }
+            let proc = GetProcAddress(dbghelp, c"MiniDumpWriteDump".as_ptr());
+            if proc.is_null() {
+                return None;
+            }
+            Some(std::mem::transmute::<*const c_void, MiniDumpWriteDumpFn>(
+                proc,
+            ))
+        }
+    }
+
+    fn encode_logs_dir_prefix(logs_dir: &Path) -> Vec<u16> {
+        let mut wide: Vec<u16> = logs_dir.as_os_str().encode_wide().collect();
+        if wide.last().copied() != Some(b'\\' as u16) && wide.last().copied() != Some(b'/' as u16) {
+            wide.push(b'\\' as u16);
+        }
+        wide
+    }
+
+    /// Stack-only, zero-heap UTF-16 timestamped path builder
+    /// (`<logs_dir>\crash-YYYY-MM-DD_HHMMSS_mmm-seh.<ext>\0`).
+    fn format_stack_wide_path(
+        prefix: &[u16],
+        st: &SystemTime,
+        ext_ascii: &[u8],
+        out: &mut [u16; MAX_WIDE_PATH],
+    ) -> Option<usize> {
+        struct WideWriter<'a> {
+            out: &'a mut [u16; MAX_WIDE_PATH],
+            pos: usize,
+        }
+        impl WideWriter<'_> {
+            fn push(&mut self, ch: u16) -> bool {
+                if self.pos + 1 >= MAX_WIDE_PATH {
+                    return false;
+                }
+                self.out[self.pos] = ch;
+                self.pos += 1;
+                true
+            }
+            fn push_ascii(&mut self, bytes: &[u8]) -> bool {
+                bytes.iter().all(|&b| self.push(b as u16))
+            }
+            fn push_digits(&mut self, val: u16, width: usize) -> bool {
+                let mut tmp = [0u16; 8];
+                let mut n = val as usize;
+                for i in (0..width).rev() {
+                    tmp[i] = (b'0' + (n % 10) as u8) as u16;
+                    n /= 10;
+                }
+                tmp[..width].iter().all(|&ch| self.push(ch))
+            }
+        }
+
+        let mut w = WideWriter { out, pos: 0 };
+        if !prefix.iter().all(|&ch| w.push(ch))
+            || !w.push_ascii(b"crash-")
+            || !w.push_digits(st.year, 4)
+            || !w.push(b'-' as u16)
+            || !w.push_digits(st.month, 2)
+            || !w.push(b'-' as u16)
+            || !w.push_digits(st.day, 2)
+            || !w.push(b'_' as u16)
+            || !w.push_digits(st.hour, 2)
+            || !w.push_digits(st.minute, 2)
+            || !w.push_digits(st.second, 2)
+            || !w.push(b'_' as u16)
+            || !w.push_digits(st.milliseconds, 3)
+            || !w.push_ascii(b"-seh.")
+            || !w.push_ascii(ext_ascii)
+        {
+            return None;
+        }
+        w.out[w.pos] = 0;
+        Some(w.pos)
+    }
+
+    /// Write a MiniDump using ONLY pre-loaded `dbghelp.dll` + stack UTF-16 buffer (zero heap
+    /// allocation, zero `LoadLibrary`, safe even during heap corruption or stack overflow).
+    unsafe fn write_minidump_preloaded(
+        dump_fn: MiniDumpWriteDumpFn,
+        wide_path_nul: *const u16,
+        exc_ptrs: *mut ExceptionPointers,
+        tid: Dword,
+    ) -> bool {
+        let hfile = CreateFileW(
+            wide_path_nul,
+            GENERIC_WRITE,
+            0,
+            std::ptr::null(),
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        );
+        if hfile.is_null() || hfile == INVALID_HANDLE_VALUE {
+            return false;
+        }
+
+        let exc_info = MinidumpExceptionInformation {
+            thread_id: tid,
+            exception_pointers: exc_ptrs,
+            client_pointers: 0,
+        };
+        let exc_param = if exc_ptrs.is_null() {
+            std::ptr::null()
+        } else {
+            &exc_info as *const MinidumpExceptionInformation
+        };
+        let ok = dump_fn(
+            GetCurrentProcess(),
+            GetCurrentProcessId(),
+            hfile,
+            MINIDUMP_FLAGS,
+            exc_param,
+            std::ptr::null(),
+            std::ptr::null(),
+        );
+        CloseHandle(hfile);
+        ok != 0
+    }
+
     pub fn install_unhandled_exception_filter() {
+        let Some(cfg) = CRASH_CFG.get() else {
+            return;
+        };
+        let trigger_event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        let done_event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        if trigger_event.is_null() || done_event.is_null() {
+            if !trigger_event.is_null() {
+                unsafe {
+                    CloseHandle(trigger_event);
+                }
+            }
+            if !done_event.is_null() {
+                unsafe {
+                    CloseHandle(done_event);
+                }
+            }
+            return;
+        }
+
+        let dump_fn = preload_minidump_fn();
+        let logs_dir_wide = encode_logs_dir_prefix(&cfg.logs_dir);
+
+        if STANDBY_SEH
+            .set(StandbySehState {
+                trigger_event: trigger_event as usize,
+                done_event: done_event as usize,
+                dump_fn,
+                logs_dir_wide,
+                fault_tid: AtomicU32::new(0),
+                exc_ptrs: AtomicUsize::new(0),
+                dump_ok: AtomicBool::new(false),
+            })
+            .is_err()
+        {
+            unsafe {
+                CloseHandle(trigger_event);
+                CloseHandle(done_event);
+            }
+            return;
+        }
+
+        // Spawn dedicated standby dump thread with its own clean 1 MiB stack; parks at 0% CPU
+        // on `WaitForSingleObject` until signaled by `unhandled_exception_filter`.
+        let _ = std::thread::Builder::new()
+            .name("canto-seh-dumper".into())
+            .stack_size(1024 * 1024)
+            .spawn(standby_dumper_main);
+
         unsafe {
             SetUnhandledExceptionFilter(Some(unhandled_exception_filter));
+        }
+    }
+
+    fn standby_dumper_main() {
+        let Some(seh) = STANDBY_SEH.get() else {
+            return;
+        };
+        let trigger = seh.trigger_event as Handle;
+        let done = seh.done_event as Handle;
+
+        loop {
+            unsafe {
+                WaitForSingleObject(trigger, INFINITE);
+            }
+            let tid = seh.fault_tid.load(Ordering::Relaxed);
+            let exc_ptrs = seh.exc_ptrs.load(Ordering::Acquire) as *mut ExceptionPointers;
+
+            // Step 1: Write MiniDump FIRST using strictly zero-heap stack buffers + pre-loaded
+            // `MiniDumpWriteDump` so even `STATUS_HEAP_CORRUPTION` / `EXCEPTION_STACK_OVERFLOW`
+            // reliably captures a complete `.dmp`!
+            let mut st = SystemTime {
+                year: 0,
+                month: 0,
+                day_of_week: 0,
+                day: 0,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                milliseconds: 0,
+            };
+            unsafe {
+                GetLocalTime(&mut st);
+            }
+            let mut dmp_wide_buf = [0u16; MAX_WIDE_PATH];
+            let dmp_wide_len =
+                format_stack_wide_path(&seh.logs_dir_wide, &st, b"dmp", &mut dmp_wide_buf);
+            let dmp_ok = match (seh.dump_fn, dmp_wide_len) {
+                (Some(func), Some(_)) => unsafe {
+                    write_minidump_preloaded(func, dmp_wide_buf.as_ptr(), exc_ptrs, tid)
+                },
+                _ => false,
+            };
+            seh.dump_ok.store(dmp_ok, Ordering::Release);
+
+            // Step 2: Best-effort human-readable SEH report & crash banner on this clean 1 MiB stack.
+            if let Some(cfg) = CRASH_CFG.get() {
+                unsafe {
+                    write_seh_text_report(
+                        cfg,
+                        exc_ptrs,
+                        tid,
+                        dmp_ok,
+                        dmp_wide_len.map(|n| &dmp_wide_buf[..n]),
+                    );
+                }
+            }
+
+            unsafe {
+                SetEvent(done);
+            }
         }
     }
 
@@ -241,7 +524,7 @@ mod win_seh {
         if ok == 0 || hmod.is_null() {
             return ("<unknown module>".to_string(), 0);
         }
-        let mut buf = [0u16; 520];
+        let mut buf = [0u16; MAX_WIDE_PATH];
         let len = GetModuleFileNameW(hmod, buf.as_mut_ptr(), buf.len() as Dword) as usize;
         let path = if len > 0 && len < buf.len() {
             OsString::from_wide(&buf[..len])
@@ -254,93 +537,52 @@ mod win_seh {
         (path, rva)
     }
 
-    unsafe fn write_minidump(dmp_path: &Path, exc_ptrs: *mut ExceptionPointers, tid: Dword) -> bool {
-        let dbghelp = LoadLibraryA(c"dbghelp.dll".as_ptr());
-        if dbghelp.is_null() {
-            return false;
-        }
-        let proc = GetProcAddress(dbghelp, c"MiniDumpWriteDump".as_ptr());
-        if proc.is_null() {
-            FreeLibrary(dbghelp);
-            return false;
-        }
-        let dump_fn: MiniDumpWriteDumpFn = std::mem::transmute(proc);
-
-        let wide: Vec<u16> = dmp_path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let hfile = CreateFileW(
-            wide.as_ptr(),
-            GENERIC_WRITE,
-            0,
-            std::ptr::null(),
-            CREATE_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL,
-            std::ptr::null_mut(),
-        );
-        if hfile.is_null() || hfile == INVALID_HANDLE_VALUE {
-            FreeLibrary(dbghelp);
-            return false;
-        }
-
-        let exc_info = MinidumpExceptionInformation {
-            thread_id: tid,
-            exception_pointers: exc_ptrs,
-            client_pointers: 0,
-        };
-        let ok = dump_fn(
-            GetCurrentProcess(),
-            GetCurrentProcessId(),
-            hfile,
-            MINIDUMP_FLAGS,
-            &exc_info,
-            std::ptr::null(),
-            std::ptr::null(),
-        );
-        CloseHandle(hfile);
-        FreeLibrary(dbghelp);
-        ok != 0
-    }
-
-    unsafe extern "system" fn unhandled_exception_filter(exc_ptrs: *mut ExceptionPointers) -> Long {
-        if IN_SEH_HANDLER.swap(true, Ordering::SeqCst) {
-            return EXCEPTION_CONTINUE_SEARCH;
-        }
-
-        let Some(cfg) = CRASH_CFG.get() else {
-            return EXCEPTION_CONTINUE_SEARCH;
-        };
-
+    unsafe fn write_seh_text_report(
+        cfg: &CrashConfig,
+        exc_ptrs: *mut ExceptionPointers,
+        tid: Dword,
+        dmp_ok: bool,
+        dmp_wide_slice: Option<&[u16]>,
+    ) {
         let now = Local::now();
         let stamp = now.format("%Y-%m-%d_%H%M%S_%3f").to_string();
         let iso = now.format("%Y-%m-%d %H:%M:%S%.3f %:z").to_string();
         let pid = GetCurrentProcessId();
-        let tid = GetCurrentThreadId();
 
-        let (code, flags, addr, av_detail) = if !exc_ptrs.is_null() && !(*exc_ptrs).exception_record.is_null() {
-            let rec = &*(*exc_ptrs).exception_record;
-            let av = if rec.exception_code == 0xC000_0005 && rec.number_parameters >= 2 {
-                let op = match rec.exception_information[0] {
-                    0 => "READ",
-                    1 => "WRITE",
-                    8 => "DEP_EXEC",
-                    other => return_op(other),
+        let (code, flags, addr, av_detail) =
+            if !exc_ptrs.is_null() && !(*exc_ptrs).exception_record.is_null() {
+                let rec = &*(*exc_ptrs).exception_record;
+                let av = if rec.exception_code == 0xC000_0005 && rec.number_parameters >= 2 {
+                    let op = match rec.exception_information[0] {
+                        0 => "READ",
+                        1 => "WRITE",
+                        8 => "DEP_EXEC",
+                        other => return_op(other),
+                    };
+                    format!("{op} at 0x{:016X}", rec.exception_information[1])
+                } else {
+                    String::new()
                 };
-                format!("{op} at 0x{:016X}", rec.exception_information[1])
+                (
+                    rec.exception_code,
+                    rec.exception_flags,
+                    rec.exception_address,
+                    av,
+                )
             } else {
-                String::new()
+                (0, 0, std::ptr::null_mut(), String::new())
             };
-            (rec.exception_code, rec.exception_flags, rec.exception_address, av)
-        } else {
-            (0, 0, std::ptr::null_mut(), String::new())
-        };
 
         let code_name = exception_code_name(code);
         let (module_path, rva) = resolve_module_and_offset(addr);
-        let dmp_path = cfg.logs_dir.join(format!("crash-{stamp}-seh.dmp"));
-        let dmp_ok = write_minidump(&dmp_path, exc_ptrs, tid);
+        let dmp_display = dmp_wide_slice
+            .map(|w| OsString::from_wide(w).to_string_lossy().into_owned())
+            .unwrap_or_else(|| {
+                cfg.logs_dir
+                    .join(format!("crash-{stamp}-seh.dmp"))
+                    .display()
+                    .to_string()
+            });
         let breadcrumbs = snapshot_breadcrumbs();
 
         let mut report = format!(
@@ -367,9 +609,9 @@ mod win_seh {
              --- Recent Breadcrumbs ---\n\
              {breadcrumbs}\n",
             if dmp_ok {
-                dmp_path.display().to_string()
+                dmp_display.as_str()
             } else {
-                "<MiniDumpWriteDump failed>".to_string()
+                "<MiniDumpWriteDump failed>"
             }
         ));
 
@@ -381,9 +623,25 @@ mod win_seh {
              Crash report: {}\n\
              MiniDump:     {}",
             crash_log.display(),
-            if dmp_ok { dmp_path.display().to_string() } else { "none".to_string() },
+            if dmp_ok { dmp_display.as_str() } else { "none" },
         );
         append_crash_banner(&cfg.logs_dir, &summary);
+    }
+
+    /// Minimal, heap-free, loader-lock-free SEH filter: stores faulting TID + exception pointer
+    /// and signals the dedicated standby dump thread via Win32 Event, then waits up to 15s.
+    unsafe extern "system" fn unhandled_exception_filter(exc_ptrs: *mut ExceptionPointers) -> Long {
+        if IN_SEH_HANDLER.swap(true, Ordering::SeqCst) {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        let Some(seh) = STANDBY_SEH.get() else {
+            return EXCEPTION_CONTINUE_SEARCH;
+        };
+
+        seh.fault_tid.store(GetCurrentThreadId(), Ordering::Relaxed);
+        seh.exc_ptrs.store(exc_ptrs as usize, Ordering::Release);
+        SetEvent(seh.trigger_event as Handle);
+        WaitForSingleObject(seh.done_event as Handle, SEH_DUMP_WAIT_TIMEOUT_MS);
 
         EXCEPTION_CONTINUE_SEARCH
     }
@@ -394,6 +652,61 @@ mod win_seh {
             1 => "WRITE",
             8 => "DEP_EXEC",
             _ => "OTHER",
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn preloaded_dbghelp_and_zero_heap_wide_path_write_valid_minidump_on_worker_thread() {
+            let dump_fn = preload_minidump_fn().expect("dbghelp.dll MiniDumpWriteDump must load");
+            let temp_dir = std::env::temp_dir().join(format!(
+                "canto_seh_dump_test_{}",
+                std::process::id()
+            ));
+            let _ = fs::create_dir_all(&temp_dir);
+            let prefix = encode_logs_dir_prefix(&temp_dir);
+
+            let mut st = SystemTime {
+                year: 0,
+                month: 0,
+                day_of_week: 0,
+                day: 0,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                milliseconds: 0,
+            };
+            unsafe {
+                GetLocalTime(&mut st);
+            }
+            let mut buf = [0u16; MAX_WIDE_PATH];
+            let len = format_stack_wide_path(&prefix, &st, b"dmp", &mut buf)
+                .expect("stack UTF-16 path formatting must succeed");
+            let expected_path = PathBuf::from(OsString::from_wide(&buf[..len]));
+
+            let tid = unsafe { GetCurrentThreadId() };
+            let ok = std::thread::Builder::new()
+                .name("canto-seh-dumper-test".into())
+                .stack_size(1024 * 1024)
+                .spawn(move || unsafe {
+                    write_minidump_preloaded(dump_fn, buf.as_ptr(), std::ptr::null_mut(), tid)
+                })
+                .expect("spawn standby dumper test thread")
+                .join()
+                .expect("join standby dumper test thread");
+
+            assert!(ok, "MiniDumpWriteDump should succeed from standby thread");
+            let bytes = fs::read(&expected_path).expect("dump file should exist on disk");
+            assert!(
+                bytes.len() >= 32 && &bytes[..4] == b"MDMP",
+                "MiniDump must start with standard MDMP signature (len={})",
+                bytes.len()
+            );
+
+            let _ = fs::remove_dir_all(&temp_dir);
         }
     }
 }
