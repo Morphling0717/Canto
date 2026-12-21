@@ -6,6 +6,7 @@ import {
   formatShortcutParts,
   resolveShortcutsIndex,
 } from "../../utils/shortcuts";
+import { CantoModal } from "../ui/CantoModal";
 
 interface ShortcutsCheatsheetModalProps {
   open: boolean;
@@ -27,7 +28,7 @@ const Keycaps: React.FC<{ combo: string; global?: boolean }> = ({ combo, global 
           <kbd
             className={`canto-mono inline-flex min-w-[19px] items-center justify-center rounded border px-1.5 py-0.5 text-[10px] leading-none ${
               global
-                ? "border-sky-400/35 bg-sky-500/12 text-sky-300"
+                ? "canto-tone-sky"
                 : "border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]"
             }`}
           >
@@ -55,19 +56,8 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
     if (!open) return;
     setQuery("");
     const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [open, onClose]);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -83,19 +73,13 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
     }).filter((g) => g.items.length > 0);
   }, [index.entries, query]);
 
-  if (!open) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="快捷键速查表"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4 backdrop-blur-md"
+    <CantoModal
+      open={open}
+      onClose={onClose}
+      ariaLabel="快捷键速查表"
+      panelClassName="flex max-h-[84vh] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl"
     >
-      <div className="canto-glass-sheet flex max-h-[84vh] w-full max-w-[920px] flex-col overflow-hidden rounded-2xl border border-[var(--canto-hairline-strong)] shadow-[0_28px_80px_rgba(0,0,0,0.55)]">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--canto-hairline)] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -116,9 +100,9 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
               onClick={onToggleHotkeyLock}
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 hotkeyStatus.manual_locked
-                  ? "border-amber-400/55 bg-amber-500/18 text-amber-200"
+                  ? "canto-tone-amber"
                   : hotkeyStatus.auto_locked_app && !hotkeyStatus.auto_lock_bypassed
-                  ? "border-sky-400/50 bg-sky-500/15 text-sky-200"
+                  ? "canto-tone-sky"
                   : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
               }`}
             >
@@ -194,7 +178,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
                           title="系统全局热键（后台 / 游戏内生效）"
                           className="inline-flex items-center gap-1"
                         >
-                          <Globe className="h-2.5 w-2.5 text-sky-400" />
+                          <Globe className="canto-ink-sky h-2.5 w-2.5" />
                           <Keycaps combo={entry.global} global />
                         </span>
                       )}
@@ -215,13 +199,12 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
               onClose();
               onOpenCustomize();
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--canto-accent)] px-3.5 py-1.5 text-xs font-semibold text-black transition-transform hover:scale-[1.02]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--canto-accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--canto-text-on-accent)] transition-transform hover:scale-[1.02]"
           >
             <span>前往自定义改键与全局热键</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
-      </div>
-    </div>
+    </CantoModal>
   );
 };

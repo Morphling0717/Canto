@@ -300,7 +300,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                     type="button"
                     onClick={() => void onOpenVideoInBrowser()}
                     title="在浏览器打开此 B 站视频并从当前进度续播（同时自动暂停歌匣防回音）"
-                    className="canto-mono inline-flex items-center gap-1 rounded-full border border-sky-400/50 bg-sky-500/15 px-2.5 py-0.5 text-sky-300 transition-colors hover:border-sky-400 hover:bg-sky-500/25"
+                    className="canto-mono canto-tone-sky inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:brightness-110"
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
                     <span>
@@ -691,7 +691,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
               type="button"
               onClick={() => fireflyApi.clearAlbumQueue().catch(() => {})}
               title="清空背景专辑池"
-              className="shrink-0 rounded-full border border-white/15 bg-black/20 p-1.5 text-[var(--canto-ink-muted)] transition-colors hover:border-rose-400/40 hover:text-rose-300"
+              className="shrink-0 rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-1.5 text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-tone-rose-border)] hover:text-[var(--canto-tone-rose-ink)]"
             >
               <Trash2 className="h-3 w-3" />
             </button>

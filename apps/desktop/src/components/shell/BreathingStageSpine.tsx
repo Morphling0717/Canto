@@ -66,7 +66,7 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
       className={`fixed bottom-0 left-0 top-0 z-40 flex flex-col justify-between py-4 transition-[width,background-color,box-shadow] duration-300 ease-out select-none ${
         expanded
           ? "canto-glass-sheet w-[164px] border-r border-[var(--canto-glass-border)]"
-          : "w-[46px] bg-gradient-to-r from-black/28 to-transparent"
+          : "canto-spine-rest w-[46px]"
       }`}
     >
       {/* Top Brand Seal (`歌匣 CANTO`) */}

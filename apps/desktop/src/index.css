@@ -34,6 +34,26 @@
     --canto-ambient-rgb: 46, 128, 102;
     --canto-ambient-secondary-rgb: 204, 152, 72;
 
+    /* Dual-Theme WCAG AA Semantic Tone Tokens (Nocturne Dark) */
+    --canto-tone-amber-ink: #fcd34d;
+    --canto-tone-amber-bg: rgba(245, 158, 11, 0.16);
+    --canto-tone-amber-border: rgba(251, 191, 36, 0.42);
+    --canto-tone-sky-ink: #7dd3fc;
+    --canto-tone-sky-bg: rgba(14, 165, 233, 0.16);
+    --canto-tone-sky-border: rgba(56, 189, 248, 0.42);
+    --canto-tone-emerald-ink: #6ee7b7;
+    --canto-tone-emerald-bg: rgba(16, 185, 129, 0.16);
+    --canto-tone-emerald-border: rgba(52, 211, 153, 0.42);
+    --canto-tone-rose-ink: #fda4af;
+    --canto-tone-rose-bg: rgba(244, 63, 94, 0.16);
+    --canto-tone-rose-border: rgba(251, 113, 133, 0.42);
+    --canto-tone-violet-ink: #d8b4fe;
+    --canto-tone-violet-bg: rgba(168, 85, 247, 0.17);
+    --canto-tone-violet-border: rgba(192, 132, 252, 0.42);
+    --canto-tone-neutral-ink: #cbd5e1;
+    --canto-tone-neutral-bg: rgba(148, 163, 184, 0.14);
+    --canto-tone-neutral-border: rgba(148, 163, 184, 0.30);
+
     --canto-font-serif: "Noto Serif SC", "Source Han Serif SC", "STZhongsong", "Songti SC", "STSong", Georgia, "Times New Roman", serif;
     --canto-font-sans: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
     --canto-font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
@@ -48,6 +68,73 @@
     font-family: var(--canto-font-sans);
     background-color: var(--canto-bg);
     color: var(--canto-ink);
+  }
+
+  /* Dual-Theme WCAG AA Semantic Tone Tokens (Playbill Daylight Studio Paper, >= 5.0:1 contrast) */
+  html[data-canto-theme="playbill"] {
+    --canto-tone-amber-ink: #8a4b06;
+    --canto-tone-amber-bg: rgba(217, 119, 6, 0.13);
+    --canto-tone-amber-border: rgba(180, 83, 9, 0.36);
+    --canto-tone-sky-ink: #035a8c;
+    --canto-tone-sky-bg: rgba(2, 132, 199, 0.11);
+    --canto-tone-sky-border: rgba(3, 105, 161, 0.34);
+    --canto-tone-emerald-ink: #04684b;
+    --canto-tone-emerald-bg: rgba(5, 150, 105, 0.12);
+    --canto-tone-emerald-border: rgba(4, 120, 87, 0.34);
+    --canto-tone-rose-ink: #a81036;
+    --canto-tone-rose-bg: rgba(225, 29, 72, 0.11);
+    --canto-tone-rose-border: rgba(190, 18, 60, 0.34);
+    --canto-tone-violet-ink: #5e22b8;
+    --canto-tone-violet-bg: rgba(124, 58, 237, 0.11);
+    --canto-tone-violet-border: rgba(109, 40, 217, 0.34);
+    --canto-tone-neutral-ink: #47443e;
+    --canto-tone-neutral-bg: rgba(22, 22, 20, 0.06);
+    --canto-tone-neutral-border: rgba(22, 22, 20, 0.18);
+  }
+}
+
+@layer components {
+  .canto-tone-amber {
+    color: var(--canto-tone-amber-ink);
+    background-color: var(--canto-tone-amber-bg);
+    border-color: var(--canto-tone-amber-border);
+  }
+  .canto-tone-sky {
+    color: var(--canto-tone-sky-ink);
+    background-color: var(--canto-tone-sky-bg);
+    border-color: var(--canto-tone-sky-border);
+  }
+  .canto-tone-emerald {
+    color: var(--canto-tone-emerald-ink);
+    background-color: var(--canto-tone-emerald-bg);
+    border-color: var(--canto-tone-emerald-border);
+  }
+  .canto-tone-rose {
+    color: var(--canto-tone-rose-ink);
+    background-color: var(--canto-tone-rose-bg);
+    border-color: var(--canto-tone-rose-border);
+  }
+  .canto-tone-violet {
+    color: var(--canto-tone-violet-ink);
+    background-color: var(--canto-tone-violet-bg);
+    border-color: var(--canto-tone-violet-border);
+  }
+  .canto-tone-neutral {
+    color: var(--canto-tone-neutral-ink);
+    background-color: var(--canto-tone-neutral-bg);
+    border-color: var(--canto-tone-neutral-border);
+  }
+  .canto-ink-amber { color: var(--canto-tone-amber-ink); }
+  .canto-ink-sky { color: var(--canto-tone-sky-ink); }
+  .canto-ink-emerald { color: var(--canto-tone-emerald-ink); }
+  .canto-ink-rose { color: var(--canto-tone-rose-ink); }
+  .canto-ink-violet { color: var(--canto-tone-violet-ink); }
+
+  .canto-spine-rest {
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, transparent 100%);
+  }
+  html[data-canto-theme="playbill"] .canto-spine-rest {
+    background: linear-gradient(90deg, rgba(22, 22, 20, 0.08) 0%, transparent 100%);
   }
 }
 
@@ -493,60 +580,11 @@ html[data-canto-motion="reduced"] .canto-stage-beam {
   }
 }
 
-/* Daylight Studio Paper high-contrast typography & surface remapping (strictly excluding live OBS preview monitors, OLED strips & solid colored action buttons) */
-html[data-canto-theme="playbill"] .canto-deck :is(.text-white, .text-slate-100, .text-slate-200):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *):not(.bg-rose-500):not(.bg-rose-600):not(.bg-sky-500):not([class*="bg-sky-500/"]):not(.bg-emerald-500) {
-  color: #161614 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-slate-300, .text-slate-400):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #525049 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck .text-slate-500:not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #6e6c64 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-amber-100, .text-amber-200, .text-amber-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #9a5508 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-sky-100, .text-sky-200, .text-sky-300, .text-cyan-200, .text-cyan-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #0369a1 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-emerald-100, .text-emerald-200, .text-emerald-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #047857 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-rose-100, .text-rose-200, .text-rose-300, .text-pink-200):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #be123c !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(.text-violet-100, .text-violet-200, .text-violet-300, .text-fuchsia-100, .text-fuchsia-200, .text-fuchsia-300):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  color: #6d28d9 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is([class*="bg-black/"], [class*="bg-[#0d111e]"], [class*="bg-[#0b0e18]"], [class*="bg-slate-900"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  background-color: rgba(22, 22, 20, 0.055) !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is([class*="bg-white/"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  background-color: rgba(22, 22, 20, 0.04) !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is([class*="border-white/"]):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  border-color: rgba(22, 22, 20, 0.14) !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea):not([data-obs-monitor="true"]):not([data-obs-monitor="true"] *):not([data-canto-keep-dark="true"]):not([data-canto-keep-dark="true"] *) {
-  background-color: rgba(255, 255, 255, 0.82) !important;
-  border-color: rgba(22, 22, 20, 0.18) !important;
-  color: #161614 !important;
-}
-
-html[data-canto-theme="playbill"] .canto-deck option {
-  background-color: #f7f4ec;
-  color: #161614;
+/* Native form controls inside `.canto-deck` inherit dual-theme Canto tokens cleanly (no `!important` attribute selectors) */
+.canto-deck :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) {
+  background-color: var(--canto-bg-elevated);
+  border-color: var(--canto-hairline-strong);
+  color: var(--canto-ink);
 }
 
 .canto-deck option {

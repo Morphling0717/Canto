@@ -490,14 +490,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         {/* Diange & Video Stage Rules */}
         <div className="glass-panel min-w-0 space-y-5 rounded-3xl p-5 sm:p-6 xl:col-span-7">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-amber-300" />
-            <h2 className="text-base font-bold text-white">点歌 / 点视频规则与防搞事策略</h2>
+            <SlidersHorizontal className="h-4 w-4 canto-ink-amber" />
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">点歌 / 点视频规则与防搞事策略</h2>
           </div>
 
           {/* Commands */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">点歌指令（| 分隔）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">点歌指令（| 分隔）</label>
               <DraftTextInput
                 value={cfg.diange.song_commands}
                 onCommit={(next) => {
@@ -507,11 +507,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     diange: { ...latest.diange, song_commands: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">BV 点视频出画面指令（| 分隔）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">BV 点视频出画面指令（| 分隔）</label>
               <DraftTextInput
                 value={cfg.diange.video_commands}
                 onCommit={(next) => {
@@ -521,11 +521,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     diange: { ...latest.diange, video_commands: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">切歌 / 投票切歌指令</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">切歌 / 投票切歌指令</label>
               <DraftTextInput
                 value={cfg.qiege.commands}
                 onCommit={(next) => {
@@ -535,11 +535,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     qiege: { ...latest.qiege, commands: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">观众撤回点歌指令（| 分隔）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">观众撤回点歌指令（| 分隔）</label>
               <DraftTextInput
                 value={cfg.diange.cancel_commands ?? "取消点歌|撤回点歌"}
                 onCommit={(next) => {
@@ -550,11 +550,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   });
                 }}
                 placeholder="取消点歌|撤回点歌"
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs text-slate-400">视频画面音频输出位置（避免双重回声）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">视频画面音频输出位置（避免双重回声）</label>
               <select
                 value={cfg.video_audio_output}
                 onChange={(e) =>
@@ -563,7 +563,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     video_audio_output: e.target.value as AppConfig["video_audio_output"],
                   }))
                 }
-                className="w-full rounded-xl border border-white/10 bg-[#0d111e] px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               >
                 <option value="obs_overlay">OBS 浏览器源出声（推荐直播使用）</option>
                 <option value="desktop_preview">桌面端审片窗出声（无 OBS 调试用）</option>
@@ -621,12 +621,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               },
             ].map((field) => (
               <div key={field.label}>
-                <label className="mb-1 block text-xs text-slate-400">{field.label}</label>
+                <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">{field.label}</label>
                 <DraftIntInput
                   min={0}
                   value={field.val}
                   onCommit={field.onChange}
-                  className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-white outline-none focus:border-amber-300/40"
+                  className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 font-mono text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
                 />
               </div>
             ))}
@@ -634,7 +634,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
           {/* 3-Way Request Auto-Play Mode */}
           <div>
-            <label className="mb-1.5 block text-xs text-slate-400">观众点播自动播放策略</label>
+            <label className="mb-1.5 block text-xs text-[var(--canto-ink-secondary)]">观众点播自动播放策略</label>
             <select
               value={getAutoPlayMode(cfg.diange)}
               onChange={(e) => {
@@ -648,7 +648,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   },
                 }));
               }}
-              className="w-full rounded-xl border border-white/10 bg-[#0d111e] px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+              className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
             >
               <option value="auto_all">全部自动播放（歌曲与视频均按队列连续播放）</option>
               <option value="audio_only_auto">
@@ -752,7 +752,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             ].map((t) => (
               <label
                 key={t.label}
-                className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-slate-200"
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-[var(--canto-ink)]"
               >
                 <span>{t.label}</span>
                 <input
@@ -768,14 +768,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           {/* 8-Tier Priority Hierarchy Overview */}
           <div className="space-y-2.5 rounded-2xl border border-violet-400/25 bg-gradient-to-br from-violet-500/[0.08] via-sky-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-violet-100">
+              <div className="text-xs font-semibold canto-ink-violet">
                 👑 点歌优先权分级梯队
               </div>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                   cfg.diange.guard_priority_insert
-                    ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                    : "border-white/10 bg-white/5 text-slate-400"
+                    ? "canto-tone-emerald"
+                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
                 }`}
               >
                 {cfg.diange.guard_priority_insert ? "分级插队已生效" : "分级插队已关闭（观众均按先后顺序）"}
@@ -783,27 +783,27 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               {[
-                { label: "开发者", cls: "border-violet-300/50 bg-violet-500/25 text-violet-100" },
-                { label: "主播", cls: "border-amber-300/50 bg-amber-500/25 text-amber-100" },
+                { label: "开发者", cls: "canto-tone-violet" },
+                { label: "主播", cls: "canto-tone-amber" },
                 ...(cfg.diange.sc_priority_insert !== false
-                  ? [{ label: `SC ¥${cfg.diange.sc_min_price_cny ?? 30}+`, cls: "border-amber-300/55 bg-orange-500/25 text-amber-100" }]
+                  ? [{ label: `SC ¥${cfg.diange.sc_min_price_cny ?? 30}+`, cls: "border-amber-300/55 bg-orange-500/25 canto-ink-amber" }]
                   : []),
-                { label: "房管", cls: "border-sky-400/45 bg-sky-500/20 text-sky-100" },
-                { label: "总督", cls: "border-rose-400/50 bg-rose-500/25 text-rose-100" },
-                { label: "提督", cls: "border-fuchsia-400/45 bg-fuchsia-500/20 text-fuchsia-100" },
-                { label: "舰长", cls: "border-pink-400/40 bg-pink-500/20 text-pink-200" },
-                { label: "粉丝团灯牌粉丝", cls: "border-emerald-400/40 bg-emerald-500/20 text-emerald-200" },
-                { label: "无粉丝牌用户", cls: "border-white/15 bg-white/5 text-slate-300" },
+                { label: "房管", cls: "canto-tone-sky" },
+                { label: "总督", cls: "canto-tone-rose" },
+                { label: "提督", cls: "border-fuchsia-400/45 bg-fuchsia-500/20 canto-ink-violet" },
+                { label: "舰长", cls: "border-pink-400/40 bg-pink-500/20 canto-ink-rose" },
+                { label: "粉丝团灯牌粉丝", cls: "canto-tone-emerald" },
+                { label: "无粉丝牌用户", cls: "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]" },
               ].map((tier, idx, arr) => (
                 <React.Fragment key={tier.label}>
                   <span className={`rounded-lg border px-2 py-0.5 font-medium ${tier.cls}`}>
                     {tier.label}
                   </span>
-                  {idx < arr.length - 1 && <span className="font-bold text-slate-500">＞</span>}
+                  {idx < arr.length - 1 && <span className="font-bold text-[var(--canto-ink-muted)]">＞</span>}
                 </React.Fragment>
               ))}
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-400">
+            <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
               高优先级自动排在低优先级之前，同等级内严格按先来后到排队；「粉丝团灯牌粉丝」自动识别本直播间已点亮的粉丝牌（佩戴其他主播牌子或灰牌视作无粉丝牌）。
             </p>
           </div>
@@ -812,17 +812,17 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <div className="space-y-3 rounded-2xl border border-amber-400/25 bg-gradient-to-br from-amber-500/[0.08] via-orange-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                <div className="flex items-center gap-2 text-xs font-semibold canto-ink-amber">
                   <span>✨ SC 醒目留言点歌插队</span>
-                  <span className="rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                  <span className="rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-medium canto-ink-amber">
                     高于房管/大航海/粉丝团（低于开发者与主播）
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
                   观众发送达到门槛金额的 SC（含「点歌 / 点视频 / 点W歌」等指令）自动插队置顶；若该曲已在队列中则自动为老板提权置顶。
                 </p>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/30 bg-black/30 px-3 py-1.5 text-xs font-medium text-amber-100">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/30 bg-[var(--canto-surface)] px-3 py-1.5 text-xs font-medium canto-ink-amber">
                 <input
                   type="checkbox"
                   checked={cfg.diange.sc_priority_insert !== false}
@@ -842,7 +842,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               <>
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2">
-                    <label className="text-xs text-slate-300">SC 插队最低金额 (¥)</label>
+                    <label className="text-xs text-[var(--canto-ink-secondary)]">SC 插队最低金额 (¥)</label>
                     <DraftIntInput
                       min={0}
                       max={10000}
@@ -857,7 +857,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                           },
                         });
                       }}
-                      className="w-24 rounded-xl border border-amber-300/30 bg-black/40 px-3 py-1.5 font-mono text-xs text-amber-200 outline-none focus:border-amber-300"
+                      className="w-24 rounded-xl border border-amber-300/30 bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-xs canto-ink-amber outline-none focus:border-amber-300"
                     />
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -873,8 +873,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         }
                         className={`rounded-lg border px-2 py-1 font-mono text-[11px] transition-colors ${
                           (cfg.diange.sc_min_price_cny ?? 30) === amt
-                            ? "border-amber-300/60 bg-amber-400/25 text-amber-100"
-                            : "border-white/10 bg-white/5 text-slate-300 hover:border-amber-300/35"
+                            ? "border-amber-300/60 bg-amber-400/25 canto-ink-amber"
+                            : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-amber-300/35"
                         }`}
                       >
                         ¥{amt}
@@ -884,7 +884,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                     <span>跳过权限 / 冷却 / 单人上限</span>
                     <input
                       type="checkbox"
@@ -898,7 +898,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       className="accent-amber-400"
                     />
                   </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                     <span>多条 SC 按金额高到低排</span>
                     <input
                       type="checkbox"
@@ -912,7 +912,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       className="accent-amber-400"
                     />
                   </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                     <span>SC 立即切当前歌直接播</span>
                     <input
                       type="checkbox"
@@ -927,7 +927,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     />
                   </label>
                 </div>
-                <p className="text-[11px] text-amber-200/75">
+                <p className="text-[11px] canto-ink-amber">
                   小技巧：关闭「允许所有观众点歌」与「允许大航海点歌」并保留「跳过权限」，即可一键切换为「仅限 SC 点歌」模式；黑名单与时长上限仍会保障直播安全。
                 </p>
               </>
@@ -938,17 +938,17 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <div className="space-y-3 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-500/[0.08] via-indigo-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-sky-200">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold canto-ink-sky">
                   <span>💿 大航海 / 房管 / SC 点专辑（无点播背景专辑池）</span>
-                  <span className="rounded-full border border-sky-300/35 bg-sky-400/15 px-2 py-0.5 text-[10px] font-medium text-sky-200">
+                  <span className="rounded-full border border-sky-300/35 bg-sky-400/15 px-2 py-0.5 text-[10px] font-medium canto-ink-sky">
                     有人点歌自动断点暂停 · 播完无爆音续播
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
                   专辑收录于独立背景池（不占用普通点歌队列上限），无人点歌时优先连播；一旦收到新点歌立即保存当前秒数让位，点歌队列播完后自动从断点续播。
                 </p>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-300/30 bg-black/30 px-3 py-1.5 text-xs font-medium text-sky-100">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-300/30 bg-[var(--canto-surface)] px-3 py-1.5 text-xs font-medium canto-ink-sky">
                 <input
                   type="checkbox"
                   checked={cfg.diange.album_enabled !== false}
@@ -968,7 +968,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               <>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-xs text-slate-300">点专辑指令（| 分隔）</label>
+                    <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">点专辑指令（| 分隔）</label>
                     <DraftTextInput
                       value={cfg.diange.album_commands ?? "点专辑|点播专辑"}
                       onCommit={(next) => {
@@ -979,11 +979,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         });
                       }}
                       placeholder="点专辑|点播专辑"
-                      className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-sky-300/50"
+                      className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-sky-300/50"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-slate-300">大航海最低门槛</label>
+                    <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">大航海最低门槛</label>
                     <select
                       value={cfg.diange.album_min_guard_level ?? 3}
                       onChange={(e) =>
@@ -995,7 +995,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                           },
                         }))
                       }
-                      className="w-full rounded-xl border border-white/10 bg-[#0d111e] px-3 py-2 text-xs text-white outline-none focus:border-sky-300/50"
+                      className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-sky-300/50"
                     >
                       <option value={3}>舰长及以上</option>
                       <option value={2}>提督及以上</option>
@@ -1003,7 +1003,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-slate-300">
+                    <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">
                       单张专辑曲数上限（0 = 无上限）
                     </label>
                     <DraftIntInput
@@ -1017,13 +1017,13 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                           diange: { ...latest.diange, album_max_tracks: n },
                         });
                       }}
-                      className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-300/50"
+                      className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 font-mono text-xs text-[var(--canto-ink)] outline-none focus:border-sky-300/50"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                     <span>允许房管使用点专辑</span>
                     <input
                       type="checkbox"
@@ -1037,7 +1037,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       className="accent-sky-400"
                     />
                   </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-slate-200">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                     <span>允许醒目留言 SC 点专辑</span>
                     <input
                       type="checkbox"
@@ -1056,7 +1056,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 {cfg.diange.album_sc_enabled !== false && (
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-2">
-                      <label className="text-xs text-slate-300">SC 点专辑最低金额 (¥)</label>
+                      <label className="text-xs text-[var(--canto-ink-secondary)]">SC 点专辑最低金额 (¥)</label>
                       <DraftIntInput
                         min={1}
                         max={10000}
@@ -1068,9 +1068,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                             diange: { ...latest.diange, album_sc_min_price_cny: n },
                           });
                         }}
-                        className="w-24 rounded-xl border border-sky-300/30 bg-black/40 px-3 py-1.5 font-mono text-xs text-sky-200 outline-none focus:border-sky-300"
+                        className="w-24 rounded-xl border border-sky-300/30 bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-xs canto-ink-sky outline-none focus:border-sky-300"
                       />
-                      <span className="font-mono text-[11px] text-sky-200">
+                      <span className="font-mono text-[11px] canto-ink-sky">
                         = {(cfg.diange.album_sc_min_price_cny ?? 100) * 10} 电池
                       </span>
                     </div>
@@ -1087,8 +1087,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                           }
                           className={`rounded-lg border px-2 py-1 font-mono text-[11px] transition-colors ${
                             (cfg.diange.album_sc_min_price_cny ?? 100) === amt
-                              ? "border-sky-300/60 bg-sky-400/25 text-sky-100"
-                              : "border-white/10 bg-white/5 text-slate-300 hover:border-sky-300/35"
+                              ? "border-sky-300/60 bg-sky-400/25 canto-ink-sky"
+                              : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-sky-300/35"
                           }`}
                         >
                           ¥{amt}
@@ -1102,9 +1102,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           </div>
 
           {/* Fan Medal Gate */}
-          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">粉丝牌门禁名称（关闭所有人点歌时生效）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">粉丝牌门禁名称（关闭所有人点歌时生效）</label>
               <DraftTextInput
                 value={cfg.diange.medal_name}
                 onCommit={(next) => {
@@ -1112,11 +1112,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   patchConfig({ ...latest, diange: { ...latest.diange, medal_name: next } });
                 }}
                 placeholder="例如：萤火（留空表示不限粉丝牌）"
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">粉丝牌最低等级要求</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">粉丝牌最低等级要求</label>
               <DraftIntInput
                 min={0}
                 max={40}
@@ -1128,7 +1128,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     diange: { ...latest.diange, medal_min_level: n },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-2 font-mono text-xs text-white outline-none focus:border-amber-300/40"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 font-mono text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
           </div>
@@ -1138,15 +1138,15 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         <div className="glass-panel flex flex-col rounded-3xl p-6 xl:col-span-5">
           <div className="mb-4 flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-rose-400" />
-            <h2 className="text-base font-bold text-white">黑名单管理 ({snapshot.blacklist.length})</h2>
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">黑名单管理 ({snapshot.blacklist.length})</h2>
           </div>
 
-          <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+          <div className="space-y-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
             <div className="flex gap-2">
               <select
                 value={blKind}
                 onChange={(e) => setBlKind(e.target.value as BlacklistKind)}
-                className="rounded-xl border border-white/10 bg-[#0d111e] px-2.5 py-2 text-xs text-white outline-none"
+                className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-2 text-xs text-[var(--canto-ink)] outline-none"
               >
                 <option value="keyword">关键词</option>
                 <option value="title">歌名</option>
@@ -1158,7 +1158,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 onChange={(e) => setBlValue(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && addBlacklist()}
                 placeholder="输入屏蔽值..."
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs text-white outline-none focus:border-rose-400/40"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-rose-400/40"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1166,9 +1166,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 value={blReason}
                 onChange={(e) => setBlReason(e.target.value)}
                 placeholder="备注原因（可选）"
-                className="min-w-[120px] flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs text-white outline-none"
+                className="min-w-[120px] flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-xs text-[var(--canto-ink)] outline-none"
               />
-              <label className="flex cursor-pointer items-center gap-1 text-xs text-slate-400">
+              <label className="flex cursor-pointer items-center gap-1 text-xs text-[var(--canto-ink-secondary)]">
                 <input
                   type="checkbox"
                   checked={blExact}
@@ -1185,7 +1185,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               </button>
             </div>
             {blError && (
-              <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-[11px] text-rose-200">
+              <div className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-2.5 py-1.5 text-[11px] canto-ink-rose">
                 {blError}
               </div>
             )}
@@ -1193,7 +1193,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
           <div className="mt-4 flex-1 space-y-2 overflow-y-auto">
             {snapshot.blacklist.length === 0 ? (
-              <div className="flex h-40 flex-col items-center justify-center text-xs text-slate-500">
+              <div className="flex h-40 flex-col items-center justify-center text-xs text-[var(--canto-ink-muted)]">
                 <Ban className="mb-2 h-7 w-7 opacity-40" />
                 黑名单为空
               </div>
@@ -1201,22 +1201,22 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               snapshot.blacklist.map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-200">
+                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] canto-ink-rose">
                         {entry.kind}
                       </span>
-                      <span className="truncate font-medium text-white">{entry.value}</span>
+                      <span className="truncate font-medium text-[var(--canto-ink)]">{entry.value}</span>
                     </div>
                     {entry.reason && (
-                      <div className="mt-0.5 truncate text-[11px] text-slate-400">{entry.reason}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-[var(--canto-ink-secondary)]">{entry.reason}</div>
                     )}
                   </div>
                   <button
                     onClick={() => fireflyApi.removeBlacklist(entry.id).catch(() => {})}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                    className="rounded-lg p-1.5 text-[var(--canto-ink-secondary)] hover:bg-rose-500/15 hover:canto-ink-rose"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -1235,38 +1235,38 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-amber-300" />
-                  <h2 className="text-base font-bold text-white">开发者调试与诊断账号说明</h2>
+                  <ShieldCheck className="h-4 w-4 canto-ink-amber" />
+                  <h2 className="text-base font-bold text-[var(--canto-ink)]">开发者调试与诊断账号说明</h2>
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                       devPrivEnabled
-                        ? "border-amber-400/35 bg-amber-400/15 text-amber-200"
-                        : "border-white/15 bg-white/5 text-slate-400"
+                        ? "border-amber-400/35 bg-amber-400/15 canto-ink-amber"
+                        : "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
                     }`}
                   >
                     {devPrivEnabled ? "已启用 · UID: 8628183" : "已移除（未启用）"}
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                  <span className="font-semibold text-amber-200">【透明告知】</span>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
+                  <span className="font-semibold canto-ink-amber">【透明告知】</span>
                   为便于开发者进行跨直播间实机联调与故障诊断，本软件默认将开发者 B站调试账号{" "}
-                  <code className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-amber-200">
+                  <code className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono canto-ink-amber">
                     UID: 8628183
                   </code>{" "}
                   纳入本地诊断权限范围；该账号发送弹幕时默认具备完整功能验证能力，包括：
-                  <strong className="text-white">
+                  <strong className="text-[var(--canto-ink)]">
                     跳过常规门禁/冷却/单人上限/时长限制、最高优先级（主播级）优先入队、直接切歌、以及房管级弹幕调音量
                   </strong>
                   。
                 </p>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-[var(--canto-ink-secondary)]">
                   安全边界与自主权：该配置仅在本机 FireflyStage 点歌规则引擎内生效，绝不修改 B站账号或系统设置，且不支持添加其他任意账号；主播可随时一键移除 UID 8628183，移除后即刻完全失效。
                 </p>
                 {devPrivEnabled && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] text-violet-100">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] canto-ink-violet">
                     <span>
                       当前点歌优先度档位：
-                      <strong className="ml-1 text-amber-200">
+                      <strong className="ml-1 canto-ink-amber">
                         {({
                           developer: "开发者（默认最高）",
                           host: "主播",
@@ -1282,14 +1282,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         ] ?? "开发者"}
                       </strong>
                     </span>
-                    <span className="text-slate-400">
-                      · 弹幕指令：<code className="rounded bg-black/35 px-1 text-violet-200">优先度 开发者|主播|SC|房管|总督|提督|舰长|灯牌|无粉丝</code>
+                    <span className="text-[var(--canto-ink-secondary)]">
+                      · 弹幕指令：<code className="rounded bg-[var(--canto-surface)] px-1 canto-ink-violet">优先度 开发者|主播|SC|房管|总督|提督|舰长|灯牌|无粉丝</code>
                     </span>
                     {snapshot.developer_priority_override && (
                       <button
                         type="button"
                         onClick={() => fireflyApi.resetDeveloperPriority().catch(() => {})}
-                        className="ml-auto rounded-lg border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium text-violet-100 hover:bg-violet-500/35"
+                        className="ml-auto rounded-lg border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium canto-ink-violet hover:bg-violet-500/35"
                       >
                         恢复默认
                       </button>
@@ -1308,7 +1308,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         privilege_notice_acknowledged: true,
                       }))
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold canto-ink-rose hover:bg-rose-500/25"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> 移除调试账号 (8628183)
                   </button>
@@ -1320,7 +1320,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         privileged_uids: ["8628183"],
                       }))
                     }
-                    className="rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-400/25"
+                    className="rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2 text-xs font-medium canto-ink-amber hover:bg-amber-400/25"
                   >
                     重新启用调试账号 (8628183)
                   </button>
@@ -1339,10 +1339,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       <div className="glass-panel rounded-3xl p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-amber-300" />
-            <h2 className="text-base font-bold text-white">多音源点歌指令与优先级（全 9 源）</h2>
+            <Layers className="h-4 w-4 canto-ink-amber" />
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">多音源点歌指令与优先级（全 9 源）</h2>
           </div>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-[var(--canto-ink-secondary)]">
             勾选表示参与「点歌」自动顺位回退搜索；取消勾选时仍可通过专属指令（如「点伴奏」）定向点播
           </span>
         </div>
@@ -1389,7 +1389,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               return (
                 <div
                   key={sourceKey}
-                  className="flex items-center gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5"
+                  className="flex items-center gap-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5"
                 >
                   <input
                     type="checkbox"
@@ -1405,9 +1405,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     value={rule.command}
                     onCommit={(next) => updateRule({ command: next })}
                     placeholder="专属指令"
-                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-xs text-white outline-none focus:border-amber-300/40"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
                   />
-                  <div className="flex shrink-0 items-center gap-1 text-[11px] text-slate-400">
+                  <div className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--canto-ink-secondary)]">
                     <span>顺位</span>
                     <input
                       type="number"
@@ -1425,7 +1425,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         }
                       }}
                       title="输入数字后按回车或移开焦点生效排序"
-                      className="w-12 rounded-lg border border-white/10 bg-black/35 px-2 py-1 text-center font-mono text-xs text-amber-300 outline-none"
+                      className="w-12 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-1 text-center font-mono text-xs canto-ink-amber outline-none"
                     />
                   </div>
                 </div>
@@ -1440,8 +1440,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         <div className="glass-panel space-y-3.5 rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Volume2 className="h-4 w-4 text-amber-300" />
-              <h3 className="text-sm font-bold text-white">弹幕调音量插件</h3>
+              <Volume2 className="h-4 w-4 canto-ink-amber" />
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕调音量插件</h3>
             </div>
             <input
               type="checkbox"
@@ -1456,7 +1456,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </div>
 
-          <div className="flex gap-3 text-xs text-slate-300">
+          <div className="flex gap-3 text-xs text-[var(--canto-ink-secondary)]">
             <label className="flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
@@ -1489,7 +1489,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
           <div className="space-y-2 text-xs">
             <div>
-              <label className="mb-1 block text-slate-400">调大指令</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">调大指令</label>
               <DraftTextInput
                 value={cfg.yinliang.volume_up_cmd}
                 onCommit={(next) => {
@@ -1499,11 +1499,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     yinliang: { ...latest.yinliang, volume_up_cmd: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-slate-400">调小指令</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">调小指令</label>
               <DraftTextInput
                 value={cfg.yinliang.volume_down_cmd}
                 onCommit={(next) => {
@@ -1513,12 +1513,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     yinliang: { ...latest.yinliang, volume_down_cmd: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-slate-400">设值指令 (如 音量 60)</label>
+                <label className="mb-1 block text-[var(--canto-ink-secondary)]">设值指令 (如 音量 60)</label>
                 <DraftTextInput
                   value={cfg.yinliang.volume_set_cmd}
                   onCommit={(next) => {
@@ -1528,11 +1528,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       yinliang: { ...latest.yinliang, volume_set_cmd: next },
                     });
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                  className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-slate-400">单次步进 (%)</label>
+                <label className="mb-1 block text-[var(--canto-ink-secondary)]">单次步进 (%)</label>
                 <DraftIntInput
                   min={1}
                   max={50}
@@ -1547,7 +1547,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       },
                     });
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 font-mono text-white outline-none"
+                  className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-[var(--canto-ink)] outline-none"
                 />
               </div>
             </div>
@@ -1561,8 +1561,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             <div className="glass-panel space-y-3.5 rounded-3xl p-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Mic className="h-4 w-4 text-amber-300" />
-                  <h3 className="text-sm font-bold text-white">弹幕升降调插件</h3>
+                  <Mic className="h-4 w-4 canto-ink-amber" />
+                  <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕升降调插件</h3>
                 </div>
                 <input
                   type="checkbox"
@@ -1580,11 +1580,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 />
               </div>
 
-              <p className="text-[11px] leading-relaxed text-slate-400">
+              <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
                 仅当前歌曲生效、切歌自动回原调。默认仅主播与特权账号可用，防止唱到副歌被误触跑调。
               </p>
 
-              <div className="flex gap-3 text-xs text-slate-300">
+              <div className="flex gap-3 text-xs text-[var(--canto-ink-secondary)]">
                 <label className="flex cursor-pointer items-center gap-1.5">
                   <input
                     type="checkbox"
@@ -1623,7 +1623,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
               <div className="space-y-2 text-xs">
                 <div>
-                  <label className="mb-1 block text-slate-400">升调指令（也支持 升2调 / 升2Key）</label>
+                  <label className="mb-1 block text-[var(--canto-ink-secondary)]">升调指令（也支持 升2调 / 升2Key）</label>
                   <DraftTextInput
                     value={sd.pitch_up_cmd}
                     onCommit={(next) => {
@@ -1636,11 +1636,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         },
                       });
                     }}
-                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                    className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-400">降调指令（也支持 降3调 / 降两调）</label>
+                  <label className="mb-1 block text-[var(--canto-ink-secondary)]">降调指令（也支持 降3调 / 降两调）</label>
                   <DraftTextInput
                     value={sd.pitch_down_cmd}
                     onCommit={(next) => {
@@ -1653,11 +1653,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         },
                       });
                     }}
-                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                    className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-400">恢复原调指令</label>
+                  <label className="mb-1 block text-[var(--canto-ink-secondary)]">恢复原调指令</label>
                   <DraftTextInput
                     value={sd.pitch_reset_cmd}
                     onCommit={(next) => {
@@ -1670,7 +1670,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         },
                       });
                     }}
-                    className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                    className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
                   />
                 </div>
               </div>
@@ -1683,12 +1683,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <div>
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <FolderOpen className="h-4 w-4 text-amber-300" />
-                <h3 className="text-sm font-bold text-white">本地曲库目录</h3>
+                <FolderOpen className="h-4 w-4 canto-ink-amber" />
+                <h3 className="text-sm font-bold text-[var(--canto-ink)]">本地曲库目录</h3>
               </div>
               <button
                 onClick={() => fireflyApi.rescanLocalLibrary().catch(() => {})}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 hover:text-amber-200"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)] hover:canto-ink-amber"
               >
                 <RefreshCw className="h-3 w-3" /> 重新扫描
               </button>
@@ -1710,7 +1710,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   }
                 }}
                 placeholder="输入本地音乐文件夹路径（如 D:\Music）"
-                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-xs text-white outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-xs text-[var(--canto-ink)] outline-none"
               />
               <button
                 onClick={() => {
@@ -1723,7 +1723,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   );
                   setNewLocalDir("");
                 }}
-                className="rounded-xl bg-amber-400/20 border border-amber-300/30 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-400/30"
+                className="rounded-xl bg-amber-400/20 border border-amber-300/30 px-3 py-1.5 text-xs canto-ink-amber hover:bg-amber-400/30"
               >
                 添加
               </button>
@@ -1731,16 +1731,16 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
             <div className="mt-3 space-y-1.5">
               {cfg.local_music_dirs.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-500">
+                <div className="py-6 text-center text-xs text-[var(--canto-ink-muted)]">
                   暂未添加本地目录（支持 MP3 / FLAC / M4A / WAV / OGG 及同名 .lrc 歌词）
                 </div>
               ) : (
                 cfg.local_music_dirs.map((dir) => (
                   <div
                     key={dir}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-xs"
                   >
-                    <span className="truncate font-mono text-slate-200">{dir}</span>
+                    <span className="truncate font-mono text-[var(--canto-ink)]">{dir}</span>
                     <button
                       onClick={() =>
                         updateCfg((latest) => ({
@@ -1748,7 +1748,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                           local_music_dirs: latest.local_music_dirs.filter((d) => d !== dir),
                         }))
                       }
-                      className="text-slate-500 hover:text-rose-300"
+                      className="text-[var(--canto-ink-muted)] hover:canto-ink-rose"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1763,8 +1763,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         <div className="glass-panel space-y-3.5 rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 text-sky-300" />
-              <h3 className="text-sm font-bold text-white">OBS 文本源导出 (TextInfo)</h3>
+              <FileText className="h-4 w-4 canto-ink-sky" />
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">OBS 文本源导出 (TextInfo)</h3>
             </div>
             <input
               type="checkbox"
@@ -1781,7 +1781,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
           <div className="space-y-2 text-xs">
             <div>
-              <label className="mb-1 block text-slate-400">输出目录（生成 current.txt 与 playlist.txt）</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">输出目录（生成 current.txt 与 playlist.txt）</label>
               <DraftTextInput
                 value={cfg.textinfo.output_dir}
                 onCommit={(next) => {
@@ -1792,11 +1792,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   });
                 }}
                 placeholder="例如：D:\OBS\FireflyText"
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-slate-400">当前播放模板</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">当前播放模板</label>
               <DraftTextInput
                 value={cfg.textinfo.current_template}
                 onCommit={(next) => {
@@ -1806,11 +1806,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     textinfo: { ...latest.textinfo, current_template: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-slate-400">队列行模板（支持 {"{index} {title} {artist} {user} {provider}"}）</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">队列行模板（支持 {"{index} {title} {artist} {user} {provider}"}）</label>
               <DraftTextInput
                 value={cfg.textinfo.playlist_template}
                 onCommit={(next) => {
@@ -1820,7 +1820,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     textinfo: { ...latest.textinfo, playlist_template: next },
                   });
                 }}
-                className="w-full rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 text-white outline-none"
+                className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[var(--canto-ink)] outline-none"
               />
             </div>
           </div>
@@ -1836,9 +1836,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Cpu className="h-4 w-4 text-sky-400" />
-              <h3 className="text-sm font-bold text-white">音频播放内核（原生 / mpv IPC）</h3>
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">音频播放内核（原生 / mpv IPC）</h3>
             </div>
-            <span className="rounded-full border border-sky-400/30 bg-sky-400/15 px-2.5 py-0.5 font-mono text-[11px] text-sky-200">
+            <span className="rounded-full border border-sky-400/30 bg-sky-400/15 px-2.5 py-0.5 font-mono text-[11px] canto-ink-sky">
               当前：{snapshot.active_audio_backend === "mpv_ipc" ? "mpv IPC" : "Rust 原生"}
             </span>
           </div>
@@ -1863,19 +1863,19 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 onClick={() => updateCfg((latest) => ({ ...latest, audio_backend: opt.id }))}
                 className={`rounded-2xl border p-3 text-left transition-all ${
                   cfg.audio_backend === opt.id
-                    ? "border-amber-300/45 bg-amber-400/15 text-white"
-                    : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]"
+                    ? "border-amber-300/45 bg-amber-400/15 text-[var(--canto-ink)]"
+                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface)]"
                 }`}
               >
                 <div className="font-semibold">{opt.title}</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">{opt.desc}</div>
+                <div className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">{opt.desc}</div>
               </button>
             ))}
           </div>
 
           <div className="space-y-2.5 text-xs">
             <div>
-              <label className="mb-1 block text-slate-400">mpv 可执行文件路径（移开焦点或回车保存）</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 可执行文件路径（移开焦点或回车保存）</label>
               <div className="flex gap-2">
                 <input
                   value={mpvPathDraft}
@@ -1883,12 +1883,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   onBlur={commitMpvSettings}
                   onKeyDown={(e) => e.key === "Enter" && commitMpvSettings()}
                   placeholder="例如：mpv 或 C:\Tools\mpv\mpv.exe"
-                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 font-mono text-white outline-none focus:border-sky-400/40"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-[var(--canto-ink)] outline-none focus:border-sky-400/40"
                 />
                 <button
                   onClick={handleProbeMpv}
                   disabled={probingMpv}
-                  className="shrink-0 rounded-xl border border-sky-400/35 bg-sky-400/15 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-400/25"
+                  className="shrink-0 rounded-xl border border-sky-400/35 bg-sky-400/15 px-3 py-1.5 text-xs font-medium canto-ink-sky hover:bg-sky-400/25"
                 >
                   {probingMpv ? "检测中..." : "检测 mpv"}
                 </button>
@@ -1897,8 +1897,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 <div
                   className={`mt-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] ${
                     mpvProbe.available
-                      ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
-                      : "border-rose-400/30 bg-rose-500/10 text-rose-200"
+                      ? "canto-tone-emerald"
+                      : "canto-tone-rose"
                   }`}
                 >
                   {mpvProbe.message}
@@ -1906,7 +1906,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               )}
             </div>
             <div>
-              <label className="mb-1 block text-slate-400">mpv 附加启动参数（移开焦点或回车保存，空格分隔）</label>
+              <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 附加启动参数（移开焦点或回车保存，空格分隔）</label>
               <div className="flex gap-2">
                 <input
                   value={mpvArgsDraft}
@@ -1914,12 +1914,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   onBlur={commitMpvSettings}
                   onKeyDown={(e) => e.key === "Enter" && commitMpvSettings()}
                   placeholder="例如：--cache=yes --demuxer-max-bytes=32M"
-                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 font-mono text-white outline-none focus:border-sky-400/40"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-[var(--canto-ink)] outline-none focus:border-sky-400/40"
                 />
                 {(mpvPathDraft.trim() !== cfg.mpv_path || mpvArgsDraft.trim() !== cfg.mpv_extra_args) && (
                   <button
                     onClick={commitMpvSettings}
-                    className="shrink-0 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-400/25"
+                    className="shrink-0 rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-1.5 text-xs font-medium canto-ink-amber hover:bg-amber-400/25"
                   >
                     保存
                   </button>
@@ -1928,11 +1928,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             </div>
 
             {/* Smooth Pause Fade-Out & Resume Fade-In Control */}
-            <div className="space-y-2.5 border-t border-white/10 pt-3.5">
+            <div className="space-y-2.5 border-t border-[var(--canto-hairline)] pt-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <div className="font-semibold text-amber-200">暂停柔和淡出（音频 + BV 视频）</div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="font-semibold canto-ink-amber">暂停柔和淡出（音频 + BV 视频）</div>
+                  <div className="text-[11px] text-[var(--canto-ink-secondary)]">
                     点击暂停时平滑衰减音量，恢复播放时轻柔淡入；切歌与停止保持即时响应
                   </div>
                 </div>
@@ -1948,9 +1948,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
               {cfg.pause_fade_enabled !== false && (
                 <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
+                  <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
                     <span>暂停淡出时长</span>
-                    <span className="font-mono text-amber-300">
+                    <span className="font-mono canto-ink-amber">
                       {sliderDrafts.pause_fade_ms ?? cfg.pause_fade_ms ?? 450} ms
                     </span>
                   </div>
@@ -1970,7 +1970,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                     }}
                     className="w-full accent-amber-400"
                   />
-                  <div className="mt-1 flex justify-between text-[10px] text-slate-500">
+                  <div className="mt-1 flex justify-between text-[10px] text-[var(--canto-ink-muted)]">
                     <span>0ms（立即）</span>
                     <span>450ms（推荐）</span>
                     <span>1500ms（电影级缓停）</span>
@@ -1986,9 +1986,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-emerald-400" />
-              <h3 className="text-sm font-bold text-white">EBU R128 响度均衡</h3>
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">EBU R128 响度均衡</h3>
             </div>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--canto-ink-secondary)]">
               <input
                 type="checkbox"
                 checked={cfg.loudness.enabled}
@@ -2003,15 +2003,15 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               启用
             </label>
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--canto-ink-secondary)]">
             按 ITU-R BS.1770-4 标准自动测算每首歌的综合响度并带防削波峰值保护，避免不同平台歌曲音量忽大忽小。
           </p>
 
           <div className="space-y-3 text-xs">
             <div>
-              <div className="mb-1 flex justify-between text-slate-300">
+              <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
                 <span>目标响度（推荐流媒体 -14 LUFS）</span>
-                <span className="font-mono text-emerald-300">
+                <span className="font-mono canto-ink-emerald">
                   {(sliderDrafts.target_lufs ?? cfg.loudness.target_lufs).toFixed(1)} LUFS
                 </span>
               </div>
@@ -2035,9 +2035,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <div className="mb-1 flex justify-between text-slate-300">
+                <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
                   <span>最大增益上限</span>
-                  <span className="font-mono text-amber-300">
+                  <span className="font-mono canto-ink-amber">
                     +{(sliderDrafts.max_gain_db ?? cfg.loudness.max_gain_db).toFixed(0)} dB
                   </span>
                 </div>
@@ -2059,9 +2059,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 />
               </div>
               <div>
-                <div className="mb-1 flex justify-between text-slate-300">
+                <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
                   <span>最大衰减下限</span>
-                  <span className="font-mono text-sky-300">
+                  <span className="font-mono canto-ink-sky">
                     {(sliderDrafts.min_gain_db ?? cfg.loudness.min_gain_db).toFixed(0)} dB
                   </span>
                 </div>
@@ -2085,9 +2085,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             </div>
 
             {/* 5D Word-Level Lyrics & Cross-Source Enrichment */}
-            <div className="space-y-2.5 border-t border-white/10 pt-3.5">
+            <div className="space-y-2.5 border-t border-[var(--canto-hairline)] pt-3.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-emerald-300">5 维逐字歌词与跨源补全引擎</span>
+                <span className="font-semibold canto-ink-emerald">5 维逐字歌词与跨源补全引擎</span>
                 {(sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0) !== 0 && (
                   <button
                     onClick={() => {
@@ -2104,7 +2104,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       });
                       fireflyApi.setLyricOffsetMs(0).catch(() => {});
                     }}
-                    className="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/10 hover:text-white"
+                    className="rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
                   >
                     提前量归零
                   </button>
@@ -2112,9 +2112,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               </div>
 
               <div>
-                <div className="mb-1 flex justify-between text-slate-300">
+                <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
                   <span>全局歌词提前量（校准蓝牙/虚拟声卡延迟）</span>
-                  <span className="font-mono text-emerald-300">
+                  <span className="font-mono canto-ink-emerald">
                     {(sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0) >= 0
                       ? `+${sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0}`
                       : sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0}{" "}
@@ -2136,10 +2136,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 />
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-slate-200">
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                 <div>
                   <div className="font-medium">跨源自动补全歌词与日韩逐字音译</div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-[var(--canto-ink-secondary)]">
                     B站翻唱、本地曲库缺词或外语缺音译时后台异步补全，零起播延迟
                   </div>
                 </div>
@@ -2153,10 +2153,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 />
               </label>
 
-              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-slate-200">
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
                 <div>
                   <div className="font-medium">普通 LRC 自动升级为逐字卡拉OK</div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-[var(--canto-ink-secondary)]">
                     严格 ±3s 时长与文本相似度校验，安全升级 60fps 逐字扫光与振假名
                   </div>
                 </div>
@@ -2181,14 +2181,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         <div className="glass-panel flex min-w-0 flex-col justify-between space-y-4 rounded-3xl p-6 xl:col-span-2 2xl:col-span-3">
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <ArrowUpCircle className="h-4 w-4 text-amber-300" />
-              <h3 className="text-sm font-bold text-white">桌面生态与更新</h3>
+              <ArrowUpCircle className="h-4 w-4 canto-ink-amber" />
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">桌面生态与更新</h3>
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
               <div>
                 <div className="font-medium">点右上角 X 最小化到托盘</div>
-                <div className="text-[11px] text-slate-400">关闭窗口时缩小到右下角托盘继续运行</div>
+                <div className="text-[11px] text-[var(--canto-ink-secondary)]">关闭窗口时缩小到右下角托盘继续运行</div>
               </div>
               <input
                 type="checkbox"
@@ -2200,10 +2200,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
               <div>
                 <div className="font-medium">退出后保留未播放队列</div>
-                <div className="text-[11px] text-slate-400">下次启动自动恢复未播的点歌与视频队列</div>
+                <div className="text-[11px] text-[var(--canto-ink-secondary)]">下次启动自动恢复未播的点歌与视频队列</div>
               </div>
               <input
                 type="checkbox"
@@ -2215,10 +2215,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
               <div>
                 <div className="font-medium">Windows SMTC 媒体控制</div>
-                <div className="text-[11px] text-slate-400">支持键盘多媒体键与系统音控弹窗</div>
+                <div className="text-[11px] text-[var(--canto-ink-secondary)]">支持键盘多媒体键与系统音控弹窗</div>
               </div>
               <input
                 type="checkbox"
@@ -2230,10 +2230,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
               <div>
                 <div className="font-medium">启动自动检查更新</div>
-                <div className="text-[11px] text-slate-400">优先中国高速镜像（Ed25519 验签），不可达自动回退 GitHub</div>
+                <div className="text-[11px] text-[var(--canto-ink-secondary)]">优先中国高速镜像（Ed25519 验签），不可达自动回退 GitHub</div>
               </div>
               <input
                 type="checkbox"
@@ -2246,13 +2246,13 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             </label>
           </div>
 
-          <div className="space-y-2 border-t border-white/10 pt-3">
-            <div className="text-[11px] font-medium text-slate-300">备份恢复与本地日志</div>
+          <div className="space-y-2 border-t border-[var(--canto-hairline)] pt-3">
+            <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">备份恢复与本地日志</div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={handleExportBackup}
                 disabled={backupBusy}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/25 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium canto-ink-sky hover:bg-sky-500/25 disabled:opacity-50"
                 title="导出全部配置、OBS样式、歌单与黑名单（不含账号 Cookie）"
               >
                 <Download className="h-3.5 w-3.5" /> 导出备份
@@ -2260,7 +2260,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               <button
                 onClick={() => restoreInputRef.current?.click()}
                 disabled={backupBusy}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium canto-ink-emerald hover:bg-emerald-500/25 disabled:opacity-50"
                 title="从之前导出的 JSON 备份文件一键还原配置、歌单与黑名单"
               >
                 <Upload className="h-3.5 w-3.5" /> 导入恢复
@@ -2274,14 +2274,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               />
               <button
                 onClick={() => fireflyApi.openLogsDir().catch(() => {})}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-white/25 hover:bg-white/10"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
                 title="打开按天滚动保存的本地运行日志目录（保留最近 7 天）"
               >
                 <FileText className="h-3.5 w-3.5" /> 日志目录
               </button>
               <button
                 onClick={() => fireflyApi.openDataDir().catch(() => {})}
-                className="inline-flex items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/5 px-2.5 py-1.5 text-[11px] text-slate-200 hover:border-white/25 hover:bg-white/10"
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
                 title="打开本地数据库与缓存数据目录"
               >
                 <FolderOpen className="h-3.5 w-3.5" /> 数据目录
@@ -2291,8 +2291,8 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               <div
                 className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${
                   backupNotice.ok
-                    ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
-                    : "border-rose-400/35 bg-rose-500/15 text-rose-200"
+                    ? "canto-tone-emerald"
+                    : "canto-tone-rose"
                 }`}
               >
                 {backupNotice.msg}
@@ -2303,7 +2303,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           <button
             onClick={onCheckUpdate}
             disabled={checkingUpdate || !onCheckUpdate}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/15 py-2 text-xs font-medium text-amber-200 hover:bg-amber-400/25 disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/15 py-2 text-xs font-medium canto-ink-amber hover:bg-amber-400/25 disabled:opacity-60"
           >
             <ArrowUpCircle className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
             {checkingUpdate ? "正在检查新版本..." : "立即检查新版本"}
@@ -2318,10 +2318,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       <div className="glass-panel min-w-0 space-y-4 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Mic className="h-4 w-4 text-amber-300" />
-            <h2 className="text-base font-bold text-white">唱见舞台融合与外源采集（全民K歌 / GSMTC / 进程频谱隔离）</h2>
+            <Mic className="h-4 w-4 canto-ink-amber" />
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">唱见舞台融合与外源采集（全民K歌 / GSMTC / 进程频谱隔离）</h2>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 rounded-full border border-amber-300/35 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-100">
+          <label className="flex cursor-pointer items-center gap-2 rounded-full border border-amber-300/35 bg-amber-400/10 px-3 py-1 text-xs font-medium canto-ink-amber">
             <input
               type="checkbox"
               checked={capCfg.enabled}
@@ -2332,15 +2332,15 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
           </label>
         </div>
 
-        <p className="text-xs leading-relaxed text-slate-400">
+        <p className="text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
           纯只读采集全民K歌双轨逐字歌词与毫秒级 PCM 时钟，以及 QQ音乐 / 网易云 / 酷狗 / Apple Music / Spotify 等外部播放器，并按「全民K歌优先 &gt; 点歌台与外部播放器」自动路由至 OBS 歌词、频谱与桌面提词窗。
         </p>
 
         <div className={`grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 ${!capCfg.enabled ? "opacity-50" : ""}`}>
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">全民K歌 PC 原生只读采集</div>
-              <div className="text-[11px] text-slate-400">零注入采集双轨逐字+音译与 PCM 进度，最小化不卡词</div>
+              <div className="font-medium text-[var(--canto-ink)]">全民K歌 PC 原生只读采集</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">零注入采集双轨逐字+音译与 PCM 进度，最小化不卡词</div>
             </div>
             <input
               type="checkbox"
@@ -2351,10 +2351,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">WinRT GSMTC 通用外部播放器</div>
-              <div className="text-[11px] text-slate-400">自动识别 QQ/网易云/酷狗/Apple Music/Spotify 并防自身回环</div>
+              <div className="font-medium text-[var(--canto-ink)]">WinRT GSMTC 通用外部播放器</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">自动识别 QQ/网易云/酷狗/Apple Music/Spotify 并防自身回环</div>
             </div>
             <input
               type="checkbox"
@@ -2365,10 +2365,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">外部播放器自动跨源补逐字歌词</div>
-              <div className="text-[11px] text-slate-400">自动为 GSMTC 歌曲匹配 QQ/网易云/酷狗逐字词、振假名与音译</div>
+              <div className="font-medium text-[var(--canto-ink)]">外部播放器自动跨源补逐字歌词</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">自动为 GSMTC 歌曲匹配 QQ/网易云/酷狗逐字词、振假名与音译</div>
             </div>
             <input
               type="checkbox"
@@ -2379,10 +2379,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">GSMTC 默认忽略浏览器标签页</div>
-              <div className="text-[11px] text-slate-400">防止直播时 Edge / Chrome / Firefox 看网页视频误抢占 OBS</div>
+              <div className="font-medium text-[var(--canto-ink)]">GSMTC 默认忽略浏览器标签页</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">防止直播时 Edge / Chrome / Firefox 看网页视频误抢占 OBS</div>
             </div>
             <input
               type="checkbox"
@@ -2393,10 +2393,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">进程树独占 WASAPI 频谱隔离</div>
-              <div className="text-[11px] text-slate-400">仅抓播放器进程树声音，彻底屏蔽麦克风人声与游戏杂音</div>
+              <div className="font-medium text-[var(--canto-ink)]">进程树独占 WASAPI 频谱隔离</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">仅抓播放器进程树声音，彻底屏蔽麦克风人声与游戏杂音</div>
             </div>
             <input
               type="checkbox"
@@ -2407,10 +2407,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">OBS 点歌板同步展示外部演唱曲目</div>
-              <div className="text-[11px] text-slate-400">全民K歌/外部开播时点歌板主卡片同步显示演唱曲目（队列保留）</div>
+              <div className="font-medium text-[var(--canto-ink)]">OBS 点歌板同步展示外部演唱曲目</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">全民K歌/外部开播时点歌板主卡片同步显示演唱曲目（队列保留）</div>
             </div>
             <input
               type="checkbox"
@@ -2423,11 +2423,11 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         </div>
 
         {/* Singer Auto-Ducking & Holding Countdown (WeSing Prior) */}
-        <div className={`grid grid-cols-1 gap-3 border-t border-white/10 pt-3 md:grid-cols-3 ${!capCfg.enabled ? "opacity-50" : ""}`}>
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-xs text-slate-200">
+        <div className={`grid grid-cols-1 gap-3 border-t border-[var(--canto-hairline)] pt-3 md:grid-cols-3 ${!capCfg.enabled ? "opacity-50" : ""}`}>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-300/25 bg-amber-400/[0.06] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-semibold text-amber-100">全民K歌唱见自动避让（推荐）</div>
-              <div className="text-[11px] text-slate-400">全民K歌开唱瞬间平滑淡出暂停歌匣点歌 BGM，不丢进度</div>
+              <div className="font-semibold canto-ink-amber">全民K歌唱见自动避让（推荐）</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">全民K歌开唱瞬间平滑淡出暂停歌匣点歌 BGM，不丢进度</div>
             </div>
             <input
               type="checkbox"
@@ -2438,10 +2438,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">全民K歌停唱宽限后自动续播 BGM</div>
-              <div className="text-[11px] text-slate-400">停唱过完宽限期后淡入续播刚避让暂停的 BGM（手动暂停不会误恢复）</div>
+              <div className="font-medium text-[var(--canto-ink)]">全民K歌停唱宽限后自动续播 BGM</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">停唱过完宽限期后淡入续播刚避让暂停的 BGM（手动暂停不会误恢复）</div>
             </div>
             <input
               type="checkbox"
@@ -2454,10 +2454,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs">
-            <div className="flex items-center justify-between text-slate-200">
+          <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center justify-between text-[var(--canto-ink)]">
               <span className="font-medium">全民K歌暂停宽限防闪切</span>
-              <span className="font-mono font-semibold text-amber-200">
+              <span className="font-mono font-semibold canto-ink-amber">
                 {sliderDrafts.prior_holding_secs ?? capCfg.prior_holding_secs}s
               </span>
             </div>
@@ -2475,18 +2475,18 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               }
               className="mt-1.5 w-full accent-amber-400"
             />
-            <div className="mt-0.5 text-[10px] text-slate-400">
+            <div className="mt-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
               喝水/切歌暂停期间冻结 OBS 歌词不回跳，超时释放且防旧外源幽灵复活
             </div>
           </div>
         </div>
 
         {/* External GSMTC Players Auto-Ducking & Auto-Resume */}
-        <div className={`grid grid-cols-1 gap-3 border-t border-white/10 pt-3 md:grid-cols-3 ${!capCfg.enabled || !capCfg.gsmtc_enabled ? "opacity-50" : ""}`}>
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] px-3.5 py-2.5 text-xs text-slate-200">
+        <div className={`grid grid-cols-1 gap-3 border-t border-[var(--canto-hairline)] pt-3 md:grid-cols-3 ${!capCfg.enabled || !capCfg.gsmtc_enabled ? "opacity-50" : ""}`}>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-semibold text-cyan-100">外部播放器开播自动避让 BGM</div>
-              <div className="text-[11px] text-slate-400">Apple Music / QQ / 网易云 / 酷狗 / 汽水 / Spotify 开播时自动淡出暂停歌匣 BGM</div>
+              <div className="font-semibold canto-ink-sky">外部播放器开播自动避让 BGM</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">Apple Music / QQ / 网易云 / 酷狗 / 汽水 / Spotify 开播时自动淡出暂停歌匣 BGM</div>
             </div>
             <input
               type="checkbox"
@@ -2497,10 +2497,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-slate-200">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs text-[var(--canto-ink)]">
             <div>
-              <div className="font-medium text-white">外部播放器停播后自动续播 BGM</div>
-              <div className="text-[11px] text-slate-400">外源暂停、播完或关闭后，经下方防抖宽限平滑淡入续播歌匣 BGM</div>
+              <div className="font-medium text-[var(--canto-ink)]">外部播放器停播后自动续播 BGM</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">外源暂停、播完或关闭后，经下方防抖宽限平滑淡入续播歌匣 BGM</div>
             </div>
             <input
               type="checkbox"
@@ -2513,10 +2513,10 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
             />
           </label>
 
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs">
-            <div className="flex items-center justify-between text-slate-200">
+          <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-xs">
+            <div className="flex items-center justify-between text-[var(--canto-ink)]">
               <span className="font-medium">外源停播切歌防抖宽限</span>
-              <span className="font-mono font-semibold text-cyan-200">
+              <span className="font-mono font-semibold canto-ink-sky">
                 {sliderDrafts.gsmtc_resume_grace_secs ?? capCfg.gsmtc_resume_grace_secs}s
               </span>
             </div>
@@ -2534,18 +2534,18 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               }
               className="mt-1.5 w-full accent-cyan-400"
             />
-            <div className="mt-0.5 text-[10px] text-slate-400">
+            <div className="mt-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
               防止外部播放器切换下一首歌的 1~2 秒空档误触发 BGM 闪播（推荐 3s）
             </div>
           </div>
         </div>
 
         {/* GSMTC Ignored Apps Editor */}
-        <div className={`space-y-2.5 border-t border-white/10 pt-3 text-xs ${!capCfg.enabled || !capCfg.gsmtc_enabled ? "opacity-50" : ""}`}>
+        <div className={`space-y-2.5 border-t border-[var(--canto-hairline)] pt-3 text-xs ${!capCfg.enabled || !capCfg.gsmtc_enabled ? "opacity-50" : ""}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-medium text-white">GSMTC 自定义忽略应用（防止非音乐软件抢占舞台或触发避让）</div>
-              <div className="text-[11px] text-slate-400">
+              <div className="font-medium text-[var(--canto-ink)]">GSMTC 自定义忽略应用（防止非音乐软件抢占舞台或触发避让）</div>
+              <div className="text-[11px] text-[var(--canto-ink-secondary)]">
                 填写进程名或应用标识关键词（不区分大小写，如 PotPlayer64.exe、vlc.exe、Discord.exe）
               </div>
             </div>
@@ -2571,7 +2571,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   }
                 }}
                 placeholder="例如：PotPlayer64.exe"
-                className="w-48 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-cyan-400/45"
+                className="w-48 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 font-mono text-xs text-[var(--canto-ink)] outline-none focus:border-cyan-400/45"
               />
               <button
                 type="button"
@@ -2590,7 +2590,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   }
                   setNewIgnoredApp("");
                 }}
-                className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3 py-1.5 text-xs font-medium canto-ink-sky hover:bg-cyan-500/25 disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" /> 添加忽略
               </button>
@@ -2602,7 +2602,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               {(capCfg.gsmtc_ignored_apps ?? []).map((app) => (
                 <span
                   key={app}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] text-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--canto-ink)]"
                 >
                   {app}
                   <button
@@ -2614,7 +2614,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                         ),
                       })
                     }
-                    className="text-slate-400 hover:text-rose-300"
+                    className="text-[var(--canto-ink-secondary)] hover:canto-ink-rose"
                     title="移除该忽略项"
                   >
                     <Trash2 className="h-3 w-3" />

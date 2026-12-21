@@ -27,53 +27,50 @@ export function getPriorityBadge(
       return {
         label: "开发者优先",
         shortLabel: "开发者",
-        className:
-          "border-violet-300/55 bg-gradient-to-r from-violet-500/35 to-fuchsia-500/30 font-semibold text-violet-100",
+        className: "canto-tone-violet font-semibold",
       };
     case "host":
       return {
         label: "主播优先",
         shortLabel: "主播",
-        className: "border-amber-300/50 bg-amber-500/25 font-semibold text-amber-100",
+        className: "canto-tone-amber font-semibold",
       };
     case "gift":
       return {
         label: scPriceCny ? `SC ¥${scPriceCny} 插队` : "SC 插队",
         shortLabel: scPriceCny ? `SC ¥${scPriceCny}` : "SC",
-        className:
-          "border-amber-300/55 bg-gradient-to-r from-amber-500/35 to-orange-500/30 font-semibold text-amber-100",
+        className: "canto-tone-amber font-semibold",
       };
     case "admin":
       return {
         label: "房管优先",
         shortLabel: "房管",
-        className: "border-sky-400/45 bg-sky-500/25 font-medium text-sky-100",
+        className: "canto-tone-sky font-medium",
       };
     case "governor":
       return {
         label: "总督优先",
         shortLabel: "总督",
-        className:
-          "border-rose-400/55 bg-gradient-to-r from-rose-500/35 to-amber-500/25 font-semibold text-rose-100",
+        className: "canto-tone-rose font-semibold",
       };
     case "admiral":
       return {
         label: "提督优先",
         shortLabel: "提督",
-        className: "border-fuchsia-400/45 bg-fuchsia-500/25 font-medium text-fuchsia-100",
+        className: "canto-tone-violet font-medium",
       };
     case "captain":
     case "guard":
       return {
         label: "舰长优先",
         shortLabel: "舰长",
-        className: "border-pink-400/40 bg-pink-500/20 font-medium text-pink-200",
+        className: "canto-tone-rose font-medium",
       };
     case "medal":
       return {
         label: "灯牌优先",
         shortLabel: "灯牌",
-        className: "border-emerald-400/40 bg-emerald-500/20 font-medium text-emerald-200",
+        className: "canto-tone-emerald font-medium",
       };
     default:
       return null;
@@ -84,19 +81,19 @@ export function getGuardBadge(guardLevel: number): { label: string; className: s
   if (guardLevel === 1) {
     return {
       label: "总督",
-      className: "border-rose-400/50 bg-rose-500/25 text-rose-100",
+      className: "canto-tone-rose",
     };
   }
   if (guardLevel === 2) {
     return {
       label: "提督",
-      className: "border-fuchsia-400/45 bg-fuchsia-500/25 text-fuchsia-100",
+      className: "canto-tone-violet",
     };
   }
   if (guardLevel === 3) {
     return {
       label: "舰长",
-      className: "border-pink-400/40 bg-pink-500/20 text-pink-200",
+      className: "canto-tone-rose",
     };
   }
   return null;
@@ -1938,49 +1935,49 @@ export function providerBadge(
 ): { label: string; color: string } {
   switch (provider) {
     case "netease":
-      return { label: "网易云", color: "bg-rose-500/20 text-rose-300 border-rose-500/30" };
+      return { label: "网易云", color: "canto-tone-rose" };
     case "qq":
-      return { label: "QQ音乐", color: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" };
+      return { label: "QQ音乐", color: "canto-tone-emerald" };
     case "kuwo":
-      return { label: "酷我", color: "bg-yellow-500/20 text-yellow-200 border-yellow-500/30" };
+      return { label: "酷我", color: "canto-tone-amber" };
     case "kugou":
-      return { label: "酷狗", color: "bg-blue-500/20 text-blue-300 border-blue-500/30" };
+      return { label: "酷狗", color: "canto-tone-sky" };
     case "kugou-instr":
-      return { label: "酷狗伴奏", color: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30" };
+      return { label: "酷狗伴奏", color: "canto-tone-violet" };
     case "migu":
-      return { label: "咪咕", color: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30" };
+      return { label: "咪咕", color: "canto-tone-violet" };
     case "bilibili-video":
-      return { label: "B站 BV", color: "bg-sky-500/20 text-sky-300 border-sky-500/30" };
+      return { label: "B站 BV", color: "canto-tone-sky" };
     case "bilibili":
-      return { label: "B站音频", color: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30" };
+      return { label: "B站音频", color: "canto-tone-sky" };
     case "local":
-      return { label: "本地", color: "bg-amber-500/20 text-amber-300 border-amber-500/30" };
+      return { label: "本地", color: "canto-tone-amber" };
     case "manual":
-      return { label: "手动点歌", color: "bg-violet-500/20 text-violet-200 border-violet-400/35" };
+      return { label: "手动点歌", color: "canto-tone-violet" };
     case "wesing":
-      return { label: "全民K歌", color: "bg-amber-500/25 text-amber-200 border-amber-400/50" };
+      return { label: "全民K歌", color: "canto-tone-amber" };
     case "gsmtc:apple_music":
-      return { label: "Apple Music", color: "bg-rose-500/25 text-rose-200 border-rose-400/45" };
+      return { label: "Apple Music", color: "canto-tone-rose" };
     case "gsmtc:qqmusic":
-      return { label: "QQ音乐 · 外源", color: "bg-emerald-500/25 text-emerald-200 border-emerald-400/45" };
+      return { label: "QQ音乐 · 外源", color: "canto-tone-emerald" };
     case "gsmtc:netease":
-      return { label: "网易云 · 外源", color: "bg-rose-500/25 text-rose-200 border-rose-400/45" };
+      return { label: "网易云 · 外源", color: "canto-tone-rose" };
     case "gsmtc:kugou":
-      return { label: "酷狗 · 外源", color: "bg-blue-500/25 text-blue-200 border-blue-400/45" };
+      return { label: "酷狗 · 外源", color: "canto-tone-sky" };
     case "gsmtc:kuwo":
-      return { label: "酷我 · 外源", color: "bg-yellow-500/25 text-yellow-200 border-yellow-400/45" };
+      return { label: "酷我 · 外源", color: "canto-tone-amber" };
     case "gsmtc:spotify":
-      return { label: "Spotify", color: "bg-emerald-500/25 text-emerald-200 border-emerald-400/45" };
+      return { label: "Spotify", color: "canto-tone-emerald" };
     case "gsmtc:soda":
-      return { label: "汽水音乐", color: "bg-cyan-500/25 text-cyan-200 border-cyan-400/45" };
+      return { label: "汽水音乐", color: "canto-tone-sky" };
     default:
       if (provider.startsWith("gsmtc:")) {
         return {
           label: sourceLabel?.trim() || "外部播放器",
-          color: "bg-cyan-500/20 text-cyan-200 border-cyan-400/40",
+          color: "canto-tone-sky",
         };
       }
-      return { label: sourceLabel?.trim() || provider, color: "bg-slate-500/20 text-slate-300 border-slate-500/30" };
+      return { label: sourceLabel?.trim() || provider, color: "canto-tone-neutral" };
   }
 }
 

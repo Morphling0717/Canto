@@ -826,7 +826,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                   </div>
 
                   {!pitchSupported ? (
-                    <p className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-200">
+                    <p className="canto-tone-amber rounded-xl border px-2.5 py-2 text-[10.5px] leading-relaxed">
                       {pitchDisabledReason}
                     </p>
                   ) : (
@@ -907,7 +907,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                 className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[10.5px] font-semibold transition-all ${
                   isFront
                     ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)] hover:border-[var(--canto-accent)]"
-                    : "border-sky-400/45 bg-sky-500/12 text-sky-400 hover:border-sky-400"
+                    : "canto-tone-sky hover:brightness-110"
                 }`}
               >
                 <span>{isFront ? "词·前" : "词·后"}</span>

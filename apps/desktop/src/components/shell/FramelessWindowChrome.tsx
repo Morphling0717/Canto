@@ -193,7 +193,7 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
             className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
           >
             {remoteOnlineCount > 0 ? (
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
             ) : (
               <Smartphone className="h-3 w-3 text-[var(--canto-accent)]" />
             )}
@@ -220,25 +220,25 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
               }
               className={`canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-medium transition-all hover:scale-[1.03] ${
                 hotkeyStatus?.manual_locked
-                  ? "border border-amber-400/55 bg-amber-500/20 text-amber-200"
+                  ? "canto-tone-amber border"
                   : hotkeyStatus?.auto_locked_app && !hotkeyStatus?.auto_lock_bypassed
-                  ? "border border-sky-400/50 bg-sky-500/18 text-sky-200"
+                  ? "canto-tone-sky border"
                   : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
               }`}
             >
               {hotkeyStatus?.manual_locked ? (
                 <>
-                  <Lock className="h-3 w-3 text-amber-300" />
+                  <Lock className="canto-ink-amber h-3 w-3" />
                   <span>热键已锁</span>
                 </>
               ) : hotkeyStatus?.auto_locked_app && !hotkeyStatus?.auto_lock_bypassed ? (
                 <>
-                  <Gamepad2 className="h-3 w-3 text-sky-300" />
+                  <Gamepad2 className="canto-ink-sky h-3 w-3" />
                   <span>游戏避让</span>
                 </>
               ) : (
                 <>
-                  <Unlock className="h-3 w-3 text-emerald-400" />
+                  <Unlock className="canto-ink-emerald h-3 w-3" />
                   <span>热键</span>
                 </>
               )}
@@ -302,7 +302,7 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
             updateReady || updateDownloading || hasUpdate ? "gap-1 px-2.5 text-[10px]" : "w-7"
           } ${
             updateReady
-              ? "text-emerald-400"
+              ? "canto-ink-emerald"
               : hasUpdate || updateDownloading
               ? "text-[var(--canto-accent)]"
               : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"

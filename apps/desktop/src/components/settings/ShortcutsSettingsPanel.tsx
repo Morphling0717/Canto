@@ -74,9 +74,9 @@ const KeycapCluster: React.FC<{
     tone === "accent"
       ? "border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] text-[var(--canto-ink)]"
       : tone === "global"
-      ? "border-sky-400/35 bg-sky-500/12 text-sky-300"
+      ? "canto-tone-sky"
       : tone === "danger"
-      ? "border-rose-400/50 bg-rose-500/15 text-rose-300"
+      ? "canto-tone-rose"
       : tone === "muted"
       ? "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]"
       : "border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]";
@@ -351,7 +351,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
     }
     if (hotkeyStatus.suspended) {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 canto-tone-amber border px-2.5 py-1 text-[11px] font-medium ">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
           录制按键中 · 全局热键已临时暂挂
         </span>
@@ -367,7 +367,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
     }
     if (hotkeyStatus.manual_locked) {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 canto-tone-amber border px-2.5 py-1 text-[11px] font-medium ">
           <Lock className="h-3.5 w-3.5" />
           手动锁定中 · 普通全局热键已向系统注销（绝不吞游戏键）
         </span>
@@ -375,7 +375,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
     }
     if (hotkeyStatus.auto_locked_app && !hotkeyStatus.auto_lock_bypassed) {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium canto-ink-sky">
           <Gamepad2 className="h-3.5 w-3.5" />
           已自动避让「{hotkeyStatus.auto_locked_app}」· 普通热键已归还
         </span>
@@ -391,14 +391,14 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
     }
     if (hotkeyStatus.conflict_count > 0) {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/45 bg-rose-500/12 px-2.5 py-1 text-[11px] font-medium text-rose-300">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/45 canto-tone-rose border px-2.5 py-1 text-[11px] font-medium ">
           <AlertTriangle className="h-3.5 w-3.5" />
           已注册 {hotkeyStatus.registered_count} 个 · {hotkeyStatus.conflict_count} 个被其他软件占用
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium canto-ink-emerald">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
         全局热键运行中 · 已注册 {hotkeyStatus.registered_count} 个（后台 / 最小化生效）
       </span>
@@ -566,9 +566,9 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
               onClick={onToggleHotkeyLock}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
                 hotkeyStatus.manual_locked
-                  ? "border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                  ? "canto-tone-amber hover:bg-amber-500/30"
                   : hotkeyStatus.auto_locked_app && !hotkeyStatus.auto_lock_bypassed
-                  ? "border-sky-400/55 bg-sky-500/18 text-sky-200 hover:bg-sky-500/28"
+                  ? "canto-tone-sky hover:bg-sky-500/28"
                   : "border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
               }`}
             >
@@ -601,7 +601,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all ${
                   index.globalCount === 0
                     ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] text-[var(--canto-ink)] hover:brightness-110"
-                    : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:border-rose-400/50 hover:text-rose-300"
+                    : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:border-rose-400/50 hover:canto-ink-rose"
                 }`}
               >
                 {index.globalCount === 0 ? (
@@ -631,7 +631,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
               </button>
             ) : (
               <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-500/12 px-2 py-1 text-[11px]">
-                <span className="text-amber-200">重置全部自定义按键？</span>
+                <span className="canto-ink-amber">重置全部自定义按键？</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -663,7 +663,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-3">
           {renderStatusPill()}
           {hotkeyStatus.effective_locked && !index.byId.toggle_hotkey_lock.global && (
-            <span className="text-[11px] text-amber-300/90">
+            <span className="text-[11px] canto-ink-amber">
               提示：当前未设全局解锁热键，可通过右键系统托盘或窗口顶栏小锁随时解锁
             </span>
           )}
@@ -814,13 +814,13 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                       sc.auto_lock_apps.map((proc) => (
                         <span
                           key={proc}
-                          className="canto-mono inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10.5px] text-sky-300"
+                          className="canto-mono inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10.5px] canto-ink-sky"
                         >
                           {proc}
                           <button
                             type="button"
                             onClick={() => removeProcessFromList("lock", proc)}
-                            className="hover:text-rose-300"
+                            className="hover:canto-ink-rose"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -939,13 +939,13 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                     {sc.auto_lock_exempt_apps.map((proc) => (
                       <span
                         key={proc}
-                        className="canto-mono inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] text-emerald-300"
+                        className="canto-mono inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] canto-ink-emerald"
                       >
                         {proc}
                         <button
                           type="button"
                           onClick={() => removeProcessFromList("exempt", proc)}
-                          className="hover:text-rose-300"
+                          className="hover:canto-ink-rose"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -1025,7 +1025,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                   active
                     ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
                     : warn
-                    ? "border-rose-400/45 bg-rose-500/12 text-rose-300 hover:border-rose-400"
+                    ? "canto-tone-rose hover:border-rose-400"
                     : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
@@ -1039,7 +1039,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       {/* 3. Conflict Resolution Inline Banner (whenever a recorded combo collides with another action) */}
       {pendingConflict && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-amber-500/12 px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-amber-200">
+          <div className="flex flex-wrap items-center gap-2 canto-ink-amber">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
               {pendingConflict.scope === "global" ? "全局热键" : "应用内快捷键"}
@@ -1128,12 +1128,12 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                             {entry.def.label}
                           </span>
                           {entry.def.lockExempt && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
+                            <span className="rounded canto-tone-amber border px-1.5 py-0.5 text-[9.5px] font-medium ">
                               锁豁免
                             </span>
                           )}
                           {entry.def.danger && (
-                            <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-rose-300">
+                            <span className="rounded canto-tone-rose border px-1.5 py-0.5 text-[9.5px] font-medium ">
                               高危操作
                             </span>
                           )}

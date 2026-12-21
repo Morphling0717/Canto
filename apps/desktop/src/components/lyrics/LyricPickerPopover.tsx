@@ -315,9 +315,9 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
           <div
             className={`flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-[10.5px] ${
               badge.tone === "amber"
-                ? "border-amber-400/40 bg-amber-500/12 text-amber-200"
+                ? "canto-tone-amber"
                 : badge.tone === "emerald"
-                ? "border-emerald-400/35 bg-emerald-500/12 text-emerald-200"
+                ? "canto-tone-emerald"
                 : badge.tone === "accent"
                 ? "border-[var(--canto-accent)]/35 bg-[var(--canto-accent-soft)]/50 text-[var(--canto-ink)]"
                 : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/70 text-[var(--canto-ink-secondary)]"
@@ -344,7 +344,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
               <button
                 type="button"
                 onClick={handleResetAuto}
-                className="shrink-0 rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[9.5px] font-medium text-[var(--canto-ink)] transition-colors hover:bg-white/20"
+                className="shrink-0 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-1 text-[9.5px] font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
               >
                 恢复自动
               </button>
@@ -441,7 +441,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
           </form>
 
           {errorMsg && (
-            <div className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2.5 py-1.5 text-[10px] text-rose-200">
+            <div className="canto-tone-rose rounded-lg border px-2.5 py-1.5 text-[10px]">
               {errorMsg}
             </div>
           )}
@@ -498,22 +498,22 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
                       {cand.has_word_timings && (
-                        <span className="rounded bg-amber-500/20 px-1 py-0.2 text-[8.5px] font-medium text-amber-200">
+                        <span className="canto-tone-amber rounded border px-1 py-0.2 text-[8.5px] font-medium">
                           逐字
                         </span>
                       )}
                       {cand.has_translation && (
-                        <span className="rounded bg-sky-500/20 px-1 py-0.2 text-[8.5px] font-medium text-sky-200">
+                        <span className="canto-tone-sky rounded border px-1 py-0.2 text-[8.5px] font-medium">
                           翻译
                         </span>
                       )}
                       {cand.has_roma && (
-                        <span className="rounded bg-violet-500/20 px-1 py-0.2 text-[8.5px] font-medium text-violet-200">
+                        <span className="canto-tone-violet rounded border px-1 py-0.2 text-[8.5px] font-medium">
                           罗马音
                         </span>
                       )}
                       {cand.has_furigana && (
-                        <span className="rounded bg-emerald-500/20 px-1 py-0.2 text-[8.5px] font-medium text-emerald-200">
+                        <span className="canto-tone-emerald rounded border px-1 py-0.2 text-[8.5px] font-medium">
                           注音
                         </span>
                       )}
@@ -556,7 +556,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
           open
             ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
             : needsAttention
-            ? "bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+            ? "canto-tone-amber border hover:brightness-110"
             : activeTarget?.manuallyLocked || (activeTarget?.trackOffsetMs ?? 0) !== 0
             ? "bg-[var(--canto-accent-soft)] text-[var(--canto-accent)] hover:bg-[var(--canto-surface-hover)]"
             : "text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
