@@ -11,8 +11,7 @@
 //! retain ghost hotkeys for a previously registered `(hwnd, id)` pair.
 
 use crate::commands::{
-    to_spout_runtime_config, toggle_desktop_lyrics_click_through_state,
-    toggle_desktop_lyrics_window,
+    toggle_desktop_lyrics_click_through_state, toggle_desktop_lyrics_window,
 };
 use firefly_core::config::{
     is_valid_global_hotkey, normalize_shortcut_combo, AutoPlayMode, CompositePlane, PlayOrderMode,
@@ -407,10 +406,7 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
                         CompositePlane::Back => firefly_spout::CompositePlane::Back,
                         CompositePlane::Front => firefly_spout::CompositePlane::Front,
                     };
-                    let _ = tokio::task::spawn_blocking(move || {
-                        spout.set_effective_lyric_plane(sp_plane);
-                    })
-                    .await;
+                    spout.set_effective_lyric_plane(sp_plane);
                 }
             }
             "toggle_desktop_lyrics" => {
@@ -444,14 +440,9 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
             "toggle_spout_master" => {
                 let mut cfg = snap.config;
                 cfg.spout.master_enabled = !cfg.spout.master_enabled;
-                let updated_spout = cfg.spout.clone();
-                if eng.update_config(cfg).is_ok() {
-                    let rcfg = to_spout_runtime_config(&updated_spout);
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let _ = spout.apply_config(rcfg);
-                    })
-                    .await;
-                }
+                // `ConfigUpdated` forwards cleanly to `SpoutCoordinator` with a monotonic version,
+                // avoiding duplicate `apply_config` races with `lib.rs` / `commands.rs`.
+                let _ = eng.update_config(cfg);
             }
             "toggle_global_video" => {
                 let _ = eng

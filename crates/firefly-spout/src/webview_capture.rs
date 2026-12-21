@@ -388,13 +388,31 @@ impl TokenBucketPacer {
     }
 }
 
-/// Shared D3D11 state protected by a coarse pipeline lock so concurrent WGC `FrameArrived`
-/// callbacks from multiple channels never interleave D3D11 immediate-context state.
+/// Shared D3D11 state & explicit ownership boundaries for Phase 2B-1:
+///
+/// 1. **`SpoutCoordinator` (state ownership)**: sole owner of `ActiveSpoutRuntime` and monotonic
+///    `active_generation: Arc<AtomicU64>`. Every teardown/rebuild advances `active_generation`
+///    BEFORE dropping old workers/surfaces.
+/// 2. **WebView2 STA Host thread (`canto-spout-webview-sta`)**: exclusively owns all COM objects
+///    (`ICoreWebView2*`, `HWND`, `DesktopWindowTarget`, `Compositor`). `HostCommand`s are drained
+///    strictly in the top-level `sta_host_main` loop (never inside `host_wnd_proc` or nested COM
+///    wait pumps), eliminating reentrancy during async initialization.
+/// 3. **WGC MTA `FrameArrived` & `PureGpuLightWorker` threads**: verify both `is_current_generation()`
+///    and `SurfaceRuntimeState::closed` on entry so late callbacks from superseded generations drop
+///    frames immediately without touching D3D11 or Spout shared textures.
+/// 4. **D3D11 `ID3D11Device` vs Immediate Context**: `ID3D11Device` is thread-safe, whereas all
+///    `ID3D11DeviceContext` state-mutating commands (copy/draw/`End(fence)`/`Flush`) are strictly
+///    serialized under `SharedGpuPipeline::lock`. `SharedGpuPipeline::lock` is ALWAYS released
+///    BEFORE `wait_gpu_event_query()` and NEVER held while acquiring `SpoutAccessMutex`.
 pub struct SharedGpuPipeline {
     pub gpu: GpuContext,
     pub fx: FxShaderPipeline,
     pub winrt_device: IDirect3DDevice,
     pub lock: Mutex<()>,
+    /// Monotonic generation assigned to this pipeline instance by `SpoutCoordinator`.
+    pub generation: u64,
+    /// Shared active generation counter owned by `SpoutCoordinator`.
+    pub active_generation: Arc<AtomicU64>,
     /// Latest captured Premultiplied GPU render target (with cached SRV!) per underlay `channel_id`.
     latest_captures: Mutex<HashMap<String, GpuRenderTarget>>,
     /// Overlay surfaces depending on a given underlay `channel_id` so 60fps underlay ticks
@@ -426,6 +444,20 @@ impl SharedGpuPipeline {
         preferred_luid: Option<u64>,
         cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
     ) -> Result<Arc<Self>> {
+        Self::new_with_palette_and_generation(
+            preferred_luid,
+            cover_palette,
+            1,
+            Arc::new(AtomicU64::new(1)),
+        )
+    }
+
+    pub fn new_with_palette_and_generation(
+        preferred_luid: Option<u64>,
+        cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
+        generation: u64,
+        active_generation: Arc<AtomicU64>,
+    ) -> Result<Arc<Self>> {
         let gpu = GpuContext::new(preferred_luid)?;
         let fx = FxShaderPipeline::new(gpu.device())?;
         let dxgi_device: IDXGIDevice = gpu
@@ -445,11 +477,21 @@ impl SharedGpuPipeline {
             fx,
             winrt_device,
             lock: Mutex::new(()),
+            generation,
+            active_generation,
             latest_captures: Mutex::new(HashMap::new()),
             composite_dependents: Mutex::new(HashMap::new()),
             audio_subs: Mutex::new(None),
             cover_palette,
         }))
+    }
+
+    /// Returns `true` iff this GPU pipeline still belongs to `SpoutCoordinator`'s current active
+    /// generation. Checked by WGC MTA `FrameArrived` callbacks and `PureGpuLightWorker` ticks so
+    /// stale-generation callbacks immediately drop frames without touching D3D11/Spout state.
+    #[inline]
+    pub fn is_current_generation(&self) -> bool {
+        self.active_generation.load(Ordering::Acquire) == self.generation
     }
 
     /// Lock-free read of `(bass, mid, vocal, treble, rms, beat_pulse, downbeat_pulse)` in `0..=1`
@@ -1061,6 +1103,8 @@ impl Drop for LockedBatchOutputs<'_> {
 /// Accessed by both the STA host thread and WGC's `FrameArrived` callback.
 struct SurfaceRuntimeState {
     surface_id: String,
+    /// Generation of the `SharedGpuPipeline` that created this surface.
+    generation: u64,
     expected_width: u32,
     expected_height: u32,
     /// Tombstone set synchronously under `state.lock()` on close, eviction, or shutdown so any
@@ -1127,7 +1171,7 @@ impl SurfaceRuntimeState {
         frame_surface: &ID3D11Texture2D,
         frame_to_close: Direct3D11CaptureFrame,
     ) -> Vec<Arc<Mutex<SurfaceRuntimeState>>> {
-        if self.closed {
+        if self.closed || !shared.is_current_generation() || shared.generation != self.generation {
             let _ = frame_to_close.Close();
             return Vec::new();
         }
@@ -1287,7 +1331,7 @@ impl SurfaceRuntimeState {
     /// Triggered whenever an underlay channel publishes a fresh GPU frame so dependent outputs
     /// (e.g. `Canto - Stage`) keep outputting at exact `target_fps` even when their top HUD is static.
     fn publish_from_underlay_tick(&mut self, shared: &SharedGpuPipeline) {
-        if self.closed {
+        if self.closed || !shared.is_current_generation() || shared.generation != self.generation {
             return;
         }
         let now = Instant::now();
@@ -1356,7 +1400,7 @@ impl SurfaceRuntimeState {
         shared: &SharedGpuPipeline,
         only_channel: Option<&str>,
     ) -> bool {
-        if self.closed {
+        if self.closed || !shared.is_current_generation() || shared.generation != self.generation {
             return false;
         }
         let now = Instant::now();
@@ -1432,7 +1476,7 @@ impl SurfaceRuntimeState {
     /// whose `TokenBucketPacer` is due, so sibling non-calibration tiles in an atlas are never
     /// over-rendered and calibration obeys `target_fps`.
     fn republish_test_pattern_slots(&mut self, shared: &SharedGpuPipeline) {
-        if self.closed {
+        if self.closed || !shared.is_current_generation() || shared.generation != self.generation {
             return;
         }
         let now = Instant::now();
@@ -2146,6 +2190,11 @@ fn sta_host_main(
     let mut last_msg_was_timer = false;
     update_sta_watchdog_timer(&mut timer_id, &mut fast_timer, false);
 
+    // Top-level STA command & Win32 message loop.
+    // Non-reentrancy invariant: `HostCommand`s are drained ONLY here (never inside `host_wnd_proc`
+    // or inside nested WebView2 COM init message pumps). Any `HostCommand` posted while
+    // `handle_reconcile_plan` / `create_composition_controller` pumps COM callbacks stays queued
+    // in `cmd_rx` and is processed strictly after the in-flight operation returns.
     loop {
         let mut should_exit = false;
         let mut timer_dirty = false;
@@ -3031,6 +3080,7 @@ fn handle_upsert_surface_plan(
 
     let state = Arc::new(Mutex::new(SurfaceRuntimeState {
         surface_id: spec.surface_id.clone(),
+        generation: shared_gpu.generation,
         expected_width: surf_w,
         expected_height: surf_h,
         closed: false,
@@ -3202,6 +3252,10 @@ fn start_wgc_for_visual(
                 let Some(frame) = latest else {
                     return Ok(());
                 };
+                if !cb_gpu.is_current_generation() {
+                    let _ = frame.Close();
+                    return Ok(());
+                }
 
                 let surface_tex = frame
                     .Surface()
@@ -3215,6 +3269,9 @@ fn start_wgc_for_visual(
                             st.publish_captured_surface(&cb_gpu, &tex, frame)
                         };
                         for dep in dependents {
+                            if !cb_gpu.is_current_generation() {
+                                break;
+                            }
                             let mut dst = dep.lock();
                             dst.publish_from_underlay_tick(&cb_gpu);
                         }
@@ -3472,6 +3529,7 @@ mod phase2a_tests {
 
         let state = Arc::new(Mutex::new(SurfaceRuntimeState {
             surface_id: "surf_tombstone".to_string(),
+            generation: shared.generation,
             expected_width: 256,
             expected_height: 256,
             closed: false,
@@ -3520,5 +3578,85 @@ mod phase2a_tests {
         }
 
         drop(recreated);
+    }
+
+    #[test]
+    fn stale_generation_guard_drops_callbacks_even_before_close_tombstone() {
+        let active_gen = Arc::new(AtomicU64::new(7));
+        let shared = SharedGpuPipeline::new_with_palette_and_generation(
+            None,
+            Arc::new(RwLock::new([[1.0; 3]; 3])),
+            7,
+            Arc::clone(&active_gen),
+        )
+        .expect("D3D11 GPU context required");
+        assert!(shared.is_current_generation());
+
+        let unique_name = format!("CantoTestGenGuard_{}", std::process::id());
+        let sender = {
+            let _g = shared.lock.lock();
+            SpoutSender::create(
+                shared.gpu.device().clone(),
+                shared.gpu.context().clone(),
+                &unique_name,
+                256,
+                256,
+                FrameCountPolicy::FromRegistry,
+            )
+            .expect("create initial SpoutSender")
+        };
+        let owned_rt = GpuRenderTarget::new(shared.gpu.device(), 256, 256).unwrap();
+        let slot = OutputChannelSlot {
+            channel_id: "ch_gen".to_string(),
+            crop_x: 0,
+            crop_y: 0,
+            width: 256,
+            height: 256,
+            target_fps: 60,
+            test_pattern: true,
+            idle_low_power: false,
+            post_fx: PostFxParams::default(),
+            publish_spout: true,
+            underlay_channels: vec![UnderlayLayerSpec::full("u_gen")],
+            stage_light_overlay: None,
+            composite_rt: None,
+            stage_light_rt: None,
+            smooth_palette: [[1.0; 3]; 3],
+            bloom_scratch: BloomScratch::default(),
+            sender: Some(sender),
+            pacer: TokenBucketPacer::new(),
+            fps_window_start: Instant::now(),
+            fps_window_frames: 0,
+            current_fps: 0.0,
+            frames_published: 0,
+            start_instant: Instant::now(),
+            last_error: None,
+        };
+        let state = Arc::new(Mutex::new(SurfaceRuntimeState {
+            surface_id: "surf_gen".to_string(),
+            generation: 7,
+            expected_width: 256,
+            expected_height: 256,
+            closed: false,
+            owned_capture_rt: Some(owned_rt),
+            capture_pacer: TokenBucketPacer::new(),
+            batch_fence: create_gpu_event_query(shared.gpu.device()),
+            outputs: vec![slot],
+        }));
+
+        // Advance coordinator generation BEFORE closing the old surface
+        active_gen.store(8, Ordering::SeqCst);
+        assert!(!shared.is_current_generation());
+
+        let mut st = state.lock();
+        assert!(!st.closed);
+        st.publish_from_underlay_tick(&shared);
+        assert!(!st.republish_slots(&shared, None));
+        st.republish_test_pattern_slots(&shared);
+        assert_eq!(
+            st.outputs[0].frames_published, 0,
+            "Stale generation surface must publish zero frames once generation advances"
+        );
+        st.shutdown_locked(&shared, None);
     }
 }

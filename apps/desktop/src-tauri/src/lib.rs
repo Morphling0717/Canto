@@ -183,10 +183,13 @@ pub fn run() {
 
             // Auto-start configured Spout2 channels immediately after local Axum server binds its port
             // (replaces hardcoded 1200ms sleep so fast boots start instantly and slow boots never race).
+            let spout_config_commit_lock = Arc::new(parking_lot::Mutex::new(()));
+            let spout_config_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
             let last_spout_cfg = Arc::new(parking_lot::Mutex::new(snap.config.spout.clone()));
             if snap.config.spout.master_enabled && snap.config.spout.any_channel_enabled() {
                 let boot_spout = Arc::clone(&spout);
                 let boot_cfg = to_spout_runtime_config(&snap.config.spout);
+                let boot_ver = spout_config_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                 tauri::async_runtime::spawn(async move {
                     let bound = tokio::time::timeout(
                         std::time::Duration::from_secs(10),
@@ -208,8 +211,10 @@ pub fn run() {
                             return;
                         }
                     }
-                    let res = tokio::task::spawn_blocking(move || boot_spout.apply_config(boot_cfg))
-                        .await;
+                    let res = tokio::task::spawn_blocking(move || {
+                        boot_spout.apply_config_versioned(boot_ver, boot_cfg)
+                    })
+                    .await;
                     match res {
                         Ok(Ok(status)) => {
                             tracing::info!(
@@ -285,12 +290,16 @@ pub fn run() {
             let last_shortcuts_cfg =
                 Arc::new(parking_lot::Mutex::new(snap.config.shortcuts.clone()));
 
-            // Forward core EngineEvents directly to the Tauri frontend window & sync SpoutManager + Hotkeys
+            // Forward core EngineEvents directly to the Tauri frontend window & sync SpoutManager + Hotkeys.
+            // Every `ev_spout.*` call below is a non-blocking O(1) mailbox update on `SpoutCoordinator`,
+            // eliminating blocking event-loop stalls, out-of-order `spawn_blocking` races, and duplicate
+            // `apply_config` conflicts with `commands.rs` / `hotkeys.rs`.
             let app_handle = app.handle().clone();
             let ev_engine = Arc::clone(&engine);
             let ev_spout = Arc::clone(&spout);
             let ev_hotkeys = Arc::clone(&hotkeys);
             let ev_last_spout = Arc::clone(&last_spout_cfg);
+            let ev_spout_seq = Arc::clone(&spout_config_seq);
             let ev_last_shortcuts = Arc::clone(&last_shortcuts_cfg);
             let ev_last_video_needed = Arc::new(AtomicBool::new(snapshot_needs_spout_video(&snap)));
             let ev_ct = Arc::clone(&desktop_lyrics_click_through);
@@ -301,26 +310,9 @@ pub fn run() {
                                           prev_flag: &Arc<AtomicBool>,
                                           needed: bool| {
                     let prev = prev_flag.swap(needed, std::sync::atomic::Ordering::SeqCst);
-                    if prev == needed {
-                        return;
-                    }
-                    let mgr_sync = Arc::clone(mgr);
-                    tauri::async_runtime::spawn(async move {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            mgr_sync.notify_video_stage_needed(needed);
-                        })
-                        .await;
-                    });
-                    if !needed {
-                        // Reclaim `Canto - Video` back to 0-WebView2 standby after 15s cooldown even when minimized
-                        let mgr_cd = Arc::clone(mgr);
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_secs(16)).await;
-                            let _ = tokio::task::spawn_blocking(move || {
-                                mgr_cd.flush_expired_video_cooldown();
-                            })
-                            .await;
-                        });
+                    if prev != needed {
+                        // Coordinator natively schedules the 15s cooldown expiration via Condvar.
+                        mgr.notify_video_stage_needed(needed);
                     }
                 };
 
@@ -344,7 +336,16 @@ pub fn run() {
                             });
                         }
                         Ok(ev) => {
-                            // Keep SpoutManager idle/playing state, video standby & config synchronized
+                            // Keep SpoutCoordinator idle/playing state, video standby & config synchronized
+                            // strictly in event order without blocking the async runtime.
+                            let map_plane = |p: firefly_core::config::CompositePlane| match p {
+                                firefly_core::config::CompositePlane::Back => {
+                                    firefly_spout::CompositePlane::Back
+                                }
+                                firefly_core::config::CompositePlane::Front => {
+                                    firefly_spout::CompositePlane::Front
+                                }
+                            };
                             match &ev {
                                 EngineEvent::NowPlayingChanged(np_opt) => {
                                     if let Some(np) = np_opt {
@@ -354,21 +355,8 @@ pub fn run() {
                                         ));
                                     }
                                     let snap = ev_engine.snapshot();
-                                    let next_plane = match snap.effective_lyric_plane {
-                                        firefly_core::config::CompositePlane::Back => {
-                                            firefly_spout::CompositePlane::Back
-                                        }
-                                        firefly_core::config::CompositePlane::Front => {
-                                            firefly_spout::CompositePlane::Front
-                                        }
-                                    };
-                                    let mgr_p = Arc::clone(&ev_spout);
-                                    tauri::async_runtime::spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || {
-                                            mgr_p.set_effective_lyric_plane(next_plane);
-                                        })
-                                        .await;
-                                    });
+                                    ev_spout
+                                        .set_effective_lyric_plane(map_plane(snap.effective_lyric_plane));
                                     sync_video_standby(
                                         &ev_spout,
                                         &ev_last_video_needed,
@@ -401,21 +389,8 @@ pub fn run() {
                                     }
                                     ev_spout.set_effect_mode(&s.config.overlay.effect.mode);
                                     ev_spout.set_effect_transparent(s.config.overlay.effect.transparent);
-                                    let next_plane = match s.effective_lyric_plane {
-                                        firefly_core::config::CompositePlane::Back => {
-                                            firefly_spout::CompositePlane::Back
-                                        }
-                                        firefly_core::config::CompositePlane::Front => {
-                                            firefly_spout::CompositePlane::Front
-                                        }
-                                    };
-                                    let mgr_p = Arc::clone(&ev_spout);
-                                    tauri::async_runtime::spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || {
-                                            mgr_p.set_effective_lyric_plane(next_plane);
-                                        })
-                                        .await;
-                                    });
+                                    ev_spout
+                                        .set_effective_lyric_plane(map_plane(s.effective_lyric_plane));
                                     let ext_playing = s
                                         .stage_output
                                         .as_ref()
@@ -444,97 +419,58 @@ pub fn run() {
                                     let snap = ev_engine.snapshot();
                                     let int_playing = snap.status == PlayerStatus::Playing;
                                     ev_spout.notify_playback_active(int_playing || ext_playing);
-                                    let next_plane = match snap.effective_lyric_plane {
-                                        firefly_core::config::CompositePlane::Back => {
-                                            firefly_spout::CompositePlane::Back
-                                        }
-                                        firefly_core::config::CompositePlane::Front => {
-                                            firefly_spout::CompositePlane::Front
-                                        }
-                                    };
-                                    let mgr_p = Arc::clone(&ev_spout);
-                                    tauri::async_runtime::spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || {
-                                            mgr_p.set_effective_lyric_plane(next_plane);
-                                        })
-                                        .await;
-                                    });
+                                    ev_spout
+                                        .set_effective_lyric_plane(map_plane(snap.effective_lyric_plane));
                                 }
                                 EngineEvent::StageLyricPlaneChanged { effective_plane, .. } => {
-                                    let next_plane = match effective_plane {
-                                        firefly_core::config::CompositePlane::Back => {
-                                            firefly_spout::CompositePlane::Back
-                                        }
-                                        firefly_core::config::CompositePlane::Front => {
-                                            firefly_spout::CompositePlane::Front
-                                        }
-                                    };
-                                    let mgr_p = Arc::clone(&ev_spout);
-                                    tauri::async_runtime::spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || {
-                                            mgr_p.set_effective_lyric_plane(next_plane);
-                                        })
-                                        .await;
-                                    });
+                                    ev_spout.set_effective_lyric_plane(map_plane(*effective_plane));
                                 }
-                                EngineEvent::ConfigUpdated(cfg) => {
-                                    let eff_mode = cfg.overlay.effect.mode.clone();
-                                    let eff_transparent = cfg.overlay.effect.transparent;
-                                    let mgr_mode = Arc::clone(&ev_spout);
-                                    tauri::async_runtime::spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || {
-                                            mgr_mode.set_effect_mode(&eff_mode);
-                                            mgr_mode.set_effect_transparent(eff_transparent);
-                                        })
-                                        .await;
-                                    });
+                                EngineEvent::ConfigUpdated(_) => {
+                                    // Always read the latest authoritative `snap.config` rather than the
+                                    // broadcast payload so a delayed `ConfigUpdated(A)` can never roll back
+                                    // a newer `apply_spout_config(B)`.
                                     let snap = ev_engine.snapshot();
+                                    let latest_cfg = &snap.config;
+                                    ev_spout.set_effect_mode(&latest_cfg.overlay.effect.mode);
+                                    ev_spout
+                                        .set_effect_transparent(latest_cfg.overlay.effect.transparent);
+                                    ev_spout
+                                        .set_effective_lyric_plane(map_plane(snap.effective_lyric_plane));
                                     sync_video_standby(
                                         &ev_spout,
                                         &ev_last_video_needed,
                                         snapshot_needs_spout_video(&snap),
                                     );
-                                    let changed = {
+                                    let next_spout_ver = {
                                         let mut guard = ev_last_spout.lock();
-                                        if *guard != cfg.spout {
-                                            *guard = cfg.spout.clone();
-                                            true
+                                        if *guard != latest_cfg.spout {
+                                            *guard = latest_cfg.spout.clone();
+                                            Some(
+                                                ev_spout_seq
+                                                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                                                    + 1,
+                                            )
                                         } else {
-                                            false
+                                            None
                                         }
                                     };
-                                    if changed {
-                                        let mgr = Arc::clone(&ev_spout);
-                                        let rcfg = to_spout_runtime_config(&cfg.spout);
-                                        let next_plane = match snap.effective_lyric_plane {
-                                            firefly_core::config::CompositePlane::Back => {
-                                                firefly_spout::CompositePlane::Back
-                                            }
-                                            firefly_core::config::CompositePlane::Front => {
-                                                firefly_spout::CompositePlane::Front
-                                            }
-                                        };
-                                        tauri::async_runtime::spawn(async move {
-                                            let _ = tokio::task::spawn_blocking(move || {
-                                                mgr.set_effective_lyric_plane(next_plane);
-                                                if let Err(err) = mgr.apply_config(rcfg) {
-                                                    tracing::warn!(%err, "Spout2 sync after ConfigUpdated failed");
-                                                }
-                                            })
-                                            .await;
-                                        });
+                                    if let Some(ver) = next_spout_ver {
+                                        ev_spout.enqueue_config_versioned(
+                                            ver,
+                                            to_spout_runtime_config(&latest_cfg.spout),
+                                        );
                                     }
                                     let shortcuts_changed = {
                                         let mut guard = ev_last_shortcuts.lock();
-                                        if *guard != cfg.shortcuts {
-                                            *guard = cfg.shortcuts.clone();
+                                        if *guard != latest_cfg.shortcuts {
+                                            *guard = latest_cfg.shortcuts.clone();
                                             true
                                         } else {
                                             false
                                         }
                                     };
                                     if shortcuts_changed {
-                                        ev_hotkeys.apply_config(cfg.shortcuts.clone());
+                                        ev_hotkeys.apply_config(latest_cfg.shortcuts.clone());
                                     }
                                 }
                                 _ => {}
@@ -678,6 +614,9 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 spout,
+                spout_config_commit_lock,
+                spout_config_seq,
+                last_spout_cfg,
                 hotkeys,
                 playercap_rt,
                 remote_hub,

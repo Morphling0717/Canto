@@ -222,11 +222,12 @@ pub fn is_fg_only_unsupported_mode(mode: &str) -> bool {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    use parking_lot::{Mutex, RwLock};
+    use parking_lot::{Condvar, Mutex, RwLock};
     use serde::Serialize;
 
     use crate::gpu_fx::{
@@ -249,13 +250,7 @@ mod imp {
 
     const VIDEO_STANDBY_COOLDOWN_SECS: u64 = 15;
     const LAYOUT_EDIT_BOOST_MS: u64 = 3_000;
-
-    fn now_epoch_ms() -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
-    }
+    const TELEMETRY_REFRESH_INTERVAL_MS: u64 = 500;
 
     #[derive(Debug, Clone)]
     pub(crate) struct StageLightParams {
@@ -404,7 +399,7 @@ mod imp {
                     let mut fps_frames = 0u32;
                     let mut smooth_palette = *cover_palette.read();
 
-                    while !t_stop.load(Ordering::Relaxed) {
+                    while !t_stop.load(Ordering::Acquire) && shared_gpu.is_current_generation() {
                         let p = t_params.read().clone();
                         let (w, h) = sanitize_dimensions(p.width, p.height);
                         let target_fps = p.target_fps.clamp(15, 120);
@@ -445,6 +440,11 @@ mod imp {
                             };
 
                         {
+                            if t_stop.load(Ordering::Acquire)
+                                || !shared_gpu.is_current_generation()
+                            {
+                                break;
+                            }
                             let need_recreate = sender_opt.is_none() || cur_name != p.sender_name;
                             if need_recreate {
                                 sender_opt = None;
@@ -1626,58 +1626,943 @@ mod imp {
         light_workers: HashMap<String, PureGpuLightWorker>,
     }
 
-    pub struct SpoutManager {
+    #[derive(Clone)]
+    struct DesiredSpoutState {
+        config: SpoutRuntimeConfig,
+        latest_config_version: u64,
+        server_port: u16,
+        external_spectrum: Option<Arc<SpectrumHub>>,
+        is_playing: bool,
+        video_stage_needed: bool,
+        video_cooldown_until: Option<Instant>,
+        effect_mode: String,
+        effect_transparent: bool,
+        effective_lyric_plane: Option<CompositePlane>,
+        layout_edit_boost_until: Option<Instant>,
+    }
+
+    impl DesiredSpoutState {
+        fn is_video_surface_live(&self, now: Instant) -> bool {
+            self.video_stage_needed
+                || self.video_cooldown_until.is_some_and(|deadline| now < deadline)
+        }
+
+        fn is_layout_boost_active(&self, now: Instant) -> bool {
+            self.layout_edit_boost_until
+                .is_some_and(|deadline| now < deadline)
+        }
+
+        fn next_timer_deadline(&self) -> Option<Instant> {
+            let vid = if !self.video_stage_needed {
+                self.video_cooldown_until
+            } else {
+                None
+            };
+            match (vid, self.layout_edit_boost_until) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            }
+        }
+    }
+
+    enum BarrierCommand {
+        ApplyConfig {
+            version: u64,
+            cfg: Box<SpoutRuntimeConfig>,
+            reply: mpsc::Sender<Result<SpoutStatusSnapshot>>,
+        },
+        SetVideoImmediate {
+            needed: bool,
+            reply: mpsc::Sender<()>,
+        },
+        Sync {
+            reply: mpsc::Sender<SpoutStatusSnapshot>,
+        },
+        Shutdown {
+            reply: mpsc::Sender<()>,
+        },
+    }
+
+    struct CoordinatorMailbox {
+        desired: DesiredSpoutState,
+        dirty: bool,
+        shutdown_requested: bool,
+        barriers: VecDeque<BarrierCommand>,
+    }
+
+    enum CoordinatorWork {
+        Shutdown(mpsc::Sender<()>),
+        SetVideoImmediate(mpsc::Sender<()>, DesiredSpoutState),
+        Sync(mpsc::Sender<SpoutStatusSnapshot>, DesiredSpoutState, bool),
+        ApplyBatch {
+            replies: Vec<mpsc::Sender<Result<SpoutStatusSnapshot>>>,
+            desired: DesiredSpoutState,
+        },
+        Reconcile(DesiredSpoutState),
+        RefreshTelemetry(DesiredSpoutState),
+    }
+
+    fn build_host_plan_for_desired(desired: &DesiredSpoutState) -> PlannedSpoutHost {
+        let now = Instant::now();
+        plan_spout_host(
+            &desired.config,
+            desired.server_port,
+            desired.is_playing,
+            desired.is_layout_boost_active(now),
+            desired.is_video_surface_live(now),
+            &desired.effect_mode,
+            desired.effect_transparent,
+            desired.effective_lyric_plane,
+        )
+    }
+
+    fn reconcile_runtime_for_desired(
+        rt: &mut ActiveSpoutRuntime,
+        desired: &DesiredSpoutState,
+        spectrum: &Arc<SpectrumHub>,
+        cover_palette: &Arc<RwLock<[[f32; 3]; 3]>>,
+        last_error: &mut Option<String>,
+    ) {
+        let planned = build_host_plan_for_desired(desired);
+        let plan = planned.host_plan;
+        let desired_light_workers = planned.light_workers;
+        rt.reused_effect_for_stage = planned.reused_effect_for_stage;
+
+        // Phase 1: Stop & drop any `PureGpuLightWorker` being removed or renamed BEFORE
+        // `webview_host.reconcile_plan` runs, preventing sender-name collision when a plane
+        // transitions between PureGpuLightWorker <-> WebViewCaptureHost.
+        let plan_sender_names: std::collections::HashSet<String> = plan
+            .surfaces
+            .iter()
+            .flat_map(|s| s.outputs.iter())
+            .filter(|o| o.publish_spout && !o.sender_name.is_empty())
+            .map(|o| o.sender_name.clone())
+            .chain(plan.standby.iter().map(|sb| sb.sender_name.clone()))
+            .collect();
+        let remove_light_ids: Vec<String> = rt
+            .light_workers
+            .iter()
+            .filter(|(id, worker)| {
+                let cur_name = worker.telemetry().sender_name;
+                match desired_light_workers.get(*id) {
+                    None => true,
+                    Some(next_p) => {
+                        next_p.sender_name != cur_name || plan_sender_names.contains(&cur_name)
+                    }
+                }
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in remove_light_ids {
+            rt.light_workers.remove(&id);
+        }
+
+        // Enable Rust `SpectrumHub` subscription on `SharedGpuPipeline` ONLY when any
+        // WebView channel uses `bass_chromatic > 0` or inline GPU `stage_light_overlay`!
+        let any_audio_fx = plan.surfaces.iter().any(|s| {
+            s.outputs.iter().any(|o| {
+                o.publish_spout
+                    && (o.post_fx.bass_chromatic > 1e-4 || o.stage_light_overlay.is_some())
+            })
+        });
+        rt.shared_gpu.set_audio_reactive_enabled(
+            any_audio_fx,
+            spectrum,
+            desired.external_spectrum.as_ref(),
+        );
+
+        // Phase 2: Reconcile `WebViewCaptureHost` (fast FX-only path or atomic `reconcile_plan`)
+        let topology_identical = rt.active_surfaces.len() == plan.surfaces.len()
+            && rt.active_standby.len() == plan.standby.len()
+            && plan.surfaces.iter().all(|s| {
+                rt.active_surfaces.get(&s.surface_id).is_some_and(|prev| {
+                    prev.base_url == s.base_url
+                        && prev.atlas_json == s.atlas_json
+                        && prev.width == s.width
+                        && prev.height == s.height
+                        && prev.muted == s.muted
+                        && prev.host_mode == s.host_mode
+                        && prev.outputs.len() == s.outputs.len()
+                        && prev.outputs.iter().zip(s.outputs.iter()).all(|(a, b)| {
+                            a.channel_id == b.channel_id
+                                && a.sender_name == b.sender_name
+                                && a.crop_x == b.crop_x
+                                && a.crop_y == b.crop_y
+                                && a.width == b.width
+                                && a.height == b.height
+                                && a.publish_spout == b.publish_spout
+                                && a.underlay_channels.len() == b.underlay_channels.len()
+                                && a.underlay_channels
+                                    .iter()
+                                    .zip(b.underlay_channels.iter())
+                                    .all(|(ua, ub)| ua.channel_id == ub.channel_id)
+                        })
+                })
+            })
+            && plan.standby.iter().all(|sb| {
+                rt.active_standby.get(&sb.channel_id).is_some_and(|prev| {
+                    prev.sender_name == sb.sender_name
+                        && prev.width == sb.width
+                        && prev.height == sb.height
+                })
+            });
+
+        if topology_identical {
+            for s in &plan.surfaces {
+                if let Some(prev) = rt.active_surfaces.get(&s.surface_id) {
+                    for (old_o, new_o) in prev.outputs.iter().zip(s.outputs.iter()) {
+                        let underlays_changed =
+                            old_o.underlay_channels != new_o.underlay_channels;
+                        let sl_changed = old_o.stage_light_overlay != new_o.stage_light_overlay;
+                        if old_o.post_fx != new_o.post_fx
+                            || old_o.test_pattern != new_o.test_pattern
+                            || old_o.idle_low_power != new_o.idle_low_power
+                            || old_o.target_fps != new_o.target_fps
+                            || underlays_changed
+                            || sl_changed
+                        {
+                            rt.webview_host.update_fx_ex(
+                                &new_o.channel_id,
+                                new_o.post_fx,
+                                new_o.test_pattern,
+                                new_o.idle_low_power,
+                                new_o.target_fps,
+                                underlays_changed.then(|| new_o.underlay_channels.clone()),
+                                sl_changed.then_some(new_o.stage_light_overlay),
+                            );
+                        }
+                    }
+                }
+                rt.active_surfaces.insert(s.surface_id.clone(), s.clone());
+            }
+            for sb in &plan.standby {
+                if let Some(prev) = rt.active_standby.get(&sb.channel_id) {
+                    if prev.post_fx != sb.post_fx || prev.test_pattern != sb.test_pattern {
+                        rt.webview_host.update_fx(
+                            &sb.channel_id,
+                            sb.post_fx,
+                            sb.test_pattern,
+                            false,
+                            60,
+                        );
+                    }
+                }
+                rt.active_standby.insert(sb.channel_id.clone(), sb.clone());
+            }
+        } else {
+            let surfaces_map: HashMap<String, SurfacePlanSpec> = plan
+                .surfaces
+                .iter()
+                .map(|s| (s.surface_id.clone(), s.clone()))
+                .collect();
+            let standby_map: HashMap<String, StandbySenderSpec> = plan
+                .standby
+                .iter()
+                .map(|s| (s.channel_id.clone(), s.clone()))
+                .collect();
+
+            match rt.webview_host.reconcile_plan(plan) {
+                Ok(res) => {
+                    rt.active_surfaces = surfaces_map;
+                    rt.active_standby = standby_map;
+                    *last_error = res.first_error;
+                }
+                Err(err) => {
+                    tracing::error!(%err, "Spout2 reconcile_plan failed");
+                    *last_error = Some(err.to_string());
+                }
+            }
+        }
+
+        // Phase 3: Start or update all desired zero-WebView2 pure-GPU Stage Light workers
+        for (channel_id, p) in desired_light_workers {
+            if let Some(worker) = rt.light_workers.get(&channel_id) {
+                worker.update(p);
+            } else {
+                rt.light_workers.insert(
+                    channel_id,
+                    PureGpuLightWorker::start(
+                        Arc::clone(&rt.shared_gpu),
+                        Arc::clone(spectrum),
+                        desired.external_spectrum.clone(),
+                        Arc::clone(cover_palette),
+                        p,
+                    ),
+                );
+            }
+        }
+    }
+
+    fn build_status_snapshot(
+        cfg: &SpoutRuntimeConfig,
+        runtime: Option<&ActiveSpoutRuntime>,
+        last_error: Option<&str>,
+        wgc_supported: bool,
+        elevated_admin: bool,
+    ) -> SpoutStatusSnapshot {
+        let mut tel_map: HashMap<String, SurfaceTelemetry> = HashMap::new();
+        let mut active_adapter = None;
+        let mut active_webview_count = 0usize;
+        let mut reused_effect = false;
+        let mut light_tel_map: HashMap<String, StageLightTelemetry> = HashMap::new();
+
+        if let Some(rt) = runtime {
+            active_adapter = Some(rt.shared_gpu.gpu.adapter_info().clone());
+            active_webview_count = rt.webview_host.active_surface_count();
+            reused_effect = rt.reused_effect_for_stage;
+            for t in rt.webview_host.telemetry() {
+                tel_map.insert(t.channel_id.clone(), t);
+            }
+            for (id, w) in &rt.light_workers {
+                light_tel_map.insert(id.clone(), w.telemetry());
+            }
+        }
+
+        let mut channels = Vec::new();
+        let push_wv = |channels: &mut Vec<SpoutChannelStatus>,
+                       id: &str,
+                       ch_cfg: &SpoutChannelRuntimeConfig,
+                       fallback_name: &str,
+                       reused: bool| {
+            let (w, h) = sanitize_dimensions(ch_cfg.width, ch_cfg.height);
+            if let Some(t) = tel_map.get(id) {
+                channels.push(SpoutChannelStatus {
+                    channel_id: id.to_string(),
+                    sender_name: if !t.sender_name.is_empty() {
+                        t.sender_name.clone()
+                    } else {
+                        sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
+                    },
+                    enabled: ch_cfg.enabled,
+                    running: true,
+                    width: t.width,
+                    height: t.height,
+                    fps: t.fps,
+                    frames_published: t.frames_published,
+                    uses_webview: t.uses_webview,
+                    reused_effect_surface: reused,
+                    last_error: t.last_error.clone(),
+                });
+            } else if let Some(lt) = light_tel_map.get(id) {
+                channels.push(SpoutChannelStatus {
+                    channel_id: id.to_string(),
+                    sender_name: if !lt.sender_name.is_empty() {
+                        lt.sender_name.clone()
+                    } else {
+                        sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
+                    },
+                    enabled: ch_cfg.enabled,
+                    running: true,
+                    width: lt.width,
+                    height: lt.height,
+                    fps: lt.fps,
+                    frames_published: lt.frames_published,
+                    uses_webview: false,
+                    reused_effect_surface: false,
+                    last_error: lt.last_error.clone(),
+                });
+            } else {
+                channels.push(SpoutChannelStatus {
+                    channel_id: id.to_string(),
+                    sender_name: sanitize_sender_name(&ch_cfg.sender_name, fallback_name),
+                    enabled: ch_cfg.enabled,
+                    running: false,
+                    width: w,
+                    height: h,
+                    fps: 0.0,
+                    frames_published: 0,
+                    uses_webview: true,
+                    reused_effect_surface: reused,
+                    last_error: None,
+                });
+            }
+        };
+
+        let stage_front_name =
+            sanitize_sender_name(&cfg.stage_composite.sender_name, "Canto - Stage");
+        let stage_back_name =
+            sanitize_sender_name(&format!("{stage_front_name} BG"), "Canto - Stage BG");
+        push_wv(
+            &mut channels,
+            "stage_composite",
+            &cfg.stage_composite,
+            "Canto - Stage",
+            reused_effect,
+        );
+        if tel_map.contains_key("stage_composite_bg")
+            || light_tel_map.contains_key("stage_composite_bg")
+            || (cfg.stage_composite.enabled
+                && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly)
+        {
+            let mut bg_virtual = cfg.stage_composite.clone();
+            bg_virtual.sender_name = stage_back_name.clone();
+            push_wv(
+                &mut channels,
+                "stage_composite_bg",
+                &bg_virtual,
+                &stage_back_name,
+                false,
+            );
+        }
+        push_wv(&mut channels, "board", &cfg.board, "Canto - Board", false);
+        push_wv(&mut channels, "video", &cfg.video, "Canto - Video", false);
+        push_wv(&mut channels, "lyrics", &cfg.lyrics, "Canto - Lyrics", false);
+        push_wv(
+            &mut channels,
+            "spectrum",
+            &cfg.spectrum,
+            "Canto - Spectrum",
+            false,
+        );
+
+        match cfg.effect_layer_mode {
+            SpoutEffectLayerMode::Full => {
+                push_wv(&mut channels, "effect", &cfg.effect, "Canto - Effect", false);
+            }
+            SpoutEffectLayerMode::SplitBgFg => {
+                let base = sanitize_sender_name(&cfg.effect.sender_name, "Canto - Effect");
+                let mut bg_cfg = cfg.effect.clone();
+                bg_cfg.sender_name = format!("{base} BG");
+                let mut fg_cfg = cfg.effect.clone();
+                fg_cfg.sender_name = format!("{base} FG");
+                push_wv(
+                    &mut channels,
+                    "effect_bg",
+                    &bg_cfg,
+                    "Canto - Effect BG",
+                    false,
+                );
+                push_wv(
+                    &mut channels,
+                    "effect_fg",
+                    &fg_cfg,
+                    "Canto - Effect FG",
+                    false,
+                );
+            }
+        }
+
+        let (lw, lh) = sanitize_dimensions(cfg.stage_light.width, cfg.stage_light.height);
+        let light_tel = light_tel_map.remove("stage_light");
+        channels.push(SpoutChannelStatus {
+            channel_id: "stage_light".into(),
+            sender_name: light_tel
+                .as_ref()
+                .map(|t| t.sender_name.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    sanitize_sender_name(&cfg.stage_light.sender_name, "Canto - Stage Light")
+                }),
+            enabled: cfg.stage_light.enabled,
+            running: light_tel.is_some(),
+            width: light_tel.as_ref().map(|t| t.width).unwrap_or(lw),
+            height: light_tel.as_ref().map(|t| t.height).unwrap_or(lh),
+            fps: light_tel.as_ref().map(|t| t.fps).unwrap_or(0.0),
+            frames_published: light_tel
+                .as_ref()
+                .map(|t| t.frames_published)
+                .unwrap_or(0),
+            uses_webview: false,
+            reused_effect_surface: false,
+            last_error: light_tel.and_then(|t| t.last_error),
+        });
+
+        let active_sender_count = channels.iter().filter(|c| c.running).count();
+
+        SpoutStatusSnapshot {
+            supported: wgc_supported,
+            master_enabled: cfg.master_enabled,
+            running: runtime.is_some(),
+            active_adapter,
+            active_webview_count,
+            active_sender_count,
+            is_elevated_admin: elevated_admin,
+            framecount_registry_enabled: read_registry_framecount_enabled(),
+            channels,
+            last_error: last_error.map(str::to_string),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn coordinator_main(
         data_dir: PathBuf,
         spectrum: Arc<SpectrumHub>,
-        external_spectrum: RwLock<Option<Arc<SpectrumHub>>>,
-        server_port: AtomicU16,
-        is_playing: AtomicBool,
-        video_stage_needed: AtomicBool,
-        video_cooldown_until: Mutex<Option<Instant>>,
-        effect_mode: RwLock<String>,
-        effect_transparent: AtomicBool,
-        effective_lyric_plane: Mutex<Option<CompositePlane>>,
-        /// Monotonic epoch-ms deadline for temporary 60fps drag-boost during Darkroom layout editing.
-        layout_edit_boost_until_ms: AtomicU64,
         cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
-        config: RwLock<SpoutRuntimeConfig>,
-        runtime: Mutex<Option<ActiveSpoutRuntime>>,
-        last_error: RwLock<Option<String>>,
-        apply_seq: AtomicU64,
+        mailbox: Arc<(Mutex<CoordinatorMailbox>, Condvar)>,
+        status_cache: Arc<RwLock<Arc<SpoutStatusSnapshot>>>,
+        active_shared_gpu: Arc<RwLock<Option<Arc<SharedGpuPipeline>>>>,
+        active_generation: Arc<AtomicU64>,
+        wgc_supported: bool,
+        elevated_admin: bool,
+    ) {
+        let mut runtime: Option<ActiveSpoutRuntime> = None;
+        let mut last_error: Option<String> = None;
+        let mut last_telemetry_at = Instant::now();
+
+        let teardown_runtime = |runtime: &mut Option<ActiveSpoutRuntime>| {
+            if let Some(old) = runtime.take() {
+                // Advance generation FIRST so any in-flight WGC MTA callback or PureGpuLightWorker
+                // immediately drops frames before teardown completes.
+                active_generation.fetch_add(1, Ordering::SeqCst);
+                *active_shared_gpu.write() = None;
+                drop(old.light_workers);
+                old.webview_host.shutdown();
+            }
+        };
+
+        let publish_snapshot = |cfg: &SpoutRuntimeConfig,
+                                runtime: Option<&ActiveSpoutRuntime>,
+                                last_error: Option<&str>,
+                                last_telemetry_at: &mut Instant|
+         -> SpoutStatusSnapshot {
+            let snap =
+                build_status_snapshot(cfg, runtime, last_error, wgc_supported, elevated_admin);
+            // Ultra-short critical section: atomic `Arc` pointer replacement only.
+            *status_cache.write() = Arc::new(snap.clone());
+            *last_telemetry_at = Instant::now();
+            snap
+        };
+
+        let apply_desired = |desired: &DesiredSpoutState,
+                             runtime: &mut Option<ActiveSpoutRuntime>,
+                             last_error: &mut Option<String>,
+                             last_telemetry_at: &mut Instant|
+         -> Result<SpoutStatusSnapshot> {
+            let cfg = &desired.config;
+            if !cfg.master_enabled || !cfg.any_channel_enabled() {
+                if runtime.is_some() {
+                    tracing::info!(
+                        "Spout2 master disabled or all channels off; releasing GPU & WebView2 resources"
+                    );
+                    teardown_runtime(runtime);
+                }
+                *last_error = None;
+                return Ok(publish_snapshot(
+                    cfg,
+                    runtime.as_ref(),
+                    last_error.as_deref(),
+                    last_telemetry_at,
+                ));
+            }
+
+            let need_new_runtime = match runtime.as_ref() {
+                None => true,
+                Some(rt) => cfg
+                    .gpu_adapter_luid
+                    .is_some_and(|desired_luid| rt.gpu_luid != desired_luid),
+            };
+
+            if need_new_runtime {
+                if runtime.is_some() {
+                    tracing::info!("Switching Spout2 DXGI GPU adapter; recreating runtime");
+                    teardown_runtime(runtime);
+                }
+
+                let next_gen = active_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                let shared_gpu = match SharedGpuPipeline::new_with_palette_and_generation(
+                    cfg.gpu_adapter_luid,
+                    Arc::clone(&cover_palette),
+                    next_gen,
+                    Arc::clone(&active_generation),
+                ) {
+                    Ok(g) => g,
+                    Err(err) => {
+                        *last_error = Some(err.to_string());
+                        let _ = publish_snapshot(
+                            cfg,
+                            runtime.as_ref(),
+                            last_error.as_deref(),
+                            last_telemetry_at,
+                        );
+                        return Err(err);
+                    }
+                };
+                let udf = data_dir.join("spout_webview2");
+                let webview_host = match WebViewCaptureHost::start(Arc::clone(&shared_gpu), udf) {
+                    Ok(h) => h,
+                    Err(err) => {
+                        active_generation.fetch_add(1, Ordering::SeqCst);
+                        *last_error = Some(err.to_string());
+                        let _ = publish_snapshot(
+                            cfg,
+                            runtime.as_ref(),
+                            last_error.as_deref(),
+                            last_telemetry_at,
+                        );
+                        return Err(err);
+                    }
+                };
+                let gpu_luid = shared_gpu.gpu.adapter_info().luid;
+                *active_shared_gpu.write() = Some(Arc::clone(&shared_gpu));
+                *runtime = Some(ActiveSpoutRuntime {
+                    gpu_luid,
+                    shared_gpu,
+                    webview_host,
+                    active_surfaces: HashMap::new(),
+                    active_standby: HashMap::new(),
+                    reused_effect_for_stage: false,
+                    light_workers: HashMap::new(),
+                });
+            }
+
+            if let Some(rt) = runtime.as_mut() {
+                reconcile_runtime_for_desired(rt, desired, &spectrum, &cover_palette, last_error);
+            }
+
+            Ok(publish_snapshot(
+                cfg,
+                runtime.as_ref(),
+                last_error.as_deref(),
+                last_telemetry_at,
+            ))
+        };
+
+        loop {
+            let work = {
+                let (lock, cvar) = &*mailbox;
+                let mut mb = lock.lock();
+                loop {
+                    let now = Instant::now();
+                    if !mb.desired.video_stage_needed
+                        && mb
+                            .desired
+                            .video_cooldown_until
+                            .is_some_and(|deadline| now >= deadline)
+                    {
+                        mb.desired.video_cooldown_until = None;
+                        mb.dirty = true;
+                    }
+                    if mb
+                        .desired
+                        .layout_edit_boost_until
+                        .is_some_and(|deadline| now >= deadline)
+                    {
+                        mb.desired.layout_edit_boost_until = None;
+                        mb.dirty = true;
+                    }
+
+                    if let Some(front) = mb.barriers.pop_front() {
+                        match front {
+                            BarrierCommand::Shutdown { reply } => {
+                                while let Some(extra) = mb.barriers.pop_front() {
+                                    match extra {
+                                        BarrierCommand::ApplyConfig { reply: r, .. } => {
+                                            let _ = r.send(Err(anyhow::anyhow!(
+                                                "SpoutManager shutting down"
+                                            )));
+                                        }
+                                        BarrierCommand::SetVideoImmediate { reply: r, .. } => {
+                                            let _ = r.send(());
+                                        }
+                                        BarrierCommand::Sync { reply: r } => {
+                                            let _ = r.send((*status_cache.read()).as_ref().clone());
+                                        }
+                                        BarrierCommand::Shutdown { reply: r } => {
+                                            let _ = r.send(());
+                                        }
+                                    }
+                                }
+                                break CoordinatorWork::Shutdown(reply);
+                            }
+                            BarrierCommand::SetVideoImmediate { needed, reply } => {
+                                mb.desired.video_stage_needed = needed;
+                                mb.desired.video_cooldown_until = None;
+                                mb.dirty = false;
+                                break CoordinatorWork::SetVideoImmediate(
+                                    reply,
+                                    mb.desired.clone(),
+                                );
+                            }
+                            BarrierCommand::Sync { reply } => {
+                                let was_dirty = std::mem::take(&mut mb.dirty);
+                                break CoordinatorWork::Sync(reply, mb.desired.clone(), was_dirty);
+                            }
+                            BarrierCommand::ApplyConfig {
+                                version,
+                                cfg,
+                                reply,
+                            } => {
+                                if version == 0 || version >= mb.desired.latest_config_version {
+                                    mb.desired.config = *cfg;
+                                    if version > 0 {
+                                        mb.desired.latest_config_version = version;
+                                    }
+                                }
+                                let is_stop = !mb.desired.config.master_enabled
+                                    || !mb.desired.config.any_channel_enabled();
+                                let mut replies = vec![reply];
+                                // Coalesce consecutive active ApplyConfig bursts ONLY; NEVER drop
+                                // or coalesce across an explicit Stop or Shutdown barrier.
+                                if !is_stop {
+                                    while matches!(
+                                        mb.barriers.front(),
+                                        Some(BarrierCommand::ApplyConfig { cfg: next_cfg, .. })
+                                            if next_cfg.master_enabled
+                                                && next_cfg.any_channel_enabled()
+                                    ) {
+                                        if let Some(BarrierCommand::ApplyConfig {
+                                            version: nv,
+                                            cfg: ncfg,
+                                            reply: nreply,
+                                        }) = mb.barriers.pop_front()
+                                        {
+                                            if nv == 0 || nv >= mb.desired.latest_config_version {
+                                                mb.desired.config = *ncfg;
+                                                if nv > 0 {
+                                                    mb.desired.latest_config_version = nv;
+                                                }
+                                            }
+                                            replies.push(nreply);
+                                        }
+                                    }
+                                }
+                                mb.dirty = false;
+                                break CoordinatorWork::ApplyBatch {
+                                    replies,
+                                    desired: mb.desired.clone(),
+                                };
+                            }
+                        }
+                    }
+
+                    if mb.dirty {
+                        mb.dirty = false;
+                        break CoordinatorWork::Reconcile(mb.desired.clone());
+                    }
+
+                    if runtime.is_some()
+                        && last_telemetry_at.elapsed()
+                            >= Duration::from_millis(TELEMETRY_REFRESH_INTERVAL_MS)
+                    {
+                        break CoordinatorWork::RefreshTelemetry(mb.desired.clone());
+                    }
+
+                    let timer_deadline = mb.desired.next_timer_deadline();
+                    let telemetry_deadline = runtime.is_some().then(|| {
+                        last_telemetry_at + Duration::from_millis(TELEMETRY_REFRESH_INTERVAL_MS)
+                    });
+                    let next_wakeup = match (timer_deadline, telemetry_deadline) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (Some(a), None) => Some(a),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    };
+
+                    if let Some(deadline) = next_wakeup {
+                        cvar.wait_until(&mut mb, deadline);
+                    } else {
+                        // Zero-CPU idle park when Spout2 is disabled and no timers are active
+                        cvar.wait(&mut mb);
+                    }
+                }
+            };
+
+            match work {
+                CoordinatorWork::Shutdown(reply) => {
+                    if runtime.is_some() {
+                        tracing::info!("Shutting down SpoutManager cleanly");
+                        teardown_runtime(&mut runtime);
+                    }
+                    let cfg = mailbox.0.lock().desired.config.clone();
+                    let _ = publish_snapshot(&cfg, None, None, &mut last_telemetry_at);
+                    let _ = reply.send(());
+                    break;
+                }
+                CoordinatorWork::SetVideoImmediate(reply, desired) => {
+                    if runtime.is_some() {
+                        if let Some(rt) = runtime.as_mut() {
+                            reconcile_runtime_for_desired(
+                                rt,
+                                &desired,
+                                &spectrum,
+                                &cover_palette,
+                                &mut last_error,
+                            );
+                        }
+                    }
+                    let _ = publish_snapshot(
+                        &desired.config,
+                        runtime.as_ref(),
+                        last_error.as_deref(),
+                        &mut last_telemetry_at,
+                    );
+                    let _ = reply.send(());
+                }
+                CoordinatorWork::Sync(reply, desired, was_dirty) => {
+                    let snap = if was_dirty {
+                        match apply_desired(
+                            &desired,
+                            &mut runtime,
+                            &mut last_error,
+                            &mut last_telemetry_at,
+                        ) {
+                            Ok(s) => s,
+                            Err(_) => (*status_cache.read()).as_ref().clone(),
+                        }
+                    } else {
+                        publish_snapshot(
+                            &desired.config,
+                            runtime.as_ref(),
+                            last_error.as_deref(),
+                            &mut last_telemetry_at,
+                        )
+                    };
+                    let _ = reply.send(snap);
+                }
+                CoordinatorWork::ApplyBatch { mut replies, desired } => {
+                    match apply_desired(
+                        &desired,
+                        &mut runtime,
+                        &mut last_error,
+                        &mut last_telemetry_at,
+                    ) {
+                        Ok(snap) => {
+                            for reply in replies {
+                                let _ = reply.send(Ok(snap.clone()));
+                            }
+                        }
+                        Err(err) => {
+                            if replies.len() == 1 {
+                                let _ = replies.pop().unwrap().send(Err(err));
+                            } else {
+                                let msg = err.to_string();
+                                for reply in replies {
+                                    let _ = reply.send(Err(anyhow::anyhow!("{msg}")));
+                                }
+                            }
+                        }
+                    }
+                }
+                CoordinatorWork::Reconcile(desired) => {
+                    if let Err(err) = apply_desired(
+                        &desired,
+                        &mut runtime,
+                        &mut last_error,
+                        &mut last_telemetry_at,
+                    ) {
+                        tracing::warn!(%err, "SpoutCoordinator async reconcile failed");
+                    }
+                }
+                CoordinatorWork::RefreshTelemetry(desired) => {
+                    let _ = publish_snapshot(
+                        &desired.config,
+                        runtime.as_ref(),
+                        last_error.as_deref(),
+                        &mut last_telemetry_at,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Thread-safe handle to the Spout2 subsystem backed by a dedicated `SpoutCoordinator`
+    /// thread (sole owner of `ActiveSpoutRuntime` and monotonic `generation`) plus a nanosecond
+    /// `RwLock<Arc<SpoutStatusSnapshot>>` read cache.
+    pub struct SpoutManager {
+        cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
+        mailbox: Arc<(Mutex<CoordinatorMailbox>, Condvar)>,
+        status_cache: Arc<RwLock<Arc<SpoutStatusSnapshot>>>,
+        active_shared_gpu: Arc<RwLock<Option<Arc<SharedGpuPipeline>>>>,
+        active_generation: Arc<AtomicU64>,
+        coordinator_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     }
 
     impl SpoutManager {
         pub fn new(data_dir: PathBuf, spectrum: Arc<SpectrumHub>, server_port: u16) -> Self {
+            let cover_palette = Arc::new(RwLock::new([
+                [0.96, 0.72, 0.37],
+                [0.22, 0.74, 0.97],
+                [0.65, 0.55, 0.98],
+            ]));
+            let wgc_supported = is_wgc_supported();
+            let elevated_admin = is_process_elevated();
+            let default_cfg = SpoutRuntimeConfig::default();
+            let initial_snap =
+                build_status_snapshot(&default_cfg, None, None, wgc_supported, elevated_admin);
+            let status_cache = Arc::new(RwLock::new(Arc::new(initial_snap)));
+            let active_shared_gpu = Arc::new(RwLock::new(None));
+            let active_generation = Arc::new(AtomicU64::new(0));
+            let mailbox = Arc::new((
+                Mutex::new(CoordinatorMailbox {
+                    desired: DesiredSpoutState {
+                        config: default_cfg,
+                        latest_config_version: 0,
+                        server_port,
+                        external_spectrum: None,
+                        is_playing: false,
+                        video_stage_needed: false,
+                        video_cooldown_until: None,
+                        effect_mode: "classic".to_string(),
+                        effect_transparent: false,
+                        effective_lyric_plane: None,
+                        layout_edit_boost_until: None,
+                    },
+                    dirty: false,
+                    shutdown_requested: false,
+                    barriers: VecDeque::new(),
+                }),
+                Condvar::new(),
+            ));
+
+            let t_palette = Arc::clone(&cover_palette);
+            let t_mailbox = Arc::clone(&mailbox);
+            let t_cache = Arc::clone(&status_cache);
+            let t_gpu = Arc::clone(&active_shared_gpu);
+            let t_gen = Arc::clone(&active_generation);
+
+            let handle = std::thread::Builder::new()
+                .name("canto-spout-coordinator".into())
+                .spawn(move || {
+                    coordinator_main(
+                        data_dir,
+                        spectrum,
+                        t_palette,
+                        t_mailbox,
+                        t_cache,
+                        t_gpu,
+                        t_gen,
+                        wgc_supported,
+                        elevated_admin,
+                    );
+                })
+                .ok();
+
             Self {
-                data_dir,
-                spectrum,
-                external_spectrum: RwLock::new(None),
-                server_port: AtomicU16::new(server_port),
-                is_playing: AtomicBool::new(false),
-                video_stage_needed: AtomicBool::new(false),
-                video_cooldown_until: Mutex::new(None),
-                effect_mode: RwLock::new("classic".to_string()),
-                effect_transparent: AtomicBool::new(false),
-                effective_lyric_plane: Mutex::new(None),
-                layout_edit_boost_until_ms: AtomicU64::new(0),
-                cover_palette: Arc::new(RwLock::new([
-                    [0.96, 0.72, 0.37],
-                    [0.22, 0.74, 0.97],
-                    [0.65, 0.55, 0.98],
-                ])),
-                config: RwLock::new(SpoutRuntimeConfig::default()),
-                runtime: Mutex::new(None),
-                last_error: RwLock::new(None),
-                apply_seq: AtomicU64::new(0),
+                cover_palette,
+                mailbox,
+                status_cache,
+                active_shared_gpu,
+                active_generation,
+                coordinator_handle: Mutex::new(handle),
             }
         }
 
+        pub fn current_generation(&self) -> u64 {
+            self.active_generation.load(Ordering::Acquire)
+        }
+
         pub fn set_external_spectrum(&self, ext: Arc<SpectrumHub>) {
-            *self.external_spectrum.write() = Some(ext);
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            mb.desired.external_spectrum = Some(ext);
+            if mb.desired.config.master_enabled {
+                mb.dirty = true;
+                cvar.notify_one();
+            }
         }
 
         pub fn set_server_port(&self, port: u16) {
-            self.server_port.store(port, Ordering::Relaxed);
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            if mb.desired.server_port != port {
+                mb.desired.server_port = port;
+                if mb.desired.config.master_enabled {
+                    mb.dirty = true;
+                    cvar.notify_one();
+                }
+            }
         }
 
         pub fn set_cover_palette(&self, palette: [[f32; 3]; 3]) {
@@ -1690,685 +2575,261 @@ mod imp {
             }
         }
 
-        /// Track active Folia Effect PV mode (`classic`, `machi`, etc.) so `SplitBgFg` reuse for
-        /// `Canto - Stage` automatically preserves `_stage_effect_underlay` for the 4 special
-        /// modes (`machi`, `metaphor`, `nebbia`, `still`) and reuses `[effect_bg, effect_fg]`
-        /// for all 14 orthogonal dual-layer modes.
+        /// Non-blocking update of active Folia Effect PV mode (`classic`, `machi`, etc.).
         pub fn set_effect_mode(&self, mode: &str) {
             let trimmed = mode.trim();
             if trimmed.is_empty() {
                 return;
             }
-            let prev_special = is_split_bg_fg_special_mode(&self.effect_mode.read());
-            let prev_fg_unsupported = is_fg_only_unsupported_mode(&self.effect_mode.read());
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            let prev_special = is_split_bg_fg_special_mode(&mb.desired.effect_mode);
+            let prev_fg_unsupported = is_fg_only_unsupported_mode(&mb.desired.effect_mode);
             let next_special = is_split_bg_fg_special_mode(trimmed);
             let next_fg_unsupported = is_fg_only_unsupported_mode(trimmed);
-            *self.effect_mode.write() = trimmed.to_string();
+            mb.desired.effect_mode = trimmed.to_string();
 
-            if prev_special != next_special || prev_fg_unsupported != next_fg_unsupported {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled
-                    && cfg.stage_composite.enabled
-                    && (cfg.composite_options.effective_include_effect_bg()
-                        || cfg.composite_options.effective_include_effect_lyrics())
-                {
-                    let _ = self.reconcile_live_runtime(&cfg);
-                }
+            if (prev_special != next_special || prev_fg_unsupported != next_fg_unsupported)
+                && mb.desired.config.master_enabled
+                && mb.desired.config.stage_composite.enabled
+                && (mb
+                    .desired
+                    .config
+                    .composite_options
+                    .effective_include_effect_bg()
+                    || mb
+                        .desired
+                        .config
+                        .composite_options
+                        .effective_include_effect_lyrics())
+            {
+                mb.dirty = true;
+                cvar.notify_one();
             }
         }
 
-        /// Track `overlay.effect.transparent` so `Full` `Canto - Stage` NEVER reuses opaque
-        /// `effect_bg` when the user wants transparent Effect PV.
+        /// Non-blocking update of `overlay.effect.transparent`.
         pub fn set_effect_transparent(&self, transparent: bool) {
-            let prev = self.effect_transparent.swap(transparent, Ordering::SeqCst);
-            if prev != transparent {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled
-                    && cfg.stage_composite.enabled
-                    && (cfg.composite_options.effective_include_effect_bg()
-                        || cfg.composite_options.effective_include_effect_lyrics())
-                    && cfg.effect.enabled
-                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            if mb.desired.effect_transparent != transparent {
+                mb.desired.effect_transparent = transparent;
+                if mb.desired.config.master_enabled
+                    && mb.desired.config.stage_composite.enabled
+                    && (mb
+                        .desired
+                        .config
+                        .composite_options
+                        .effective_include_effect_bg()
+                        || mb
+                            .desired
+                            .config
+                            .composite_options
+                            .effective_include_effect_lyrics())
+                    && mb.desired.config.effect.enabled
+                    && mb.desired.config.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
                 {
-                    let _ = self.reconcile_live_runtime(&cfg);
+                    mb.dirty = true;
+                    cvar.notify_one();
                 }
             }
         }
 
-        /// Update resolved live stage lyric depth plane (used by automatic singing/BGM rules and
-        /// ephemeral per-track manual overrides to teleport Effect Lyrics Back <-> Front in <16ms).
+        /// Non-blocking update of resolved live stage lyric depth plane (teleports Effect Lyrics
+        /// Back <-> Front in <16ms via coordinator).
         pub fn set_effective_lyric_plane(&self, plane: CompositePlane) {
-            let changed = {
-                let mut g = self.effective_lyric_plane.lock();
-                if *g != Some(plane) {
-                    *g = Some(plane);
-                    true
-                } else {
-                    false
-                }
-            };
-            if changed {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled
-                    && cfg.stage_composite.enabled
-                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly
-                    && cfg.composite_options.lyric_auto_plane_rule
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            if mb.desired.effective_lyric_plane != Some(plane) {
+                mb.desired.effective_lyric_plane = Some(plane);
+                if mb.desired.config.master_enabled
+                    && mb.desired.config.stage_composite.enabled
+                    && mb.desired.config.composite_options.effect_layer_mode
+                        == CompositeEffectLayerMode::FgOnly
+                    && mb.desired.config.composite_options.lyric_auto_plane_rule
                         != CompositeLyricAutoPlaneRule::Manual
                 {
-                    let _ = self.reconcile_live_runtime(&cfg);
+                    mb.dirty = true;
+                    cvar.notify_one();
                 }
             }
         }
 
-        /// Renewable 3-second drag-boost pulse called while the user drags/resizes widgets in Darkroom
-        /// `06 全包舞台`. Temporarily wakes idle 2fps `stage_composite` to full `target_fps` without
-        /// creating overlapping timers or mutating persisted `target_fps`.
+        /// Non-blocking renewable 3-second drag-boost pulse during Darkroom layout editing.
+        /// Coordinator automatically schedules the exact expiration deadline via `Condvar::wait_until`.
         pub fn notify_layout_editing_pulse(&self) {
-            let now = now_epoch_ms();
-            let prev_until = self
-                .layout_edit_boost_until_ms
-                .swap(now.saturating_add(LAYOUT_EDIT_BOOST_MS), Ordering::SeqCst);
-            if now >= prev_until {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled && cfg.stage_composite.enabled && !self.is_playing.load(Ordering::Relaxed) {
-                    let _ = self.reconcile_live_runtime(&cfg);
-                }
-            }
-        }
-
-        /// Restore `idle_low_power` back to 2fps once the 3-second layout drag-boost pulse expires.
-        pub fn flush_expired_layout_boost(&self) {
-            let until = self.layout_edit_boost_until_ms.load(Ordering::Relaxed);
-            if until == 0 {
-                return;
-            }
-            if now_epoch_ms() >= until
-                && self
-                    .layout_edit_boost_until_ms
-                    .compare_exchange(until, 0, Ordering::SeqCst, Ordering::Relaxed)
-                    .is_ok()
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            let now = Instant::now();
+            let was_active = mb.desired.is_layout_boost_active(now);
+            mb.desired.layout_edit_boost_until =
+                Some(now + Duration::from_millis(LAYOUT_EDIT_BOOST_MS));
+            if !was_active
+                && mb.desired.config.master_enabled
+                && mb.desired.config.stage_composite.enabled
+                && !mb.desired.is_playing
             {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled && cfg.stage_composite.enabled {
-                    let _ = self.reconcile_live_runtime(&cfg);
-                }
+                mb.dirty = true;
+                cvar.notify_one();
+            } else {
+                // Refresh coordinator wait deadline
+                cvar.notify_one();
             }
         }
 
-        fn is_video_surface_live(&self) -> bool {
-            if self.video_stage_needed.load(Ordering::Relaxed) {
-                return true;
+        /// Non-blocking wake for expired layout boost (Coordinator also expires it automatically).
+        pub fn flush_expired_layout_boost(&self) {
+            let (lock, cvar) = &*self.mailbox;
+            let mb = lock.lock();
+            if mb.desired.layout_edit_boost_until.is_some() {
+                cvar.notify_one();
             }
-            let mut cd = self.video_cooldown_until.lock();
-            if let Some(deadline) = *cd {
-                if Instant::now() < deadline {
-                    return true;
-                }
-                *cd = None;
-            }
-            false
         }
 
-        /// Notify whether a Bilibili `video_stage` track is currently active or queued next.
-        /// - When `true`: immediately pre-warms `Canto - Video`'s WebView2 on the exact same
-        ///   persistent DX11 `shareHandle` (zero receiver disconnect!).
-        /// - When `false`: starts a 15-second cooldown before returning `Canto - Video` to
-        ///   zero-WebView2 / 0% GPU transparent standby (call `flush_expired_video_cooldown()`
-        ///   after 15s to reclaim immediately even while minimized to tray).
+        /// Non-blocking update of whether a Bilibili `video_stage` track is active or queued next.
+        /// Coordinator automatically handles the 15-second cooldown via `Condvar::wait_until`.
         pub fn notify_video_stage_needed(&self, needed: bool) {
-            let prev = self.video_stage_needed.swap(needed, Ordering::SeqCst);
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            let prev = mb.desired.video_stage_needed;
+            mb.desired.video_stage_needed = needed;
             if needed {
-                *self.video_cooldown_until.lock() = None;
-                if !prev {
-                    let cfg = self.config.read().clone();
-                    if cfg.master_enabled && cfg.video.enabled {
-                        let _ = self.reconcile_live_runtime(&cfg);
-                    }
+                mb.desired.video_cooldown_until = None;
+                if !prev && mb.desired.config.master_enabled && mb.desired.config.video.enabled {
+                    mb.dirty = true;
+                    cvar.notify_one();
                 }
             } else if prev {
-                *self.video_cooldown_until.lock() =
+                mb.desired.video_cooldown_until =
                     Some(Instant::now() + Duration::from_secs(VIDEO_STANDBY_COOLDOWN_SECS));
+                cvar.notify_one();
             }
         }
 
-        /// Immediately switch `video_stage_needed` without the 15s cooldown (used for deterministic
-        /// tests or explicit stop).
+        /// Immediately switch `video_stage_needed` without the 15s cooldown (deterministic tests).
         pub fn set_video_stage_needed_immediate(&self, needed: bool) {
-            let was_live = self.is_video_surface_live();
-            self.video_stage_needed.store(needed, Ordering::SeqCst);
-            *self.video_cooldown_until.lock() = None;
-            if was_live != needed {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled && cfg.video.enabled {
-                    let _ = self.reconcile_live_runtime(&cfg);
+            let (reply_tx, reply_rx) = mpsc::channel();
+            {
+                let (lock, cvar) = &*self.mailbox;
+                let mut mb = lock.lock();
+                if mb.shutdown_requested {
+                    return;
                 }
+                mb.barriers.push_back(BarrierCommand::SetVideoImmediate {
+                    needed,
+                    reply: reply_tx,
+                });
+                cvar.notify_one();
             }
+            let _ = reply_rx.recv_timeout(Duration::from_secs(30));
         }
 
-        /// Reclaim `Canto - Video`'s offscreen WebView2 back into zero-WebView2 persistent-handle
-        /// standby once its 15-second cooldown expires.
+        /// Non-blocking wake for expired video cooldown (Coordinator also expires it automatically).
         pub fn flush_expired_video_cooldown(&self) {
-            if self.video_stage_needed.load(Ordering::Relaxed) {
+            let (lock, cvar) = &*self.mailbox;
+            let mb = lock.lock();
+            if !mb.desired.video_stage_needed && mb.desired.video_cooldown_until.is_some() {
+                cvar.notify_one();
+            }
+        }
+
+        /// Non-blocking fire-and-forget coalesced config update (e.g. from `ConfigUpdated`).
+        pub fn enqueue_config(&self, cfg: SpoutRuntimeConfig) {
+            self.enqueue_config_versioned(0, cfg);
+        }
+
+        /// Non-blocking versioned config update that drops out-of-order stale versions.
+        pub fn enqueue_config_versioned(&self, version: u64, cfg: SpoutRuntimeConfig) {
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            if mb.shutdown_requested {
                 return;
             }
-            let expired = {
-                let mut cd = self.video_cooldown_until.lock();
-                match *cd {
-                    Some(deadline) if Instant::now() >= deadline => {
-                        *cd = None;
-                        true
-                    }
-                    _ => false,
-                }
-            };
-            if expired {
-                let cfg = self.config.read().clone();
-                if cfg.master_enabled && cfg.video.enabled {
-                    let _ = self.reconcile_live_runtime(&cfg);
-                }
+            if version != 0 && version < mb.desired.latest_config_version {
+                return;
+            }
+            if version > 0 {
+                mb.desired.latest_config_version = version;
+            }
+            if mb.desired.config != cfg {
+                mb.desired.config = cfg;
+                mb.dirty = true;
+                cvar.notify_one();
             }
         }
 
-        fn build_host_plan(&self, cfg: &SpoutRuntimeConfig) -> PlannedSpoutHost {
-            let port = self.server_port.load(Ordering::Relaxed);
-            let playing = self.is_playing.load(Ordering::Relaxed);
-            let layout_boost_active =
-                now_epoch_ms() < self.layout_edit_boost_until_ms.load(Ordering::Relaxed);
-            let video_live_now = self.is_video_surface_live();
-            let effect_mode = self.effect_mode.read().clone();
-            let effect_transparent = self.effect_transparent.load(Ordering::Relaxed);
-            let lyric_override = *self.effective_lyric_plane.lock();
-
-            plan_spout_host(
-                cfg,
-                port,
-                playing,
-                layout_boost_active,
-                video_live_now,
-                &effect_mode,
-                effect_transparent,
-                lyric_override,
-            )
-        }
-
-        /// Reconcile an already-running `ActiveSpoutRuntime` against `cfg` using fast FX-only
-        /// hot updates when topology is unchanged, or atomic `reconcile_plan` otherwise.
-        fn reconcile_live_runtime(&self, cfg: &SpoutRuntimeConfig) -> Result<()> {
-            let mut rt_slot = self.runtime.lock();
-            let Some(rt) = rt_slot.as_mut() else {
-                return Ok(());
-            };
-            self.reconcile_runtime_locked(rt, cfg);
-            Ok(())
-        }
-
-        fn reconcile_runtime_locked(
-            &self,
-            rt: &mut ActiveSpoutRuntime,
-            cfg: &SpoutRuntimeConfig,
-        ) {
-            let planned = self.build_host_plan(cfg);
-            let plan = planned.host_plan;
-            let desired_light_workers = planned.light_workers;
-            rt.reused_effect_for_stage = planned.reused_effect_for_stage;
-
-            // Phase 1: Stop & drop any `PureGpuLightWorker` being removed or renamed BEFORE
-            // `webview_host.reconcile_plan` runs, preventing sender-name collision when a plane
-            // transitions between PureGpuLightWorker <-> WebViewCaptureHost.
-            let plan_sender_names: std::collections::HashSet<String> = plan
-                .surfaces
-                .iter()
-                .flat_map(|s| s.outputs.iter())
-                .filter(|o| o.publish_spout && !o.sender_name.is_empty())
-                .map(|o| o.sender_name.clone())
-                .chain(plan.standby.iter().map(|sb| sb.sender_name.clone()))
-                .collect();
-            let remove_light_ids: Vec<String> = rt
-                .light_workers
-                .iter()
-                .filter(|(id, worker)| {
-                    let cur_name = worker.telemetry().sender_name;
-                    match desired_light_workers.get(*id) {
-                        None => true,
-                        Some(next_p) => {
-                            next_p.sender_name != cur_name || plan_sender_names.contains(&cur_name)
-                        }
-                    }
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in remove_light_ids {
-                rt.light_workers.remove(&id);
-            }
-
-            // Enable Rust `SpectrumHub` subscription on `SharedGpuPipeline` ONLY when any
-            // WebView channel uses `bass_chromatic > 0` or inline GPU `stage_light_overlay`!
-            let any_audio_fx = plan.surfaces.iter().any(|s| {
-                s.outputs.iter().any(|o| {
-                    o.publish_spout
-                        && (o.post_fx.bass_chromatic > 1e-4 || o.stage_light_overlay.is_some())
-                })
-            });
-            let ext_hub = self.external_spectrum.read().clone();
-            rt.shared_gpu.set_audio_reactive_enabled(
-                any_audio_fx,
-                &self.spectrum,
-                ext_hub.as_ref(),
-            );
-
-            // Phase 2: Reconcile `WebViewCaptureHost` (fast FX-only path or atomic `reconcile_plan`)
-            let topology_identical = rt.active_surfaces.len() == plan.surfaces.len()
-                && rt.active_standby.len() == plan.standby.len()
-                && plan.surfaces.iter().all(|s| {
-                    rt.active_surfaces.get(&s.surface_id).is_some_and(|prev| {
-                        prev.base_url == s.base_url
-                            && prev.atlas_json == s.atlas_json
-                            && prev.width == s.width
-                            && prev.height == s.height
-                            && prev.muted == s.muted
-                            && prev.host_mode == s.host_mode
-                            && prev.outputs.len() == s.outputs.len()
-                            && prev.outputs.iter().zip(s.outputs.iter()).all(|(a, b)| {
-                                a.channel_id == b.channel_id
-                                    && a.sender_name == b.sender_name
-                                    && a.crop_x == b.crop_x
-                                    && a.crop_y == b.crop_y
-                                    && a.width == b.width
-                                    && a.height == b.height
-                                    && a.publish_spout == b.publish_spout
-                                    && a.underlay_channels.len() == b.underlay_channels.len()
-                                    && a.underlay_channels
-                                        .iter()
-                                        .zip(b.underlay_channels.iter())
-                                        .all(|(ua, ub)| ua.channel_id == ub.channel_id)
-                            })
-                    })
-                })
-                && plan.standby.iter().all(|sb| {
-                    rt.active_standby.get(&sb.channel_id).is_some_and(|prev| {
-                        prev.sender_name == sb.sender_name
-                            && prev.width == sb.width
-                            && prev.height == sb.height
-                    })
-                });
-
-            if topology_identical {
-                for s in &plan.surfaces {
-                    if let Some(prev) = rt.active_surfaces.get(&s.surface_id) {
-                        for (old_o, new_o) in prev.outputs.iter().zip(s.outputs.iter()) {
-                            let underlays_changed =
-                                old_o.underlay_channels != new_o.underlay_channels;
-                            let sl_changed =
-                                old_o.stage_light_overlay != new_o.stage_light_overlay;
-                            if old_o.post_fx != new_o.post_fx
-                                || old_o.test_pattern != new_o.test_pattern
-                                || old_o.idle_low_power != new_o.idle_low_power
-                                || old_o.target_fps != new_o.target_fps
-                                || underlays_changed
-                                || sl_changed
-                            {
-                                rt.webview_host.update_fx_ex(
-                                    &new_o.channel_id,
-                                    new_o.post_fx,
-                                    new_o.test_pattern,
-                                    new_o.idle_low_power,
-                                    new_o.target_fps,
-                                    underlays_changed
-                                        .then(|| new_o.underlay_channels.clone()),
-                                    sl_changed.then_some(new_o.stage_light_overlay),
-                                );
-                            }
-                        }
-                    }
-                    rt.active_surfaces.insert(s.surface_id.clone(), s.clone());
-                }
-                for sb in &plan.standby {
-                    if let Some(prev) = rt.active_standby.get(&sb.channel_id) {
-                        if prev.post_fx != sb.post_fx || prev.test_pattern != sb.test_pattern {
-                            rt.webview_host.update_fx(
-                                &sb.channel_id,
-                                sb.post_fx,
-                                sb.test_pattern,
-                                false,
-                                60,
-                            );
-                        }
-                    }
-                    rt.active_standby.insert(sb.channel_id.clone(), sb.clone());
-                }
-            } else {
-                let surfaces_map: HashMap<String, SurfacePlanSpec> = plan
-                    .surfaces
-                    .iter()
-                    .map(|s| (s.surface_id.clone(), s.clone()))
-                    .collect();
-                let standby_map: HashMap<String, StandbySenderSpec> = plan
-                    .standby
-                    .iter()
-                    .map(|s| (s.channel_id.clone(), s.clone()))
-                    .collect();
-
-                match rt.webview_host.reconcile_plan(plan) {
-                    Ok(res) => {
-                        rt.active_surfaces = surfaces_map;
-                        rt.active_standby = standby_map;
-                        *self.last_error.write() = res.first_error;
-                    }
-                    Err(err) => {
-                        tracing::error!(%err, "Spout2 reconcile_plan failed");
-                        *self.last_error.write() = Some(err.to_string());
-                    }
-                }
-            }
-
-            // Phase 3: Start or update all desired zero-WebView2 pure-GPU Stage Light workers
-            for (channel_id, p) in desired_light_workers {
-                if let Some(worker) = rt.light_workers.get(&channel_id) {
-                    worker.update(p);
-                } else {
-                    rt.light_workers.insert(
-                        channel_id,
-                        PureGpuLightWorker::start(
-                            Arc::clone(&rt.shared_gpu),
-                            Arc::clone(&self.spectrum),
-                            self.external_spectrum.read().clone(),
-                            Arc::clone(&self.cover_palette),
-                            p,
-                        ),
-                    );
-                }
-            }
-        }
-
-        /// Reconcile live Spout2 channels, GPU pipeline, and WebView2 host against `cfg`.
+        /// Reconcile live Spout2 channels, GPU pipeline, and WebView2 host against `cfg`,
+        /// waiting for the coordinator barrier and returning the resulting snapshot.
         pub fn apply_config(&self, cfg: SpoutRuntimeConfig) -> Result<SpoutStatusSnapshot> {
-            let mut rt_slot = self.runtime.lock();
-            if rt_slot.is_some()
-                && cfg.master_enabled
-                && cfg.any_channel_enabled()
-                && *self.config.read() == cfg
+            self.apply_config_versioned(0, cfg)
+        }
+
+        /// Versioned `apply_config` barrier: drops stale `version < latest_config_version` writes
+        /// while still returning the reconciled latest snapshot.
+        pub fn apply_config_versioned(
+            &self,
+            version: u64,
+            cfg: SpoutRuntimeConfig,
+        ) -> Result<SpoutStatusSnapshot> {
+            let (reply_tx, reply_rx) = mpsc::channel();
             {
-                drop(rt_slot);
-                return Ok(self.status());
-            }
-
-            let _seq = self.apply_seq.fetch_add(1, Ordering::SeqCst);
-            *self.config.write() = cfg.clone();
-
-            if !cfg.master_enabled || !cfg.any_channel_enabled() {
-                if let Some(old) = rt_slot.take() {
-                    tracing::info!("Spout2 master disabled or all channels off; releasing GPU & WebView2 resources");
-                    drop(old.light_workers);
-                    old.webview_host.shutdown();
+                let (lock, cvar) = &*self.mailbox;
+                let mut mb = lock.lock();
+                if mb.shutdown_requested {
+                    anyhow::bail!("SpoutManager has already been shut down");
                 }
-                *self.last_error.write() = None;
-                drop(rt_slot);
-                return Ok(self.status());
-            }
-
-            let need_new_runtime = match rt_slot.as_ref() {
-                None => true,
-                Some(rt) => {
-                    if let Some(desired_luid) = cfg.gpu_adapter_luid {
-                        rt.gpu_luid != desired_luid
-                    } else {
-                        false
-                    }
-                }
-            };
-
-            if need_new_runtime {
-                if let Some(old) = rt_slot.take() {
-                    tracing::info!("Switching Spout2 DXGI GPU adapter; recreating runtime");
-                    drop(old.light_workers);
-                    old.webview_host.shutdown();
-                }
-
-                let shared_gpu = match SharedGpuPipeline::new_with_palette(
-                    cfg.gpu_adapter_luid,
-                    Arc::clone(&self.cover_palette),
-                ) {
-                    Ok(g) => g,
-                    Err(err) => {
-                        *self.last_error.write() = Some(err.to_string());
-                        return Err(err);
-                    }
-                };
-                let udf = self.data_dir.join("spout_webview2");
-                let webview_host = match WebViewCaptureHost::start(Arc::clone(&shared_gpu), udf) {
-                    Ok(h) => h,
-                    Err(err) => {
-                        *self.last_error.write() = Some(err.to_string());
-                        return Err(err);
-                    }
-                };
-                let gpu_luid = shared_gpu.gpu.adapter_info().luid;
-                *rt_slot = Some(ActiveSpoutRuntime {
-                    gpu_luid,
-                    shared_gpu,
-                    webview_host,
-                    active_surfaces: HashMap::new(),
-                    active_standby: HashMap::new(),
-                    reused_effect_for_stage: false,
-                    light_workers: HashMap::new(),
+                mb.barriers.push_back(BarrierCommand::ApplyConfig {
+                    version,
+                    cfg: Box::new(cfg),
+                    reply: reply_tx,
                 });
+                cvar.notify_one();
             }
-
-            if let Some(rt) = rt_slot.as_mut() {
-                self.reconcile_runtime_locked(rt, &cfg);
-            }
-
-            drop(rt_slot);
-            Ok(self.status())
+            reply_rx
+                .recv_timeout(Duration::from_secs(45))
+                .map_err(|_| anyhow::anyhow!("Timed out waiting for SpoutCoordinator apply_config"))?
         }
 
-        /// Update idle/playing state so silent channels automatically drop both WebView2 rAF AND
-        /// WGC publishing to 2fps low-power mode, waking immediately at full FPS on playback.
-        pub fn notify_playback_active(&self, playing: bool) {
-            let prev = self.is_playing.swap(playing, Ordering::SeqCst);
-            if prev == playing {
-                return;
-            }
-            let cfg = self.config.read().clone();
-            if !cfg.master_enabled {
-                return;
-            }
-            let _ = self.reconcile_live_runtime(&cfg);
-        }
-
-        /// Return complete live Spout2 telemetry snapshot for UI & diagnostics.
-        pub fn status(&self) -> SpoutStatusSnapshot {
-            // Opportunistically reclaim expired video cooldown & layout drag-boost when status is polled
-            self.flush_expired_video_cooldown();
-            self.flush_expired_layout_boost();
-
-            let cfg = self.config.read().clone();
-            let rt_slot = self.runtime.lock();
-
-            let mut tel_map: HashMap<String, SurfaceTelemetry> = HashMap::new();
-            let mut active_adapter = None;
-            let mut active_webview_count = 0usize;
-            let mut reused_effect = false;
-            let mut light_tel_map: HashMap<String, StageLightTelemetry> = HashMap::new();
-
-            if let Some(rt) = rt_slot.as_ref() {
-                active_adapter = Some(rt.shared_gpu.gpu.adapter_info().clone());
-                active_webview_count = rt.webview_host.active_surface_count();
-                reused_effect = rt.reused_effect_for_stage;
-                for t in rt.webview_host.telemetry() {
-                    tel_map.insert(t.channel_id.clone(), t);
-                }
-                for (id, w) in &rt.light_workers {
-                    light_tel_map.insert(id.clone(), w.telemetry());
-                }
-            }
-
-            let mut channels = Vec::new();
-            let push_wv = |channels: &mut Vec<SpoutChannelStatus>,
-                           id: &str,
-                           ch_cfg: &SpoutChannelRuntimeConfig,
-                           fallback_name: &str,
-                           reused: bool| {
-                let (w, h) = sanitize_dimensions(ch_cfg.width, ch_cfg.height);
-                if let Some(t) = tel_map.get(id) {
-                    channels.push(SpoutChannelStatus {
-                        channel_id: id.to_string(),
-                        sender_name: if !t.sender_name.is_empty() {
-                            t.sender_name.clone()
-                        } else {
-                            sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
-                        },
-                        enabled: ch_cfg.enabled,
-                        running: true,
-                        width: t.width,
-                        height: t.height,
-                        fps: t.fps,
-                        frames_published: t.frames_published,
-                        uses_webview: t.uses_webview,
-                        reused_effect_surface: reused,
-                        last_error: t.last_error.clone(),
-                    });
-                } else if let Some(lt) = light_tel_map.get(id) {
-                    channels.push(SpoutChannelStatus {
-                        channel_id: id.to_string(),
-                        sender_name: if !lt.sender_name.is_empty() {
-                            lt.sender_name.clone()
-                        } else {
-                            sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
-                        },
-                        enabled: ch_cfg.enabled,
-                        running: true,
-                        width: lt.width,
-                        height: lt.height,
-                        fps: lt.fps,
-                        frames_published: lt.frames_published,
-                        uses_webview: false,
-                        reused_effect_surface: false,
-                        last_error: lt.last_error.clone(),
-                    });
-                } else {
-                    channels.push(SpoutChannelStatus {
-                        channel_id: id.to_string(),
-                        sender_name: sanitize_sender_name(&ch_cfg.sender_name, fallback_name),
-                        enabled: ch_cfg.enabled,
-                        running: false,
-                        width: w,
-                        height: h,
-                        fps: 0.0,
-                        frames_published: 0,
-                        uses_webview: true,
-                        reused_effect_surface: reused,
-                        last_error: None,
-                    });
-                }
-            };
-
-            let stage_front_name =
-                sanitize_sender_name(&cfg.stage_composite.sender_name, "Canto - Stage");
-            let stage_back_name =
-                sanitize_sender_name(&format!("{stage_front_name} BG"), "Canto - Stage BG");
-            push_wv(
-                &mut channels,
-                "stage_composite",
-                &cfg.stage_composite,
-                "Canto - Stage",
-                reused_effect,
-            );
-            // When VTuber 2-Layer Sandwich (`FgOnly`) is active, always surface `stage_composite_bg`
-            // (`Canto - Stage BG`) regardless of whether it runs via HUD/Effect/PureGpuLight/Standby!
-            if tel_map.contains_key("stage_composite_bg")
-                || light_tel_map.contains_key("stage_composite_bg")
-                || (cfg.stage_composite.enabled
-                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly)
+        /// Flush all pending coalesced coordinator updates and return the fresh snapshot.
+        pub fn sync_barrier(&self) -> SpoutStatusSnapshot {
+            let (reply_tx, reply_rx) = mpsc::channel();
             {
-                let mut bg_virtual = cfg.stage_composite.clone();
-                bg_virtual.sender_name = stage_back_name.clone();
-                push_wv(
-                    &mut channels,
-                    "stage_composite_bg",
-                    &bg_virtual,
-                    &stage_back_name,
-                    false,
-                );
-            }
-            push_wv(&mut channels, "board", &cfg.board, "Canto - Board", false);
-            push_wv(&mut channels, "video", &cfg.video, "Canto - Video", false);
-            push_wv(&mut channels, "lyrics", &cfg.lyrics, "Canto - Lyrics", false);
-            push_wv(
-                &mut channels,
-                "spectrum",
-                &cfg.spectrum,
-                "Canto - Spectrum",
-                false,
-            );
-
-            match cfg.effect_layer_mode {
-                SpoutEffectLayerMode::Full => {
-                    push_wv(&mut channels, "effect", &cfg.effect, "Canto - Effect", false);
+                let (lock, cvar) = &*self.mailbox;
+                let mut mb = lock.lock();
+                if mb.shutdown_requested {
+                    return self.status();
                 }
-                SpoutEffectLayerMode::SplitBgFg => {
-                    let base = sanitize_sender_name(&cfg.effect.sender_name, "Canto - Effect");
-                    let mut bg_cfg = cfg.effect.clone();
-                    bg_cfg.sender_name = format!("{base} BG");
-                    let mut fg_cfg = cfg.effect.clone();
-                    fg_cfg.sender_name = format!("{base} FG");
-                    push_wv(
-                        &mut channels,
-                        "effect_bg",
-                        &bg_cfg,
-                        "Canto - Effect BG",
-                        false,
-                    );
-                    push_wv(
-                        &mut channels,
-                        "effect_fg",
-                        &fg_cfg,
-                        "Canto - Effect FG",
-                        false,
-                    );
+                mb.barriers
+                    .push_back(BarrierCommand::Sync { reply: reply_tx });
+                cvar.notify_one();
+            }
+            reply_rx
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|_| self.status())
+        }
+
+        /// Non-blocking update of idle/playing state (2fps idle low-power <-> full FPS active).
+        pub fn notify_playback_active(&self, playing: bool) {
+            let (lock, cvar) = &*self.mailbox;
+            let mut mb = lock.lock();
+            if mb.desired.is_playing != playing {
+                mb.desired.is_playing = playing;
+                if mb.desired.config.master_enabled {
+                    mb.dirty = true;
+                    cvar.notify_one();
                 }
             }
+        }
 
-            // Stage Light (pure GPU, zero WebView2!)
-            let (lw, lh) = sanitize_dimensions(cfg.stage_light.width, cfg.stage_light.height);
-            let light_tel = light_tel_map.remove("stage_light");
-            channels.push(SpoutChannelStatus {
-                channel_id: "stage_light".into(),
-                sender_name: light_tel
-                    .as_ref()
-                    .map(|t| t.sender_name.clone())
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| {
-                        sanitize_sender_name(&cfg.stage_light.sender_name, "Canto - Stage Light")
-                    }),
-                enabled: cfg.stage_light.enabled,
-                running: light_tel.is_some(),
-                width: light_tel.as_ref().map(|t| t.width).unwrap_or(lw),
-                height: light_tel.as_ref().map(|t| t.height).unwrap_or(lh),
-                fps: light_tel.as_ref().map(|t| t.fps).unwrap_or(0.0),
-                frames_published: light_tel
-                    .as_ref()
-                    .map(|t| t.frames_published)
-                    .unwrap_or(0),
-                uses_webview: false,
-                reused_effect_surface: false,
-                last_error: light_tel.and_then(|t| t.last_error),
-            });
+        /// Nanosecond read-only snapshot (`Arc::clone` under short critical section; NEVER blocks
+        /// on WebView2 STA IPC, D3D11, or WGC locks).
+        pub fn status_arc(&self) -> Arc<SpoutStatusSnapshot> {
+            Arc::clone(&*self.status_cache.read())
+        }
 
-            let active_sender_count = channels.iter().filter(|c| c.running).count();
-
-            SpoutStatusSnapshot {
-                supported: is_wgc_supported(),
-                master_enabled: cfg.master_enabled,
-                running: rt_slot.is_some(),
-                active_adapter,
-                active_webview_count,
-                active_sender_count,
-                is_elevated_admin: is_process_elevated(),
-                framecount_registry_enabled: read_registry_framecount_enabled(),
-                channels,
-                last_error: self.last_error.read().clone(),
-            }
+        /// Return complete live Spout2 telemetry snapshot for UI & diagnostics (non-blocking).
+        pub fn status(&self) -> SpoutStatusSnapshot {
+            self.status_arc().as_ref().clone()
         }
 
         pub fn list_gpu_adapters(&self) -> Vec<GpuAdapterInfo> {
@@ -2379,26 +2840,35 @@ mod imp {
         /// (`ID3D11Device::OpenSharedResource` is natively thread-safe and never touches
         /// `ID3D11DeviceContext`, so opening diagnostics never stalls live 60fps Spout frames).
         pub fn list_active_senders(&self) -> Vec<ExternalSpoutSenderInfo> {
-            let shared_opt = {
-                let rt_slot = self.runtime.lock();
-                rt_slot.as_ref().map(|rt| Arc::clone(&rt.shared_gpu))
-            };
+            let shared_opt = self.active_shared_gpu.read().clone();
             if let Some(shared) = shared_opt {
                 probe_active_spout_senders(Some(&shared.gpu))
             } else {
-                let luid = self.config.read().gpu_adapter_luid;
+                let luid = self.mailbox.0.lock().desired.config.gpu_adapter_luid;
                 let probe_gpu = crate::gpu_fx::GpuContext::new(luid).ok();
                 probe_active_spout_senders(probe_gpu.as_ref())
             }
         }
 
-        /// Cleanly release all Spout2 senders, shared memory maps, mutexes, and offscreen WebView2s.
+        /// Cleanly release all Spout2 senders, shared memory maps, mutexes, offscreen WebView2s,
+        /// and join the `SpoutCoordinator` thread (idempotent).
         pub fn shutdown(&self) {
-            let mut rt_slot = self.runtime.lock();
-            if let Some(old) = rt_slot.take() {
-                tracing::info!("Shutting down SpoutManager cleanly");
-                drop(old.light_workers);
-                old.webview_host.shutdown();
+            let handle = self.coordinator_handle.lock().take();
+            if handle.is_none() {
+                return;
+            }
+            let (reply_tx, reply_rx) = mpsc::channel();
+            {
+                let (lock, cvar) = &*self.mailbox;
+                let mut mb = lock.lock();
+                mb.shutdown_requested = true;
+                mb.barriers
+                    .push_back(BarrierCommand::Shutdown { reply: reply_tx });
+                cvar.notify_one();
+            }
+            let _ = reply_rx.recv_timeout(Duration::from_secs(15));
+            if let Some(h) = handle {
+                let _ = h.join();
             }
         }
     }
@@ -2426,6 +2896,9 @@ mod imp {
             }
         }
 
+        pub fn current_generation(&self) -> u64 {
+            0
+        }
         pub fn set_external_spectrum(&self, _ext: Arc<SpectrumHub>) {}
         pub fn set_server_port(&self, _port: u16) {}
         pub fn set_cover_palette(&self, _palette: [[f32; 3]; 3]) {}
@@ -2438,13 +2911,35 @@ mod imp {
         pub fn notify_video_stage_needed(&self, _needed: bool) {}
         pub fn set_video_stage_needed_immediate(&self, _needed: bool) {}
         pub fn flush_expired_video_cooldown(&self) {}
+        pub fn enqueue_config(&self, cfg: SpoutRuntimeConfig) {
+            *self.config.write() = cfg;
+        }
+        pub fn enqueue_config_versioned(&self, _version: u64, cfg: SpoutRuntimeConfig) {
+            *self.config.write() = cfg;
+        }
 
         pub fn apply_config(&self, cfg: SpoutRuntimeConfig) -> Result<SpoutStatusSnapshot> {
             *self.config.write() = cfg;
             Ok(self.status())
         }
 
+        pub fn apply_config_versioned(
+            &self,
+            _version: u64,
+            cfg: SpoutRuntimeConfig,
+        ) -> Result<SpoutStatusSnapshot> {
+            self.apply_config(cfg)
+        }
+
+        pub fn sync_barrier(&self) -> SpoutStatusSnapshot {
+            self.status()
+        }
+
         pub fn notify_playback_active(&self, _playing: bool) {}
+
+        pub fn status_arc(&self) -> Arc<SpoutStatusSnapshot> {
+            Arc::new(self.status())
+        }
 
         pub fn status(&self) -> SpoutStatusSnapshot {
             let cfg = self.config.read().clone();
@@ -2479,10 +2974,12 @@ pub use imp::SpoutManager;
 #[cfg(all(test, windows))]
 mod tests {
     use super::imp::plan_spout_host;
+    use super::{SpectrumHub, SpoutManager};
     use crate::types::{
         CompositeEffectLayerMode, CompositeLyricAutoPlaneRule, CompositePlane,
         SpoutEffectLayerMode, SpoutRuntimeConfig,
     };
+    use std::sync::Arc;
 
     #[test]
     fn dual_plane_planner_matrix_covers_all_four_execution_forms_and_hot_swap() {
@@ -2686,5 +3183,66 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("\"no_video\":true"));
+    }
+
+    #[test]
+    fn coordinator_nonblocking_status_version_ordering_and_idempotent_shutdown() {
+        let spectrum = Arc::new(SpectrumHub::new());
+        let data_dir =
+            std::env::temp_dir().join(format!("canto_spout_coord_test_{}", std::process::id()));
+        let mgr = SpoutManager::new(data_dir, spectrum, 29580);
+
+        // 1. Initial status is immediately available without spawning GPU/WebView2
+        let s0 = mgr.status_arc();
+        assert!(!s0.running);
+        assert!(!s0.master_enabled);
+        assert_eq!(mgr.current_generation(), 0);
+
+        // 2. Non-blocking bursts of event notifications never stall and preserve ordering
+        mgr.notify_playback_active(true);
+        mgr.set_effect_mode("machi");
+        mgr.set_effect_transparent(true);
+        mgr.set_effective_lyric_plane(CompositePlane::Back);
+        mgr.notify_layout_editing_pulse();
+        mgr.notify_video_stage_needed(true);
+        mgr.notify_video_stage_needed(false);
+
+        // 3. Versioned config updates reject out-of-order stale versions cleanly
+        let mut cfg_v2 = SpoutRuntimeConfig::default();
+        cfg_v2.board.sender_name = "Canto - Board V2".into();
+        let mut cfg_v1 = SpoutRuntimeConfig::default();
+        cfg_v1.board.sender_name = "Canto - Board STALE V1".into();
+
+        mgr.enqueue_config_versioned(2, cfg_v2);
+        mgr.enqueue_config_versioned(1, cfg_v1.clone());
+        let st_sync = mgr.sync_barrier();
+        let board_ch = st_sync
+            .channels
+            .iter()
+            .find(|c| c.channel_id == "board")
+            .unwrap();
+        assert_eq!(board_ch.sender_name, "Canto - Board V2");
+
+        // Even a barrier apply_config_versioned(1, stale) must NOT roll back V2!
+        let st_stale = mgr.apply_config_versioned(1, cfg_v1).unwrap();
+        let board_ch2 = st_stale
+            .channels
+            .iter()
+            .find(|c| c.channel_id == "board")
+            .unwrap();
+        assert_eq!(board_ch2.sender_name, "Canto - Board V2");
+
+        // 4. Explicit Stop & double Shutdown are strictly idempotent and clean
+        let stop_cfg = SpoutRuntimeConfig {
+            master_enabled: false,
+            ..Default::default()
+        };
+        let st_stop = mgr.apply_config_versioned(3, stop_cfg).unwrap();
+        assert!(!st_stop.running);
+
+        mgr.shutdown();
+        mgr.shutdown();
+        assert!(!mgr.status().running);
+        assert!(mgr.apply_config(SpoutRuntimeConfig::default()).is_err());
     }
 }

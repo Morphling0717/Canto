@@ -545,7 +545,7 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
     // 3. SPECIAL-MODE SAFEGUARD (`machi` preserves `_stage_effect_underlay`)
     // =========================================================================
     mgr.set_effect_mode("machi");
-    let st_machi = mgr.status();
+    let st_machi = mgr.sync_barrier();
     println!(
         "[7ch SplitBgFg machi] senders={} webviews={}",
         st_machi.active_sender_count, st_machi.active_webview_count
@@ -555,7 +555,7 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
         "Special 3D mode `machi` must automatically spawn `_stage_effect_underlay` (4 WebView2s) for 100% fidelity"
     );
     mgr.set_effect_mode("classic");
-    let st_back = mgr.status();
+    let st_back = mgr.sync_barrier();
     assert_eq!(
         st_back.active_webview_count, 3,
         "Switching back to `classic` must immediately drop back to 3 WebView2s"

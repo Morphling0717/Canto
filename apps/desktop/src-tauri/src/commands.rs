@@ -13,7 +13,7 @@ use firefly_core::FireflyEngine;
 use firefly_liveroom::SavedRoomProfile;
 use firefly_miaosic::{MediaInfo, ProviderAuthStatus, QrLoginPollResult, QrLoginSession};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 
@@ -32,6 +32,13 @@ pub struct DesktopLyricsStatus {
 pub struct AppState {
     pub engine: Arc<FireflyEngine>,
     pub spout: Arc<firefly_spout::SpoutManager>,
+    /// Serializes `apply_spout_config` / `apply_spout_preset` read-modify-write commits so
+    /// concurrent UI actions and `ConfigUpdated` never race or apply stale Spout configs.
+    pub spout_config_commit_lock: Arc<parking_lot::Mutex<()>>,
+    /// Monotonic version counter shared with `lib.rs` `ConfigUpdated` forwarder.
+    pub spout_config_seq: Arc<AtomicU64>,
+    /// Last SpoutConfig already dispatched to `SpoutCoordinator` (dedupes `ConfigUpdated`).
+    pub last_spout_cfg: Arc<parking_lot::Mutex<firefly_core::config::SpoutConfig>>,
     pub hotkeys: Arc<crate::hotkeys::GlobalHotkeyManager>,
     pub playercap_rt: Arc<firefly_server::playercap::PlayerCapRuntime>,
     pub remote_hub: Arc<firefly_server::remote::RemoteHub>,
@@ -1366,10 +1373,8 @@ pub async fn repair_windows_firewall(state: State<'_, AppState>) -> Result<Strin
 pub async fn get_spout_status(
     state: State<'_, AppState>,
 ) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
-    let spout = Arc::clone(&state.spout);
-    tokio::task::spawn_blocking(move || spout.status())
-        .await
-        .map_err(|e| format!("获取 Spout2 状态失败: {e}"))
+    // Nanosecond `Arc::clone` from `SpoutCoordinator`'s lock-free snapshot cache (never blocks).
+    Ok(state.spout.status())
 }
 
 #[tauri::command]
@@ -1378,19 +1383,29 @@ pub async fn apply_spout_config(
     mut spout: firefly_core::config::SpoutConfig,
 ) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
     spout.sanitize();
-    let mut cfg = state.engine.snapshot().config;
-    cfg.spout = spout.clone();
-    state
-        .engine
-        .update_config(cfg)
-        .map_err(|e| format!("保存 Spout2 配置失败: {e}"))?;
-
+    let engine = Arc::clone(&state.engine);
     let mgr = Arc::clone(&state.spout);
-    let runtime_cfg = to_spout_runtime_config(&spout);
-    tokio::task::spawn_blocking(move || mgr.apply_config(runtime_cfg))
-        .await
-        .map_err(|e| format!("应用 Spout2 配置任务异常: {e}"))?
-        .map_err(|e| format!("启动或更新 Spout2 输出失败: {e}"))
+    let commit_lock = Arc::clone(&state.spout_config_commit_lock);
+    let seq = Arc::clone(&state.spout_config_seq);
+    let last_cfg = Arc::clone(&state.last_spout_cfg);
+
+    tokio::task::spawn_blocking(move || {
+        let (ver, runtime_cfg) = {
+            let _commit_guard = commit_lock.lock();
+            let mut cfg = engine.snapshot().config;
+            cfg.spout = spout.clone();
+            engine
+                .update_config(cfg)
+                .map_err(|e| format!("保存 Spout2 配置失败: {e}"))?;
+            let ver = seq.fetch_add(1, Ordering::SeqCst) + 1;
+            *last_cfg.lock() = spout.clone();
+            (ver, to_spout_runtime_config(&spout))
+        };
+        mgr.apply_config_versioned(ver, runtime_cfg)
+            .map_err(|e| format!("启动或更新 Spout2 输出失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("应用 Spout2 配置任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -1418,22 +1433,32 @@ pub async fn apply_spout_preset(
     state: State<'_, AppState>,
     preset: String,
 ) -> Result<firefly_spout::SpoutStatusSnapshot, String> {
-    let mut cfg = state.engine.snapshot().config;
-    if !cfg.spout.apply_preset(&preset) {
-        return Err(format!("未知的 Spout2 场景预设: {preset}"));
-    }
-    let updated_spout = cfg.spout.clone();
-    state
-        .engine
-        .update_config(cfg)
-        .map_err(|e| format!("保存 Spout2 预设失败: {e}"))?;
-
+    let engine = Arc::clone(&state.engine);
     let mgr = Arc::clone(&state.spout);
-    let runtime_cfg = to_spout_runtime_config(&updated_spout);
-    tokio::task::spawn_blocking(move || mgr.apply_config(runtime_cfg))
-        .await
-        .map_err(|e| format!("应用 Spout2 预设任务异常: {e}"))?
-        .map_err(|e| format!("应用 Spout2 预设失败: {e}"))
+    let commit_lock = Arc::clone(&state.spout_config_commit_lock);
+    let seq = Arc::clone(&state.spout_config_seq);
+    let last_cfg = Arc::clone(&state.last_spout_cfg);
+
+    tokio::task::spawn_blocking(move || {
+        let (ver, runtime_cfg) = {
+            let _commit_guard = commit_lock.lock();
+            let mut cfg = engine.snapshot().config;
+            if !cfg.spout.apply_preset(&preset) {
+                return Err(format!("未知的 Spout2 场景预设: {preset}"));
+            }
+            let updated_spout = cfg.spout.clone();
+            engine
+                .update_config(cfg)
+                .map_err(|e| format!("保存 Spout2 预设失败: {e}"))?;
+            let ver = seq.fetch_add(1, Ordering::SeqCst) + 1;
+            *last_cfg.lock() = updated_spout.clone();
+            (ver, to_spout_runtime_config(&updated_spout))
+        };
+        mgr.apply_config_versioned(ver, runtime_cfg)
+            .map_err(|e| format!("应用 Spout2 预设失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("应用 Spout2 预设任务异常: {e}"))?
 }
 
 #[derive(serde::Serialize)]
@@ -1455,8 +1480,7 @@ pub async fn toggle_stage_lyric_plane(
         firefly_core::config::CompositePlane::Back => firefly_spout::CompositePlane::Back,
         firefly_core::config::CompositePlane::Front => firefly_spout::CompositePlane::Front,
     };
-    let mgr = Arc::clone(&state.spout);
-    let _ = tokio::task::spawn_blocking(move || mgr.set_effective_lyric_plane(spout_plane)).await;
+    state.spout.set_effective_lyric_plane(spout_plane);
     Ok(StageLyricPlaneResponse {
         effective_plane,
         overridden,
@@ -1465,19 +1489,8 @@ pub async fn toggle_stage_lyric_plane(
 
 #[tauri::command]
 pub fn notify_spout_layout_editing(state: State<'_, AppState>) {
-    let mgr = Arc::clone(&state.spout);
-    tauri::async_runtime::spawn(async move {
-        let mgr_pulse = Arc::clone(&mgr);
-        let _ = tokio::task::spawn_blocking(move || {
-            mgr_pulse.notify_layout_editing_pulse();
-        })
-        .await;
-        tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
-        let _ = tokio::task::spawn_blocking(move || {
-            mgr.flush_expired_layout_boost();
-        })
-        .await;
-    });
+    // Non-blocking mailbox update; `SpoutCoordinator` natively schedules the 3s expiry deadline.
+    state.spout.notify_layout_editing_pulse();
 }
 
 #[tauri::command]
