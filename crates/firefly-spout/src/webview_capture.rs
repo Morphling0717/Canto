@@ -30,7 +30,9 @@ use parking_lot::{Mutex, RwLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2CompositionController,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
-    ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2_8, COREWEBVIEW2_COLOR,
+    ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2_19, ICoreWebView2_8,
+    COREWEBVIEW2_COLOR, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
@@ -53,7 +55,7 @@ use windows::Graphics::SizeInt32;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{Compositor, ContainerVisual, Visual};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Query, ID3D11ShaderResourceView, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
 };
@@ -61,7 +63,7 @@ use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentThreadId, SetEvent};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -71,11 +73,12 @@ use windows::Win32::System::WinRT::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, KillTimer, PostThreadMessageW, RegisterClassW, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, GWLP_USERDATA, MSG, PBT_APMRESUMEAUTOMATIC,
-    PBT_APMRESUMESUSPEND, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP,
-    WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    GetWindowLongPtrW, KillTimer, MsgWaitForMultipleObjects, PeekMessageW, PostThreadMessageW,
+    RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
+    GWLP_USERDATA, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PM_REMOVE, QS_ALLINPUT,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_POWERBROADCAST,
+    WM_QUIT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows_numerics::Vector2;
 
@@ -102,7 +105,9 @@ const WATCHDOG_TIMER_TEST_PATTERN_MS: u32 = 33;
 /// - Keep hardware WebGL2 / ANGLE D3D11 / hardware video decoding enabled
 /// - Prevent Chromium occlusion / background throttling when main app is minimized to tray
 /// - Lock device scale factor to 1.0 (paired with `SetRasterizationScale(1.0)`)
-const SPOUT_WEBVIEW2_ARGS: &str = "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --force-device-scale-factor=1";
+/// - Cap offscreen HTTP disk cache (64 MiB) and media cache (32 MiB) for long-stream hygiene
+const SPOUT_WEBVIEW2_ARGS: &str = "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required --force-device-scale-factor=1 --disk-cache-size=67108864 --media-cache-size=33554432";
+const WEBVIEW2_STA_INIT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Early JS guard injected into every Spout2 offscreen document before scripts run so the root
 /// document never flashes an opaque white/black default canvas.
@@ -312,6 +317,9 @@ pub struct ReconcileResult {
     pub first_error: Option<String>,
     pub active_webview_count: usize,
 }
+
+/// Map of `(channel_id, sender_name) -> SpoutSender` used for zero-disconnect cross-mode handoffs.
+pub type SenderHandoffMap = HashMap<(String, String), SpoutSender>;
 
 /// Live per-logical-channel telemetry snapshot.
 #[derive(Debug, Clone, Default)]
@@ -1749,6 +1757,7 @@ struct LiveSurface {
     current_muted: bool,
     current_js_fps: u32,
     desired_js_fps_shared: Arc<AtomicU32>,
+    current_low_memory_mode: bool,
 }
 
 impl LiveSurface {
@@ -1859,6 +1868,7 @@ impl LiveSurface {
 
     fn sync_js_fps_if_changed(&mut self, fps: u32) {
         let clamped = fps.clamp(1, 240);
+        self.sync_memory_target_if_changed(clamped <= 2);
         if self.current_js_fps == clamped {
             return;
         }
@@ -1868,6 +1878,25 @@ impl LiveSurface {
             "window.__cantoPendingFps={clamped};window.__cantoSetSpoutFps&&window.__cantoSetSpoutFps({clamped});"
         );
         self.execute_js(&js);
+    }
+
+    /// Lower Chromium renderer heap/tile budget via `ICoreWebView2_19::SetMemoryUsageTargetLevel`
+    /// while a surface idles at 2fps, restoring `NORMAL` immediately when playback resumes.
+    fn sync_memory_target_if_changed(&mut self, idle_low_power: bool) {
+        if self.current_low_memory_mode == idle_low_power {
+            return;
+        }
+        self.current_low_memory_mode = idle_low_power;
+        if let Ok(wv19) = self.webview.cast::<ICoreWebView2_19>() {
+            let level = if idle_low_power {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            };
+            unsafe {
+                let _ = wv19.SetMemoryUsageTargetLevel(level);
+            }
+        }
     }
 
     fn poke_repaint(&self) {
@@ -1945,7 +1974,9 @@ enum HostCommand {
     },
     ReconcilePlan {
         plan: CaptureHostPlan,
-        reply: mpsc::Sender<ReconcileResult>,
+        incoming_senders: SenderHandoffMap,
+        export_keys: HashSet<(String, String)>,
+        reply: mpsc::Sender<(ReconcileResult, SenderHandoffMap)>,
     },
     UpdateFxOnly {
         channel_id: String,
@@ -2067,10 +2098,25 @@ impl WebViewCaptureHost {
     /// zero-WebView2 standby senders, recycling matching `SpoutSender` instances so DX11
     /// `shareHandle`s remain 100% invariant across standby<->live and standalone<->atlas transitions.
     pub fn reconcile_plan(&self, plan: CaptureHostPlan) -> Result<ReconcileResult> {
+        let (res, _exported) =
+            self.reconcile_plan_with_handoff(plan, HashMap::new(), HashSet::new())?;
+        Ok(res)
+    }
+
+    /// Extended `reconcile_plan` supporting cross-mode `SpoutSender` handoff between
+    /// `PureGpuLightWorker` and `WebViewCaptureHost` (preserving exact DX11 `shareHandle`s!).
+    pub fn reconcile_plan_with_handoff(
+        &self,
+        plan: CaptureHostPlan,
+        incoming_senders: SenderHandoffMap,
+        export_keys: HashSet<(String, String)>,
+    ) -> Result<(ReconcileResult, SenderHandoffMap)> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.tx
             .send(HostCommand::ReconcilePlan {
                 plan,
+                incoming_senders,
+                export_keys,
                 reply: reply_tx,
             })
             .map_err(|_| anyhow!("WebViewCaptureHost thread stopped"))?;
@@ -2261,7 +2307,7 @@ fn sta_host_main(
                 .context("CreateDispatcherQueueController failed")?
         };
         let compositor = Compositor::new().context("WinRT Compositor::new failed")?;
-        let env = create_shared_webview2_environment(&user_data_dir)?;
+        let env = create_shared_webview2_environment(&user_data_dir, &alive)?;
         let env3: ICoreWebView2Environment3 = env
             .cast()
             .context("WebView2 runtime does not support ICoreWebView2Environment3 (Composition)")?;
@@ -2323,6 +2369,7 @@ fn sta_host_main(
                         &compositor,
                         &env3,
                         &shared_gpu,
+                        &alive,
                         plan_spec,
                         &mut recycled,
                     );
@@ -2330,14 +2377,22 @@ fn sta_host_main(
                     timer_dirty = true;
                     let _ = reply.send(res);
                 }
-                HostCommand::ReconcilePlan { plan, reply } => {
+                HostCommand::ReconcilePlan {
+                    plan,
+                    incoming_senders,
+                    export_keys,
+                    reply,
+                } => {
                     let res = handle_reconcile_plan(
                         &mut surfaces,
                         &mut standby_senders,
                         &compositor,
                         &env3,
                         &shared_gpu,
+                        &alive,
                         plan,
+                        incoming_senders,
+                        &export_keys,
                     );
                     surface_count.store(surfaces.len() as u64, Ordering::Relaxed);
                     timer_dirty = true;
@@ -2576,14 +2631,18 @@ fn sta_host_main(
     unsafe { CoUninitialize() };
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_reconcile_plan(
     surfaces: &mut HashMap<String, LiveSurface>,
     standby_senders: &mut HashMap<String, StandbySenderSlot>,
     compositor: &Compositor,
     env3: &ICoreWebView2Environment3,
     shared_gpu: &Arc<SharedGpuPipeline>,
+    alive: &Arc<AtomicBool>,
     plan: CaptureHostPlan,
-) -> ReconcileResult {
+    incoming_senders: HashMap<(String, String), SpoutSender>,
+    export_keys: &HashSet<(String, String)>,
+) -> (ReconcileResult, HashMap<(String, String), SpoutSender>) {
     let desired_surface_ids: HashSet<String> = plan
         .surfaces
         .iter()
@@ -2600,9 +2659,10 @@ fn handle_reconcile_plan(
         .map(|s| (s.surface_id.clone(), s.host_mode))
         .collect();
 
-    // 1. Harvest reusable `SpoutSender` instances from obsolete surfaces & standby slots so
-    //    surviving logical channels keep their exact DX11 `shareHandle` across migrations!
-    let mut recycled_senders: HashMap<(String, String), SpoutSender> = HashMap::new();
+    // 1. Harvest reusable `SpoutSender` instances from obsolete surfaces, standby slots, AND
+    //    incoming cross-mode handoffs (e.g. from `PureGpuLightWorker`) so surviving logical
+    //    channels keep their exact DX11 `shareHandle` across every transition!
+    let mut recycled_senders: HashMap<(String, String), SpoutSender> = incoming_senders;
 
     let obsolete_surface_ids: Vec<String> = surfaces
         .iter()
@@ -2681,6 +2741,7 @@ fn handle_reconcile_plan(
             compositor,
             env3,
             shared_gpu,
+            alive,
             spec,
             &mut recycled_senders,
         ) {
@@ -2774,13 +2835,23 @@ fn handle_reconcile_plan(
         }
     }
 
-    // 4. Drop any un-adopted senders cleanly (channels genuinely disabled or renamed)
+    // 4. Export requested handoff senders (e.g. for incoming `PureGpuLightWorker`s), then drop
+    //    all remaining un-adopted senders cleanly (channels genuinely disabled or renamed).
+    let mut exported_senders: HashMap<(String, String), SpoutSender> = HashMap::new();
+    for key in export_keys {
+        if let Some(snd) = recycled_senders.remove(key) {
+            exported_senders.insert(key.clone(), snd);
+        }
+    }
     drop(recycled_senders);
 
-    ReconcileResult {
-        first_error,
-        active_webview_count: surfaces.len(),
-    }
+    (
+        ReconcileResult {
+            first_error,
+            active_webview_count: surfaces.len(),
+        },
+        exported_senders,
+    )
 }
 
 fn acquire_or_create_sender(
@@ -2820,6 +2891,7 @@ fn handle_upsert_surface_plan(
     compositor: &Compositor,
     env3: &ICoreWebView2Environment3,
     shared_gpu: &Arc<SharedGpuPipeline>,
+    alive: &Arc<AtomicBool>,
     spec: SurfacePlanSpec,
     recycled_senders: &mut HashMap<(String, String), SpoutSender>,
 ) -> Result<String> {
@@ -3062,7 +3134,7 @@ fn handle_upsert_surface_plan(
         .InsertAtTop(&webview_visual.cast::<Visual>()?)?;
     desktop_target.SetRoot(&root_visual.cast::<Visual>()?)?;
 
-    let comp_controller = create_composition_controller(env3, hwnd)?;
+    let comp_controller = create_composition_controller(env3, hwnd, alive)?;
     guard.comp_controller = Some(comp_controller.clone());
     let controller: ICoreWebView2Controller = comp_controller
         .cast()
@@ -3174,6 +3246,12 @@ fn handle_upsert_surface_plan(
         }
         if let Ok(wv8) = webview.cast::<ICoreWebView2_8>() {
             let _ = wv8.SetIsMuted(spec.muted);
+        }
+        let initial_low_mem = desired_js_fps <= 2;
+        if initial_low_mem {
+            if let Ok(wv19) = webview.cast::<ICoreWebView2_19>() {
+                let _ = wv19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
         }
 
         let init_js: Vec<u16> = EARLY_TRANSPARENCY_JS
@@ -3330,6 +3408,7 @@ fn handle_upsert_surface_plan(
             current_muted: spec.muted,
             current_js_fps: desired_js_fps,
             desired_js_fps_shared,
+            current_low_memory_mode: desired_js_fps <= 2,
         },
     );
 
@@ -3458,8 +3537,83 @@ fn start_wgc_for_visual(
     ))
 }
 
+struct OwnedEventHandle(HANDLE);
+
+impl Drop for OwnedEventHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() && !self.0.0.is_null() {
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Timeout-bounded, non-reentrant STA Win32 message pump using `MsgWaitForMultipleObjects`.
+/// Replaces unbounded `webview2_com::wait_with_pump` so WebView2 init or app shutdown can never
+/// hang indefinitely, while ignoring `WM_APP_WAKE` so queued `HostCommand`s stay deferred until
+/// the top-level `sta_host_main` loop resumes.
+fn wait_with_bounded_sta_pump<T>(
+    rx: mpsc::Receiver<T>,
+    done_event: HANDLE,
+    timeout: Duration,
+    alive: &AtomicBool,
+    label: &str,
+) -> Result<T> {
+    let deadline = Instant::now() + timeout;
+    let mut msg = MSG::default();
+
+    loop {
+        match rx.try_recv() {
+            Ok(val) => return Ok(val),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                bail!("STA callback channel disconnected while waiting for {label}");
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+
+        if !alive.load(Ordering::Acquire) {
+            bail!("Aborted waiting for {label} because WebViewCaptureHost is shutting down");
+        }
+
+        // Pump COM/Win32 messages without dispatching `WM_APP_WAKE` into `cmd_rx` (non-reentrant).
+        while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if msg.message == WM_QUIT {
+                bail!("Received WM_QUIT while waiting for {label}");
+            }
+            if msg.message != WM_APP_WAKE {
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+
+        if let Ok(val) = rx.try_recv() {
+            return Ok(val);
+        }
+
+        let now = Instant::now();
+        if now >= deadline {
+            bail!(
+                "Timed out after {}ms waiting for {label}",
+                timeout.as_millis()
+            );
+        }
+        let slice_ms = deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .clamp(1, 50) as u32;
+        let handles = [done_event];
+        unsafe {
+            let _ = MsgWaitForMultipleObjects(Some(&handles), false, slice_ms, QS_ALLINPUT);
+        }
+    }
+}
+
 fn create_shared_webview2_environment(
     user_data_dir: &std::path::Path,
+    alive: &AtomicBool,
 ) -> Result<ICoreWebView2Environment> {
     let options = CoreWebView2EnvironmentOptions::default();
     unsafe {
@@ -3474,6 +3628,11 @@ fn create_shared_webview2_environment(
         .chain(std::iter::once(0))
         .collect();
 
+    let event = OwnedEventHandle(unsafe {
+        CreateEventW(None, false, false, None).context("CreateEventW(env) failed")?
+    });
+    let event_raw = event.0.0 as usize;
+
     let (tx, rx) = mpsc::channel::<Result<ICoreWebView2Environment>>();
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
         let res = if let Err(err) = hr {
@@ -3484,6 +3643,9 @@ fn create_shared_webview2_environment(
             Err(anyhow!("WebView2 environment callback returned None"))
         };
         let _ = tx.send(res);
+        unsafe {
+            let _ = SetEvent(HANDLE(event_raw as *mut std::ffi::c_void));
+        }
         Ok(())
     }));
 
@@ -3497,14 +3659,25 @@ fn create_shared_webview2_environment(
         .context("CreateCoreWebView2EnvironmentWithOptions failed (is WebView2 Runtime installed?)")?;
     }
 
-    webview2_com::wait_with_pump(rx)
-        .map_err(|e| anyhow!("wait_with_pump(environment) failed: {e}"))?
+    wait_with_bounded_sta_pump(
+        rx,
+        event.0,
+        WEBVIEW2_STA_INIT_TIMEOUT,
+        alive,
+        "WebView2 environment",
+    )?
 }
 
 fn create_composition_controller(
     env3: &ICoreWebView2Environment3,
     hwnd: HWND,
+    alive: &AtomicBool,
 ) -> Result<ICoreWebView2CompositionController> {
+    let event = OwnedEventHandle(unsafe {
+        CreateEventW(None, false, false, None).context("CreateEventW(controller) failed")?
+    });
+    let event_raw = event.0.0 as usize;
+
     let (tx, rx) = mpsc::channel::<Result<ICoreWebView2CompositionController>>();
     let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(
         move |hr, ctrl| {
@@ -3516,6 +3689,9 @@ fn create_composition_controller(
                 Err(anyhow!("CompositionController callback returned None"))
             };
             let _ = tx.send(res);
+            unsafe {
+                let _ = SetEvent(HANDLE(event_raw as *mut std::ffi::c_void));
+            }
             Ok(())
         },
     ));
@@ -3525,8 +3701,13 @@ fn create_composition_controller(
             .context("CreateCoreWebView2CompositionController invocation failed")?;
     }
 
-    webview2_com::wait_with_pump(rx)
-        .map_err(|e| anyhow!("wait_with_pump(composition_controller) failed: {e}"))?
+    wait_with_bounded_sta_pump(
+        rx,
+        event.0,
+        WEBVIEW2_STA_INIT_TIMEOUT,
+        alive,
+        "WebView2 composition_controller",
+    )?
 }
 
 fn register_host_window_class() -> Result<()> {
@@ -3879,5 +4060,44 @@ mod phase2a_tests {
             "Stale generation surface must publish zero frames once generation advances"
         );
         st.shutdown_locked(&shared, None);
+    }
+
+    #[test]
+    fn bounded_sta_pump_respects_timeout_and_shutdown_abort_without_hanging() {
+        let alive = AtomicBool::new(true);
+        let ev = OwnedEventHandle(unsafe { CreateEventW(None, false, false, None).unwrap() });
+        let (_tx, rx) = mpsc::channel::<u32>();
+
+        // 1. Timeout bounds pump cleanly
+        let t0 = Instant::now();
+        let res = wait_with_bounded_sta_pump(
+            rx,
+            ev.0,
+            Duration::from_millis(80),
+            &alive,
+            "test_timeout",
+        );
+        assert!(res.is_err());
+        assert!(
+            t0.elapsed() < Duration::from_secs(2),
+            "bounded pump must return promptly on timeout"
+        );
+
+        // 2. Shutdown flag aborts immediately even with a long timeout
+        alive.store(false, Ordering::SeqCst);
+        let (_tx2, rx2) = mpsc::channel::<u32>();
+        let t1 = Instant::now();
+        let res2 = wait_with_bounded_sta_pump(
+            rx2,
+            ev.0,
+            Duration::from_secs(30),
+            &alive,
+            "test_abort",
+        );
+        assert!(res2.is_err());
+        assert!(
+            t1.elapsed() < Duration::from_millis(200),
+            "bounded pump must abort promptly when alive=false"
+        );
     }
 }

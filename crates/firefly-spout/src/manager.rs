@@ -222,13 +222,18 @@ pub fn is_fg_only_unsupported_mode(mode: &str) -> bool {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::collections::{HashMap, VecDeque};
+    use std::collections::{HashMap, HashSet, VecDeque};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use parking_lot::{Condvar, Mutex, RwLock};
     use serde::Serialize;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::System::Threading::{
+        CreateEventW, CreateWaitableTimerExW, SetEvent, SetWaitableTimer, WaitForMultipleObjects,
+        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE,
+    };
 
     use crate::gpu_fx::{
         enumerate_gpu_adapters, probe_active_spout_senders, StageLightRenderParams,
@@ -260,6 +265,7 @@ mod imp {
         pub width: u32,
         pub height: u32,
         pub target_fps: u32,
+        pub idle_low_power: bool,
         pub test_pattern: bool,
         pub style: SpoutStageLightStyle,
         pub fx: PostFxParams,
@@ -355,14 +361,107 @@ mod imp {
         ]
     }
 
+    /// RAII wrapper around a Win32 `HANDLE` for cross-thread wake signaling (`SetEvent`).
+    struct SharedWin32Event(HANDLE);
+    unsafe impl Send for SharedWin32Event {}
+    unsafe impl Sync for SharedWin32Event {}
+
+    impl SharedWin32Event {
+        fn new() -> Option<Self> {
+            unsafe { CreateEventW(None, false, false, None).ok().map(Self) }
+        }
+
+        fn signal(&self) {
+            unsafe {
+                let _ = SetEvent(self.0);
+            }
+        }
+    }
+
+    impl Drop for SharedWin32Event {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() && !self.0.0.is_null() {
+                unsafe {
+                    let _ = CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    /// High-resolution sub-millisecond frame pacer backed by `CreateWaitableTimerExW`
+    /// (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) + a wake event, eliminating Windows's 15.6ms
+    /// `thread::sleep` jitter (~32 FPS cap) while waking instantaneously on param updates or stop.
+    struct HighResFramePacer {
+        timer: Option<HANDLE>,
+        wake_event: Option<Arc<SharedWin32Event>>,
+    }
+
+    impl HighResFramePacer {
+        fn new(wake_event: Option<Arc<SharedWin32Event>>) -> Self {
+            const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
+            let timer = unsafe {
+                CreateWaitableTimerExW(
+                    None,
+                    None,
+                    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                    TIMER_ALL_ACCESS,
+                )
+                .or_else(|_| CreateWaitableTimerExW(None, None, 0, TIMER_ALL_ACCESS))
+                .ok()
+            };
+            Self { timer, wake_event }
+        }
+
+        fn wait(&self, dur: Duration) {
+            if dur.is_zero() {
+                return;
+            }
+            if let Some(timer) = self.timer {
+                // Relative negative due time in 100-nanosecond intervals
+                let ticks_100ns = -((dur.as_nanos() / 100).max(1) as i64);
+                let set_ok =
+                    unsafe { SetWaitableTimer(timer, &ticks_100ns, 0, None, None, false).is_ok() };
+                if set_ok {
+                    if let Some(ref ev) = self.wake_event {
+                        let handles = [timer, ev.0];
+                        unsafe {
+                            let _ = WaitForMultipleObjects(&handles, false, INFINITE);
+                        }
+                    } else {
+                        let handles = [timer];
+                        unsafe {
+                            let _ = WaitForMultipleObjects(&handles, false, INFINITE);
+                        }
+                    }
+                    return;
+                }
+            }
+            std::thread::sleep(dur);
+        }
+    }
+
+    impl Drop for HighResFramePacer {
+        fn drop(&mut self) {
+            if let Some(h) = self.timer.take() {
+                if !h.is_invalid() && !h.0.is_null() {
+                    unsafe {
+                        let _ = CloseHandle(h);
+                    }
+                }
+            }
+        }
+    }
+
     /// Dedicated zero-WebView2 pure-GPU Spout2 publisher for `Canto - Stage Light`.
     /// Renders directly into `SpoutSender::shared_rtv` (zero `output_tex`, zero `CopyResource`,
-    /// zero per-frame `CreateRTV`, `< 0.1%` CPU, `< 2ms` latency).
+    /// zero per-frame `CreateRTV`, `< 0.1%` CPU, `< 2ms` latency) with high-resolution
+    /// `CreateWaitableTimerExW` pacing, idle 2fps throttling, and exact `shareHandle` handoff.
     struct PureGpuLightWorker {
         stop: Arc<AtomicBool>,
+        wake_event: Option<Arc<SharedWin32Event>>,
         params: Arc<RwLock<StageLightParams>>,
         telemetry: Arc<Mutex<StageLightTelemetry>>,
-        handle: Option<std::thread::JoinHandle<()>>,
+        handle: Option<std::thread::JoinHandle<Option<SpoutSender>>>,
     }
 
     impl PureGpuLightWorker {
@@ -372,11 +471,17 @@ mod imp {
             external_spectrum: Option<Arc<SpectrumHub>>,
             cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
             initial: StageLightParams,
+            initial_sender: Option<SpoutSender>,
         ) -> Self {
             let stop = Arc::new(AtomicBool::new(false));
+            let wake_event = SharedWin32Event::new().map(Arc::new);
             let params = Arc::new(RwLock::new(initial.clone()));
+            let initial_name = initial_sender
+                .as_ref()
+                .map(|s| s.name().to_string())
+                .unwrap_or_else(|| initial.sender_name.clone());
             let telemetry = Arc::new(Mutex::new(StageLightTelemetry {
-                sender_name: initial.sender_name.clone(),
+                sender_name: initial_name,
                 width: initial.width,
                 height: initial.height,
                 fps: 0.0,
@@ -385,18 +490,26 @@ mod imp {
             }));
 
             let t_stop = Arc::clone(&stop);
+            let t_wake = wake_event.clone();
             let t_params = Arc::clone(&params);
             let t_tel = Arc::clone(&telemetry);
 
             let handle = std::thread::Builder::new()
                 .name("canto-spout-stage-light".into())
-                .spawn(move || {
+                .spawn(move || -> Option<SpoutSender> {
+                    let pacer = HighResFramePacer::new(t_wake);
                     let prim_sub = spectrum.subscribe();
                     let ext_sub = external_spectrum.map(|e| e.subscribe());
                     let start_time = Instant::now();
-                    let mut sender_opt: Option<SpoutSender> = None;
-                    let mut cur_name = String::new();
-                    let mut cur_size = (0u32, 0u32);
+                    let mut cur_name = initial_sender
+                        .as_ref()
+                        .map(|s| s.name().to_string())
+                        .unwrap_or_default();
+                    let mut cur_size = initial_sender
+                        .as_ref()
+                        .map(|s| s.dimensions())
+                        .unwrap_or((0, 0));
+                    let mut sender_opt: Option<SpoutSender> = initial_sender;
                     let mut fps_start = Instant::now();
                     let mut fps_frames = 0u32;
                     let mut smooth_palette = *cover_palette.read();
@@ -404,8 +517,12 @@ mod imp {
                     while !t_stop.load(Ordering::Acquire) && shared_gpu.is_current_generation() {
                         let p = t_params.read().clone();
                         let (w, h) = sanitize_dimensions(p.width, p.height);
-                        let target_fps = p.target_fps.clamp(15, 120);
-                        let frame_budget = Duration::from_secs_f64(1.0 / (target_fps as f64));
+                        let eff_fps = if p.idle_low_power && !p.test_pattern {
+                            2
+                        } else {
+                            p.target_fps.clamp(15, 120)
+                        };
+                        let frame_budget = Duration::from_secs_f64(1.0 / (eff_fps as f64));
                         let tick_start = Instant::now();
 
                         // Smoothly cross-fade OKLab cover palette on song switch (no hard lighting flash!)
@@ -596,15 +713,16 @@ mod imp {
                         }
 
                         if let Some(rem) = frame_budget.checked_sub(tick_start.elapsed()) {
-                            std::thread::sleep(rem);
+                            pacer.wait(rem);
                         }
                     }
-                    drop(sender_opt);
+                    sender_opt
                 })
                 .ok();
 
             Self {
                 stop,
+                wake_event,
                 params,
                 telemetry,
                 handle,
@@ -612,7 +730,28 @@ mod imp {
         }
 
         fn update(&self, next: StageLightParams) {
-            *self.params.write() = next;
+            let wake = {
+                let mut cur = self.params.write();
+                let changed_rate =
+                    cur.idle_low_power != next.idle_low_power || cur.target_fps != next.target_fps;
+                *cur = next;
+                changed_rate
+            };
+            if wake {
+                if let Some(ref ev) = self.wake_event {
+                    ev.signal();
+                }
+            }
+        }
+
+        /// Stop the worker cleanly and return its live `SpoutSender` for cross-mode `shareHandle`
+        /// handoff into `WebViewCaptureHost` (zero receiver disconnect!).
+        fn stop_and_take_sender(mut self) -> Option<SpoutSender> {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(ref ev) = self.wake_event {
+                ev.signal();
+            }
+            self.handle.take().and_then(|h| h.join().ok().flatten())
         }
 
         fn telemetry(&self) -> StageLightTelemetry {
@@ -631,6 +770,9 @@ mod imp {
     impl Drop for PureGpuLightWorker {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
+            if let Some(ref ev) = self.wake_event {
+                ev.signal();
+            }
             if let Some(h) = self.handle.take() {
                 let _ = h.join();
             }
@@ -1374,6 +1516,7 @@ mod imp {
                                     width: w,
                                     height: h,
                                     target_fps,
+                                    idle_low_power: idle_for_stage(&cfg.stage_composite),
                                     test_pattern: cfg.stage_composite.test_pattern,
                                     style: cfg.stage_light_style,
                                     fx: cfg.stage_composite.fx,
@@ -1489,6 +1632,7 @@ mod imp {
                     width: cfg.stage_light.width,
                     height: cfg.stage_light.height,
                     target_fps: cfg.stage_light.target_fps,
+                    idle_low_power: idle_for(&cfg.stage_light),
                     test_pattern: cfg.stage_light.test_pattern,
                     style: cfg.stage_light_style,
                     fx: cfg.stage_light.fx,
@@ -1779,10 +1923,9 @@ mod imp {
         let desired_light_workers = planned.light_workers;
         rt.reused_effect_for_stage = planned.reused_effect_for_stage;
 
-        // Phase 1: Stop & drop any `PureGpuLightWorker` being removed or renamed BEFORE
-        // `webview_host.reconcile_plan` runs, preventing sender-name collision when a plane
-        // transitions between PureGpuLightWorker <-> WebViewCaptureHost.
-        let plan_sender_names: std::collections::HashSet<String> = plan
+        // Phase 1: Stop any `PureGpuLightWorker` being removed or migrated to WebViewCaptureHost,
+        // harvesting its live `SpoutSender` for exact cross-mode `shareHandle` handoff!
+        let plan_sender_names: HashSet<String> = plan
             .surfaces
             .iter()
             .flat_map(|s| s.outputs.iter())
@@ -1804,9 +1947,25 @@ mod imp {
             })
             .map(|(id, _)| id.clone())
             .collect();
+        let mut handoff_to_host: HashMap<(String, String), SpoutSender> = HashMap::new();
         for id in remove_light_ids {
-            rt.light_workers.remove(&id);
+            if let Some(worker) = rt.light_workers.remove(&id) {
+                if let Some(snd) = worker.stop_and_take_sender() {
+                    let sname = snd.name().to_string();
+                    if plan_sender_names.contains(&sname) {
+                        handoff_to_host.insert((id, sname), snd);
+                    }
+                }
+            }
         }
+
+        // Request cross-mode `SpoutSender` export from `WebViewCaptureHost` for any incoming
+        // `PureGpuLightWorker` that does not yet have a running worker instance.
+        let export_for_light: HashSet<(String, String)> = desired_light_workers
+            .iter()
+            .filter(|(id, _)| !rt.light_workers.contains_key(*id))
+            .map(|(id, p)| (id.clone(), p.sender_name.clone()))
+            .collect();
 
         // Enable Rust `SpectrumHub` subscription on `SharedGpuPipeline` ONLY when any
         // WebView channel uses `bass_chromatic > 0` or inline GPU `stage_light_overlay`!
@@ -1858,7 +2017,8 @@ mod imp {
                 })
             });
 
-        if topology_identical {
+        let mut handoff_from_host: HashMap<(String, String), SpoutSender> = HashMap::new();
+        if topology_identical && handoff_to_host.is_empty() {
             for s in &plan.surfaces {
                 if let Some(prev) = rt.active_surfaces.get(&s.surface_id) {
                     for (old_o, new_o) in prev.outputs.iter().zip(s.outputs.iter()) {
@@ -1912,11 +2072,16 @@ mod imp {
                 .map(|s| (s.channel_id.clone(), s.clone()))
                 .collect();
 
-            match rt.webview_host.reconcile_plan(plan) {
-                Ok(res) => {
+            match rt.webview_host.reconcile_plan_with_handoff(
+                plan,
+                handoff_to_host,
+                export_for_light,
+            ) {
+                Ok((res, exported)) => {
                     rt.active_surfaces = surfaces_map;
                     rt.active_standby = standby_map;
                     *last_error = res.first_error;
+                    handoff_from_host = exported;
                 }
                 Err(err) => {
                     tracing::error!(%err, "Spout2 reconcile_plan failed");
@@ -1930,6 +2095,8 @@ mod imp {
             if let Some(worker) = rt.light_workers.get(&channel_id) {
                 worker.update(p);
             } else {
+                let initial_sender =
+                    handoff_from_host.remove(&(channel_id.clone(), p.sender_name.clone()));
                 rt.light_workers.insert(
                     channel_id,
                     PureGpuLightWorker::start(
@@ -1938,6 +2105,7 @@ mod imp {
                         desired.external_spectrum.clone(),
                         Arc::clone(cover_palette),
                         p,
+                        initial_sender,
                     ),
                 );
             }
@@ -3553,6 +3721,126 @@ mod tests {
         std::thread::sleep(Duration::from_millis(120));
         assert_eq!(mgr.recovery_count(), 3);
         assert_eq!(mgr.current_generation(), prev_gen);
+
+        mgr.shutdown();
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn pure_gpu_light_worker_high_res_pacer_idle_throttle_and_cross_mode_share_handle_handoff() {
+        use crate::protocol::get_shared_info;
+        use std::time::{Duration, Instant};
+
+        let spectrum = Arc::new(SpectrumHub::new());
+        let data_dir = std::env::temp_dir().join(format!(
+            "canto_spout_handoff_test_{}",
+            std::process::id()
+        ));
+        let mgr = SpoutManager::new(data_dir.clone(), spectrum, 29580);
+
+        let stage_name = format!("CantoTestHandoff_{}", std::process::id());
+        let stage_bg_name = format!("{stage_name} BG");
+
+        // 1. Start in Form C (`stage_composite_bg` = PureGpuLightWorker, 60 FPS playing)
+        //    Note: put HUD items disabled so `stage_composite` itself doesn't require an HTTP server,
+        //    only `stage_composite_bg` toggles cleanly between Form C (PureGpuLight) <-> Form D (Standby)!
+        mgr.notify_playback_active(true);
+        let mut cfg = SpoutRuntimeConfig {
+            master_enabled: true,
+            ..Default::default()
+        };
+        cfg.stage_composite.enabled = true;
+        cfg.stage_composite.sender_name = stage_name.clone();
+        cfg.stage_composite.width = 256;
+        cfg.stage_composite.height = 256;
+        cfg.stage_composite.target_fps = 60;
+        cfg.composite_options.effect_layer_mode = CompositeEffectLayerMode::FgOnly;
+        cfg.composite_options.include_effect = false;
+        cfg.composite_options.include_effect_bg = Some(false);
+        cfg.composite_options.include_effect_lyrics = Some(false);
+        cfg.composite_options.include_board = false;
+        cfg.composite_options.include_spectrum = false;
+        cfg.composite_options.include_lyrics = false;
+        cfg.composite_options.include_video = false;
+        cfg.composite_options.include_stage_light = true;
+        cfg.composite_options.plane_assignments.stage_light = CompositePlane::Back;
+
+        let st_c = mgr.apply_config(cfg.clone()).expect("Form C apply_config");
+        assert!(st_c.running);
+
+        // Wait ~700ms so high-res timer publishes smoothly at ~60 FPS (must exceed old ~32 FPS jitter ceiling)
+        let wait_deadline = Instant::now() + Duration::from_secs(5);
+        let mut measured_fps = 0.0f32;
+        while Instant::now() < wait_deadline {
+            std::thread::sleep(Duration::from_millis(120));
+            let st = mgr.sync_barrier();
+            if let Some(bg) = st
+                .channels
+                .iter()
+                .find(|c| c.channel_id == "stage_composite_bg")
+            {
+                if bg.frames_published >= 25 && bg.fps > 0.0 {
+                    measured_fps = bg.fps;
+                    break;
+                }
+            }
+        }
+        assert!(
+            measured_fps >= 42.0,
+            "High-resolution waitable timer should break the 32 FPS sleep ceiling (measured {measured_fps:.1} fps)"
+        );
+
+        let handle_form_c = get_shared_info(&stage_bg_name)
+            .expect("Form C sender info")
+            .share_handle;
+
+        // 2. Verify idle low-power throttling (2 FPS when playback stops)
+        mgr.notify_playback_active(false);
+        let st_idle_start = mgr.sync_barrier();
+        let frames_before = st_idle_start
+            .channels
+            .iter()
+            .find(|c| c.channel_id == "stage_composite_bg")
+            .unwrap()
+            .frames_published;
+        std::thread::sleep(Duration::from_millis(650));
+        let st_idle_end = mgr.sync_barrier();
+        let frames_after = st_idle_end
+            .channels
+            .iter()
+            .find(|c| c.channel_id == "stage_composite_bg")
+            .unwrap()
+            .frames_published;
+        let idle_delta = frames_after.saturating_sub(frames_before);
+        assert!(
+            idle_delta <= 6,
+            "Idle 2fps PureGpuLightWorker should publish <=6 frames in 650ms (got {idle_delta})"
+        );
+
+        // 3. Transition Form C (`PureGpuLightWorker`) -> Form D (`StandbySenderSlot` inside WebViewCaptureHost)
+        let mut cfg_standby = cfg.clone();
+        cfg_standby.composite_options.include_stage_light = false;
+        let _ = mgr
+            .apply_config(cfg_standby)
+            .expect("Form C -> Form D handoff");
+        let handle_form_d = get_shared_info(&stage_bg_name)
+            .expect("Form D sender info")
+            .share_handle;
+        assert_eq!(
+            handle_form_d, handle_form_c,
+            "PureGpuLightWorker -> StandbySenderSlot MUST preserve exact DX11 shareHandle!"
+        );
+
+        // 4. Transition Form D (`StandbySenderSlot`) -> Form C (`PureGpuLightWorker`)
+        mgr.notify_playback_active(true);
+        let _ = mgr.apply_config(cfg).expect("Form D -> Form C handoff");
+        let handle_back_to_c = get_shared_info(&stage_bg_name)
+            .expect("Form C restored sender info")
+            .share_handle;
+        assert_eq!(
+            handle_back_to_c, handle_form_c,
+            "StandbySenderSlot -> PureGpuLightWorker MUST preserve exact DX11 shareHandle!"
+        );
 
         mgr.shutdown();
         let _ = std::fs::remove_dir_all(&data_dir);
