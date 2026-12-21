@@ -31,10 +31,15 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2CompositionController,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Controller3,
     ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2_8, COREWEBVIEW2_COLOR,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
 };
 use webview2_com::{
     CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler,
+    ProcessFailedEventHandler,
 };
 use windows::core::{Interface, IInspectable, HSTRING, PCWSTR};
 use windows::Foundation::TypedEventHandler;
@@ -65,9 +70,11 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
-    PostThreadMessageW, RegisterClassW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage, MSG,
-    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    GetWindowLongPtrW, KillTimer, PostThreadMessageW, RegisterClassW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, GWLP_USERDATA, MSG, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP,
+    WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows_numerics::Vector2;
@@ -77,8 +84,8 @@ use crate::gpu_fx::{
     StageLightRenderParams, UvCropRect,
 };
 use crate::protocol::{
-    create_gpu_event_query, wait_gpu_event_query, SpoutSender, SPOUT_BATCH_MUTEX_WAIT_MS,
-    SPOUT_MUTEX_WAIT_MS,
+    create_gpu_event_query, wait_gpu_event_query_status, GpuFenceWaitResult, SpoutSender,
+    SPOUT_BATCH_MUTEX_WAIT_MS, SPOUT_MUTEX_WAIT_MS,
 };
 use crate::types::{
     sanitize_dimensions, CalibrationParams, FrameCountPolicy, PostFxParams, SpoutAlphaMode,
@@ -388,6 +395,19 @@ impl TokenBucketPacer {
     }
 }
 
+/// Cause that triggered a full generational DXGI/WGC/WebView2 rebuild in `SpoutCoordinator`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceRecoveryReason {
+    D3d11FenceDeviceLost,
+    D3d11DeviceRemoved,
+    PowerResume,
+    DisplayChange,
+    WebViewProcessFailed,
+    SimulatedFault,
+}
+
+pub type DeviceLostCallback = Arc<dyn Fn(u64, DeviceRecoveryReason) + Send + Sync>;
+
 /// Shared D3D11 state & explicit ownership boundaries for Phase 2B-1:
 ///
 /// 1. **`SpoutCoordinator` (state ownership)**: sole owner of `ActiveSpoutRuntime` and monotonic
@@ -413,6 +433,10 @@ pub struct SharedGpuPipeline {
     pub generation: u64,
     /// Shared active generation counter owned by `SpoutCoordinator`.
     pub active_generation: Arc<AtomicU64>,
+    /// Latch ensuring a given pipeline generation signals `SpoutCoordinator` at most once.
+    device_lost: AtomicBool,
+    /// Optional coordinator wakeup hook triggered on Device-Lost / PowerResume / DisplayChange / ProcessFailed.
+    on_device_lost: Option<DeviceLostCallback>,
     /// Latest captured Premultiplied GPU render target (with cached SRV!) per underlay `channel_id`.
     latest_captures: Mutex<HashMap<String, GpuRenderTarget>>,
     /// Overlay surfaces depending on a given underlay `channel_id` so 60fps underlay ticks
@@ -458,6 +482,16 @@ impl SharedGpuPipeline {
         generation: u64,
         active_generation: Arc<AtomicU64>,
     ) -> Result<Arc<Self>> {
+        Self::new_with_recovery(preferred_luid, cover_palette, generation, active_generation, None)
+    }
+
+    pub fn new_with_recovery(
+        preferred_luid: Option<u64>,
+        cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
+        generation: u64,
+        active_generation: Arc<AtomicU64>,
+        on_device_lost: Option<DeviceLostCallback>,
+    ) -> Result<Arc<Self>> {
         let gpu = GpuContext::new(preferred_luid)?;
         let fx = FxShaderPipeline::new(gpu.device())?;
         let dxgi_device: IDXGIDevice = gpu
@@ -479,6 +513,8 @@ impl SharedGpuPipeline {
             lock: Mutex::new(()),
             generation,
             active_generation,
+            device_lost: AtomicBool::new(false),
+            on_device_lost,
             latest_captures: Mutex::new(HashMap::new()),
             composite_dependents: Mutex::new(HashMap::new()),
             audio_subs: Mutex::new(None),
@@ -492,6 +528,32 @@ impl SharedGpuPipeline {
     #[inline]
     pub fn is_current_generation(&self) -> bool {
         self.active_generation.load(Ordering::Acquire) == self.generation
+    }
+
+    /// Signal `SpoutCoordinator` that this pipeline generation experienced a fatal DXGI/WGC/WebView2
+    /// device or session loss and requires a full generational teardown & rebuild.
+    /// Strictly ignored for superseded generations and deduplicated per generation.
+    pub fn report_device_lost(&self, reason: DeviceRecoveryReason) -> bool {
+        if !self.is_current_generation() {
+            return false;
+        }
+        if self.device_lost.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        tracing::warn!(
+            generation = self.generation,
+            ?reason,
+            "Spout2 pipeline signaled Device-Lost/Reset; escalating to generational rebuild"
+        );
+        if let Some(ref cb) = self.on_device_lost {
+            cb(self.generation, reason);
+        }
+        true
+    }
+
+    #[inline]
+    pub fn is_device_lost_signaled(&self) -> bool {
+        self.device_lost.load(Ordering::Acquire)
     }
 
     /// Lock-free read of `(bass, mid, vocal, treble, rms, beat_pulse, downbeat_pulse)` in `0..=1`
@@ -1006,9 +1068,19 @@ fn resize_sender_outside_gpu_lock(
     }
     let commit = {
         let _gpu_guard = shared.lock.lock();
-        sender.resize_prelocked(w, h)?
+        match sender.resize_prelocked(w, h) {
+            Ok(c) => c,
+            Err(err) => {
+                if shared.gpu.is_device_lost() {
+                    shared.report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
+                }
+                return Err(err);
+            }
+        }
     };
-    let _ = commit.finish();
+    if commit.finish_status() == GpuFenceWaitResult::DeviceLost {
+        shared.report_device_lost(DeviceRecoveryReason::D3d11FenceDeviceLost);
+    }
     Ok(())
 }
 
@@ -1159,7 +1231,14 @@ impl SurfaceRuntimeState {
 
     fn wait_batch_fence_opt(batch_fence: &Option<ID3D11Query>, shared: &SharedGpuPipeline) -> bool {
         if let Some(q) = batch_fence {
-            wait_gpu_event_query(shared.gpu.context(), q)
+            match wait_gpu_event_query_status(shared.gpu.context(), q) {
+                GpuFenceWaitResult::Completed => true,
+                GpuFenceWaitResult::TimedOut => false,
+                GpuFenceWaitResult::DeviceLost => {
+                    shared.report_device_lost(DeviceRecoveryReason::D3d11FenceDeviceLost);
+                    false
+                }
+            }
         } else {
             true
         }
@@ -1260,6 +1339,9 @@ impl SurfaceRuntimeState {
                         let msg = err.to_string();
                         for slot in locked_batch.outputs.iter_mut() {
                             slot.last_error = Some(msg.clone());
+                        }
+                        if shared.gpu.is_device_lost() {
+                            shared.report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
                         }
                         drop(_gpu_guard);
                         drop(locked_batch);
@@ -1592,8 +1674,8 @@ impl StandbySenderSlot {
             })
         };
         match commit_res {
-            Ok(commit) => {
-                if commit.finish() {
+            Ok(commit) => match commit.finish_status() {
+                GpuFenceWaitResult::Completed => {
                     self.frames_published += 1;
                     self.fps_window_frames += 1;
                     self.last_error = None;
@@ -1604,8 +1686,17 @@ impl StandbySenderSlot {
                         self.fps_window_start = now;
                     }
                 }
+                GpuFenceWaitResult::DeviceLost => {
+                    shared.report_device_lost(DeviceRecoveryReason::D3d11FenceDeviceLost);
+                }
+                GpuFenceWaitResult::TimedOut => {}
+            },
+            Err(err) => {
+                if shared.gpu.is_device_lost() {
+                    shared.report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
+                }
+                self.last_error = Some(err.to_string());
             }
-            Err(err) => self.last_error = Some(err.to_string()),
         }
     }
 
@@ -1617,10 +1708,16 @@ impl StandbySenderSlot {
             let _gpu_guard = shared.lock.lock();
             self.sender.begin_clear_transparent_prelocked()
         };
-        if commit.finish() {
-            self.frames_published += 1;
-            self.current_fps = 0.0;
-            self.last_error = None;
+        match commit.finish_status() {
+            GpuFenceWaitResult::Completed => {
+                self.frames_published += 1;
+                self.current_fps = 0.0;
+                self.last_error = None;
+            }
+            GpuFenceWaitResult::DeviceLost => {
+                shared.report_device_lost(DeviceRecoveryReason::D3d11FenceDeviceLost);
+            }
+            GpuFenceWaitResult::TimedOut => {}
         }
     }
 }
@@ -1636,6 +1733,7 @@ struct LiveSurface {
     controller: ICoreWebView2Controller,
     webview: ICoreWebView2,
     nav_completed_token: i64,
+    process_failed_token: i64,
     capture_item: GraphicsCaptureItem,
     frame_pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
@@ -1827,6 +1925,9 @@ impl Drop for LiveSurface {
         unsafe {
             if self.nav_completed_token != 0 {
                 let _ = self.webview.remove_NavigationCompleted(self.nav_completed_token);
+            }
+            if self.process_failed_token != 0 {
+                let _ = self.webview.remove_ProcessFailed(self.process_failed_token);
             }
             let _ = self.comp_controller.SetRootVisualTarget(None);
             let _ = self.controller.Close();
@@ -2183,6 +2284,10 @@ fn sta_host_main(
     let mut standby_senders: HashMap<String, StandbySenderSlot> = HashMap::new();
     let mut msg = MSG::default();
 
+    // Dedicated hidden top-level HWND receiving OS `WM_POWERBROADCAST` & `WM_DISPLAYCHANGE`
+    // broadcasts even when 0 WebView2 surfaces are active (e.g. pure-GPU Stage Light / Standby).
+    let events_hwnd = create_sta_system_events_hwnd(&shared_gpu).unwrap_or_default();
+
     // Dynamic low-overhead watchdog timer: 500ms lock-free atomic check in steady state,
     // automatically elevated to 33ms ONLY while any channel enables animated `test_pattern`.
     let mut timer_id: usize = 0;
@@ -2391,9 +2496,13 @@ fn sta_host_main(
             update_sta_watchdog_timer(&mut timer_id, &mut fast_timer, want_fast);
         }
 
-        // Run WGC watchdog & calibration tick STRICTLY on `WM_TIMER` messages (never on arbitrary
-        // Win32/WebView2 IPC wakeups), with exponential backoff (`500ms -> 5s`) on WGC rebuilds.
+        // Run D3D11 health check, WGC watchdog & calibration tick STRICTLY on `WM_TIMER` messages
+        // (never on arbitrary Win32/WebView2 IPC wakeups), with exponential backoff (`500ms -> 5s`)
+        // on WGC rebuilds.
         if last_msg_was_timer {
+            if shared_gpu.gpu.check_device_healthy().is_err() {
+                shared_gpu.report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
+            }
             let now = Instant::now();
             for surf in surfaces.values_mut() {
                 if surf.capture_closed.load(Ordering::Acquire) {
@@ -2408,6 +2517,10 @@ fn sta_host_main(
                             Err(err) => {
                                 surf.wgc_rebuild_failures =
                                     surf.wgc_rebuild_failures.saturating_add(1);
+                                if shared_gpu.gpu.check_device_healthy().is_err() {
+                                    shared_gpu
+                                        .report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
+                                }
                                 let backoff_ms =
                                     (500u64 << (surf.wgc_rebuild_failures - 1).min(4)).min(5000);
                                 surf.next_wgc_rebuild_at =
@@ -2454,6 +2567,7 @@ fn sta_host_main(
             let _ = KillTimer(None, timer_id);
         }
     }
+    destroy_sta_system_events_hwnd(events_hwnd);
     for (_, removed) in surfaces.drain() {
         shared_gpu.unregister_dependent(&removed.state);
         removed.state.lock().shutdown_locked(&shared_gpu, None);
@@ -2852,6 +2966,7 @@ fn handle_upsert_surface_plan(
         comp_controller: Option<ICoreWebView2CompositionController>,
         controller: Option<ICoreWebView2Controller>,
         nav_completed: Option<(ICoreWebView2, i64)>,
+        process_failed: Option<(ICoreWebView2, i64)>,
         wgc: Option<(
             GraphicsCaptureItem,
             Direct3D11CaptureFramePool,
@@ -2873,6 +2988,13 @@ fn handle_upsert_surface_plan(
             if let Some((gpu, st)) = self.state.take() {
                 gpu.unregister_dependent(&st);
                 st.lock().shutdown_locked(&gpu, None);
+            }
+            if let Some((wv, tok)) = self.process_failed.take() {
+                if tok != 0 {
+                    unsafe {
+                        let _ = wv.remove_ProcessFailed(tok);
+                    }
+                }
             }
             if let Some((wv, tok)) = self.nav_completed.take() {
                 if tok != 0 {
@@ -2906,6 +3028,7 @@ fn handle_upsert_surface_plan(
         comp_controller: None,
         controller: None,
         nav_completed: None,
+        process_failed: None,
         wgc: None,
         state: None,
     };
@@ -2981,6 +3104,41 @@ fn handle_upsert_surface_plan(
         let mut token = 0i64;
         if unsafe { webview.add_NavigationCompleted(&handler, &mut token) }.is_ok() {
             guard.nav_completed = Some((webview.clone(), token));
+            token
+        } else {
+            0
+        }
+    };
+
+    let process_failed_token = {
+        let pf_gpu = Arc::clone(shared_gpu);
+        let pf_sid = spec.surface_id.clone();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |_, args_opt| {
+            let kind = args_opt
+                .and_then(|args| {
+                    let mut k =
+                        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+                    unsafe { args.ProcessFailedKind(&mut k).ok().map(|()| k) }
+                })
+                .unwrap_or(COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED);
+            let is_fatal = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
+            tracing::warn!(
+                surface = %pf_sid,
+                kind = kind.0,
+                is_fatal,
+                "Spout2 offscreen WebView2 reported ProcessFailed"
+            );
+            if is_fatal {
+                pf_gpu.report_device_lost(DeviceRecoveryReason::WebViewProcessFailed);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if unsafe { webview.add_ProcessFailed(&handler, &mut token) }.is_ok() {
+            guard.process_failed = Some((webview.clone(), token));
             token
         } else {
             0
@@ -3139,6 +3297,7 @@ fn handle_upsert_surface_plan(
     let comp_controller = guard.comp_controller.take().unwrap();
     let controller = guard.controller.take().unwrap();
     let _ = guard.nav_completed.take();
+    let _ = guard.process_failed.take();
     let _ = guard.state.take();
     let (capture_item, frame_pool, session, frame_arrived_token, closed_token) =
         guard.wgc.take().unwrap();
@@ -3155,6 +3314,7 @@ fn handle_upsert_surface_plan(
             controller,
             webview,
             nav_completed_token,
+            process_failed_token,
             capture_item,
             frame_pool,
             session,
@@ -3447,12 +3607,73 @@ fn create_offscreen_host_hwnd(
     Ok(hwnd)
 }
 
+/// Create a hidden top-level Win32 window on the STA host thread that receives system-wide
+/// `WM_POWERBROADCAST` (sleep/hibernate resume) and `WM_DISPLAYCHANGE` (monitor/resolution change)
+/// broadcasts and forwards them lock-free to `SharedGpuPipeline::report_device_lost`.
+fn create_sta_system_events_hwnd(shared_gpu: &Arc<SharedGpuPipeline>) -> Result<HWND> {
+    let class_wide: Vec<u16> = HOST_WND_CLASS
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let title_wide = HSTRING::from("Canto Spout2 System Events");
+    let hinstance = unsafe { GetModuleHandleW(None).context("GetModuleHandleW failed")? };
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            PCWSTR::from_raw(class_wide.as_ptr()),
+            PCWSTR::from_raw(title_wide.as_ptr()),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+        .context("CreateWindowExW for Spout2 system events window failed")?
+    };
+    let raw = Arc::into_raw(Arc::clone(shared_gpu));
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw as isize);
+    }
+    Ok(hwnd)
+}
+
+fn destroy_sta_system_events_hwnd(hwnd: HWND) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        let raw = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *const SharedGpuPipeline;
+        let _ = DestroyWindow(hwnd);
+        if !raw.is_null() {
+            drop(Arc::from_raw(raw));
+        }
+    }
+}
+
 unsafe extern "system" fn host_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_POWERBROADCAST || msg == WM_DISPLAYCHANGE {
+        let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const SharedGpuPipeline;
+        if !raw.is_null() {
+            let shared = &*raw;
+            if msg == WM_POWERBROADCAST {
+                let evt = wparam.0 as u32;
+                if evt == PBT_APMRESUMEAUTOMATIC || evt == PBT_APMRESUMESUSPEND {
+                    shared.report_device_lost(DeviceRecoveryReason::PowerResume);
+                }
+            } else if msg == WM_DISPLAYCHANGE {
+                shared.report_device_lost(DeviceRecoveryReason::DisplayChange);
+            }
+        }
+    }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 

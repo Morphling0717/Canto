@@ -1341,6 +1341,12 @@ impl GpuContext {
             .context("D3D11 device removed or reset (TDR)")
     }
 
+    /// Lock-free boolean check returning `true` when D3D11 reports a removed/reset device.
+    #[inline]
+    pub fn is_device_lost(&self) -> bool {
+        unsafe { self.device.GetDeviceRemovedReason() }.is_err()
+    }
+
     /// Allocate an internal GPU render-target + shader-resource texture (`B8G8R8A8_UNORM`).
     pub fn create_render_texture(&self, width: u32, height: u32) -> Result<ID3D11Texture2D> {
         let (width, height) = sanitize_dimensions(width, height);

@@ -234,7 +234,7 @@ mod imp {
         enumerate_gpu_adapters, probe_active_spout_senders, StageLightRenderParams,
     };
     use crate::protocol::{
-        is_process_elevated, read_registry_framecount_enabled, SpoutSender,
+        is_process_elevated, read_registry_framecount_enabled, GpuFenceWaitResult, SpoutSender,
         SPOUT_BATCH_MUTEX_WAIT_MS, SPOUT_MUTEX_WAIT_MS,
     };
     use crate::types::{
@@ -243,14 +243,16 @@ mod imp {
         PostFxParams, SpoutChannelRuntimeConfig, SpoutEffectLayerMode, SpoutStageLightStyle,
     };
     use crate::webview_capture::{
-        is_wgc_supported, CaptureHostPlan, OffscreenHostMode, OutputSlotSpec, SharedGpuPipeline,
-        StageLightOverlaySpec, StandbySenderSpec, SurfacePlanSpec, SurfaceTelemetry,
-        UnderlayLayerSpec, WebViewCaptureHost,
+        is_wgc_supported, CaptureHostPlan, DeviceLostCallback, DeviceRecoveryReason,
+        OffscreenHostMode, OutputSlotSpec, SharedGpuPipeline, StageLightOverlaySpec,
+        StandbySenderSpec, SurfacePlanSpec, SurfaceTelemetry, UnderlayLayerSpec,
+        WebViewCaptureHost,
     };
 
     const VIDEO_STANDBY_COOLDOWN_SECS: u64 = 15;
     const LAYOUT_EDIT_BOOST_MS: u64 = 3_000;
     const TELEMETRY_REFRESH_INTERVAL_MS: u64 = 500;
+    const DEFAULT_RECOVERY_BACKOFF_MS: [u64; 3] = [1_000, 2_000, 5_000];
 
     #[derive(Debug, Clone)]
     pub(crate) struct StageLightParams {
@@ -470,6 +472,12 @@ mod imp {
                                     }
                                     Err(err) => {
                                         t_tel.lock().last_error = Some(err.to_string());
+                                        if shared_gpu.gpu.is_device_lost() {
+                                            shared_gpu.report_device_lost(
+                                                DeviceRecoveryReason::D3d11DeviceRemoved,
+                                            );
+                                            break;
+                                        }
                                     }
                                 }
                             } else if cur_size != (w, h) {
@@ -481,11 +489,24 @@ mod imp {
                                         };
                                         match resize_res {
                                             Ok(commit) => {
-                                                let _ = commit.finish();
+                                                if commit.finish_status()
+                                                    == GpuFenceWaitResult::DeviceLost
+                                                {
+                                                    shared_gpu.report_device_lost(
+                                                        DeviceRecoveryReason::D3d11FenceDeviceLost,
+                                                    );
+                                                    break;
+                                                }
                                                 cur_size = (w, h);
                                             }
                                             Err(err) => {
                                                 t_tel.lock().last_error = Some(err.to_string());
+                                                if shared_gpu.gpu.is_device_lost() {
+                                                    shared_gpu.report_device_lost(
+                                                        DeviceRecoveryReason::D3d11DeviceRemoved,
+                                                    );
+                                                    break;
+                                                }
                                             }
                                         }
                                     }
@@ -537,8 +558,8 @@ mod imp {
                                         })
                                     }; // <--- `shared_gpu.lock` RELEASED BEFORE GPU EVENT WAIT!
                                     match begin_res {
-                                        Ok(commit) => {
-                                            if commit.finish() {
+                                        Ok(commit) => match commit.finish_status() {
+                                            GpuFenceWaitResult::Completed => {
                                                 fps_frames += 1;
                                                 let mut tel = t_tel.lock();
                                                 tel.width = w;
@@ -552,9 +573,22 @@ mod imp {
                                                     fps_start = Instant::now();
                                                 }
                                             }
-                                        }
+                                            GpuFenceWaitResult::DeviceLost => {
+                                                shared_gpu.report_device_lost(
+                                                    DeviceRecoveryReason::D3d11FenceDeviceLost,
+                                                );
+                                                break;
+                                            }
+                                            GpuFenceWaitResult::TimedOut => {}
+                                        },
                                         Err(err) => {
                                             t_tel.lock().last_error = Some(err.to_string());
+                                            if shared_gpu.gpu.is_device_lost() {
+                                                shared_gpu.report_device_lost(
+                                                    DeviceRecoveryReason::D3d11DeviceRemoved,
+                                                );
+                                                break;
+                                            }
                                         }
                                     }
                                 }
@@ -1690,6 +1724,11 @@ mod imp {
         dirty: bool,
         shutdown_requested: bool,
         barriers: VecDeque<BarrierCommand>,
+        /// Pending generational recovery signal `(failed_generation, reason)` from Device-Lost /
+        /// PowerResume / DisplayChange / WebView ProcessFailed / fault injection.
+        pending_recovery: Option<(u64, DeviceRecoveryReason)>,
+        /// Configurable exponential backoff schedule (`[1s, 2s, 5s]` in production).
+        recovery_backoff_ms: [u64; 3],
     }
 
     enum CoordinatorWork {
@@ -1698,6 +1737,16 @@ mod imp {
         Sync(mpsc::Sender<SpoutStatusSnapshot>, DesiredSpoutState, bool),
         ApplyBatch {
             replies: Vec<mpsc::Sender<Result<SpoutStatusSnapshot>>>,
+            desired: DesiredSpoutState,
+        },
+        DeviceLostTeardown {
+            failed_gen: u64,
+            reason: DeviceRecoveryReason,
+            backoff_ms: [u64; 3],
+            desired: DesiredSpoutState,
+        },
+        DeviceRecoveryRetry {
+            backoff_ms: [u64; 3],
             desired: DesiredSpoutState,
         },
         Reconcile(DesiredSpoutState),
@@ -2094,12 +2143,27 @@ mod imp {
         status_cache: Arc<RwLock<Arc<SpoutStatusSnapshot>>>,
         active_shared_gpu: Arc<RwLock<Option<Arc<SharedGpuPipeline>>>>,
         active_generation: Arc<AtomicU64>,
+        recovery_count: Arc<AtomicU64>,
         wgc_supported: bool,
         elevated_admin: bool,
     ) {
         let mut runtime: Option<ActiveSpoutRuntime> = None;
         let mut last_error: Option<String> = None;
         let mut last_telemetry_at = Instant::now();
+        let mut recovery_failures: u32 = 0;
+        let mut recovery_retry_at: Option<Instant> = None;
+
+        let device_lost_cb: DeviceLostCallback = {
+            let mb_arc = Arc::clone(&mailbox);
+            Arc::new(move |failed_gen: u64, reason: DeviceRecoveryReason| {
+                let (lock, cvar) = &*mb_arc;
+                let mut mb = lock.lock();
+                if !mb.shutdown_requested {
+                    mb.pending_recovery = Some((failed_gen, reason));
+                    cvar.notify_one();
+                }
+            })
+        };
 
         let teardown_runtime = |runtime: &mut Option<ActiveSpoutRuntime>| {
             if let Some(old) = runtime.take() {
@@ -2161,11 +2225,12 @@ mod imp {
                 }
 
                 let next_gen = active_generation.fetch_add(1, Ordering::SeqCst) + 1;
-                let shared_gpu = match SharedGpuPipeline::new_with_palette_and_generation(
+                let shared_gpu = match SharedGpuPipeline::new_with_recovery(
                     cfg.gpu_adapter_luid,
                     Arc::clone(&cover_palette),
                     next_gen,
                     Arc::clone(&active_generation),
+                    Some(Arc::clone(&device_lost_cb)),
                 ) {
                     Ok(g) => g,
                     Err(err) => {
@@ -2246,6 +2311,7 @@ mod imp {
                     if let Some(front) = mb.barriers.pop_front() {
                         match front {
                             BarrierCommand::Shutdown { reply } => {
+                                mb.pending_recovery = None;
                                 while let Some(extra) = mb.barriers.pop_front() {
                                     match extra {
                                         BarrierCommand::ApplyConfig { reply: r, .. } => {
@@ -2327,7 +2393,24 @@ mod imp {
                         }
                     }
 
-                    if mb.dirty {
+                    if let Some((failed_gen, reason)) = mb.pending_recovery.take() {
+                        break CoordinatorWork::DeviceLostTeardown {
+                            failed_gen,
+                            reason,
+                            backoff_ms: mb.recovery_backoff_ms,
+                            desired: mb.desired.clone(),
+                        };
+                    }
+
+                    if recovery_retry_at.is_some_and(|retry_at| now >= retry_at) {
+                        recovery_retry_at = None;
+                        break CoordinatorWork::DeviceRecoveryRetry {
+                            backoff_ms: mb.recovery_backoff_ms,
+                            desired: mb.desired.clone(),
+                        };
+                    }
+
+                    if mb.dirty && recovery_retry_at.is_none() {
                         mb.dirty = false;
                         break CoordinatorWork::Reconcile(mb.desired.clone());
                     }
@@ -2343,12 +2426,18 @@ mod imp {
                     let telemetry_deadline = runtime.is_some().then(|| {
                         last_telemetry_at + Duration::from_millis(TELEMETRY_REFRESH_INTERVAL_MS)
                     });
-                    let next_wakeup = match (timer_deadline, telemetry_deadline) {
+                    let mut next_wakeup = match (timer_deadline, telemetry_deadline) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (Some(a), None) => Some(a),
                         (None, Some(b)) => Some(b),
                         (None, None) => None,
                     };
+                    if let Some(retry_at) = recovery_retry_at {
+                        next_wakeup = Some(match next_wakeup {
+                            Some(cur) => cur.min(retry_at),
+                            None => retry_at,
+                        });
+                    }
 
                     if let Some(deadline) = next_wakeup {
                         cvar.wait_until(&mut mb, deadline);
@@ -2391,7 +2480,7 @@ mod imp {
                     let _ = reply.send(());
                 }
                 CoordinatorWork::Sync(reply, desired, was_dirty) => {
-                    let snap = if was_dirty {
+                    let snap = if was_dirty && recovery_retry_at.is_none() {
                         match apply_desired(
                             &desired,
                             &mut runtime,
@@ -2411,7 +2500,13 @@ mod imp {
                     };
                     let _ = reply.send(snap);
                 }
-                CoordinatorWork::ApplyBatch { mut replies, desired } => {
+                CoordinatorWork::ApplyBatch {
+                    mut replies,
+                    desired,
+                } => {
+                    // Explicit user config / Stop supersedes any pending backoff timer
+                    recovery_retry_at = None;
+                    recovery_failures = 0;
                     match apply_desired(
                         &desired,
                         &mut runtime,
@@ -2432,6 +2527,98 @@ mod imp {
                                     let _ = reply.send(Err(anyhow::anyhow!("{msg}")));
                                 }
                             }
+                        }
+                    }
+                }
+                CoordinatorWork::DeviceLostTeardown {
+                    failed_gen,
+                    reason,
+                    backoff_ms,
+                    desired,
+                } => {
+                    // Strictly ignore stale-generation signals so old callbacks never tear down
+                    // a healthy rebuilt generation.
+                    let matches_active = runtime
+                        .as_ref()
+                        .is_some_and(|rt| rt.shared_gpu.generation == failed_gen);
+                    if !matches_active {
+                        continue;
+                    }
+                    tracing::warn!(
+                        failed_gen,
+                        ?reason,
+                        "SpoutCoordinator executing full generational teardown for Device-Lost recovery"
+                    );
+                    teardown_runtime(&mut runtime);
+                    if !desired.config.master_enabled || !desired.config.any_channel_enabled() {
+                        recovery_retry_at = None;
+                        recovery_failures = 0;
+                        last_error = None;
+                        let _ = publish_snapshot(
+                            &desired.config,
+                            None,
+                            None,
+                            &mut last_telemetry_at,
+                        );
+                        continue;
+                    }
+                    let delay_ms = backoff_ms[(recovery_failures as usize).min(2)];
+                    last_error = Some(format!(
+                        "Spout2 检测到显卡/渲染会话异常 ({reason:?})，将在 {}ms 后自动重建",
+                        delay_ms
+                    ));
+                    let _ = publish_snapshot(
+                        &desired.config,
+                        None,
+                        last_error.as_deref(),
+                        &mut last_telemetry_at,
+                    );
+                    recovery_retry_at = Some(Instant::now() + Duration::from_millis(delay_ms));
+                }
+                CoordinatorWork::DeviceRecoveryRetry {
+                    backoff_ms,
+                    desired,
+                } => {
+                    if !desired.config.master_enabled || !desired.config.any_channel_enabled() {
+                        recovery_failures = 0;
+                        last_error = None;
+                        let _ = publish_snapshot(
+                            &desired.config,
+                            None,
+                            None,
+                            &mut last_telemetry_at,
+                        );
+                        continue;
+                    }
+                    // Clear recovery banner before attempting fresh generational rebuild
+                    last_error = None;
+                    match apply_desired(
+                        &desired,
+                        &mut runtime,
+                        &mut last_error,
+                        &mut last_telemetry_at,
+                    ) {
+                        Ok(_) => {
+                            recovery_failures = 0;
+                            let count = recovery_count.fetch_add(1, Ordering::SeqCst) + 1;
+                            tracing::info!(
+                                generation = active_generation.load(Ordering::Acquire),
+                                recovery_count = count,
+                                "Spout2 full generational Device-Lost recovery succeeded"
+                            );
+                        }
+                        Err(err) => {
+                            recovery_failures = recovery_failures.saturating_add(1);
+                            let delay_ms =
+                                backoff_ms[((recovery_failures - 1) as usize).min(2)];
+                            tracing::warn!(
+                                %err,
+                                recovery_failures,
+                                retry_ms = delay_ms,
+                                "Spout2 generational recovery failed; scheduling exponential backoff retry"
+                            );
+                            recovery_retry_at =
+                                Some(Instant::now() + Duration::from_millis(delay_ms));
                         }
                     }
                 }
@@ -2466,6 +2653,7 @@ mod imp {
         status_cache: Arc<RwLock<Arc<SpoutStatusSnapshot>>>,
         active_shared_gpu: Arc<RwLock<Option<Arc<SharedGpuPipeline>>>>,
         active_generation: Arc<AtomicU64>,
+        recovery_count: Arc<AtomicU64>,
         coordinator_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     }
 
@@ -2484,6 +2672,7 @@ mod imp {
             let status_cache = Arc::new(RwLock::new(Arc::new(initial_snap)));
             let active_shared_gpu = Arc::new(RwLock::new(None));
             let active_generation = Arc::new(AtomicU64::new(0));
+            let recovery_count = Arc::new(AtomicU64::new(0));
             let mailbox = Arc::new((
                 Mutex::new(CoordinatorMailbox {
                     desired: DesiredSpoutState {
@@ -2502,6 +2691,8 @@ mod imp {
                     dirty: false,
                     shutdown_requested: false,
                     barriers: VecDeque::new(),
+                    pending_recovery: None,
+                    recovery_backoff_ms: DEFAULT_RECOVERY_BACKOFF_MS,
                 }),
                 Condvar::new(),
             ));
@@ -2511,6 +2702,7 @@ mod imp {
             let t_cache = Arc::clone(&status_cache);
             let t_gpu = Arc::clone(&active_shared_gpu);
             let t_gen = Arc::clone(&active_generation);
+            let t_rec = Arc::clone(&recovery_count);
 
             let handle = std::thread::Builder::new()
                 .name("canto-spout-coordinator".into())
@@ -2523,6 +2715,7 @@ mod imp {
                         t_cache,
                         t_gpu,
                         t_gen,
+                        t_rec,
                         wgc_supported,
                         elevated_admin,
                     );
@@ -2535,12 +2728,34 @@ mod imp {
                 status_cache,
                 active_shared_gpu,
                 active_generation,
+                recovery_count,
                 coordinator_handle: Mutex::new(handle),
             }
         }
 
         pub fn current_generation(&self) -> u64 {
             self.active_generation.load(Ordering::Acquire)
+        }
+
+        pub fn recovery_count(&self) -> u64 {
+            self.recovery_count.load(Ordering::Acquire)
+        }
+
+        /// Controllable Device-Lost / Reset fault-injection & manual recovery trigger.
+        /// Signals the currently active `SharedGpuPipeline` generation to tear down and rebuild.
+        pub fn trigger_device_lost_recovery(&self, reason: DeviceRecoveryReason) -> bool {
+            let shared = self.active_shared_gpu.read().clone();
+            shared.is_some_and(|gpu| gpu.report_device_lost(reason))
+        }
+
+        #[cfg(test)]
+        pub(crate) fn set_recovery_backoff_ms_for_test(&self, ms: [u64; 3]) {
+            self.mailbox.0.lock().recovery_backoff_ms = ms;
+        }
+
+        #[cfg(test)]
+        pub(crate) fn active_shared_gpu_for_test(&self) -> Option<Arc<SharedGpuPipeline>> {
+            self.active_shared_gpu.read().clone()
         }
 
         pub fn set_external_spectrum(&self, ext: Arc<SpectrumHub>) {
@@ -2899,6 +3114,9 @@ mod imp {
         pub fn current_generation(&self) -> u64 {
             0
         }
+        pub fn recovery_count(&self) -> u64 {
+            0
+        }
         pub fn set_external_spectrum(&self, _ext: Arc<SpectrumHub>) {}
         pub fn set_server_port(&self, _port: u16) {}
         pub fn set_cover_palette(&self, _palette: [[f32; 3]; 3]) {}
@@ -3244,5 +3462,99 @@ mod tests {
         mgr.shutdown();
         assert!(!mgr.status().running);
         assert!(mgr.apply_config(SpoutRuntimeConfig::default()).is_err());
+    }
+
+    #[test]
+    fn device_lost_generational_recovery_rebuilds_cleanly_without_suffix_collision_or_stale_retrigger()
+    {
+        use crate::webview_capture::DeviceRecoveryReason;
+        use std::time::{Duration, Instant};
+
+        let spectrum = Arc::new(SpectrumHub::new());
+        let data_dir = std::env::temp_dir().join(format!(
+            "canto_spout_recovery_test_{}",
+            std::process::id()
+        ));
+        let mgr = SpoutManager::new(data_dir.clone(), spectrum, 29580);
+        // Fast deterministic backoff for test (production uses [1000, 2000, 5000] ms)
+        mgr.set_recovery_backoff_ms_for_test([50, 100, 200]);
+
+        let unique_sender = format!("CantoTestRecovery_{}", std::process::id());
+        let mut cfg = SpoutRuntimeConfig {
+            master_enabled: true,
+            ..Default::default()
+        };
+        cfg.stage_light.enabled = true;
+        cfg.stage_light.width = 256;
+        cfg.stage_light.height = 256;
+        cfg.stage_light.sender_name = unique_sender.clone();
+
+        let st0 = mgr.apply_config(cfg).expect("start stage_light runtime");
+        assert!(st0.running);
+        let gen0 = mgr.current_generation();
+        assert!(gen0 >= 1);
+
+        // Hold an Arc to generation 0's pipeline (simulating a late WGC / worker callback)
+        let stale_gen0_gpu = mgr
+            .active_shared_gpu_for_test()
+            .expect("active SharedGpuPipeline");
+        assert_eq!(stale_gen0_gpu.generation, gen0);
+
+        // Wait until PureGpuLightWorker publishes at least one frame on gen0
+        let wait_for_sender = |expected_name: &str| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let st = mgr.sync_barrier();
+                if let Some(ch) = st.channels.iter().find(|c| c.channel_id == "stage_light") {
+                    if ch.running && ch.frames_published > 0 {
+                        assert_eq!(
+                            ch.sender_name, expected_name,
+                            "Sender name must remain exact without `_1` suffix collision"
+                        );
+                        return;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "Timed out waiting for PureGpuLightWorker frame publish"
+                );
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        };
+        wait_for_sender(&unique_sender);
+
+        // Trigger 3 consecutive simulated Device-Lost recoveries
+        let mut prev_gen = gen0;
+        for round in 1..=3u64 {
+            assert!(
+                mgr.trigger_device_lost_recovery(DeviceRecoveryReason::SimulatedFault),
+                "round {round} should signal active generation"
+            );
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while mgr.recovery_count() < round {
+                assert!(
+                    Instant::now() < deadline,
+                    "Timed out waiting for generational recovery round {round}"
+                );
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            let next_gen = mgr.current_generation();
+            assert!(
+                next_gen > prev_gen,
+                "generation must strictly increase after rebuild ({next_gen} > {prev_gen})"
+            );
+            prev_gen = next_gen;
+            wait_for_sender(&unique_sender);
+        }
+
+        // Stale gen0 pipeline reporting DeviceLost MUST be ignored and MUST NOT trigger round 4!
+        assert!(!stale_gen0_gpu.is_current_generation());
+        assert!(!stale_gen0_gpu.report_device_lost(DeviceRecoveryReason::D3d11FenceDeviceLost));
+        std::thread::sleep(Duration::from_millis(120));
+        assert_eq!(mgr.recovery_count(), 3);
+        assert_eq!(mgr.current_generation(), prev_gen);
+
+        mgr.shutdown();
+        let _ = std::fs::remove_dir_all(&data_dir);
     }
 }

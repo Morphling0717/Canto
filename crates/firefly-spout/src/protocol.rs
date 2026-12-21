@@ -1066,16 +1066,23 @@ pub struct PendingSpoutCommit<'a> {
 }
 
 impl PendingSpoutCommit<'_> {
-    /// Wait for GPU completion (using `DONOTFLUSH`), conditionally signal Spout2 FrameCount ONLY
-    /// when the GPU fence confirmed completion, and unlock `SpoutAccessMutex`.
-    pub fn finish(mut self) -> bool {
-        let fence_ok = self.sender.wait_flush_query_donotflush();
-        if fence_ok && self.signal_on_finish {
+    /// Wait for GPU completion (using `DONOTFLUSH`), returning the full `GpuFenceWaitResult`
+    /// so callers can distinguish `TimedOut` from fatal `DeviceLost` (TDR) while always
+    /// unlocking `SpoutAccessMutex`.
+    pub fn finish_status(mut self) -> GpuFenceWaitResult {
+        let status = self.sender.wait_flush_query_status_donotflush();
+        if status == GpuFenceWaitResult::Completed && self.signal_on_finish {
             self.sender.frame_sync.signal_new_frame();
         }
         self.sender.frame_sync.unlock_texture();
         self.finished = true;
-        fence_ok
+        status
+    }
+
+    /// Wait for GPU completion (using `DONOTFLUSH`), conditionally signal Spout2 FrameCount ONLY
+    /// when the GPU fence confirmed completion, and unlock `SpoutAccessMutex`.
+    pub fn finish(self) -> bool {
+        self.finish_status() == GpuFenceWaitResult::Completed
     }
 }
 
@@ -1229,12 +1236,16 @@ impl SpoutSender {
         }
     }
 
-    fn wait_flush_query_donotflush(&self) -> bool {
+    fn wait_flush_query_status_donotflush(&self) -> GpuFenceWaitResult {
         if let Some(q) = &self.flush_query {
-            wait_gpu_event_query(&self.context, q)
+            wait_gpu_event_query_status(&self.context, q)
         } else {
-            true
+            GpuFenceWaitResult::Completed
         }
+    }
+
+    fn wait_flush_query_donotflush(&self) -> bool {
+        self.wait_flush_query_status_donotflush() == GpuFenceWaitResult::Completed
     }
 
     /// Number of times this channel skipped a live frame due to a stalled external receiver
