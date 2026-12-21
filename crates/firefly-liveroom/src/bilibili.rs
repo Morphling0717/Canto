@@ -581,6 +581,17 @@ pub fn spawn_bilibili_room_task(
     spawn_bilibili_room_task_with_meta(&rt, target, tx, stop_rx, slot_gen, 1, shared_room_id)
 }
 
+fn jittered_backoff(backoff_secs: u64) -> Duration {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    // ±25% deterministic-cost jitter (0.75x..1.25x) to avoid multi-room thundering herd reconnects
+    let frac = (nanos % 501) as u64; // 0..=500 -> 750..=1250 ms/s
+    let ms = (backoff_secs.saturating_mul(750 + frac)).max(500);
+    Duration::from_millis(ms)
+}
+
 pub(crate) fn spawn_bilibili_room_task_with_meta(
     rt_handle: &tokio::runtime::Handle,
     target: BilibiliRoomTarget,
@@ -592,6 +603,7 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
 ) -> tokio::task::JoinHandle<()> {
     rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))
             .user_agent(BILI_UA)
             .build()
@@ -667,15 +679,15 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                 .insert("Origin", "https://live.bilibili.com".parse().unwrap());
 
             let conn_res = tokio::select! {
-                res = tokio_tungstenite::connect_async(req) => Some(res),
+                res = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(req)) => Some(res),
                 _ = stop_rx.changed() => None,
             };
             let Some(ws_res) = conn_res else {
                 break;
             };
             let ws_stream = match ws_res {
-                Ok((stream, _)) => stream,
-                Err(err) => {
+                Ok(Ok((stream, _))) => stream,
+                Ok(Err(err)) => {
                     tracing::warn!(room_id = info.real_room_id, %ws_url, %err, "WebSocket handshake failed");
                     emit_status(
                         target.room_id,
@@ -683,7 +695,21 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                         Some(format!("WSS 握手失败，{backoff_secs}s 后切换节点重试")),
                     );
                     tokio::select! {
-                        _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                        _ = tokio::time::sleep(jittered_backoff(backoff_secs)) => {}
+                        _ = stop_rx.changed() => break,
+                    }
+                    backoff_secs = (backoff_secs * 2).min(30);
+                    continue;
+                }
+                Err(_) => {
+                    tracing::warn!(room_id = info.real_room_id, %ws_url, "WebSocket connect timed out after 10s");
+                    emit_status(
+                        target.room_id,
+                        ConnectionState::Reconnecting,
+                        Some(format!("WSS 连接超时，{backoff_secs}s 后切换节点重试")),
+                    );
+                    tokio::select! {
+                        _ = tokio::time::sleep(jittered_backoff(backoff_secs)) => {}
                         _ = stop_rx.changed() => break,
                     }
                     backoff_secs = (backoff_secs * 2).min(30);
@@ -702,18 +728,22 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                 buvid: info.buvid,
             };
 
-            if let Err(err) = write
-                .send(Message::Binary(encode_auth_packet(&auth).into()))
-                .await
-            {
-                tracing::warn!(%err, "Failed to send auth packet");
+            if !matches!(
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    write.send(Message::Binary(encode_auth_packet(&auth).into())),
+                )
+                .await,
+                Ok(Ok(()))
+            ) {
+                tracing::warn!("Failed or timed out sending auth packet");
                 emit_status(
                     info.real_room_id,
                     ConnectionState::Reconnecting,
-                    Some(format!("发送鉴权包失败，{backoff_secs}s 后重试")),
+                    Some(format!("发送鉴权包超时或失败，{backoff_secs}s 后重试")),
                 );
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = tokio::time::sleep(jittered_backoff(backoff_secs)) => {}
                     _ = stop_rx.changed() => break,
                 }
                 backoff_secs = (backoff_secs * 2).min(30);
@@ -731,6 +761,9 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                 tokio::time::Instant::now() + Duration::from_secs(30),
                 Duration::from_secs(30),
             );
+            // Dedicated 10s AuthReply deadline so silent auth stalls reconnect in 10s instead of 90s
+            let auth_deadline = tokio::time::sleep(Duration::from_secs(10));
+            tokio::pin!(auth_deadline);
             let mut seq = 1u32;
             let mut auth_confirmed = false;
             let mut login_notice_emitted = false;
@@ -739,7 +772,7 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
             loop {
                 tokio::select! {
                     _ = stop_rx.changed() => {
-                        let _ = write.close().await;
+                        let _ = tokio::time::timeout(Duration::from_secs(2), write.close()).await;
                         emit_status(
                             target.room_id,
                             ConnectionState::Disconnected,
@@ -747,13 +780,24 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                         );
                         return;
                     }
+                    _ = &mut auth_deadline, if !auth_confirmed => {
+                        tracing::warn!(room_id = info.real_room_id, %ws_url, "Bilibili WSS AuthReply timed out after 10s; switching host");
+                        break;
+                    }
                     _ = hb_interval.tick() => {
                         if last_rx.elapsed() > Duration::from_secs(75) {
                             tracing::warn!(room_id = info.real_room_id, "WebSocket silent for >75s, reconnecting");
                             break;
                         }
                         seq = seq.wrapping_add(1);
-                        if write.send(Message::Binary(encode_heartbeat_packet(seq).into())).await.is_err() {
+                        if !matches!(
+                            tokio::time::timeout(
+                                Duration::from_secs(5),
+                                write.send(Message::Binary(encode_heartbeat_packet(seq).into())),
+                            )
+                            .await,
+                            Ok(Ok(()))
+                        ) {
                             break;
                         }
                     }
@@ -833,7 +877,16 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                             }
                             Some(Ok(Message::Ping(payload))) => {
                                 last_rx = tokio::time::Instant::now();
-                                let _ = write.send(Message::Pong(payload)).await;
+                                if !matches!(
+                                    tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        write.send(Message::Pong(payload)),
+                                    )
+                                    .await,
+                                    Ok(Ok(()))
+                                ) {
+                                    break;
+                                }
                             }
                             Some(Ok(Message::Close(_))) | None => {
                                 break;

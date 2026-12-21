@@ -332,32 +332,34 @@ float4 main(PSIn input) : SV_Target {
     }
 
     // 2. Optional Dual-Kawase Bloom composite (premultiplied HDR-like glow accumulation)
-    float a = saturate(premul.a);
+    float src_a = saturate(premul.a);
+    float a_full = src_a;
+    float a_premul_out = src_a;
     float3 premul_rgb = premul.rgb;
     if (bloom_intensity > 1e-4) {
         float3 glow = bloomTex.Sample(linSampler, uv).rgb * clamp(bloom_intensity, 0.0, 2.0);
         premul_rgb += glow;
         float glow_peak = max(glow.r, max(glow.g, glow.b));
-        if (alpha_mode == 1) {
-            // Premultiplied output: physically additive light with gentle alpha lift for 8-bit UNORM
-            a = saturate(max(a, glow_peak * 0.65));
-        } else {
-            // Straight output (Shoost/OBS SrcAlpha): lift alpha to max channel so glow never clips or halos
-            a = saturate(max(a, glow_peak));
-        }
+        // Always unpremultiply by max(src_a, glow_peak) so bright bloom halos never clip >1.0 or hue-shift;
+        // in Premultiplied output mode (`alpha_mode == 1`), keep gentle physical additive alpha (`0.65 * glow_peak`)
+        // while preserving 100% of graded glow radiance in RGB (`rgb * a_full`).
+        a_full = saturate(max(src_a, glow_peak));
+        a_premul_out = saturate(max(src_a, glow_peak * 0.65));
     }
 
-    float3 rgb = (a > 1e-4) ? saturate(premul_rgb / max(a, 1e-4)) : float3(0.0, 0.0, 0.0);
+    float3 rgb = (a_full > 1e-4) ? saturate(premul_rgb / max(a_full, 1e-4)) : float3(0.0, 0.0, 0.0);
 
-    // 3. Optional edge feathering near canvas boundaries
+    // 3. Optional edge feathering & opacity
+    float scale = saturate(opacity);
     if (edge_feather > 1e-4) {
         float margin = clamp(edge_feather, 0.0, 1.0) * 0.18;
         float fx = smoothstep(0.0, margin, uv.x) * smoothstep(0.0, margin, 1.0 - uv.x);
         float fy = smoothstep(0.0, margin, uv.y) * smoothstep(0.0, margin, 1.0 - uv.y);
-        a *= (fx * fy);
+        scale *= (fx * fy);
     }
 
-    a = saturate(a * saturate(opacity));
+    float a = saturate(a_full * scale);
+    float out_premul_a = saturate(a_premul_out * scale);
 
     if (a > 1e-4) {
         // 4. Brightness, saturation & gamma grading in straight RGB
@@ -373,7 +375,7 @@ float4 main(PSIn input) : SV_Target {
     }
 
     if (alpha_mode == 1) {
-        return float4(rgb * a, a);
+        return float4(saturate(rgb * a), out_premul_a);
     }
     if (alpha_mode == 2) {
         return apply_unity_blend_compat(rgb, a);
@@ -668,8 +670,11 @@ float4 main(PSIn input) : SV_Target {
         light_rgb *= (fx * fy);
     }
 
-    float a = saturate(light_a * saturate(opacity));
-    float3 rgb = (a > 1e-4) ? saturate(light_rgb / max(a, 1e-4)) : float3(0.0, 0.0, 0.0);
+    // Unpremultiply against raw `light_a` BEFORE applying user `opacity` so lowering opacity
+    // cleanly dims alpha without dividing RGB by a smaller `opacity` (prevents pastel blow-out!).
+    float base_a = saturate(light_a);
+    float3 rgb = (base_a > 1e-4) ? saturate(light_rgb / max(base_a, 1e-4)) : float3(0.0, 0.0, 0.0);
+    float a = saturate(base_a * saturate(opacity));
 
     if (a > 1e-4) {
         rgb *= clamp(brightness, 0.2, 2.5);

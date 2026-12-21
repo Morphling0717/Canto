@@ -316,11 +316,18 @@ pub trait MediaProvider: Send + Sync {
     }
 }
 
+#[derive(Default)]
+struct RegistryInner {
+    providers: HashMap<String, Arc<dyn MediaProvider>>,
+    order: Vec<String>,
+}
+
 /// Central registry for all registered media providers (NetEase, QQ, Bilibili, Local).
+/// Consolidates `providers` and `order` under a single `RwLock` so concurrent `register()` and
+/// `list_auth_statuses()` can never encounter an AB-BA lock-order deadlock.
 #[derive(Default)]
 pub struct MediaRegistry {
-    providers: RwLock<HashMap<String, Arc<dyn MediaProvider>>>,
-    order: RwLock<Vec<String>>,
+    inner: RwLock<RegistryInner>,
 }
 
 impl MediaRegistry {
@@ -350,33 +357,42 @@ impl MediaRegistry {
 
     pub fn register(&self, provider: Arc<dyn MediaProvider>) {
         let name = provider.name().to_string();
-        let mut map = self.providers.write();
-        let mut order = self.order.write();
-        if !map.contains_key(&name) {
-            order.push(name.clone());
+        let mut inner = self.inner.write();
+        if !inner.providers.contains_key(&name) {
+            inner.order.push(name.clone());
         }
-        map.insert(name, provider);
+        inner.providers.insert(name, provider);
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn MediaProvider>> {
-        self.providers.read().get(name).cloned()
+        self.inner.read().providers.get(name).cloned()
     }
 
     pub fn list_names(&self) -> Vec<String> {
-        self.order.read().clone()
+        self.inner.read().order.clone()
     }
 
     pub async fn list_auth_statuses(&self) -> Vec<ProviderAuthStatus> {
         let providers: Vec<Arc<dyn MediaProvider>> = {
-            let order = self.order.read();
-            let map = self.providers.read();
-            order.iter().filter_map(|k| map.get(k).cloned()).collect()
+            let inner = self.inner.read();
+            inner
+                .order
+                .iter()
+                .filter_map(|k| inner.providers.get(k).cloned())
+                .collect()
         };
-        let mut out = Vec::with_capacity(providers.len());
-        for p in providers {
-            out.push(p.auth_status().await);
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, p) in providers.into_iter().enumerate() {
+            join_set.spawn(async move { (idx, p.auth_status().await) });
         }
-        out
+        let mut collected: Vec<(usize, ProviderAuthStatus)> = Vec::new();
+        while let Some(res) = join_set.join_next().await {
+            if let Ok(pair) = res {
+                collected.push(pair);
+            }
+        }
+        collected.sort_by_key(|(idx, _)| *idx);
+        collected.into_iter().map(|(_, status)| status).collect()
     }
 
     pub async fn search(
@@ -639,23 +655,39 @@ impl MediaRegistry {
     }
 
     pub fn save_all_sessions(&self) -> HashMap<String, String> {
-        let map = self.providers.read();
+        let snapshot: Vec<(String, Arc<dyn MediaProvider>)> = {
+            let inner = self.inner.read();
+            inner
+                .providers
+                .iter()
+                .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                .collect()
+        };
         let mut sessions = HashMap::new();
-        for (name, p) in map.iter() {
+        for (name, p) in snapshot {
             if let Some(sess) = p.save_session() {
-                sessions.insert(name.clone(), sess);
+                sessions.insert(name, sess);
             }
         }
         sessions
     }
 
     pub fn restore_all_sessions(&self, sessions: &HashMap<String, String>) {
-        let map = self.providers.read();
-        for (name, sess) in sessions {
-            if let Some(p) = map.get(name) {
-                if let Err(err) = p.restore_session(sess) {
-                    tracing::warn!(provider = %name, %err, "Failed to restore provider session");
-                }
+        let targets: Vec<(String, Arc<dyn MediaProvider>, String)> = {
+            let inner = self.inner.read();
+            sessions
+                .iter()
+                .filter_map(|(name, sess)| {
+                    inner
+                        .providers
+                        .get(name)
+                        .map(|p| (name.clone(), Arc::clone(p), sess.clone()))
+                })
+                .collect()
+        };
+        for (name, p, sess) in targets {
+            if let Err(err) = p.restore_session(&sess) {
+                tracing::warn!(provider = %name, %err, "Failed to restore provider session");
             }
         }
     }
@@ -756,4 +788,113 @@ fn score_album_summary(summary: &AlbumSummary, keyword: &str) -> i32 {
         score -= 15;
     }
     score
+}
+
+#[cfg(test)]
+mod registry_concurrency_tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    struct DummyProvider {
+        id: &'static str,
+    }
+
+    const DUMMY_IDS: [&str; 8] = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"];
+
+    #[async_trait]
+    impl MediaProvider for DummyProvider {
+        fn name(&self) -> &'static str {
+            self.id
+        }
+        fn display_name(&self) -> &'static str {
+            self.id
+        }
+        async fn search(&self, _k: &str, _p: usize, _s: usize) -> Result<Vec<MediaInfo>> {
+            Ok(vec![])
+        }
+        async fn get_media_info(&self, _m: &MediaMeta) -> Result<MediaInfo> {
+            Err(MiaosicError::NotFound("dummy".into()))
+        }
+        async fn get_media_urls(
+            &self,
+            _m: &MediaMeta,
+            _q: Quality,
+            _v: bool,
+        ) -> Result<Vec<MediaUrl>> {
+            Ok(vec![])
+        }
+        async fn get_media_lyrics(&self, _m: &MediaMeta) -> Result<Vec<Lyrics>> {
+            Ok(vec![])
+        }
+        fn match_media(&self, _input: &str) -> Option<MediaMeta> {
+            None
+        }
+        async fn auth_status(&self) -> ProviderAuthStatus {
+            ProviderAuthStatus {
+                provider: self.id.to_string(),
+                display_name: self.id.to_string(),
+                ..ProviderAuthStatus::default()
+            }
+        }
+    }
+
+    /// Barrier-synchronized AB-BA deadlock regression test for `MediaRegistry::register`
+    /// racing against `list_auth_statuses`, `get`, and `list_names` under a bounded watchdog.
+    #[test]
+    fn media_registry_concurrent_register_and_auth_status_never_deadlocks() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .expect("build test runtime");
+        let reg = Arc::new(MediaRegistry::new());
+        for &id in &DUMMY_IDS[..6] {
+            reg.register(Arc::new(DummyProvider { id }));
+        }
+
+        let threads = 6usize;
+        let rounds = 400usize;
+        let barrier = Arc::new(Barrier::new(threads));
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<usize>();
+        let t0 = Instant::now();
+
+        let mut handles = Vec::with_capacity(threads);
+        for tid in 0..threads {
+            let reg = Arc::clone(&reg);
+            let barrier = Arc::clone(&barrier);
+            let done_tx = done_tx.clone();
+            let handle = rt.handle().clone();
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                for r in 0..rounds {
+                    if tid % 2 == 0 {
+                        let idx = (tid + r) % DUMMY_IDS.len();
+                        reg.register(Arc::new(DummyProvider { id: DUMMY_IDS[idx] }));
+                    } else {
+                        let statuses = handle.block_on(reg.list_auth_statuses());
+                        assert!(statuses.len() >= 6);
+                        let _ = reg.get("p0");
+                        let _ = reg.list_names();
+                    }
+                }
+                let _ = done_tx.send(tid);
+            }));
+        }
+        drop(done_tx);
+
+        // Bounded watchdog: deadlock fails decisively instead of hanging CI forever.
+        for _ in 0..threads {
+            done_rx
+                .recv_timeout(Duration::from_secs(15))
+                .expect("MediaRegistry concurrent register/list_auth_statuses deadlocked!");
+        }
+        for h in handles {
+            h.join().expect("worker panicked");
+        }
+        eprintln!(
+            "[firefly-miaosic] MediaRegistry {threads}x{rounds} concurrent stress passed in {:?}",
+            t0.elapsed()
+        );
+    }
 }

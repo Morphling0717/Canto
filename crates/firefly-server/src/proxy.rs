@@ -18,13 +18,132 @@ fn shared_proxy_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         // IMPORTANT: Do NOT set a total `.timeout()` here!
         // HTML5 `<video>` streams a 5-60 min MP4 continuously over a single HTTP 206 response;
-        // a total request timeout (e.g. 60s) kills playback mid-video!
+        // a total request timeout kills playback mid-video, whereas `.read_timeout(20s)` detects
+        // half-open/stalled upstream CDN sockets cleanly without breaking long streaming responses.
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(20))
             .tcp_keepalive(Duration::from_secs(30))
             .build()
             .expect("build shared proxy client")
     })
+}
+
+fn guess_local_media_mime(path: &str) -> &'static str {
+    match std::path::Path::new(path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("mp4") | Some("m4v") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("m4a") | Some("aac") => "audio/mp4",
+        Some("flac") => "audio/flac",
+        Some("ogg") | Some("opus") => "audio/ogg",
+        Some("wav") => "audio/wav",
+        _ => "audio/mpeg",
+    }
+}
+
+async fn stream_local_media_file(local_path: &str, range_hdr: Option<&str>) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    let mut file = match tokio::fs::File::open(local_path).await {
+        Ok(f) => f,
+        Err(_) => return (StatusCode::NOT_FOUND, "Local file not found").into_response(),
+    };
+    let total = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(_) => return (StatusCode::NOT_FOUND, "Local file metadata error").into_response(),
+    };
+    if total == 0 {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, guess_local_media_mime(local_path))
+            .header(header::CONTENT_LENGTH, "0")
+            .header(header::ACCEPT_RANGES, "bytes")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(Body::empty())
+            .unwrap();
+    }
+
+    let (status, start, end) = if let Some(raw_range) = range_hdr {
+        if let Some(spec) = raw_range.trim().strip_prefix("bytes=") {
+            let mut parts = spec.split(',');
+            let first = parts.next().unwrap_or("").trim();
+            let mut bounds = first.splitn(2, '-');
+            let s_str = bounds.next().unwrap_or("").trim();
+            let e_str = bounds.next().unwrap_or("").trim();
+            let parsed = if s_str.is_empty() {
+                // Suffix range: bytes=-N
+                e_str
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .map(|n| (total.saturating_sub(n), total - 1))
+            } else if let Ok(s) = s_str.parse::<u64>() {
+                let e = if e_str.is_empty() {
+                    total - 1
+                } else {
+                    e_str.parse::<u64>().unwrap_or(total - 1).min(total - 1)
+                };
+                if s < total && s <= e {
+                    Some((s, e))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            match parsed {
+                Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+                None => {
+                    return Response::builder()
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header(header::CONTENT_RANGE, format!("bytes */{total}"))
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .body(Body::empty())
+                        .unwrap();
+                }
+            }
+        } else {
+            (StatusCode::OK, 0, total - 1)
+        }
+    } else {
+        (StatusCode::OK, 0, total - 1)
+    };
+
+    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Local file seek error").into_response();
+    }
+    let remaining = end - start + 1;
+    let stream = futures_util::stream::unfold((file, remaining), |(mut f, rem)| async move {
+        if rem == 0 {
+            return None;
+        }
+        let to_read = (rem as usize).min(64 * 1024);
+        let mut buf = vec![0u8; to_read];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<Bytes, std::io::Error>(Bytes::from(buf)), (f, rem - n as u64)))
+            }
+            Err(err) => Some((Err(err), (f, 0))),
+        }
+    });
+
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, guess_local_media_mime(local_path))
+        .header(header::CONTENT_LENGTH, remaining.to_string())
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    if status == StatusCode::PARTIAL_CONTENT {
+        builder = builder.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"));
+    }
+    builder.body(Body::from_stream(stream)).unwrap()
 }
 
 /// Anti-hotlink Range-supporting streaming media proxy for Bilibili / NetEase / QQ streams.
@@ -42,19 +161,10 @@ pub async fn proxy_media_handler(
         return (StatusCode::NOT_FOUND, "Media proxy candidate list is empty").into_response();
     };
 
-    // Support local `file://` passthrough if ever requested via HTTP
+    // Support local `file://` passthrough via streaming Range reader (zero full-file RAM buffering)
     if let Some(local_path) = primary.url.strip_prefix("file://") {
-        match tokio::fs::read(local_path).await {
-            Ok(bytes) => {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "audio/mpeg")
-                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                    .body(Body::from(bytes))
-                    .unwrap();
-            }
-            Err(_) => return (StatusCode::NOT_FOUND, "Local file not found").into_response(),
-        }
+        let range_ref = req_headers.get(header::RANGE).and_then(|r| r.to_str().ok());
+        return stream_local_media_file(local_path, range_ref).await;
     }
 
     let client = shared_proxy_client();
@@ -229,7 +339,14 @@ struct InFlightImageGuard {
 
 impl Drop for InFlightImageGuard {
     fn drop(&mut self) {
-        shared_in_flight_images().lock().remove(&self.key);
+        let mut map = shared_in_flight_images().lock();
+        if map
+            .get(&self.key)
+            .is_some_and(|cur| Arc::ptr_eq(cur, &self.notify))
+        {
+            map.remove(&self.key);
+        }
+        drop(map);
         self.notify.notify_waiters();
     }
 }
@@ -582,5 +699,35 @@ mod tests {
                 "SSRF guard should allow valid public CDN URL: {url}"
             );
         }
+    }
+
+    #[test]
+    fn in_flight_image_guard_drop_never_evicts_newer_leader() {
+        let key = format!("test-guard-{}", uuid::Uuid::new_v4().simple());
+        let n1 = Arc::new(tokio::sync::Notify::new());
+        let n2 = Arc::new(tokio::sync::Notify::new());
+        shared_in_flight_images().lock().insert(key.clone(), Arc::clone(&n1));
+        let g1 = InFlightImageGuard {
+            key: key.clone(),
+            notify: Arc::clone(&n1),
+        };
+        // Leader #2 takes over after Leader #1 timed out
+        shared_in_flight_images().lock().insert(key.clone(), Arc::clone(&n2));
+        let g2 = InFlightImageGuard {
+            key: key.clone(),
+            notify: Arc::clone(&n2),
+        };
+        // Dropping stale Leader #1 MUST NOT remove Leader #2's active entry
+        drop(g1);
+        {
+            let map = shared_in_flight_images().lock();
+            assert!(
+                map.get(&key).is_some_and(|cur| Arc::ptr_eq(cur, &n2)),
+                "Stale leader drop evicted active Leader #2!"
+            );
+        }
+        // Dropping active Leader #2 cleans up cleanly
+        drop(g2);
+        assert!(!shared_in_flight_images().lock().contains_key(&key));
     }
 }

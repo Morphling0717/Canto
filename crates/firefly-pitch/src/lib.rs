@@ -413,4 +413,62 @@ mod tests {
             assert!(avg_ms < 25.0, "debug avg hop time {avg_ms:.3}ms unexpectedly slow");
         }
     }
+
+    /// P0 fault-injection regression test: injecting `NaN`, `+Inf`, `-Inf`, and `1e30`
+    /// into active pitch shifting MUST complete in O(1) bounded time (no `wrap_pi` infinite loop),
+    /// emit strictly finite samples, and never poison STFT state for subsequent valid audio.
+    #[test]
+    fn non_finite_and_extreme_samples_never_hang_or_poison_pitch_shifter() {
+        let sr = 48_000u32;
+        let mut shifter = PitchShifter::new(sr, 2, PitchConfig::for_live_singing());
+        shifter.set_params(4, true);
+
+        let lookahead = shifter.lookahead_frames();
+        let corrupt_pattern: &[[f32; 2]] = &[
+            [f32::NAN, f32::INFINITY],
+            [f32::NEG_INFINITY, 1.0e30],
+            [-1.0e35, f32::NAN],
+            [f32::MAX, f32::MIN],
+        ];
+        for i in 0..lookahead {
+            shifter.push_input_frame(&corrupt_pattern[i % corrupt_pattern.len()]);
+        }
+        shifter.prime_after_prefill();
+
+        let t0 = Instant::now();
+        let mut out = [0.0_f32; 2];
+        // Pump 4,096 corrupt frames while pitch-shifting is active
+        for i in 0..4096usize {
+            shifter.push_input_frame(&corrupt_pattern[i % corrupt_pattern.len()]);
+            shifter.process_frame(&mut out);
+            assert!(
+                out[0].is_finite() && out[1].is_finite(),
+                "Corrupt frame {i} produced non-finite output: {out:?}"
+            );
+        }
+
+        // Now feed 12,000 clean 440Hz sine frames and verify complete recovery (non-zero finite energy)
+        let mut clean_energy = 0.0_f64;
+        for i in 0..12_000usize {
+            let s = (2.0 * std::f64::consts::PI * 440.0 * (i as f64) / (sr as f64)).sin() as f32 * 0.4;
+            shifter.push_input_frame(&[s, s]);
+            shifter.process_frame(&mut out);
+            assert!(
+                out[0].is_finite() && out[1].is_finite(),
+                "Recovery frame {i} poisoned with non-finite output: {out:?}"
+            );
+            if i >= 6000 {
+                clean_energy += (out[0] as f64) * (out[0] as f64);
+            }
+        }
+        let rms = (clean_energy / 6000.0).sqrt();
+        assert!(
+            rms > 0.05 && rms < 1.0,
+            "PitchShifter state stayed poisoned after corrupt packet burst: recovery rms={rms:.4}"
+        );
+        eprintln!(
+            "[firefly-pitch] non-finite/extreme packet fault-injection passed in {:?} (recovery rms={rms:.4})",
+            t0.elapsed()
+        );
+    }
 }

@@ -53,6 +53,7 @@ interface PlaylistsPanelProps {
   onOpenRoomAuth?: () => void;
   locateRequest?: LocateTrackRequest | null;
   onLocateNowPlaying?: () => void;
+  onToggleUseIdlePlaylist?: () => void;
 }
 
 type FolioTrackViewMode = "spines" | "grid" | "list";
@@ -562,6 +563,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
   onOpenRoomAuth,
   locateRequest = null,
   onLocateNowPlaying,
+  onToggleUseIdlePlaylist,
 }) => {
   const playlists = snapshot.saved_playlists ?? [];
   const [selectedId, setSelectedId] = useState<string>(
@@ -1445,12 +1447,16 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        void fireflyApi.updateConfig({
-                          ...snapshot.config,
-                          use_idle_playlist: !snapshot.config.use_idle_playlist,
-                        })
-                      }
+                      onClick={() => {
+                        if (onToggleUseIdlePlaylist) {
+                          onToggleUseIdlePlaylist();
+                        } else {
+                          void fireflyApi.updateConfig({
+                            ...snapshot.config,
+                            use_idle_playlist: !snapshot.config.use_idle_playlist,
+                          });
+                        }
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-all ${
                         snapshot.config.use_idle_playlist
                           ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] text-[var(--canto-ink)]"
@@ -1756,6 +1762,7 @@ function arePlaylistsPropsEqual(
   if (
     prev.onOpenRoomAuth !== next.onOpenRoomAuth ||
     prev.onLocateNowPlaying !== next.onLocateNowPlaying ||
+    prev.onToggleUseIdlePlaylist !== next.onToggleUseIdlePlaylist ||
     prev.locateRequest !== next.locateRequest
   ) {
     return false;

@@ -181,8 +181,19 @@ pub fn spawn_playercap_supervisor(runtime: Arc<PlayerCapRuntime>) -> tokio::task
             }
             // Wait briefly for the previous TcpListener to drop before rebinding the same port
             // (e.g. toggling `allow_lan` between 127.0.0.1 and 0.0.0.0 on port 8765).
-            if let Some(handle) = server_task.take() {
-                let _ = tokio::time::timeout(Duration::from_millis(1500), handle).await;
+            // If persistent WS/SSE clients hold graceful shutdown past 1.2s, explicitly abort and
+            // await the task so the old TcpListener is guaranteed dropped before rebinding (no EADDRINUSE).
+            if let Some(mut handle) = server_task.take() {
+                if tokio::time::timeout(Duration::from_millis(1200), &mut handle)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(
+                        "PlayerCap compat graceful shutdown timed out with active clients; aborting old server task"
+                    );
+                    handle.abort();
+                    let _ = handle.await;
+                }
             }
             *active_cfg = desired;
             runtime.set_running_for_gen(my_gen, false, None);

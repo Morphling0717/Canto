@@ -538,22 +538,36 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
     });
 }
 
-fn sync_tray_lock_label(deps: &HotkeyRuntimeDeps, status: &GlobalHotkeyStatusSnapshot) {
-    if let Some(ref item) = deps.tray_lock_item {
-        let label = if status.manual_locked {
-            "🔓 解锁快捷键（当前已手动锁定）"
-        } else if let Some(ref app_name) = status.auto_locked_app {
-            if status.auto_lock_bypassed {
-                "🔒 锁定快捷键（已临时放行当前窗口）"
-            } else {
-                let _ = item.set_text(format!("🔓 临时放行热键（避让中：{app_name}）"));
-                return;
-            }
-        } else {
-            "🔒 锁定快捷键（打游戏防误触）"
-        };
-        let _ = item.set_text(label);
+fn sync_tray_lock_label(
+    deps: &HotkeyRuntimeDeps,
+    status: &GlobalHotkeyStatusSnapshot,
+    shutting_down: &Arc<AtomicBool>,
+) {
+    if shutting_down.load(Ordering::Acquire) {
+        return;
     }
+    let Some(item) = deps.tray_lock_item.clone() else {
+        return;
+    };
+    let label = if status.manual_locked {
+        "🔓 解锁快捷键（当前已手动锁定）".to_string()
+    } else if let Some(ref app_name) = status.auto_locked_app {
+        if status.auto_lock_bypassed {
+            "🔒 锁定快捷键（已临时放行当前窗口）".to_string()
+        } else {
+            format!("🔓 临时放行热键（避让中：{app_name}）")
+        }
+    } else {
+        "🔒 锁定快捷键（打游戏防误触）".to_string()
+    };
+    let sd = Arc::clone(shutting_down);
+    // Fire-and-forget onto Tauri's main thread so `canto-global-hotkeys` NEVER blocks in
+    // `MenuItem::set_text()`'s internal `rx.recv()` while the main thread is in `shutdown().join()`.
+    let _ = deps.app.run_on_main_thread(move || {
+        if !sd.load(Ordering::Acquire) {
+            let _ = item.set_text(label);
+        }
+    });
 }
 
 #[cfg(target_os = "windows")]
@@ -951,6 +965,7 @@ mod win_impl {
         state: Arc<Mutex<HotkeyControlState>>,
         reconcile_cv: Arc<Condvar>,
         worker_tid: Arc<AtomicU32>,
+        shutting_down: Arc<AtomicBool>,
         worker_handle: Mutex<Option<JoinHandle<()>>>,
     }
 
@@ -959,11 +974,13 @@ mod win_impl {
             let state = Arc::new(Mutex::new(HotkeyControlState::new(initial_cfg, true)));
             let reconcile_cv = Arc::new(Condvar::new());
             let worker_tid = Arc::new(AtomicU32::new(0));
+            let shutting_down = Arc::new(AtomicBool::new(false));
             let (ready_tx, ready_rx) = std::sync::mpsc::channel::<u32>();
 
             let st_bg = Arc::clone(&state);
             let cv_bg = Arc::clone(&reconcile_cv);
             let tid_bg = Arc::clone(&worker_tid);
+            let sd_bg = Arc::clone(&shutting_down);
             let handle = std::thread::Builder::new()
                 .name("canto-global-hotkeys".into())
                 .spawn(move || {
@@ -977,7 +994,7 @@ mod win_impl {
                     HOOK_WORKER_TID.store(tid, Ordering::Release);
                     let _ = ready_tx.send(tid);
 
-                    worker_loop(st_bg, cv_bg, deps);
+                    worker_loop(st_bg, cv_bg, sd_bg, deps);
 
                     HOOK_WORKER_TID.store(0, Ordering::Release);
                     tid_bg.store(0, Ordering::Release);
@@ -990,6 +1007,7 @@ mod win_impl {
                 state,
                 reconcile_cv,
                 worker_tid,
+                shutting_down,
                 worker_handle: Mutex::new(Some(handle)),
             });
             mgr.wake(WM_APP_RECONCILE);
@@ -1075,6 +1093,7 @@ mod win_impl {
         }
 
         pub fn shutdown(&self) {
+            self.shutting_down.store(true, Ordering::Release);
             self.wake(WM_APP_SHUTDOWN);
             if let Some(handle) = self.worker_handle.lock().take() {
                 let _ = handle.join();
@@ -1085,6 +1104,7 @@ mod win_impl {
     fn worker_loop(
         state: Arc<Mutex<HotkeyControlState>>,
         reconcile_cv: Arc<Condvar>,
+        shutting_down: Arc<AtomicBool>,
         deps: HotkeyRuntimeDeps,
     ) {
         let mut registered_ids: HashSet<i32> = HashSet::new();
@@ -1339,8 +1359,8 @@ mod win_impl {
                 status_changed
             };
 
-            if changed {
-                sync_tray_lock_label(&deps, &next_status);
+            if changed && !shutting_down.load(Ordering::Acquire) {
+                sync_tray_lock_label(&deps, &next_status, &shutting_down);
                 let _ = deps.app.emit_to("main", HOTKEYS_STATUS_EVENT, &next_status);
             }
         };

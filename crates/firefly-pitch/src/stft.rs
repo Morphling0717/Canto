@@ -82,14 +82,11 @@ pub fn semitones_to_ratio(semitones: f64) -> f64 {
 }
 
 #[inline]
-fn wrap_pi(mut x: f32) -> f32 {
-    while x > PI {
-        x -= TAU;
+fn wrap_pi(x: f32) -> f32 {
+    if !x.is_finite() {
+        return 0.0;
     }
-    while x < -PI {
-        x += TAU;
-    }
-    x
+    x - TAU * (x / TAU).round()
 }
 
 #[inline]
@@ -471,12 +468,21 @@ impl PitchShifter {
     }
 
     /// Push one interleaved input frame (`slice.len() == channels`) into the lookahead ring.
+    /// Sanitizes non-finite (`NaN`/`±Inf`) or absurdly huge floats so corrupt decoder packets can
+    /// never poison STFT phase state or hang the real-time audio callback.
     #[inline]
     pub fn push_input_frame(&mut self, frame: &[f32]) {
         debug_assert_eq!(frame.len(), self.channels);
         let slot = (self.frames_written as usize) & self.input_mask;
         let base = slot * self.channels;
-        self.input_ring[base..base + self.channels].copy_from_slice(frame);
+        let dst = &mut self.input_ring[base..base + self.channels];
+        for (d, &s) in dst.iter_mut().zip(frame.iter()) {
+            *d = if s.is_finite() {
+                s.clamp(-16.0, 16.0)
+            } else {
+                0.0
+            };
+        }
         self.frames_written += 1;
     }
 

@@ -127,10 +127,11 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
 
   return (
     <>
-      {/* Invisible Top Window Drag Strip (z-40: strictly below Carousel z-55 controls & Broadcast Rack scrim z-56) */}
+      {/* Invisible Top Window Drag Strip (z-40: strictly below Carousel z-55 controls & Broadcast Rack scrim z-56).
+          Do NOT add React `onDoubleClick` here: Tauri v2's built-in `drag.js` already toggles maximize on
+          `mousedown(e.detail === 2)` for `data-tauri-drag-region`, so a React `onDoubleClick` cancels it back! */}
       <div
         data-tauri-drag-region
-        onDoubleClick={() => handleWindowAction("toggleMaximize")}
         className="fixed left-14 right-0 top-0 z-40 h-10 cursor-default select-none"
       />
 

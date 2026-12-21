@@ -5,9 +5,11 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub struct Storage {
     conn: Mutex<Connection>,
+    config_save_seq: AtomicU64,
 }
 
 impl Storage {
@@ -18,6 +20,7 @@ impl Storage {
         let conn = Connection::open(path)?;
         let s = Self {
             conn: Mutex::new(conn),
+            config_save_seq: AtomicU64::new(0),
         };
         s.init_schema()?;
         Ok(s)
@@ -27,6 +30,7 @@ impl Storage {
         let conn = Connection::open_in_memory()?;
         let s = Self {
             conn: Mutex::new(conn),
+            config_save_seq: AtomicU64::new(0),
         };
         s.init_schema()?;
         Ok(s)
@@ -116,15 +120,44 @@ impl Storage {
         cfg
     }
 
+    /// Reserve a monotonic config persistence ticket (used by debounced volume writes so any
+    /// concurrent direct `save_config` invalidates stale debounced flushes atomically).
+    pub fn bump_config_save_seq(&self) -> u64 {
+        self.config_save_seq
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1)
+    }
+
+    pub fn current_config_save_seq(&self) -> u64 {
+        self.config_save_seq.load(Ordering::Acquire)
+    }
+
     pub fn save_config(&self, cfg: &AppConfig) -> Result<()> {
         let raw = serde_json::to_string(cfg)?;
         let conn = self.conn.lock();
+        self.config_save_seq.fetch_add(1, Ordering::AcqRel);
         conn.execute(
             "INSERT INTO kv_store (k, v) VALUES ('app_config', ?1)
              ON CONFLICT(k) DO UPDATE SET v = excluded.v",
             params![raw],
         )?;
         Ok(())
+    }
+
+    /// Persist `cfg` ONLY if no newer config mutation or write has advanced `config_save_seq`
+    /// since `expected_seq` was reserved (checked atomically under `self.conn.lock()`).
+    pub fn save_config_if_seq(&self, expected_seq: u64, cfg: &AppConfig) -> Result<bool> {
+        let raw = serde_json::to_string(cfg)?;
+        let conn = self.conn.lock();
+        if self.config_save_seq.load(Ordering::Acquire) != expected_seq {
+            return Ok(false);
+        }
+        conn.execute(
+            "INSERT INTO kv_store (k, v) VALUES ('app_config', ?1)
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+            params![raw],
+        )?;
+        Ok(true)
     }
 
     pub fn load_sessions(&self) -> HashMap<String, String> {

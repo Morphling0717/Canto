@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -137,9 +138,17 @@ enum MpvCommand {
     Shutdown,
 }
 
+struct AliveGuard(Arc<AtomicBool>);
+impl Drop for AliveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 pub struct MpvIpcPlayer {
     cmd_tx: tokio_mpsc::UnboundedSender<MpvCommand>,
     child: Arc<Mutex<Option<Child>>>,
+    alive: Arc<AtomicBool>,
     rubberband_available: bool,
 }
 
@@ -195,6 +204,8 @@ impl MpvIpcPlayer {
             .map_err(|e| anyhow::anyhow!("启动 mpv 进程失败 ({bin}): {e}"))?;
         let child = Arc::new(Mutex::new(Some(child_proc)));
         let child_for_task = Arc::clone(&child);
+        let alive = Arc::new(AtomicBool::new(true));
+        let alive_for_task = Arc::clone(&alive);
 
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
         rt_handle.spawn(async move {
@@ -203,6 +214,7 @@ impl MpvIpcPlayer {
                 cmd_rx,
                 event_tx,
                 child_for_task,
+                alive_for_task,
                 initial_loudness,
                 rubberband_available,
             )
@@ -212,8 +224,13 @@ impl MpvIpcPlayer {
         Ok(Self {
             cmd_tx,
             child,
+            alive,
             rubberband_available,
         })
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire) && !self.cmd_tx.is_closed()
     }
 
     pub fn supports_rubberband(&self) -> bool {
@@ -231,17 +248,22 @@ impl MpvIpcPlayer {
         preserve_formants: bool,
         start_paused: bool,
         initial_seek: Option<Duration>,
-    ) {
-        let _ = self.cmd_tx.send(MpvCommand::PlayFile {
-            track_id,
-            path,
-            volume,
-            loudness,
-            pitch_semitones: pitch_semitones.clamp(-6, 6),
-            preserve_formants,
-            start_paused,
-            initial_seek,
-        });
+    ) -> bool {
+        if !self.is_alive() {
+            return false;
+        }
+        self.cmd_tx
+            .send(MpvCommand::PlayFile {
+                track_id,
+                path,
+                volume,
+                loudness,
+                pitch_semitones: pitch_semitones.clamp(-6, 6),
+                preserve_formants,
+                start_paused,
+                initial_seek,
+            })
+            .is_ok()
     }
 
     pub fn set_pitch(&self, semitones: i8, preserve_formants: bool) {
@@ -292,6 +314,7 @@ impl MpvIpcPlayer {
     }
 
     pub fn shutdown(&self) {
+        self.alive.store(false, Ordering::Release);
         let _ = self.cmd_tx.send(MpvCommand::Shutdown);
         if let Some(mut c) = self.child.lock().take() {
             let _ = c.kill();
@@ -407,13 +430,23 @@ async fn mpv_ipc_loop(
     mut cmd_rx: tokio_mpsc::UnboundedReceiver<MpvCommand>,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
     child: Arc<Mutex<Option<Child>>>,
+    alive: Arc<AtomicBool>,
     initial_loudness: LoudnessConfig,
     rubberband_available: bool,
 ) {
+    let _alive_guard = AliveGuard(alive);
     let stream = match connect_ipc(&ipc_addr).await {
         Ok(s) => s,
         Err(err) => {
             tracing::error!(%err, "Failed to establish mpv IPC connection; terminating child process");
+            while let Ok(pending) = cmd_rx.try_recv() {
+                if let MpvCommand::PlayFile { track_id, .. } = pending {
+                    let _ = event_tx.send(PlayerBackendEvent::Error {
+                        track_id,
+                        message: "无法建立 mpv IPC 管道连接，已自动中止".into(),
+                    });
+                }
+            }
             if let Some(mut c) = child.lock().take() {
                 let _ = c.kill();
                 let _ = c.wait();
@@ -556,9 +589,20 @@ async fn mpv_ipc_loop(
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["set_property", "start", start_prop]
                         })).await;
-                        let _ = send_ipc_json(&mut writer, serde_json::json!({
+                        if send_ipc_json(&mut writer, serde_json::json!({
                             "command": ["loadfile", path.to_string_lossy(), "replace"]
-                        })).await;
+                        }))
+                        .await
+                        .is_err()
+                        {
+                            if let Some(tid) = current_track_id.take() {
+                                let _ = event_tx.send(PlayerBackendEvent::Error {
+                                    track_id: tid,
+                                    message: "外部 mpv 管道已断开，无法加载曲目".into(),
+                                });
+                            }
+                            break;
+                        }
                     }
                     Some(MpvCommand::Pause { fade_ms }) => {
                         if fade_ms == 0 || is_paused || current_vol_pct <= 0.1 {
@@ -881,5 +925,35 @@ mod tests {
             shifted,
             "@pitch:rubberband=pitch-scale=0.840896:formant=shifted"
         );
+    }
+
+    #[test]
+    fn dead_mpv_ipc_reports_not_alive_and_rejects_play_file() {
+        let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
+        let alive = Arc::new(AtomicBool::new(true));
+        let player = MpvIpcPlayer {
+            cmd_tx,
+            child: Arc::new(Mutex::new(None)),
+            alive: Arc::clone(&alive),
+            rubberband_available: false,
+        };
+        assert!(player.is_alive());
+        // Simulate mpv_ipc_loop exiting abnormally (AliveGuard drops + cmd_rx drops)
+        {
+            let _guard = AliveGuard(Arc::clone(&alive));
+            drop(cmd_rx);
+        }
+        assert!(!player.is_alive());
+        let accepted = player.play_file_at(
+            "t1".into(),
+            PathBuf::from("dummy.mp3"),
+            0.8,
+            LoudnessConfig::default(),
+            0,
+            true,
+            false,
+            None,
+        );
+        assert!(!accepted, "Dead mpv IPC must return false so AudioController can recover/fallback");
     }
 }

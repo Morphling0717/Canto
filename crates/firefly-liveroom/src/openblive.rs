@@ -433,6 +433,15 @@ pub fn spawn_openblive_room_task(
     spawn_openblive_room_task_with_meta(&rt, target, tx, stop_rx, slot_gen, 1, shared_room_id)
 }
 
+fn jittered_backoff(backoff_secs: u64) -> Duration {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let frac = (nanos % 501) as u64;
+    Duration::from_millis((backoff_secs.saturating_mul(750 + frac)).max(500))
+}
+
 pub(crate) fn spawn_openblive_room_task_with_meta(
     rt_handle: &tokio::runtime::Handle,
     target: OpenBLiveTarget,
@@ -444,6 +453,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
 ) -> tokio::task::JoinHandle<()> {
     rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(10))
             .user_agent(OPENBLIVE_UA)
             .build()
@@ -515,7 +525,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                         .headers_mut()
                         .insert("User-Agent", OPENBLIVE_UA.parse().unwrap());
                     let conn_res = tokio::select! {
-                        r = tokio_tungstenite::connect_async(req) => Some(r),
+                        r = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(req)) => Some(r),
                         _ = stop_rx.changed() => None,
                     };
                     match conn_res {
@@ -523,11 +533,11 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                             stopped_during_connect = true;
                             break;
                         }
-                        Some(Ok((stream, _))) => {
+                        Some(Ok(Ok((stream, _)))) => {
                             ws_stream_opt = Some(stream);
                             break;
                         }
-                        Some(Err(_)) => {}
+                        Some(Ok(Err(_))) | Some(Err(_)) => {}
                     }
                 }
             }
@@ -545,7 +555,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                     Some(format!("OpenBLive WSS 握手失败，{backoff_secs}s 后重试")),
                 );
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = tokio::time::sleep(jittered_backoff(backoff_secs)) => {}
                     _ = stop_rx.changed() => break,
                 }
                 backoff_secs = (backoff_secs * 2).min(30);
@@ -559,15 +569,22 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                 1,
                 sess.auth_body.as_bytes(),
             );
-            if write.send(Message::Binary(auth_pkt.into())).await.is_err() {
+            if !matches!(
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    write.send(Message::Binary(auth_pkt.into())),
+                )
+                .await,
+                Ok(Ok(()))
+            ) {
                 end_app_session(&client, &target, &sess.game_id).await;
                 emit_status(
                     sess.room_id,
                     ConnectionState::Reconnecting,
-                    Some(format!("OpenBLive 发送鉴权包失败，{backoff_secs}s 后重试")),
+                    Some(format!("OpenBLive 发送鉴权包超时或失败，{backoff_secs}s 后重试")),
                 );
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                    _ = tokio::time::sleep(jittered_backoff(backoff_secs)) => {}
                     _ = stop_rx.changed() => break,
                 }
                 backoff_secs = (backoff_secs * 2).min(30);
@@ -589,8 +606,11 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                 tokio::time::Instant::now() + Duration::from_secs(20),
                 Duration::from_secs(20),
             );
+            let auth_deadline = tokio::time::sleep(Duration::from_secs(10));
+            tokio::pin!(auth_deadline);
             let mut seq = 1u32;
             let mut auth_confirmed = false;
+            let mut consecutive_app_hb_failures: u32 = 0;
             let mut last_rx = tokio::time::Instant::now();
 
             loop {
@@ -598,7 +618,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                     _ = stop_rx.changed() => {
                         // Terminate OpenBLive app session BEFORE closing WS so platform releases slot cleanly!
                         end_app_session(&client, &target, &sess.game_id).await;
-                        let _ = write.close().await;
+                        let _ = tokio::time::timeout(Duration::from_secs(2), write.close()).await;
                         emit_status(
                             sess.room_id,
                             ConnectionState::Disconnected,
@@ -606,25 +626,51 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                         );
                         return;
                     }
+                    _ = &mut auth_deadline, if !auth_confirmed => {
+                        tracing::warn!(room_id = sess.room_id, "OpenBLive WSS AuthReply timed out after 10s; reconnecting");
+                        break;
+                    }
                     _ = ws_hb.tick() => {
                         if last_rx.elapsed() > Duration::from_secs(75) {
                             tracing::warn!(room_id = sess.room_id, "OpenBLive WS silent for >75s, reconnecting");
                             break;
                         }
                         seq = seq.wrapping_add(1);
-                        if write.send(Message::Binary(encode_heartbeat_packet(seq).into())).await.is_err() {
+                        if !matches!(
+                            tokio::time::timeout(
+                                Duration::from_secs(5),
+                                write.send(Message::Binary(encode_heartbeat_packet(seq).into())),
+                            )
+                            .await,
+                            Ok(Ok(()))
+                        ) {
                             break;
                         }
                     }
                     _ = app_hb.tick() => {
-                        if let Err(err) = signed_post(
+                        match signed_post(
                             &client,
                             &target,
                             "/v2/app/heartbeat",
                             &serde_json::json!({ "game_id": sess.game_id }),
                         ).await {
-                            tracing::warn!(slot = %target.slot_id, %err, "OpenBLive app heartbeat failed");
-                            break;
+                            Ok(_) => {
+                                consecutive_app_hb_failures = 0;
+                            }
+                            Err(err) => {
+                                consecutive_app_hb_failures += 1;
+                                tracing::warn!(
+                                    slot = %target.slot_id,
+                                    failures = consecutive_app_hb_failures,
+                                    %err,
+                                    "OpenBLive app heartbeat failed"
+                                );
+                                // OpenBLive lease window is 60s (heartbeat runs every 20s):
+                                // tolerate 1 transient HTTP blip before tearing down a healthy WSS session.
+                                if consecutive_app_hb_failures >= 2 {
+                                    break;
+                                }
+                            }
                         }
                     }
                     msg = read.next() => {
@@ -674,7 +720,14 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                             }
                             Some(Ok(Message::Ping(payload))) => {
                                 last_rx = tokio::time::Instant::now();
-                                if write.send(Message::Pong(payload)).await.is_err() {
+                                if !matches!(
+                                    tokio::time::timeout(
+                                        Duration::from_secs(5),
+                                        write.send(Message::Pong(payload)),
+                                    )
+                                    .await,
+                                    Ok(Ok(()))
+                                ) {
                                     break;
                                 }
                             }

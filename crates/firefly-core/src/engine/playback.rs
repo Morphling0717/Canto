@@ -1881,7 +1881,7 @@ impl FireflyEngine {
             return;
         }
         let v = volume.clamp(0.0, 1.0);
-        let cfg = {
+        let (cfg, my_seq) = {
             let mut st = self.state.write();
             st.config.volume = v;
             // Dragging volume above 0% while muted automatically unmutes instead of snapping back to 0!
@@ -1890,25 +1890,25 @@ impl FireflyEngine {
             }
             let actual = if st.config.muted { 0.0 } else { v };
             self.audio.set_volume(actual);
-            st.config.clone()
+            let seq = self.storage.bump_config_save_seq();
+            (st.config.clone(), seq)
         };
         // Broadcast lightweight `ConfigUpdated` instead of a full ~145KB snapshot on every slider step,
-        // and debounce SQLite persistence off the write-lock hot path so 60-120Hz drags stay silky smooth!
-        self.events.publish(EngineEvent::ConfigUpdated(cfg.clone()));
-        let my_seq = self
-            .volume_save_seq
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-            .wrapping_add(1);
-        let seq_arc = Arc::clone(&self.volume_save_seq);
+        // and debounce SQLite persistence off the write-lock hot path while re-reading fresh state
+        // after the debounce window + verifying `config_save_seq` atomically under SQLite conn lock.
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        let state = Arc::clone(&self.state);
         let storage = Arc::clone(&self.storage);
         self.rt_handle.spawn(async move {
             tokio::time::sleep(Duration::from_millis(220)).await;
-            if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _ = storage.save_config(&cfg);
-                })
-                .await;
+            if storage.current_config_save_seq() != my_seq {
+                return;
             }
+            let fresh_cfg = state.read().config.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = storage.save_config_if_seq(my_seq, &fresh_cfg);
+            })
+            .await;
         });
     }
 
@@ -1919,7 +1919,7 @@ impl FireflyEngine {
             return;
         }
         let v = volume.clamp(0.0, 1.0);
-        let cfg = {
+        let (cfg, my_seq) = {
             let mut st = self.state.write();
             st.config.video_volume = v;
             let on_video = st
@@ -1930,23 +1930,22 @@ impl FireflyEngine {
                 st.config.muted = false;
                 self.audio.set_volume(st.config.volume);
             }
-            st.config.clone()
+            let seq = self.storage.bump_config_save_seq();
+            (st.config.clone(), seq)
         };
-        self.events.publish(EngineEvent::ConfigUpdated(cfg.clone()));
-        let my_seq = self
-            .volume_save_seq
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-            .wrapping_add(1);
-        let seq_arc = Arc::clone(&self.volume_save_seq);
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        let state = Arc::clone(&self.state);
         let storage = Arc::clone(&self.storage);
         self.rt_handle.spawn(async move {
             tokio::time::sleep(Duration::from_millis(220)).await;
-            if seq_arc.load(std::sync::atomic::Ordering::Acquire) == my_seq {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _ = storage.save_config(&cfg);
-                })
-                .await;
+            if storage.current_config_save_seq() != my_seq {
+                return;
             }
+            let fresh_cfg = state.read().config.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = storage.save_config_if_seq(my_seq, &fresh_cfg);
+            })
+            .await;
         });
     }
 

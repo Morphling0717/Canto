@@ -1496,3 +1496,71 @@ async fn mobile_slim_snapshot_proxy_vary_header_and_remote_diag_endpoint() {
     server_task.abort();
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[tokio::test]
+async fn proxy_streams_local_file_with_206_range_and_416_bounds() {
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "firefly_proxy_range_test_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let sample_path = tmp_dir.join("sample.mp4");
+    let payload: Vec<u8> = (0u8..=255).cycle().take(1024).collect();
+    std::fs::write(&sample_path, &payload).unwrap();
+
+    let engine = FireflyEngine::new_without_capture(Some(tmp_dir.clone())).unwrap();
+    let token = engine.proxy_store.register(firefly_miaosic::MediaUrl {
+        url: format!("file://{}", sample_path.to_string_lossy()),
+        quality: firefly_miaosic::Quality::K320,
+        headers: std::collections::HashMap::new(),
+        stream_kind: firefly_miaosic::MediaKind::Video,
+        mime_type: Some("video/mp4".into()),
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = crate::build_router(Arc::clone(&engine), None);
+    let server_task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let http = reqwest::Client::new();
+    let url = format!("http://{addr}/proxy/media/{token}");
+
+    let r_full = http.get(&url).send().await.unwrap();
+    assert_eq!(r_full.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        r_full.headers().get("accept-ranges").and_then(|v| v.to_str().ok()),
+        Some("bytes")
+    );
+    assert_eq!(
+        r_full.headers().get("content-type").and_then(|v| v.to_str().ok()),
+        Some("video/mp4")
+    );
+    assert_eq!(r_full.bytes().await.unwrap().as_ref(), payload.as_slice());
+
+    let r_part = http
+        .get(&url)
+        .header("Range", "bytes=100-199")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_part.status(), reqwest::StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        r_part.headers().get("content-range").and_then(|v| v.to_str().ok()),
+        Some("bytes 100-199/1024")
+    );
+    assert_eq!(r_part.bytes().await.unwrap().as_ref(), &payload[100..=199]);
+
+    let r_oob = http
+        .get(&url)
+        .header("Range", "bytes=9999-10000")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r_oob.status(), reqwest::StatusCode::RANGE_NOT_SATISFIABLE);
+
+    server_task.abort();
+    engine.prepare_shutdown();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

@@ -1759,4 +1759,192 @@ mod windows_tests {
         let tr = px_at(96, 16);
         assert!(tr[2] < br[2].saturating_sub(50), "PiP leaked outside dst_rect: tr={tr:?} vs br={br:?}");
     }
+
+    /// P1 shader regression test:
+    /// 1. Lowering `STAGE_LIGHT_PS_HLSL` opacity (`1.0 -> 0.25`) must smoothly reduce alpha without
+    ///    blowing out RGB to clipped white (previously `light_rgb / (light_a * opacity)` caused 4x overexposure).
+    /// 2. `POST_FX_PS_HLSL` in `Premultiplied` mode with active Bloom must preserve glow luminance
+    ///    and hue instead of clamping 35% of bright glow energy.
+    #[test]
+    fn stage_light_low_opacity_never_blows_out_and_premul_bloom_preserves_glow() {
+        use super::gpu_fx::{BloomScratch, GpuRenderTarget, StageLightRenderParams, UvCropRect};
+
+        let gpu = GpuContext::new(None).expect("GpuContext");
+        let rx_gpu = GpuContext::new(Some(gpu.adapter_info().luid)).expect("rx GpuContext");
+        let fx = FxShaderPipeline::new(gpu.device()).expect("FxShaderPipeline");
+        // Use 256x256 (matching `sanitize_dimensions` minimum width 256) so sender/receiver stride == w*4
+        let (w, h) = (256u32, 256u32);
+
+        let name_hi = unique_name("SL_Hi");
+        let mut sender_hi = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name_hi,
+            w,
+            h,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let mut rx_hi = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender_hi.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+
+        let name_lo = unique_name("SL_Lo");
+        let mut sender_lo = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name_lo,
+            w,
+            h,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let mut rx_lo = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender_lo.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+
+        let base_sl = StageLightRenderParams {
+            style: SpoutStageLightStyle::Aurora,
+            time_secs: 1.25,
+            palette: [[0.85, 0.35, 0.15], [0.15, 0.55, 0.90], [0.70, 0.25, 0.85]],
+            bass: 0.7,
+            mid: 0.5,
+            vocal: 0.6,
+            treble: 0.4,
+            rms: 0.5,
+            beat_pulse: 0.6,
+            downbeat_pulse: 0.4,
+            fx: PostFxParams {
+                opacity: 1.0,
+                alpha_mode: SpoutAlphaMode::Straight,
+                ..PostFxParams::default()
+            },
+        };
+        sender_hi
+            .render_into_shared(w, h, |_, rtv| {
+                fx.render_stage_light_to_rtv(gpu.context(), rtv, w, h, base_sl)
+            })
+            .unwrap();
+
+        let mut low_sl = base_sl;
+        low_sl.fx.opacity = 0.25;
+        sender_lo
+            .render_into_shared(w, h, |_, rtv| {
+                fx.render_stage_light_to_rtv(gpu.context(), rtv, w, h, low_sl)
+            })
+            .unwrap();
+
+        let b_hi = rx_hi.receive_bgra_bytes().unwrap().unwrap();
+        let b_lo = rx_lo.receive_bgra_bytes().unwrap().unwrap();
+
+        let mut checked = 0usize;
+        for (p_hi, p_lo) in b_hi.chunks_exact(4).zip(b_lo.chunks_exact(4)) {
+            if p_hi[3] >= 60 {
+                checked += 1;
+                // Alpha must scale down ~0.25x
+                assert!(
+                    p_lo[3] <= (p_hi[3] / 2).max(16),
+                    "Low-opacity Stage Light alpha did not dim: hi={p_hi:?}, lo={p_lo:?}"
+                );
+                // Straight RGB must stay close to hi RGB — NEVER blown out +100 toward 255 white!
+                for ch in 0..3 {
+                    assert!(
+                        p_lo[ch] <= p_hi[ch].saturating_add(16),
+                        "Low-opacity Stage Light blew out channel {ch}: hi={p_hi:?}, lo={p_lo:?}"
+                    );
+                }
+            }
+        }
+        assert!(checked > 200, "Expected sufficient lit Stage Light pixels, got {checked}");
+
+        // 2. Premultiplied Post-FX Bloom preservation check on a bright amber square over transparent canvas
+        let src = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
+        let mut src_bytes = vec![0u8; (w * h * 4) as usize];
+        for y in 96..160 {
+            for x in 96..160 {
+                let idx = ((y * w + x) * 4) as usize;
+                // BGRA premultiplied bright gold (B=60, G=190, R=255, A=255)
+                src_bytes[idx..idx + 4].copy_from_slice(&[60, 190, 255, 255]);
+            }
+        }
+        unsafe {
+            gpu.context().UpdateSubresource(
+                &src.tex,
+                0,
+                None,
+                src_bytes.as_ptr() as *const std::ffi::c_void,
+                w * 4,
+                0,
+            );
+        }
+        let mut scratch = BloomScratch::default();
+        let name_bloom = unique_name("PremulBloom");
+        let mut sender_bloom = SpoutSender::create(
+            gpu.device().clone(),
+            gpu.context().clone(),
+            &name_bloom,
+            w,
+            h,
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let mut rx_bloom = SpoutReceiver::connect(
+            rx_gpu.device().clone(),
+            rx_gpu.context().clone(),
+            sender_bloom.name(),
+            FrameCountPolicy::ForceDisabled,
+        )
+        .unwrap();
+        let full = UvCropRect::full(w, h);
+        sender_bloom
+            .render_into_shared(w, h, |_, rtv| {
+                fx.render_post_fx_srv_to_rtv(
+                    gpu.device(),
+                    gpu.context(),
+                    &src.srv,
+                    full,
+                    (w, h),
+                    rtv,
+                    (w, h),
+                    PostFxParams {
+                        alpha_mode: SpoutAlphaMode::Premultiplied,
+                        bloom_intensity: 1.6,
+                        bloom_threshold: 0.40,
+                        ..PostFxParams::default()
+                    },
+                    0.0,
+                    0.0,
+                    Some(&mut scratch),
+                )
+            })
+            .unwrap();
+        let bb = rx_bloom.receive_bgra_bytes().unwrap().unwrap();
+        let px_b = |x: u32, y: u32| -> [u8; 4] {
+            let idx = ((y * w + x) * 4) as usize;
+            [bb[idx], bb[idx + 1], bb[idx + 2], bb[idx + 3]]
+        };
+        // Center pixel inside the square must remain solid bright gold
+        let core = px_b(128, 128);
+        assert!(core[2] == 255 && core[3] == 255, "Core square corrupted: {core:?}");
+        // Halo pixel immediately outside the 96..160 square (x=94, y=128): src alpha == 0,
+        // so ALL radiance comes from Dual-Kawase Bloom. Under the fixed shader, premultiplied R
+        // preserves 100% of glow intensity while alpha stays at 0.65 * glow_peak (R > alpha!).
+        let halo = px_b(94, 128);
+        assert!(
+            halo[2] > 40 && halo[2] > halo[0],
+            "Expected warm golden bloom halo in Premultiplied mode at (94,128), got BGRA={halo:?}"
+        );
+        assert!(
+            halo[2] > halo[3] + 15,
+            "Premultiplied bloom halo RGB must preserve full radiance (> 0.65x alpha), got BGRA={halo:?}"
+        );
+    }
 }

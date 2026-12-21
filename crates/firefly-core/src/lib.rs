@@ -228,14 +228,13 @@ pub struct FireflyEngine {
     pub(crate) active_external_lyric_tasks: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     pub(crate) runtime_port: std::sync::atomic::AtomicU16,
     pub(crate) shutdown_done: AtomicBool,
-    pub(crate) volume_save_seq: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) data_dir: PathBuf,
     pub(crate) rt_handle: tokio::runtime::Handle,
     pub(crate) updater: Arc<updater::UpdateManager>,
     pub(crate) storage: Arc<Storage>,
     pub(crate) audio: Arc<AudioController>,
     pub(crate) liveroom: Mutex<LiveRoomManager>,
-    pub(crate) state: RwLock<EngineState>,
+    pub(crate) state: Arc<RwLock<EngineState>>,
 }
 
 impl FireflyEngine {
@@ -375,14 +374,13 @@ impl FireflyEngine {
             active_external_lyric_tasks: Mutex::new(HashMap::new()),
             runtime_port: std::sync::atomic::AtomicU16::new(config.server_port),
             shutdown_done: AtomicBool::new(false),
-            volume_save_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             data_dir: base_dir,
             rt_handle,
             updater,
             storage,
             audio,
             liveroom: Mutex::new(liveroom),
-            state: RwLock::new(EngineState {
+            state: Arc::new(RwLock::new(EngineState {
                 room_id: config.room_id,
                 config,
                 status: PlayerStatus::Idle,
@@ -419,7 +417,7 @@ impl FireflyEngine {
                 pitch_semitones: 0,
                 pitch_preserve_formants: true,
                 lyric_plane_override: None,
-            }),
+            })),
         });
 
         engine.spawn_audio_event_loop(audio_ev_rx);

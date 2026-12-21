@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Activity,
   Ban,
@@ -127,31 +128,37 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
   if (mode === "teletype") {
     return (
       <div className="flex flex-col gap-2">
-        {banCandidate && (
-          <div className="fixed inset-x-3 bottom-24 z-40 mx-auto max-w-xl rounded-2xl border border-rose-400/55 bg-[var(--canto-surface-1)]/96 p-3.5 text-[12px] shadow-2xl backdrop-blur-xl">
-            <p className="font-semibold text-rose-300">
-              屏蔽观众「{banCandidate.user.name}」(UID: {banCandidate.user.uid})？
-            </p>
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                disabled={banning}
-                onClick={() => void handleBanUser(banCandidate)}
-                className="min-h-[38px] rounded-xl bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white active:scale-95 disabled:opacity-50"
-              >
-                {banning ? "处理中..." : "确认拉黑"}
-              </button>
-              <button
-                type="button"
-                disabled={banning}
-                onClick={() => setBanCandidate(null)}
-                className="min-h-[38px] rounded-xl border border-[var(--canto-hairline)] px-3.5 py-1.5 text-[12px] text-[var(--canto-ink-secondary)]"
-              >
-                取消
-              </button>
-            </div>
-          </div>
-        )}
+        {banCandidate &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div
+              style={{ bottom: "calc(6.5rem + env(safe-area-inset-bottom, 0px))" }}
+              className="fixed inset-x-3 z-[80] mx-auto max-w-xl rounded-2xl border border-rose-400/55 bg-[var(--canto-surface-1)]/96 p-3.5 text-[12px] shadow-2xl backdrop-blur-xl"
+            >
+              <p className="font-semibold text-rose-400">
+                屏蔽观众「{banCandidate.user.name}」(UID: {banCandidate.user.uid})？
+              </p>
+              <div className="mt-2.5 flex gap-2">
+                <button
+                  type="button"
+                  disabled={banning}
+                  onClick={() => void handleBanUser(banCandidate)}
+                  className="min-h-[40px] rounded-xl bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white active:scale-95 disabled:opacity-50"
+                >
+                  {banning ? "处理中..." : "确认拉黑"}
+                </button>
+                <button
+                  type="button"
+                  disabled={banning}
+                  onClick={() => setBanCandidate(null)}
+                  className="min-h-[40px] rounded-xl border border-[var(--canto-hairline)] px-3.5 py-1.5 text-[12px] text-[var(--canto-ink-secondary)]"
+                >
+                  取消
+                </button>
+              </div>
+            </div>,
+            document.body,
+          )}
 
         {danmakuNewest.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-14 text-center">

@@ -2433,3 +2433,94 @@ use std::time::Duration;
         engine.prepare_shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// P0 regression test: adjusting music/video volume starts a 220ms debounced SQLite persist;
+    /// any concurrent non-volume config change (`set_muted`, `update_config`) within that window
+    /// MUST NOT be silently overwritten when the debounced timer fires.
+    #[tokio::test]
+    async fn debounced_volume_save_never_clobbers_concurrent_config_updates() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_vol_clobber_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new(Some(dir.clone())).expect("init engine");
+
+        // 1. Trigger debounced music & video volume writes (220ms delay)
+        engine.set_volume(0.61);
+        engine.set_video_volume(0.42);
+
+        // 2. Immediately (within the 220ms window) apply a non-volume config update & mute toggle
+        let mut updated = engine.snapshot().config;
+        updated.use_idle_playlist = !updated.use_idle_playlist;
+        updated.diange.queue_max = 77;
+        let expected_idle = updated.use_idle_playlist;
+        engine.update_config(updated).expect("update_config");
+        engine.set_muted(true);
+
+        // 3. Wait past the 220ms debounce window so any stale pending task fires
+        tokio::time::sleep(std::time::Duration::from_millis(360)).await;
+
+        // 4. Reload directly from SQLite and verify NONE of the concurrent mutations were reverted!
+        let persisted = engine.storage.load_config();
+        assert_eq!(
+            persisted.diange.queue_max, 77,
+            "Debounced volume save overwrote newer queue_max in SQLite!"
+        );
+        assert_eq!(
+            persisted.use_idle_playlist, expected_idle,
+            "Debounced volume save overwrote newer use_idle_playlist in SQLite!"
+        );
+        assert!(
+            persisted.muted,
+            "Debounced volume save overwrote newer muted=true in SQLite!"
+        );
+        assert!((persisted.volume - 0.61).abs() < 1e-4);
+        assert!((persisted.video_volume - 0.42).abs() < 1e-4);
+
+        // 5. Also verify standalone debounced volume save STILL persists when no concurrent write occurs
+        engine.set_volume(0.83);
+        tokio::time::sleep(std::time::Duration::from_millis(360)).await;
+        let persisted2 = engine.storage.load_config();
+        assert!((persisted2.volume - 0.83).abs() < 1e-4);
+        assert!(!persisted2.muted, "Raising volume >0 should unmute and persist");
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P1 fault-injection regression test: if external `mpv` fails to start/connect,
+    /// `AudioController` must fail cleanly and retain `NativeRodio` without hanging in `Loading`.
+    #[tokio::test]
+    async fn missing_mpv_binary_fails_cleanly_and_retains_native_rodio() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_mpv_fallback_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let hub = Arc::new(firefly_audiocap::SpectrumHub::new());
+        let ctrl = crate::player::AudioController::spawn(
+            dir.join("cache"),
+            None,
+            crate::config::AudioBackendKind::NativeRodio,
+            "definitely_missing_mpv_binary_xyz_999".into(),
+            String::new(),
+            crate::config::LoudnessConfig::default(),
+            hub,
+            tx,
+            tokio::runtime::Handle::current(),
+        );
+        assert_eq!(ctrl.active_backend(), crate::config::AudioBackendKind::NativeRodio);
+
+        let err = ctrl.configure_backend(
+            crate::config::AudioBackendKind::MpvIpc,
+            "definitely_missing_mpv_binary_xyz_999".into(),
+            String::new(),
+            None,
+            crate::config::LoudnessConfig::default(),
+        );
+        assert!(err.is_err());
+        assert_eq!(ctrl.active_backend(), crate::config::AudioBackendKind::NativeRodio);
+
+        ctrl.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }

@@ -567,7 +567,10 @@ pub fn run() {
                         }
                     }
                     "toggle_hotkey_lock" => {
-                        let _ = tray_hotkeys.toggle_lock();
+                        let hk = Arc::clone(&tray_hotkeys);
+                        std::thread::spawn(move || {
+                            let _ = hk.toggle_lock();
+                        });
                     }
                     "toggle_desktop_lyrics" => {
                         let app_handle = app.clone();

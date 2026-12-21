@@ -716,6 +716,9 @@ struct BackendSelection {
     mpv: Option<MpvIpcPlayer>,
     mpv_path: String,
     mpv_extra_args: String,
+    last_device: Option<String>,
+    last_loudness: LoudnessConfig,
+    last_mpv_respawn_at: Option<Instant>,
 }
 
 /// Unified audio controller coordinating zero-dep `NativeAudioPlayer` (rodio + EBU R128)
@@ -759,7 +762,7 @@ impl AudioController {
             match MpvIpcPlayer::spawn(
                 mpv_path.clone(),
                 mpv_extra_args.clone(),
-                initial_device,
+                initial_device.clone(),
                 initial_loudness,
                 event_tx.clone(),
                 &rt_handle,
@@ -779,6 +782,9 @@ impl AudioController {
             mpv: mpv_opt,
             mpv_path,
             mpv_extra_args,
+            last_device: initial_device,
+            last_loudness: initial_loudness,
+            last_mpv_respawn_at: None,
         }));
 
         let watch_cmd_tx = native.cmd_tx.clone();
@@ -840,9 +846,11 @@ impl AudioController {
         self.following_system_default
             .store(follow, Ordering::Release);
         let mut guard = self.backend.lock();
+        guard.last_device = device.clone();
+        guard.last_loudness = loudness;
         let needs_restart = desired == AudioBackendKind::MpvIpc
             && (guard.kind != AudioBackendKind::MpvIpc
-                || guard.mpv.is_none()
+                || guard.mpv.as_ref().is_none_or(|m| !m.is_alive())
                 || guard.mpv_path != mpv_path
                 || guard.mpv_extra_args != mpv_extra_args);
 
@@ -897,22 +905,68 @@ impl AudioController {
         start_paused: bool,
         initial_seek: Option<Duration>,
     ) {
-        let guard = self.backend.lock();
+        let mut guard = self.backend.lock();
         if guard.kind == AudioBackendKind::MpvIpc {
+            let mut mpv_sent = false;
             if let Some(mpv) = guard.mpv.as_ref() {
-                self.native.stop();
-                mpv.play_file_at(
-                    track_id,
-                    path,
-                    volume,
-                    loudness,
-                    pitch_semitones,
-                    preserve_formants,
-                    start_paused,
-                    initial_seek,
-                );
+                if mpv.is_alive() {
+                    self.native.stop();
+                    mpv_sent = mpv.play_file_at(
+                        track_id.clone(),
+                        path.clone(),
+                        volume,
+                        loudness,
+                        pitch_semitones,
+                        preserve_formants,
+                        start_paused,
+                        initial_seek,
+                    );
+                }
+            }
+            if mpv_sent {
                 return;
             }
+            // Dead or crashed mpv detected! Attempt at most one cooldown-guarded respawn;
+            // if respawn fails (or mpv keeps dying rapidly), automatically fall back to NativeRodio
+            // so the live stream never hangs permanently in `PlayerStatus::Loading`.
+            if let Some(old) = guard.mpv.take() {
+                old.shutdown();
+            }
+            let can_respawn = guard
+                .last_mpv_respawn_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+            if can_respawn {
+                guard.last_mpv_respawn_at = Some(Instant::now());
+                tracing::warn!("External mpv IPC is dead; attempting automatic respawn");
+                if let Ok(fresh_mpv) = MpvIpcPlayer::spawn(
+                    guard.mpv_path.clone(),
+                    guard.mpv_extra_args.clone(),
+                    guard.last_device.clone(),
+                    loudness,
+                    self.event_tx.clone(),
+                    &self.rt_handle,
+                ) {
+                    if fresh_mpv.play_file_at(
+                        track_id.clone(),
+                        path.clone(),
+                        volume,
+                        loudness,
+                        pitch_semitones,
+                        preserve_formants,
+                        start_paused,
+                        initial_seek,
+                    ) {
+                        self.native.stop();
+                        guard.mpv = Some(fresh_mpv);
+                        return;
+                    }
+                    fresh_mpv.shutdown();
+                }
+            }
+            tracing::error!(
+                "mpv backend failed to recover; automatically falling back to built-in NativeRodio"
+            );
+            guard.kind = AudioBackendKind::NativeRodio;
         }
         drop(guard);
         self.native.play_file_at(

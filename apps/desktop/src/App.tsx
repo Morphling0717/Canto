@@ -165,6 +165,15 @@ export const App: React.FC = () => {
   const setStageView = useStageThemeStore((s) => s.setStageView);
   const inTauri = isTauriRuntime();
 
+  const handleToggleUseIdlePlaylist = useCallback(() => {
+    const latest = snapshotRef.current?.config;
+    if (!latest) return;
+    void fireflyApi.updateConfig({
+      ...latest,
+      use_idle_playlist: !latest.use_idle_playlist,
+    });
+  }, []);
+
   const activeCoverUrl = (() => {
     if (!snapshot) return null;
     if (
@@ -1193,6 +1202,7 @@ export const App: React.FC = () => {
                       onOpenRoomAuth={handleOpenRoomAuth}
                       locateRequest={locateRequest}
                       onLocateNowPlaying={handleLocateNowPlaying}
+                      onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
                     />
                   )}
                   {tab === "overlay" && (

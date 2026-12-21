@@ -251,7 +251,13 @@ fn extract_f32_samples(decoded: AudioBufferRef<'_>, out: &mut Vec<f32>) {
     let spec = *decoded.spec();
     let mut buf = SampleBuffer::<f32>::new(frames as u64, spec);
     buf.copy_interleaved_ref(decoded);
-    out.extend_from_slice(buf.samples());
+    out.extend(buf.samples().iter().map(|&s| {
+        if s.is_finite() {
+            s.clamp(-16.0, 16.0)
+        } else {
+            0.0
+        }
+    }));
 }
 
 impl Iterator for SymphoniaSource {

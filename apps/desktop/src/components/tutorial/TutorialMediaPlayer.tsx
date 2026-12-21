@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Film,
   Loader2,
@@ -275,7 +276,10 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
 
   return (
     <>
-      <div className="overflow-hidden rounded-2xl border border-[var(--canto-hairline-strong)] bg-[#0c0e14] shadow-[0_14px_36px_rgba(0,0,0,0.34)]">
+      <div
+        data-canto-keep-dark="true"
+        className="overflow-hidden rounded-2xl border border-[var(--canto-hairline-strong)] bg-[#0c0e14] shadow-[0_14px_36px_rgba(0,0,0,0.34)]"
+      >
         {/* Top Micro Stage Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#12151f] px-3.5 py-2 text-[11px] text-[#d6d0c4]">
           <div className="flex items-center gap-1.5">
@@ -484,88 +488,96 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
         )}
       </div>
 
-      {/* Fullscreen Lightbox for razor-sharp 1920x1140 detail inspection */}
-      {lightboxOpen && current && status === "ready" && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${title} 放大预览`}
-          onClick={closeLightbox}
-          className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-black/86 p-4 backdrop-blur-xl"
-        >
+      {/* Fullscreen Lightbox portaled to document.body so ancestor transform/backdrop-filter never clips `position: fixed` */}
+      {lightboxOpen &&
+        current &&
+        status === "ready" &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[94vh] w-full max-w-[1520px] flex-col overflow-hidden rounded-2xl border border-white/18 bg-[#0e1017] shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${title} 放大预览`}
+            data-canto-keep-dark="true"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closeLightbox();
+            }}
+            className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-black/86 p-4 backdrop-blur-xl"
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 text-xs text-white/85">
-              <span className="font-semibold">{title}</span>
-              <div className="flex items-center gap-2">
-                {isMp4 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleTogglePlay}
-                      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] hover:border-[#f5b95f]"
-                    >
-                      {paused ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3" />}
-                      {paused ? "继续" : "暂停"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPlaybackRate((r) => (r === 1 ? 0.75 : 1))}
-                      className="canto-mono inline-flex items-center rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] hover:border-[#f5b95f]"
-                    >
-                      {playbackRate === 0.75 ? "0.75× 慢放" : "1×"}
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={handleReplay}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] hover:border-[#f5b95f]"
-                >
-                  <RotateCcw className="h-3 w-3" /> 重播
-                </button>
-                <button
-                  type="button"
-                  onClick={closeLightbox}
-                  aria-label="关闭放大预览"
-                  className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/8 hover:bg-white/18"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              className="relative flex max-h-[94vh] w-full max-w-[1520px] flex-col overflow-hidden rounded-2xl border border-white/18 bg-[#0e1017] shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 text-xs text-white/85">
+                <span className="font-semibold">{title}</span>
+                <div className="flex items-center gap-2">
+                  {isMp4 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleTogglePlay}
+                        className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] hover:border-[#f5b95f]"
+                      >
+                        {paused ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3" />}
+                        {paused ? "继续" : "暂停"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlaybackRate((r) => (r === 1 ? 0.75 : 1))}
+                        className="canto-mono inline-flex items-center rounded-full border border-white/15 bg-white/8 px-2.5 py-1 text-[11px] hover:border-[#f5b95f]"
+                      >
+                        {playbackRate === 0.75 ? "0.75× 慢放" : "1×"}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleReplay}
+                    className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-1 text-[11px] hover:border-[#f5b95f]"
+                  >
+                    <RotateCcw className="h-3 w-3" /> 重播
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeLightbox}
+                    aria-label="关闭放大预览"
+                    className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/8 hover:bg-white/18"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
+              {isMp4 ? (
+                <video
+                  ref={lightboxVideoRef}
+                  key={`lb-${activeFile}-${current.id}-${replayNonce}`}
+                  src={current.url}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                  onLoadedData={(e) => {
+                    e.currentTarget.playbackRate = playbackRate;
+                    e.currentTarget.currentTime = curTime;
+                    if (paused) e.currentTarget.pause();
+                  }}
+                  onPlay={() => setPaused(false)}
+                  onPause={() => setPaused(true)}
+                  className="max-h-[calc(94vh-52px)] w-full object-contain"
+                />
+              ) : (
+                <img
+                  key={`lb-${activeFile}-${current.id}-${replayNonce}`}
+                  src={current.url}
+                  alt={title}
+                  className="max-h-[calc(94vh-52px)] w-full object-contain"
+                />
+              )}
             </div>
-            {isMp4 ? (
-              <video
-                ref={lightboxVideoRef}
-                key={`lb-${activeFile}-${current.id}-${replayNonce}`}
-                src={current.url}
-                autoPlay
-                loop
-                muted
-                playsInline
-                controls
-                onLoadedData={(e) => {
-                  e.currentTarget.playbackRate = playbackRate;
-                  e.currentTarget.currentTime = curTime;
-                  if (paused) e.currentTarget.pause();
-                }}
-                onPlay={() => setPaused(false)}
-                onPause={() => setPaused(true)}
-                className="max-h-[calc(94vh-52px)] w-full object-contain"
-              />
-            ) : (
-              <img
-                key={`lb-${activeFile}-${current.id}-${replayNonce}`}
-                src={current.url}
-                alt={title}
-                className="max-h-[calc(94vh-52px)] w-full object-contain"
-              />
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 };
