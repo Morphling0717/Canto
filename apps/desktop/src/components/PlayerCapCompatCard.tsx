@@ -31,6 +31,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const statusRefreshTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setPortDraft(String(pcCfg.port || 8765));
@@ -60,6 +61,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (statusRefreshTimerRef.current !== null) window.clearTimeout(statusRefreshTimerRef.current);
     };
   }, []);
 
@@ -69,7 +71,11 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
       ...config,
       playercap_compat: next,
     });
-    window.setTimeout(() => void fetchStatus(false), 350);
+    if (statusRefreshTimerRef.current !== null) window.clearTimeout(statusRefreshTimerRef.current);
+    statusRefreshTimerRef.current = window.setTimeout(() => {
+      statusRefreshTimerRef.current = null;
+      void fetchStatus(false);
+    }, 350);
   };
 
   const commitPort = () => {

@@ -92,6 +92,7 @@ import {
   type StageViewMode,
 } from "./theme/stageTheme";
 import { useCoverColors } from "./utils/coverColor";
+import { registerActionErrorReporter, reportActionError } from "./utils/actionErrors";
 import {
   SHORTCUT_ACTION_MAP,
   eventToCanonicalShortcut,
@@ -667,6 +668,14 @@ export const App: React.FC = () => {
   } | null>(null);
   const [locateRequest, setLocateRequest] = useState<LocateTrackRequest | null>(null);
   const locateSeqRef = useRef(0);
+  const toastTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    return () => {
+      toastTimersRef.current.forEach((id) => window.clearTimeout(id));
+      toastTimersRef.current.clear();
+    };
+  }, []);
 
   const theme = useStageThemeStore((s) => s.theme);
   const accentMode = useStageThemeStore((s) => s.accentMode);
@@ -747,9 +756,11 @@ export const App: React.FC = () => {
         }));
       } else if (ev.event === "toast") {
         setToasts((prev) => [...prev.slice(-3), ev.data]);
-        window.setTimeout(() => {
+        const tid = window.setTimeout(() => {
+          toastTimersRef.current.delete(tid);
           setToasts((prev) => prev.filter((t) => t.id !== ev.data.id));
         }, 4200);
+        toastTimersRef.current.add(tid);
         return;
       }
       applyStageEngineEvent(ev);
@@ -811,12 +822,19 @@ export const App: React.FC = () => {
         timestamp_ms: Date.now(),
       };
       setToasts((prev) => [...prev.slice(-3), notice]);
-      window.setTimeout(() => {
+      const tid = window.setTimeout(() => {
+        toastTimersRef.current.delete(tid);
         setToasts((prev) => prev.filter((t) => t.id !== notice.id));
       }, 4500);
+      toastTimersRef.current.add(tid);
     },
     [],
   );
+
+  useEffect(() => {
+    registerActionErrorReporter((title, detail) => pushLocalToast("error", title, detail));
+    return () => registerActionErrorReporter(null);
+  }, [pushLocalToast]);
 
   const handleOpenRoomAuth = useCallback(() => {
     setTab("room");
@@ -935,14 +953,14 @@ export const App: React.FC = () => {
     fireflyApi
       .toggleDesktopLyrics()
       .then(setDesktopLyrics)
-      .catch(() => {});
+      .catch((err) => reportActionError("切换桌面提词器", err));
   }, []);
 
   const handleToggleClickThrough = useCallback(() => {
     fireflyApi
       .setDesktopLyricsClickThrough(!desktopLyricsRef.current.click_through)
       .then(setDesktopLyrics)
-      .catch(() => {});
+      .catch((err) => reportActionError("切换提词器穿透锁", err));
   }, []);
 
   const syncLocalVideoPreviewSeek = useCallback((targetSecs: number) => {

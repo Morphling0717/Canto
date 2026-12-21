@@ -742,6 +742,13 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     bannerTimerRef.current = window.setTimeout(() => setStatusBanner(null), 4200);
   }, []);
+  const copyUriTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyUriTimerRef.current !== null) window.clearTimeout(copyUriTimerRef.current);
+    };
+  }, []);
 
   const triggerLocateTo = useCallback(
     (playlistId: string, itemId: string, playlistName?: string) => {
@@ -1086,7 +1093,11 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     }
     if (ok) {
       setCopiedUri(true);
-      window.setTimeout(() => setCopiedUri(false), 1800);
+      if (copyUriTimerRef.current !== null) window.clearTimeout(copyUriTimerRef.current);
+      copyUriTimerRef.current = window.setTimeout(() => {
+        copyUriTimerRef.current = null;
+        setCopiedUri(false);
+      }, 1800);
     }
   };
 

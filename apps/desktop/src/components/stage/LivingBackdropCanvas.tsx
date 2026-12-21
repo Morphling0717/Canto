@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useStageThemeStore } from "../../theme/stageTheme";
 import { CoverImage } from "../CoverImage";
 
@@ -12,11 +12,11 @@ interface LivingBackdropCanvasProps {
 /**
  * Full-bleed 100vw x 100vh Living Soundstage Atmosphere Backdrop:
  * - Zero Pixi/Three dependency (100% native GPU CSS layers)
- * - Cross-fading ultra-blurred album artwork + dual slow-drifting OKLab chroma orbs
- * - Overhead volumetric stage light beam cone + cinema darkroom / daylight gallery vignette
+ * - Uses pre-softened multi-stop radial gradients (zero fullscreen blur-[110px] GPU passes!)
+ * - Pauses aura drift animation cleanly when paused or window hidden (0 idle GPU composition)
  * - Standby mode paints a lush emerald-bronze architectural wash so the screen is NEVER flat dead gray
  */
-export const LivingBackdropCanvas: React.FC<LivingBackdropCanvasProps> = ({
+export const LivingBackdropCanvas: React.FC<LivingBackdropCanvasProps> = React.memo(({
   coverUrl,
   serverPort,
   isPlaying,
@@ -25,6 +25,18 @@ export const LivingBackdropCanvas: React.FC<LivingBackdropCanvasProps> = ({
   const theme = useStageThemeStore((s) => s.theme);
   const coverAuraEnabled = useStageThemeStore((s) => s.coverAuraEnabled);
   const isNocturne = theme === "nocturne";
+  const [docHidden, setDocHidden] = useState(
+    () => typeof document !== "undefined" && document.hidden,
+  );
+
+  useEffect(() => {
+    const onVis = () => setDocHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  const animPlayState: React.CSSProperties["animationPlayState"] =
+    isPlaying && !docHidden ? "running" : "paused";
 
   return (
     <div
@@ -55,42 +67,44 @@ export const LivingBackdropCanvas: React.FC<LivingBackdropCanvasProps> = ({
             src={coverUrl}
             alt=""
             serverPort={serverPort}
-            className="h-full w-full scale-[1.28] object-cover blur-[72px] saturate-[1.55]"
+            className="h-full w-full scale-[1.22] object-cover blur-[44px] saturate-[1.48]"
             fallback={null}
           />
         </div>
       )}
 
-      {/* Layer 2: Dual slow-drifting OKLab chroma orbs (lush emerald+brass fallback on standby) */}
+      {/* Layer 2: Dual pre-softened OKLab chroma orbs (zero fullscreen CSS Gaussian blur!) */}
       {coverAuraEnabled && (
         <>
           <div
-            className="canto-aura-a absolute -left-[14%] -top-[18%] h-[78vh] w-[62vw] rounded-full blur-[96px] transition-colors duration-1000"
+            className="canto-aura-a absolute -left-[18%] -top-[22%] h-[88vh] w-[72vw] rounded-full transition-colors duration-1000"
             style={{
+              animationPlayState: animPlayState,
               background: isNocturne
-                ? "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.34) 0%, rgba(var(--canto-ambient-rgb), 0.11) 46%, transparent 74%)"
-                : "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.28) 0%, rgba(var(--canto-ambient-rgb), 0.09) 48%, transparent 74%)",
+                ? "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.30) 0%, rgba(var(--canto-ambient-rgb), 0.16) 28%, rgba(var(--canto-ambient-rgb), 0.06) 52%, transparent 74%)"
+                : "radial-gradient(circle at center, rgba(var(--canto-ambient-rgb), 0.24) 0%, rgba(var(--canto-ambient-rgb), 0.12) 30%, rgba(var(--canto-ambient-rgb), 0.04) 54%, transparent 74%)",
             }}
           />
           <div
-            className="canto-aura-b absolute -bottom-[22%] -right-[10%] h-[74vh] w-[58vw] rounded-full blur-[110px] transition-colors duration-1000"
+            className="canto-aura-b absolute -bottom-[26%] -right-[14%] h-[84vh] w-[68vw] rounded-full transition-colors duration-1000"
             style={{
+              animationPlayState: animPlayState,
               background: isNocturne
-                ? "radial-gradient(circle at center, rgba(var(--canto-ambient-secondary-rgb), 0.26) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.08) 48%, transparent 74%)"
-                : "radial-gradient(circle at center, rgba(var(--canto-ambient-secondary-rgb), 0.22) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.06) 50%, transparent 74%)",
+                ? "radial-gradient(circle at center, rgba(var(--canto-ambient-secondary-rgb), 0.23) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.11) 30%, rgba(var(--canto-ambient-secondary-rgb), 0.035) 54%, transparent 74%)"
+                : "radial-gradient(circle at center, rgba(var(--canto-ambient-secondary-rgb), 0.19) 0%, rgba(var(--canto-ambient-secondary-rgb), 0.09) 30%, rgba(var(--canto-ambient-secondary-rgb), 0.025) 54%, transparent 74%)",
             }}
           />
         </>
       )}
 
-      {/* Layer 3: Theatrical overhead stage spotlight cone */}
+      {/* Layer 3: Theatrical overhead stage spotlight cone (softened alpha stops, no heavy filter) */}
       <div
-        className="canto-stage-beam absolute left-[42%] top-[-16%] h-[88vh] w-[56vw] origin-top"
+        className="canto-stage-beam absolute left-[40%] top-[-18%] h-[92vh] w-[60vw] origin-top"
         style={{
+          animationPlayState: animPlayState,
           background: isNocturne
-            ? "conic-gradient(from 180deg at 50% 0%, transparent 152deg, rgba(255, 248, 232, 0.055) 174deg, rgba(var(--canto-ambient-rgb), 0.085) 182deg, rgba(255, 248, 232, 0.04) 190deg, transparent 208deg)"
-            : "conic-gradient(from 180deg at 50% 0%, transparent 150deg, rgba(255, 255, 255, 0.45) 178deg, rgba(var(--canto-ambient-rgb), 0.12) 184deg, transparent 210deg)",
-          filter: "blur(26px)",
+            ? "conic-gradient(from 180deg at 50% 0%, transparent 144deg, rgba(255, 248, 232, 0.02) 160deg, rgba(255, 248, 232, 0.045) 174deg, rgba(var(--canto-ambient-rgb), 0.07) 182deg, rgba(255, 248, 232, 0.035) 190deg, rgba(255, 248, 232, 0.015) 202deg, transparent 216deg)"
+            : "conic-gradient(from 180deg at 50% 0%, transparent 142deg, rgba(255, 255, 255, 0.14) 160deg, rgba(255, 255, 255, 0.36) 178deg, rgba(var(--canto-ambient-rgb), 0.10) 186deg, rgba(255, 255, 255, 0.12) 200deg, transparent 218deg)",
         }}
       />
 
@@ -109,4 +123,5 @@ export const LivingBackdropCanvas: React.FC<LivingBackdropCanvasProps> = ({
       />
     </div>
   );
-};
+});
+LivingBackdropCanvas.displayName = "LivingBackdropCanvas";

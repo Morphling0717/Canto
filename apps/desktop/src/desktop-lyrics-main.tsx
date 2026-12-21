@@ -279,6 +279,16 @@ const DesktopLyricsApp: React.FC = () => {
     let retryTimer: number | null = null;
 
     const applyEvent = (ev: EngineEvent) => {
+      if (
+        ev.event === "danmaku_received" ||
+        ev.event === "rooms_updated" ||
+        ev.event === "room_status_changed" ||
+        ev.event === "toast" ||
+        ev.event === "update_checked" ||
+        ev.event === "queue_updated"
+      ) {
+        return;
+      }
       if (ev.event === "snapshot") {
         hasWsSnapshotRef.current = true;
         if (!serverPortLockedRef.current && ev.data.config?.server_port) {

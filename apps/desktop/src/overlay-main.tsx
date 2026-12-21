@@ -225,6 +225,16 @@ const ObsOverlayApp: React.FC = () => {
       ws.onmessage = (evt) => {
         try {
           const ev = JSON.parse(evt.data) as EngineEvent;
+          // Ignore irrelevant chat/room/toast/update events so OBS/Spout surfaces never re-render on chat bursts
+          if (
+            ev.event === "danmaku_received" ||
+            ev.event === "rooms_updated" ||
+            ev.event === "room_status_changed" ||
+            ev.event === "toast" ||
+            ev.event === "update_checked"
+          ) {
+            return;
+          }
           if (ev.event === "snapshot") {
             hasWsSnapshotRef.current = true;
           } else if (ev.event === "video_seek") {
@@ -285,6 +295,15 @@ const ObsOverlayApp: React.FC = () => {
     snapshot?.now_playing?.proxy_url,
     snapshot?.now_playing?.position_secs,
   ]);
+
+  // Memoize viewport `{ w, h }` objects per atlas tile so 4Hz ticks never invalidate context consumers
+  const atlasViewportMap = useMemo(() => {
+    const map = new Map<string, { w: number; h: number }>();
+    for (const tile of atlasTiles) {
+      map.set(tile.id, { w: tile.w, h: tile.h });
+    }
+    return map;
+  }, [atlasTiles]);
 
   if (!snapshot) return null;
 
@@ -464,7 +483,9 @@ const ObsOverlayApp: React.FC = () => {
                 backgroundColor: "rgba(0, 0, 0, 0)",
               }}
             >
-              <StageViewportContext.Provider value={{ w: tile.w, h: tile.h }}>
+              <StageViewportContext.Provider
+                value={atlasViewportMap.get(tile.id) ?? { w: tile.w, h: tile.h }}
+              >
                 {renderSingleWidget(
                   tile.widget,
                   tileSource,

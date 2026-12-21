@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpToLine,
@@ -94,6 +94,12 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [elevationErr, setElevationErr] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const spotlightDim = useStageThemeStore((s) => s.spotlightDim);
   const spotlightStrength = useStageThemeStore((s) => s.spotlightStrength);

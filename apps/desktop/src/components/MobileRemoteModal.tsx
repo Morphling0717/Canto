@@ -92,6 +92,13 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
 
   const fetchingRef = useRef(false);
   const autoRotatedCodeRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const fetchPairingInfo = useCallback(
     async (silent = false) => {
@@ -240,7 +247,11 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
     try {
       await navigator.clipboard.writeText(pairUrl);
       setCopiedUrl(true);
-      window.setTimeout(() => setCopiedUrl(false), 1800);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedUrl(false);
+      }, 1800);
     } catch {
       onToast?.("warning", "复制失败", "请手动选中链接复制");
     }

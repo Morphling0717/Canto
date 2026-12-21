@@ -369,6 +369,13 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
   };
 
   const disabled = stageFxIntensity <= 0.01;
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (isPlayingOrDemo) {
+      wakeLoopRef.current?.();
+    }
+  }, [isPlayingOrDemo, effectStyle, accentColor, secondaryColor, stageFxIntensity]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1247,10 +1254,33 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
         }
       }
 
-      if (!motionOff) {
+      // Zero idle CPU/GPU when paused and all particles & shockwaves have settled!
+      const idleSettled =
+        !p.isPlayingOrDemo &&
+        butterflies.length === 0 &&
+        sparks.length === 0 &&
+        waves.length === 0 &&
+        audio.energy < 0.015 &&
+        audio.beatPulse < 0.015;
+
+      if (!motionOff && !idleSettled) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const wakeLoop = () => {
+      if (motionOff) {
+        renderFrame(performance.now());
+        return;
+      }
+      if (!rafId) {
+        lastPerf = performance.now();
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
+    wakeLoopRef.current = wakeLoop;
 
     if (motionOff) {
       renderFrame(performance.now());
@@ -1259,6 +1289,7 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
     }
 
     return () => {
+      wakeLoopRef.current = null;
       if (rafId) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
     };

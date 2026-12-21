@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
 import { desktopConfigWriter, patchDesktopConfig } from "../api/configWriter";
+import { reportActionError } from "../utils/actionErrors";
 
 const PlayerCapCompatCard = React.lazy(() =>
   import("./PlayerCapCompatCard").then((m) => ({ default: m.PlayerCapCompatCard })),
@@ -307,7 +308,9 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
         diff[k] = nextRec[k];
       }
     }
-    patchDesktopConfig(diff as Partial<AppConfig>, { debounceMs: 0 }, base).catch(() => {});
+    patchDesktopConfig(diff as Partial<AppConfig>, { debounceMs: 0 }, base).catch((err) =>
+      reportActionError("保存规则配置", err),
+    );
   };
 
   const updateCfg = (mutate: (latest: AppConfig) => AppConfig) => {

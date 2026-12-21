@@ -358,6 +358,17 @@ export const EffectStageApp: React.FC = () => {
       ws.onmessage = (evt) => {
         try {
           const ev = JSON.parse(evt.data) as EngineEvent;
+          // Ignore chat / room / queue / toast events that never affect Effect PV rendering
+          if (
+            ev.event === "danmaku_received" ||
+            ev.event === "rooms_updated" ||
+            ev.event === "room_status_changed" ||
+            ev.event === "toast" ||
+            ev.event === "update_checked" ||
+            ev.event === "queue_updated"
+          ) {
+            return;
+          }
           if (ev.event === "snapshot") {
             const firstSnap = !gotSnap;
             gotSnap = true;
@@ -711,10 +722,11 @@ export const EffectStageApp: React.FC = () => {
   const demoBeatSeqRef = useRef(0);
   const specBufRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(128));
 
-  // Connect to pure-Rust `/ws/spectrum?source=...` when audio_reactive is enabled
+  // Connect to pure-Rust `/ws/spectrum?source=...` ONLY while actively playing & audio_reactive
   const latestSpecRef = useRef<SpectrumFrame | null>(null);
+  const isActivelyPlaying = activeView?.status === "playing";
   useEffect(() => {
-    if (useDemo || !effectCfg.audio_reactive || effectCfg.static_mode) {
+    if (useDemo || !isActivelyPlaying || !effectCfg.audio_reactive || effectCfg.static_mode) {
       latestSpecRef.current = null;
       return;
     }
@@ -744,15 +756,28 @@ export const EffectStageApp: React.FC = () => {
       if (timer) window.clearTimeout(timer);
       ws?.close();
     };
-  }, [useDemo, effectCfg.audio_reactive, effectCfg.static_mode, query.source]);
+  }, [useDemo, isActivelyPlaying, effectCfg.audio_reactive, effectCfg.static_mode, query.source]);
+
+  const wakeEffectClockRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    wakeEffectClockRef.current?.();
+  }, [
+    useDemo,
+    activeView?.status,
+    activeView?.track_key,
+    activeView?.position_secs,
+    lyricOffsetMs,
+    effectCfg.static_mode,
+  ]);
 
   // 60fps master rAF loop (+ 50ms fallback interval under DWM/OBS throttling) driving clock,
-  // active line, Rust 5-band audioSignals & beat pulses
+  // active line, Rust 5-band audioSignals & beat pulses — halts cleanly to 0 CPU when paused/idle!
   useEffect(() => {
     let rafId = 0;
+    let fallbackTimer: number | null = null;
     let lastTickPerf = performance.now();
 
-    const advanceFrame = (nowPerf: number) => {
+    const advanceFrame = (nowPerf: number): boolean => {
       lastTickPerf = nowPerf;
       let tSec = 0;
       let isPlaying = false;
@@ -882,24 +907,58 @@ export const EffectStageApp: React.FC = () => {
         activeLineIdxRef.current = idx;
         setCurrentLineIndex(idx);
       }
+
+      const audioStillHot =
+        audioPower.get() > 0.5 ||
+        bass.get() > 0.5 ||
+        mid.get() > 0.5 ||
+        vocal.get() > 0.5 ||
+        treble.get() > 0.5;
+      return isPlaying || audioStillHot;
+    };
+
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fallbackTimer !== null) {
+        window.clearInterval(fallbackTimer);
+        fallbackTimer = null;
+      }
     };
 
     const step = (nowPerf: number) => {
-      advanceFrame(nowPerf);
-      rafId = window.requestAnimationFrame(step);
+      const keepGoing = advanceFrame(nowPerf);
+      if (keepGoing) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        stopLoop();
+      }
     };
 
-    rafId = window.requestAnimationFrame(step);
-    const fallbackTimer = window.setInterval(() => {
-      const now = performance.now();
-      if (now - lastTickPerf > 90) {
-        advanceFrame(now);
+    const startLoop = () => {
+      if (!rafId) {
+        lastTickPerf = performance.now();
+        rafId = window.requestAnimationFrame(step);
       }
-    }, 50);
+      if (fallbackTimer === null) {
+        fallbackTimer = window.setInterval(() => {
+          const now = performance.now();
+          if (now - lastTickPerf > 90) {
+            const keepGoing = advanceFrame(now);
+            if (!keepGoing) stopLoop();
+          }
+        }, 50);
+      }
+    };
+
+    wakeEffectClockRef.current = startLoop;
+    startLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearInterval(fallbackTimer);
+      wakeEffectClockRef.current = null;
+      stopLoop();
     };
   }, [useDemo, effectCfg.audio_reactive, effectCfg.static_mode]);
 

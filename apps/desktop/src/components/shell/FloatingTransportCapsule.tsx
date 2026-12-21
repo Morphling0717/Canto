@@ -31,6 +31,7 @@ import {
 import { resolveLocalAssetUrl } from "../../utils/videoFade";
 import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { playbackClockFeed } from "../../utils/playbackClockFeed";
+import { reportActionError } from "../../utils/actionErrors";
 import { CoverImage } from "../CoverImage";
 import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 
@@ -208,7 +209,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     dragSecsRef.current = null;
     setIsDragging(false);
     if (clampedSecs === null) return;
-    fireflyApi.seekPlayback(clampedSecs).catch(() => {});
+    fireflyApi.seekPlayback(clampedSecs).catch((err) => reportActionError("拖动进度", err));
     onSeekVideoPreview?.(clampedSecs);
   };
 
@@ -328,17 +329,17 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     if (now - lastVolSendRef.current >= 45) {
       lastVolSendRef.current = now;
       if (snapshot.config.muted && clampedPct > 0) {
-        fireflyApi.setMuted(false).catch(() => {});
+        fireflyApi.setMuted(false).catch((err) => reportActionError("取消静音", err));
       }
-      fireflyApi.setVolume(volFloat).catch(() => {});
+      fireflyApi.setVolume(volFloat).catch((err) => reportActionError("调节音乐音量", err));
     } else {
       if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
       volTimerRef.current = window.setTimeout(() => {
         lastVolSendRef.current = Date.now();
         if (snapshot.config.muted && clampedPct > 0) {
-          fireflyApi.setMuted(false).catch(() => {});
+          fireflyApi.setMuted(false).catch((err) => reportActionError("取消静音", err));
         }
-        fireflyApi.setVolume(volFloat).catch(() => {});
+        fireflyApi.setVolume(volFloat).catch((err) => reportActionError("调节音乐音量", err));
       }, 45);
     }
   };
@@ -351,17 +352,17 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     if (now - lastVideoVolSendRef.current >= 45) {
       lastVideoVolSendRef.current = now;
       if (snapshot.config.muted && clampedPct > 0) {
-        fireflyApi.setMuted(false).catch(() => {});
+        fireflyApi.setMuted(false).catch((err) => reportActionError("取消静音", err));
       }
-      fireflyApi.setVideoVolume(volFloat).catch(() => {});
+      fireflyApi.setVideoVolume(volFloat).catch((err) => reportActionError("调节视频音量", err));
     } else {
       if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
       videoVolTimerRef.current = window.setTimeout(() => {
         lastVideoVolSendRef.current = Date.now();
         if (snapshot.config.muted && clampedPct > 0) {
-          fireflyApi.setMuted(false).catch(() => {});
+          fireflyApi.setMuted(false).catch((err) => reportActionError("取消静音", err));
         }
-        fireflyApi.setVideoVolume(volFloat).catch(() => {});
+        fireflyApi.setVideoVolume(volFloat).catch((err) => reportActionError("调节视频音量", err));
       }, 45);
     }
   };
@@ -384,7 +385,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     const order: PlayOrderMode[] = ["sequential", "shuffle", "repeat_one"];
     const cur = snapshot.config.play_order_mode ?? "sequential";
     const next = order[(order.indexOf(cur) + 1) % order.length];
-    fireflyApi.setPlayOrderMode(next).catch(() => {});
+    fireflyApi.setPlayOrderMode(next).catch((err) => reportActionError("切换播放顺序", err));
   };
 
   const playOrder = snapshot.config.play_order_mode ?? "sequential";
@@ -438,9 +439,9 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             type="button"
             onClick={() => {
               if (np && snapshot.status !== "error") {
-                fireflyApi.togglePause().catch(() => {});
+                fireflyApi.togglePause().catch((err) => reportActionError("切换播停", err));
               } else {
-                fireflyApi.playNext().catch(() => {});
+                fireflyApi.playNext().catch((err) => reportActionError("播放下一首", err));
               }
             }}
             disabled={!np && snapshot.queue.length === 0 && snapshot.idle_playlist.length === 0}
@@ -644,7 +645,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
           >
             <button
               type="button"
-              onClick={() => fireflyApi.setMuted(!snapshot.config.muted).catch(() => {})}
+              onClick={() => fireflyApi.setMuted(!snapshot.config.muted).catch((err) => reportActionError("切换静音", err))}
               title={`音乐 ${localVol}% · 视频 ${localVideoVol}%（点击静音，悬停分别调节）`}
               className={`relative flex h-7 items-center gap-1 rounded-full px-1.5 transition-colors ${
                 isVideoStage
@@ -779,7 +780,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               <button
                 type="button"
                 disabled={!pitchSupported || pitchSemitones <= -6}
-                onClick={() => fireflyApi.adjustPitch(-1).catch(() => {})}
+                onClick={() => fireflyApi.adjustPitch(-1).catch((err) => reportActionError("降调", err))}
                 aria-label="降半音"
                 className="flex h-6 w-5 items-center justify-center rounded-full transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:cursor-not-allowed disabled:opacity-35"
               >
@@ -788,7 +789,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               <button
                 type="button"
                 disabled={!pitchSupported || pitchSemitones === 0}
-                onClick={() => fireflyApi.resetPitch().catch(() => {})}
+                onClick={() => fireflyApi.resetPitch().catch((err) => reportActionError("恢复原调", err))}
                 aria-label="恢复原调"
                 className="canto-mono min-w-[30px] px-0.5 text-center text-[10px] font-semibold transition-colors hover:text-[var(--canto-ink)] disabled:cursor-default"
               >
@@ -797,7 +798,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               <button
                 type="button"
                 disabled={!pitchSupported || pitchSemitones >= 6}
-                onClick={() => fireflyApi.adjustPitch(1).catch(() => {})}
+                onClick={() => fireflyApi.adjustPitch(1).catch((err) => reportActionError("升调", err))}
                 aria-label="升半音"
                 className="flex h-6 w-5 items-center justify-center rounded-full transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:cursor-not-allowed disabled:opacity-35"
               >
@@ -815,7 +816,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                     {pitchSemitones !== 0 && pitchSupported && (
                       <button
                         type="button"
-                        onClick={() => fireflyApi.resetPitch().catch(() => {})}
+                        onClick={() => fireflyApi.resetPitch().catch((err) => reportActionError("恢复原调", err))}
                         className="inline-flex items-center gap-0.5 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                       >
                         <RotateCcw className="h-2.5 w-2.5" />
@@ -896,7 +897,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               <button
                 type="button"
                 onClick={() => {
-                  fireflyApi.toggleStageLyricPlane().catch(() => {});
+                  fireflyApi.toggleStageLyricPlane().catch((err) => reportActionError("切换歌词前后层", err));
                 }}
                 title={
                   isFront

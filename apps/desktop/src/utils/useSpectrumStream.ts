@@ -1,6 +1,11 @@
 import { useEffect, useRef } from "react";
-import { isTauriRuntime } from "../api/bridge";
+import { isTauriRuntime } from "./runtimeEnv";
 import type { ObsSourceParam, SpectrumFrame } from "../types";
+
+export function normSpectrumVal(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
+  return v > 1.001 ? Math.min(1, v / 255) : Math.min(1, v);
+}
 
 export function buildSpectrumWsUrl(serverPort = 29580, source: ObsSourceParam = "auto"): string {
   const qs = source && source !== "auto" ? `?source=${encodeURIComponent(source)}` : "?source=auto";

@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useInterpolatedPosition } from "../../utils/lyricHelpers";
 import type { LyricLine, Lyrics, NowPlaying, PlayerStatus } from "../../types";
 import {
@@ -443,7 +443,10 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
   }, [renderData, curLine, curText, isInterlude, activeIdx, primaryLines, lyricTime]);
 
   const activeLineElRef = useRef<HTMLDivElement | null>(null);
-  const activePieceElRef = useRef<HTMLSpanElement | null>(null);
+  const singleLineSpanRef = useRef<HTMLSpanElement | null>(null);
+  const pieceSpanRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const cachedLineRectRef = useRef<{ left: number; top: number; bottom: number; width: number; height: number } | null>(null);
+  const cachedPieceRectsRef = useRef<Array<{ left: number; top: number; width: number; height: number }>>([]);
   const lastTrackedKeyRef = useRef({ lineKey: "", wordKey: "" });
 
   const activeLineKey = curLine
@@ -451,17 +454,76 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
     : `${trackId ?? "none"}:idle`;
   const activeWordKey = `${activeLineKey}:${activePieceState.activePieceIdx}`;
 
-  // Report live active syllable & line bounding rect into `anchorRef` for Canvas 2D FX
+  // Measure line & per-syllable geometry ONLY when line or typography/viewport changes (0Hz reflows!)
   useLayoutEffect(() => {
     const lineEl = activeLineElRef.current;
-    const anchor = anchorRef.current;
     if (!lineEl || !curText || isInterlude) {
+      cachedLineRectRef.current = null;
+      cachedPieceRectsRef.current = [];
+      return;
+    }
+
+    const measure = () => {
+      const lr = lineEl.getBoundingClientRect();
+      cachedLineRectRef.current = {
+        left: lr.left,
+        top: lr.top,
+        bottom: lr.bottom,
+        width: lr.width,
+        height: lr.height,
+      };
+      const rects: Array<{ left: number; top: number; width: number; height: number }> = [];
+      const count = renderData.pieces.length;
+      if (count === 0) {
+        const sr = singleLineSpanRef.current?.getBoundingClientRect() ?? lr;
+        rects.push({ left: sr.left, top: sr.top, width: sr.width, height: sr.height });
+      } else {
+        for (let i = 0; i < count; i++) {
+          const el = pieceSpanRefs.current[i];
+          const r = el ? el.getBoundingClientRect() : lr;
+          rects.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+        }
+      }
+      cachedPieceRectsRef.current = rects;
+    };
+
+    measure();
+    const rafId = window.requestAnimationFrame(measure);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measure);
+      ro.observe(lineEl);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [
+    curText,
+    isInterlude,
+    activeLineKey,
+    renderData.pieces.length,
+    prefs.fontScale,
+    prefs.align,
+    prefs.preset,
+    prefs.showFurigana,
+  ]);
+
+  // Project live 60fps active syllable coordinates from cached geometry into `anchorRef` (ZERO DOM reflows!)
+  useEffect(() => {
+    const anchor = anchorRef.current;
+    const lineRect = cachedLineRectRef.current;
+    if (!lineRect || !curText || isInterlude) {
       anchor.active = false;
       return;
     }
-    const lineRect = lineEl.getBoundingClientRect();
-    const pieceEl = activePieceElRef.current;
-    const pieceRect = pieceEl ? pieceEl.getBoundingClientRect() : lineRect;
+    const pieceIdx = activePieceState.activePieceIdx;
+    const pieceRect =
+      pieceIdx >= 0 && pieceIdx < cachedPieceRectsRef.current.length
+        ? cachedPieceRectsRef.current[pieceIdx]
+        : cachedPieceRectsRef.current[0] ?? lineRect;
 
     anchor.active = lineRect.width > 4 && lineRect.height > 4;
     anchor.x = pieceRect.left;
@@ -477,10 +539,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
       lastTrackedKeyRef.current.lineKey = activeLineKey;
       anchor.lineSeq += 1;
     }
-    if (
-      activePieceState.activePieceIdx >= 0 &&
-      lastTrackedKeyRef.current.wordKey !== activeWordKey
-    ) {
+    if (pieceIdx >= 0 && lastTrackedKeyRef.current.wordKey !== activeWordKey) {
       lastTrackedKeyRef.current.wordKey = activeWordKey;
       anchor.wordSeq += 1;
     }
@@ -492,9 +551,6 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
     activeWordKey,
     activePieceState.activePieceIdx,
     activePieceState.progress,
-    prefs.fontScale,
-    prefs.align,
-    prefs.preset,
   ]);
 
   const alignClass =
@@ -706,7 +762,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
 
       return (
         <span
-          ref={activePieceElRef}
+          ref={singleLineSpanRef}
           className={`inline-block font-bold leading-tight ${
             isAtelier ? "tracking-[0.045em]" : isCyber ? "tracking-[0.03em]" : "tracking-[0.015em]"
           }`}
@@ -880,7 +936,9 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
           return (
             <span
               key={p.key}
-              ref={idx === activePieceState.activePieceIdx ? activePieceElRef : undefined}
+              ref={(el) => {
+                pieceSpanRefs.current[idx] = el;
+              }}
               className="inline-block whitespace-pre font-bold transition-transform duration-100 ease-out"
               style={{
                 backgroundImage: fillGradient,

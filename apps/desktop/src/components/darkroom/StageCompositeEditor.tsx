@@ -649,18 +649,39 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
     return () => window.removeEventListener("message", onMessage);
   }, [anyEffect, wantEffBg, wantEffLy, isFgOnly, unsplittable, syncEffectIframes]);
 
-  // Global pointer drag & corner resize listeners
+  // Stable ref for live drag context so pointermove/pointerup bind ONCE per drag (0 rebinds/px!)
+  const dragCtxRef = useRef({
+    fitScale,
+    canvasW,
+    canvasH,
+    boxes,
+    layout,
+    onChangePlacement,
+    pulseSpoutEditing,
+  });
+  dragCtxRef.current = {
+    fitScale,
+    canvasW,
+    canvasH,
+    boxes,
+    layout,
+    onChangePlacement,
+    pulseSpoutEditing,
+  };
+
+  // Global pointer drag & corner resize listeners (bound strictly on `[activeDrag]`)
   useEffect(() => {
     if (!activeDrag) return;
 
     const onMove = (e: PointerEvent) => {
-      pulseSpoutEditing();
-      const dxCanvas = (e.clientX - activeDrag.startClientX) / fitScale;
-      const dyCanvas = (e.clientY - activeDrag.startClientY) / fitScale;
+      const ctx = dragCtxRef.current;
+      ctx.pulseSpoutEditing();
+      const dxCanvas = (e.clientX - activeDrag.startClientX) / ctx.fitScale;
+      const dyCanvas = (e.clientY - activeDrag.startClientY) / ctx.fitScale;
 
       if (activeDrag.kind === "move") {
-        let nextX = clampNum(activeDrag.origPlacement.x + dxCanvas / canvasW, 0.0, 1.0);
-        let nextY = clampNum(activeDrag.origPlacement.y + dyCanvas / canvasH, 0.0, 1.0);
+        let nextX = clampNum(activeDrag.origPlacement.x + dxCanvas / ctx.canvasW, 0.0, 1.0);
+        let nextY = clampNum(activeDrag.origPlacement.y + dyCanvas / ctx.canvasH, 0.0, 1.0);
         let guideX: number | null = null;
         let guideY: number | null = null;
 
@@ -669,9 +690,9 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
           const snapTargetsY = [0.5, 0.05, 0.95];
           for (const key of ["board", "lyrics", "spectrum", "video"] as CompositeWidgetId[]) {
             if (key === activeDrag.widgetId) continue;
-            if (!boxes[key]) continue;
-            snapTargetsX.push(layout[key].x);
-            snapTargetsY.push(layout[key].y);
+            if (!ctx.boxes[key]) continue;
+            snapTargetsX.push(ctx.layout[key].x);
+            snapTargetsY.push(ctx.layout[key].y);
           }
           const thresh = 0.012;
           for (const tx of snapTargetsX) {
@@ -690,7 +711,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
           }
         }
         setSnapGuides({ x: guideX, y: guideY });
-        onChangePlacement(
+        ctx.onChangePlacement(
           activeDrag.widgetId,
           { x: round3(nextX), y: round3(nextY) },
           false,
@@ -715,14 +736,14 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
         );
         void cx;
         void cy;
-        onChangePlacement(activeDrag.widgetId, { scale: nextScale }, false);
+        ctx.onChangePlacement(activeDrag.widgetId, { scale: nextScale }, false);
       }
     };
 
     const onUp = () => {
       setSnapGuides({ x: null, y: null });
       setActiveDrag(null);
-      onChangePlacement(activeDrag.widgetId, {}, true);
+      dragCtxRef.current.onChangePlacement(activeDrag.widgetId, {}, true);
     };
 
     window.addEventListener("pointermove", onMove);
@@ -733,7 +754,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [activeDrag, fitScale, canvasW, canvasH, boxes, layout, onChangePlacement, pulseSpoutEditing]);
+  }, [activeDrag]);
 
   // Arrow-key precision nudging when a widget is selected
   useEffect(() => {
