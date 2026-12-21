@@ -113,7 +113,22 @@ pub fn is_repeatable_action(action_id: &str) -> bool {
 /// Parse a canonical shortcut string into Win32 `(modifiers, virtual_key)`.
 /// Automatically applies `MOD_NOREPEAT` for discrete actions and rejects unsafe or reserved keys
 /// (including Windows debugger-reserved `F12` and bare typing keys).
+/// On Windows, OEM punctuation keys resolve against the active keyboard layout (`VkKeyScanExW`)
+/// with safe US-ANSI physical fallback so JIS / QWERTZ / AZERTY layouts never collide with digits.
+#[cfg(test)]
 pub fn parse_win32_hotkey(raw: &str, repeatable: bool) -> Option<(u32, u32)> {
+    #[cfg(target_os = "windows")]
+    let hkl = win_impl::active_keyboard_layout();
+    #[cfg(not(target_os = "windows"))]
+    let hkl = 0usize;
+    parse_win32_hotkey_for_layout(raw, repeatable, hkl)
+}
+
+pub fn parse_win32_hotkey_for_layout(
+    raw: &str,
+    repeatable: bool,
+    hkl: usize,
+) -> Option<(u32, u32)> {
     const MOD_ALT: u32 = 0x0001;
     const MOD_CONTROL: u32 = 0x0002;
     const MOD_SHIFT: u32 = 0x0004;
@@ -137,20 +152,20 @@ pub fn parse_win32_hotkey(raw: &str, repeatable: bool) -> Option<(u32, u32)> {
         }
     }
 
-    let vk = canonical_key_to_vk(main_key?)?;
+    let vk = canonical_key_to_vk(main_key?, hkl)?;
     if !repeatable {
         mods |= MOD_NOREPEAT;
     }
     Some((mods, vk))
 }
 
-fn canonical_key_to_vk(key: &str) -> Option<u32> {
+fn canonical_key_to_vk(key: &str, hkl: usize) -> Option<u32> {
     if key.len() == 1 {
         let b = key.as_bytes()[0];
         if b.is_ascii_uppercase() || b.is_ascii_digit() {
             return Some(b as u32);
         }
-        return match b {
+        let us_fallback = match b {
             b'[' => Some(0xDB),  // VK_OEM_4
             b']' => Some(0xDD),  // VK_OEM_6
             b'-' => Some(0xBD),  // VK_OEM_MINUS
@@ -164,6 +179,16 @@ fn canonical_key_to_vk(key: &str) -> Option<u32> {
             b'`' => Some(0xC0),  // VK_OEM_3
             _ => None,
         };
+        #[cfg(target_os = "windows")]
+        if let Some(fallback) = us_fallback {
+            if let Some(layout_vk) = win_impl::resolve_oem_vk_via_vkkeyscan(b as char, hkl) {
+                return Some(layout_vk);
+            }
+            return Some(fallback);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = hkl;
+        return us_fallback;
     }
 
     if let Some(rest) = key.strip_prefix('F') {
@@ -581,9 +606,22 @@ mod win_impl {
 
     const WM_HOTKEY: u32 = 0x0312;
     const WM_TIMER: u32 = 0x0113;
+    const WM_INPUTLANGCHANGE: u32 = 0x0051;
+    const WM_POWERBROADCAST: u32 = 0x0218;
+    const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+    const PBT_APMRESUMESUSPEND: usize = 0x0007;
+    const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+    const WTS_CONSOLE_CONNECT: usize = 0x0001;
+    const WTS_REMOTE_CONNECT: usize = 0x0003;
+    const WTS_SESSION_UNLOCK: usize = 0x0008;
+    const NOTIFY_FOR_THIS_SESSION: u32 = 0;
+    const WS_POPUP: u32 = 0x8000_0000;
+    const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+    const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
     const WM_APP_RECONCILE: u32 = 0x8001;
     const WM_APP_FOREGROUND_CHANGED: u32 = 0x8002;
     const WM_APP_SHUTDOWN: u32 = 0x8003;
+    const HOTKEY_SINK_CLASS: &str = "CantoGlobalHotkeySink";
     const TIMER_ID_FG_FALLBACK: usize = 1;
     const TIMER_FALLBACK_MS: u32 = 1500;
     const ERROR_HOTKEY_ALREADY_REGISTERED: u32 = 1409;
@@ -687,10 +725,51 @@ mod win_impl {
         dwms_event_time: u32,
     );
 
+    type WndProc = unsafe extern "system" fn(
+        hwnd: *mut c_void,
+        msg: u32,
+        w_param: usize,
+        l_param: isize,
+    ) -> isize;
+
+    #[repr(C)]
+    #[allow(clippy::upper_case_acronyms)]
+    struct WNDCLASSW {
+        style: u32,
+        lpfn_wnd_proc: Option<WndProc>,
+        cb_cls_extra: i32,
+        cb_wnd_extra: i32,
+        h_instance: *mut c_void,
+        h_icon: *mut c_void,
+        h_cursor: *mut c_void,
+        hbr_background: *mut c_void,
+        lpsz_menu_name: *const u16,
+        lpsz_class_name: *const u16,
+    }
+
     type EnumWindowsProc = unsafe extern "system" fn(hwnd: *mut c_void, l_param: isize) -> i32;
 
     #[link(name = "user32")]
     extern "system" {
+        fn RegisterClassW(lp_wnd_class: *const WNDCLASSW) -> u16;
+        fn CreateWindowExW(
+            dw_ex_style: u32,
+            lp_class_name: *const u16,
+            lp_window_name: *const u16,
+            dw_style: u32,
+            x: i32,
+            y: i32,
+            n_width: i32,
+            n_height: i32,
+            h_wnd_parent: *mut c_void,
+            h_menu: *mut c_void,
+            h_instance: *mut c_void,
+            lp_param: *mut c_void,
+        ) -> *mut c_void;
+        fn DestroyWindow(hwnd: *mut c_void) -> i32;
+        fn DefWindowProcW(hwnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> isize;
+        fn GetKeyboardLayout(id_thread: u32) -> *mut c_void;
+        fn VkKeyScanExW(ch: u16, dwhkl: *mut c_void) -> i16;
         fn RegisterHotKey(hwnd: *mut c_void, id: i32, fs_modifiers: u32, vk: u32) -> i32;
         fn UnregisterHotKey(hwnd: *mut c_void, id: i32) -> i32;
         fn GetMessageW(lp_msg: *mut MSG, hwnd: *mut c_void, min: u32, max: u32) -> i32;
@@ -750,6 +829,12 @@ mod win_impl {
         fn SHQueryUserNotificationState(pquns: *mut i32) -> i32;
     }
 
+    #[link(name = "wtsapi32")]
+    extern "system" {
+        fn WTSRegisterSessionNotification(hwnd: *mut c_void, dw_flags: u32) -> i32;
+        fn WTSUnRegisterSessionNotification(hwnd: *mut c_void) -> i32;
+    }
+
     #[link(name = "dwmapi")]
     extern "system" {
         fn DwmGetWindowAttribute(
@@ -784,6 +869,134 @@ mod win_impl {
         fn Process32FirstW(h_snapshot: *mut c_void, lppe: *mut PROCESSENTRY32W) -> i32;
         fn Process32NextW(h_snapshot: *mut c_void, lppe: *mut PROCESSENTRY32W) -> i32;
         fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+
+    /// Read the active keyboard layout (`HKL`) from the foreground thread (falling back to the
+    /// current thread's layout) so OEM punctuation keys map accurately on JIS / QWERTZ / AZERTY.
+    pub(super) fn active_keyboard_layout() -> usize {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if !fg.is_null() {
+                let mut pid = 0u32;
+                let fg_tid = GetWindowThreadProcessId(fg, &mut pid);
+                if fg_tid != 0 {
+                    let hkl = GetKeyboardLayout(fg_tid);
+                    if !hkl.is_null() {
+                        return hkl as usize;
+                    }
+                }
+            }
+            GetKeyboardLayout(0) as usize
+        }
+    }
+
+    /// Resolve an OEM punctuation character (`[`, `]`, `-`, `=`, `,`, `.`, `/`, `;`, `'`, `\`, `` ` ``)
+    /// against `hkl` via `VkKeyScanExW`. Only accepts results landing on a genuine OEM virtual key
+    /// (`0xBA..=0xE2`) without AltGr/Ctrl so non-US AltGr combinations (e.g. QWERTZ `[` = AltGr+8)
+    /// never silently collide with `Ctrl+Alt+8`.
+    pub(super) fn resolve_oem_vk_via_vkkeyscan(ch: char, hkl: usize) -> Option<u32> {
+        let hkl_ptr = if hkl != 0 {
+            hkl as *mut c_void
+        } else {
+            unsafe { GetKeyboardLayout(0) }
+        };
+        if hkl_ptr.is_null() {
+            return None;
+        }
+        let scan = unsafe { VkKeyScanExW(ch as u16, hkl_ptr) };
+        if scan == -1 {
+            return None;
+        }
+        let vk = (scan & 0xFF) as u32;
+        let shift_state = ((scan >> 8) & 0xFF) as u32;
+        // Accept unshifted or Shift-only mappings on OEM keys (`VK_OEM_1..VK_OEM_102`).
+        if shift_state <= 1 && (0xBA..=0xE2).contains(&vk) {
+            Some(vk)
+        } else {
+            None
+        }
+    }
+
+    unsafe extern "system" fn hotkey_sink_wnd_proc(
+        hwnd: *mut c_void,
+        msg: u32,
+        w_param: usize,
+        l_param: isize,
+    ) -> isize {
+        let trigger_reconcile = match msg {
+            WM_POWERBROADCAST => {
+                w_param == PBT_APMRESUMEAUTOMATIC || w_param == PBT_APMRESUMESUSPEND
+            }
+            WM_WTSSESSION_CHANGE => {
+                w_param == WTS_SESSION_UNLOCK
+                    || w_param == WTS_CONSOLE_CONNECT
+                    || w_param == WTS_REMOTE_CONNECT
+            }
+            WM_INPUTLANGCHANGE => true,
+            _ => false,
+        };
+        if trigger_reconcile {
+            let tid = HOOK_WORKER_TID.load(Ordering::Acquire);
+            if tid != 0 {
+                let _ = PostThreadMessageW(tid, WM_APP_RECONCILE, 0, 0);
+            }
+        }
+        DefWindowProcW(hwnd, msg, w_param, l_param)
+    }
+
+    fn create_hotkey_message_window() -> *mut c_void {
+        let class_wide: Vec<u16> = HOTKEY_SINK_CLASS
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let title_wide: Vec<u16> = "Canto Hotkey Events"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let h_instance = GetModuleHandleW(std::ptr::null());
+            let wc = WNDCLASSW {
+                style: 0,
+                lpfn_wnd_proc: Some(hotkey_sink_wnd_proc),
+                cb_cls_extra: 0,
+                cb_wnd_extra: 0,
+                h_instance,
+                h_icon: std::ptr::null_mut(),
+                h_cursor: std::ptr::null_mut(),
+                hbr_background: std::ptr::null_mut(),
+                lpsz_menu_name: std::ptr::null(),
+                lpsz_class_name: class_wide.as_ptr(),
+            };
+            let _ = RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class_wide.as_ptr(),
+                title_wide.as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                h_instance,
+                std::ptr::null_mut(),
+            );
+            if !hwnd.is_null() {
+                let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+            }
+            hwnd
+        }
+    }
+
+    fn destroy_hotkey_message_window(hwnd: *mut c_void) {
+        if hwnd.is_null() {
+            return;
+        }
+        unsafe {
+            let _ = WTSUnRegisterSessionNotification(hwnd);
+            let _ = DestroyWindow(hwnd);
+        }
     }
 
     unsafe extern "system" fn foreground_event_proc(
@@ -1424,11 +1637,15 @@ mod win_impl {
         let mut id_to_action: HashMap<i32, String> = HashMap::new();
         let mut fg_hook: *mut c_void = std::ptr::null_mut();
         let mut fg_timer: usize = 0;
+        // Hidden top-level message sink receiving `WM_POWERBROADCAST`, `WM_WTSSESSION_CHANGE`,
+        // and `WM_INPUTLANGCHANGE` so hotkeys recover after sleep/unlock and adapt to layout switches.
+        let sink_hwnd = create_hotkey_message_window();
+        let mut last_hkl = active_keyboard_layout();
 
         let unregister_all = |ids: &mut HashSet<i32>, map: &mut HashMap<i32, String>| {
             for &id in ids.iter() {
                 unsafe {
-                    let _ = UnregisterHotKey(std::ptr::null_mut(), id);
+                    let _ = UnregisterHotKey(sink_hwnd, id);
                 }
             }
             ids.clear();
@@ -1561,6 +1778,7 @@ mod win_impl {
             let mut registered_count = 0usize;
             let mut conflict_count = 0usize;
             let mut next_id: i32 = 1;
+            let current_hkl = active_keyboard_layout();
 
             for (action_id, combo) in sorted_globals {
                 let is_lock_key = action_id == TOGGLE_HOTKEY_LOCK_ACTION;
@@ -1601,7 +1819,8 @@ mod win_impl {
                 }
 
                 let repeatable = is_repeatable_action(&action_id);
-                let Some((mods, vk)) = parse_win32_hotkey(&combo, repeatable) else {
+                let Some((mods, vk)) = parse_win32_hotkey_for_layout(&combo, repeatable, current_hkl)
+                else {
                     entries.push(GlobalHotkeyEntryStatus {
                         action_id,
                         combo,
@@ -1613,7 +1832,7 @@ mod win_impl {
 
                 let id = next_id;
                 next_id += 1;
-                let ok = unsafe { RegisterHotKey(std::ptr::null_mut(), id, mods, vk) };
+                let ok = unsafe { RegisterHotKey(sink_hwnd, id, mods, vk) };
                 if ok != 0 {
                     ids.insert(id);
                     map.insert(id, action_id.clone());
@@ -1697,6 +1916,7 @@ mod win_impl {
                 match msg.message {
                     WM_APP_SHUTDOWN => break,
                     WM_APP_RECONCILE => {
+                        last_hkl = active_keyboard_layout();
                         reconcile(
                             &mut registered_ids,
                             &mut id_to_action,
@@ -1706,6 +1926,11 @@ mod win_impl {
                         );
                     }
                     WM_APP_FOREGROUND_CHANGED | WM_TIMER => {
+                        let cur_hkl = active_keyboard_layout();
+                        let hkl_changed = cur_hkl != 0 && cur_hkl != last_hkl;
+                        if hkl_changed {
+                            last_hkl = cur_hkl;
+                        }
                         // Fast check OUTSIDE `state.lock()` so Win32 queries never block callers!
                         let (cfg, prev_app, prev_hwnd, want_check) = {
                             let g = state.lock();
@@ -1716,7 +1941,15 @@ mod win_impl {
                                 g.config.global_enabled && !g.suspended && !g.manual_locked,
                             )
                         };
-                        if want_check {
+                        if hkl_changed && cfg.global_enabled {
+                            reconcile(
+                                &mut registered_ids,
+                                &mut id_to_action,
+                                &mut fg_hook,
+                                &mut fg_timer,
+                                want_check,
+                            );
+                        } else if want_check {
                             let next = evaluate_foreground_lock(&cfg);
                             let need_reconcile = match next {
                                 Some((h, label)) => {
@@ -1792,6 +2025,7 @@ mod win_impl {
 
         update_fg_watcher(false, &mut fg_hook, &mut fg_timer);
         unregister_all(&mut registered_ids, &mut id_to_action);
+        destroy_hotkey_message_window(sink_hwnd);
     }
 
     #[cfg(test)]
@@ -2045,6 +2279,34 @@ mod win_impl {
                 WS_POPUP,
                 true
             ));
+        }
+
+        #[test]
+        fn hidden_message_window_lifecycle_and_vkkeyscan_oem_mapping_work_cleanly() {
+            // 1. Verify hidden message window registers WTS notifications, accepts RegisterHotKey,
+            //    and destroys cleanly without leaking handles.
+            let hwnd = create_hotkey_message_window();
+            assert!(!hwnd.is_null(), "hidden hotkey sink window must create cleanly");
+            let (mods, vk) = parse_win32_hotkey("Ctrl+Alt+F10", false).unwrap();
+            unsafe {
+                assert_ne!(RegisterHotKey(hwnd, 7601, mods, vk), 0);
+                assert_ne!(UnregisterHotKey(hwnd, 7601), 0);
+            }
+            destroy_hotkey_message_window(hwnd);
+
+            // 2. Verify active HKL lookup + VkKeyScanExW resolution always yields a valid OEM VK
+            //    (never colliding with digits `0-9` or letters `A-Z`) for all 11 OEM symbols.
+            let hkl = active_keyboard_layout();
+            assert_ne!(hkl, 0, "active_keyboard_layout should return a non-null HKL");
+            for sym in ["[", "]", "-", "=", ",", ".", "/", ";", "'", "\\", "`"] {
+                let combo = format!("Ctrl+Alt+{sym}");
+                let (_, mapped_vk) = parse_win32_hotkey_for_layout(&combo, false, hkl)
+                    .unwrap_or_else(|| panic!("OEM hotkey {combo} must resolve cleanly"));
+                assert!(
+                    (0xBA..=0xE2).contains(&mapped_vk),
+                    "OEM hotkey {combo} resolved to non-OEM VK 0x{mapped_vk:02X}"
+                );
+            }
         }
     }
 }
