@@ -27,6 +27,11 @@ static PANIC_SEQ: AtomicU32 = AtomicU32::new(0);
 
 pub fn install(logs_dir: PathBuf, role: &'static str) {
     let _ = fs::create_dir_all(&logs_dir);
+    firefly_core::logging::prune_crash_dumps(
+        &logs_dir,
+        firefly_core::logging::MAX_CRASH_DUMPS,
+        firefly_core::logging::MAX_CRASH_DUMP_TOTAL_BYTES,
+    );
     let _ = CRASH_CFG.set(CrashConfig { logs_dir, role });
 
     install_panic_hook();

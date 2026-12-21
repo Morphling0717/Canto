@@ -13,6 +13,7 @@ use crate::auth::{
 };
 use crate::playercap::PlayerCapRuntime;
 use crate::remote::RemoteHub;
+use crate::ws::WsEventFanout;
 use axum::Router;
 use firefly_core::FireflyEngine;
 use std::path::PathBuf;
@@ -31,11 +32,11 @@ pub fn compose_router(
         .allow_headers(Any);
 
     let remote_hub = auth.remote_hub().cloned().unwrap_or_else(|| {
-        let snap = engine.snapshot();
+        let cfg = engine.config();
         RemoteHub::new(
             engine.data_dir().to_path_buf(),
-            snap.config.server_port,
-            snap.config.allow_lan_remote,
+            cfg.server_port,
+            cfg.allow_lan_remote,
         )
     });
     let auth_with_remote = if auth.remote_hub().is_some() {
@@ -43,6 +44,8 @@ pub fn compose_router(
     } else {
         auth.with_remote_hub(Arc::clone(&remote_hub))
     };
+
+    let ws_fanout = Arc::new(WsEventFanout::new(Arc::clone(&engine)));
 
     let tier0_remote = remote::router(static_dist_dir.clone(), remote_hub);
     let tier0_obs = obs_readonly::router(static_dist_dir, playercap_rt);
@@ -57,6 +60,7 @@ pub fn compose_router(
         .merge(tier2_local)
         .merge(tier0_remote)
         .merge(tier0_obs)
+        .layer(axum::Extension(ws_fanout))
         .layer(axum::middleware::from_fn(ensure_json_utf8_charset))
         .layer(cors)
         .with_state(engine)

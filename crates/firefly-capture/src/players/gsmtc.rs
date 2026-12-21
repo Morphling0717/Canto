@@ -14,8 +14,8 @@ use crate::model::{
     CaptureEvent, CapturePermissionState, CapturePhase, CaptureRuntimeSettings,
     CaptureSourceKind, CaptureSourceStatus,
 };
+use crate::CaptureShutdown;
 use parking_lot::RwLock;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -34,8 +34,11 @@ mod imp {
     use crate::players::netease_clock::NetEaseClockReader;
     use crate::winmem::find_root_pid_by_names;
     use std::collections::{HashMap, HashSet};
-    use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
+    use windows::Foundation::{
+        AsyncOperationCompletedHandler, AsyncOperationWithProgressCompletedHandler, AsyncStatus,
+        IAsyncOperation, IAsyncOperationWithProgress,
+    };
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession,
         GlobalSystemMediaTransportControlsSessionManager,
@@ -50,6 +53,92 @@ mod imp {
     const MAX_THUMBNAIL_BYTES: usize = 1024 * 1024;
     const MAX_THUMB_RETRIES: u8 = 6;
     const EMPTY_TITLE_DEBOUNCE_TICKS: u8 = 3;
+    /// Quick WinRT async timeout (500ms) for per-session metadata & thumbnail open.
+    const WINRT_QUICK_TIMEOUT: Duration = Duration::from_millis(500);
+    /// Full WinRT async timeout (1200ms) for SessionManager acquisition & full thumbnail read.
+    const WINRT_FULL_TIMEOUT: Duration = Duration::from_millis(1200);
+
+    /// Bounded await for WinRT `IAsyncOperation<T>` with explicit `Cancel()` on timeout so a stalled
+    /// Explorer / UWP media session can NEVER wedge the GSMTC collector thread indefinitely.
+    fn await_winrt_op_bounded<T: windows::core::RuntimeType>(
+        op: IAsyncOperation<T>,
+        timeout: Duration,
+    ) -> Option<T> {
+        if let Ok(status) = op.Status() {
+            if status == AsyncStatus::Completed {
+                return op.GetResults().ok();
+            }
+            if status != AsyncStatus::Started {
+                return None;
+            }
+        }
+        let state = Arc::new((parking_lot::Mutex::new(false), parking_lot::Condvar::new()));
+        let cb_state = Arc::clone(&state);
+        let handler = AsyncOperationCompletedHandler::new(move |_op, _status| {
+            let mut done = cb_state.0.lock();
+            *done = true;
+            cb_state.1.notify_one();
+            Ok(())
+        });
+        if op.SetCompleted(&handler).is_err() {
+            return None;
+        }
+        let mut done = state.0.lock();
+        if !*done {
+            let _ = state.1.wait_for(&mut done, timeout);
+        }
+        if !*done {
+            let _ = op.Cancel();
+            return None;
+        }
+        if op.Status().ok() == Some(AsyncStatus::Completed) {
+            op.GetResults().ok()
+        } else {
+            None
+        }
+    }
+
+    /// Bounded await for WinRT `IAsyncOperationWithProgress<T, P>` with explicit `Cancel()` on timeout.
+    fn await_winrt_op_progress_bounded<
+        T: windows::core::RuntimeType,
+        P: windows::core::RuntimeType,
+    >(
+        op: IAsyncOperationWithProgress<T, P>,
+        timeout: Duration,
+    ) -> Option<T> {
+        if let Ok(status) = op.Status() {
+            if status == AsyncStatus::Completed {
+                return op.GetResults().ok();
+            }
+            if status != AsyncStatus::Started {
+                return None;
+            }
+        }
+        let state = Arc::new((parking_lot::Mutex::new(false), parking_lot::Condvar::new()));
+        let cb_state = Arc::clone(&state);
+        let handler = AsyncOperationWithProgressCompletedHandler::new(move |_op, _status| {
+            let mut done = cb_state.0.lock();
+            *done = true;
+            cb_state.1.notify_one();
+            Ok(())
+        });
+        if op.SetCompleted(&handler).is_err() {
+            return None;
+        }
+        let mut done = state.0.lock();
+        if !*done {
+            let _ = state.1.wait_for(&mut done, timeout);
+        }
+        if !*done {
+            let _ = op.Cancel();
+            return None;
+        }
+        if op.Status().ok() == Some(AsyncStatus::Completed) {
+            op.GetResults().ok()
+        } else {
+            None
+        }
+    }
 
     struct TrackedGsmtcSession {
         label: String,
@@ -101,7 +190,7 @@ mod imp {
     pub fn spawn_gsmtc_collector(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        shutdown: Arc<AtomicBool>,
+        shutdown: Arc<CaptureShutdown>,
     ) -> std::thread::JoinHandle<()> {
         std::thread::Builder::new()
             .name("firefly-capture-gsmtc".into())
@@ -125,7 +214,7 @@ mod imp {
     fn collector_loop(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        shutdown: Arc<AtomicBool>,
+        shutdown: Arc<CaptureShutdown>,
     ) {
         let com_inited = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
 
@@ -135,7 +224,7 @@ mod imp {
         let mut netease_clock = NetEaseClockReader::new();
         let mut kuwo_fallback = KuwoFallbackReader::new();
 
-        while !shutdown.load(Ordering::Acquire) {
+        while !shutdown.is_shutdown() {
             let cfg = settings.read().clone();
             if !cfg.enabled || !cfg.gsmtc_enabled {
                 clear_all_tracked(&tx, &mut tracked);
@@ -157,17 +246,18 @@ mod imp {
                         message: Some("已关闭外部播放器采集".into()),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(700));
+                shutdown.sleep_interruptible(Duration::from_millis(700));
                 continue;
             }
 
             if manager.is_none() {
                 match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-                    .and_then(|op| op.get())
+                    .ok()
+                    .and_then(|op| await_winrt_op_bounded(op, WINRT_FULL_TIMEOUT))
                 {
-                    Ok(m) => manager = Some(m),
-                    Err(err) => {
-                        tracing::debug!(?err, "Waiting for WinRT GSMTC SessionManager");
+                    Some(m) => manager = Some(m),
+                    None => {
+                        tracing::debug!("Waiting for WinRT GSMTC SessionManager (timeout/unavailable)");
                         emit_status_if_changed(
                             &tx,
                             &mut last_status,
@@ -184,14 +274,14 @@ mod imp {
                                 message: Some("等待 Windows 媒体会话服务就绪".into()),
                             },
                         );
-                        std::thread::sleep(Duration::from_millis(1500));
+                        shutdown.sleep_interruptible(Duration::from_millis(1500));
                         continue;
                     }
                 }
             }
 
             let Some(mgr) = manager.as_ref() else {
-                std::thread::sleep(Duration::from_millis(1000));
+                shutdown.sleep_interruptible(Duration::from_millis(1000));
                 continue;
             };
 
@@ -203,7 +293,7 @@ mod imp {
                     manager = None;
                     clear_all_tracked(&tx, &mut tracked);
                     netease_clock.reset();
-                    std::thread::sleep(Duration::from_millis(1000));
+                    shutdown.sleep_interruptible(Duration::from_millis(1000));
                     continue;
                 }
             };
@@ -257,7 +347,7 @@ mod imp {
                 let media_props = session
                     .TryGetMediaPropertiesAsync()
                     .ok()
-                    .and_then(|op| op.get().ok());
+                    .and_then(|op| await_winrt_op_bounded(op, WINRT_QUICK_TIMEOUT));
                 let (title, artist, album) = match media_props.as_ref() {
                     Some(props) => (
                         props
@@ -788,7 +878,7 @@ mod imp {
                         }),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(250));
+                shutdown.sleep_interruptible(Duration::from_millis(250));
             } else {
                 emit_status_if_changed(
                     &tx,
@@ -809,7 +899,7 @@ mod imp {
                         ),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(550));
+                shutdown.sleep_interruptible(Duration::from_millis(550));
             }
         }
 
@@ -826,7 +916,10 @@ mod imp {
     fn read_thumbnail_bytes(
         thumb_ref: windows::Storage::Streams::IRandomAccessStreamReference,
     ) -> Option<(String, Vec<u8>)> {
-        let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
+        let stream = thumb_ref
+            .OpenReadAsync()
+            .ok()
+            .and_then(|op| await_winrt_op_bounded(op, WINRT_QUICK_TIMEOUT))?;
         let size = stream.Size().ok()? as usize;
         if size == 0 || size > MAX_THUMBNAIL_BYTES {
             return None;
@@ -843,9 +936,8 @@ mod imp {
         let buf = Buffer::Create(size as u32).ok()?;
         let filled = stream
             .ReadAsync(&buf, size as u32, InputStreamOptions::ReadAhead)
-            .ok()?
-            .get()
-            .ok()?;
+            .ok()
+            .and_then(|op| await_winrt_op_progress_bounded(op, WINRT_FULL_TIMEOUT))?;
         let len = filled.Length().ok()? as usize;
         if len == 0 || len > MAX_THUMBNAIL_BYTES {
             return None;
@@ -875,7 +967,7 @@ mod imp {
     pub fn spawn_gsmtc_collector(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         _settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        _shutdown: Arc<AtomicBool>,
+        _shutdown: Arc<CaptureShutdown>,
     ) -> std::thread::JoinHandle<()> {
         let _ = tx.send(CaptureEvent::Status(CaptureSourceStatus {
             kind: CaptureSourceKind::Gsmtc,

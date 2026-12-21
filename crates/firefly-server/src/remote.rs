@@ -141,6 +141,7 @@ pub struct RemoteHub {
     revoked_tx: broadcast::Sender<String>,
     failed_pair_attempts: DashMap<String, Vec<Instant>>,
     mdns: Mutex<Option<MdnsHandle>>,
+    udp_shutdown_tx: tokio::sync::watch::Sender<bool>,
     apk_mirror_url: RwLock<Option<String>>,
 }
 
@@ -150,6 +151,7 @@ impl RemoteHub {
         let _ = std::fs::create_dir_all(&data_dir);
         let devices = load_devices_from_disk(&data_dir.join(REMOTE_DEVICES_FILE));
         let (revoked_tx, _) = broadcast::channel(64);
+        let (udp_shutdown_tx, _) = tokio::sync::watch::channel(false);
         let mirror_from_env = std::env::var("CANTO_REMOTE_APK_URL")
             .ok()
             .map(|s| s.trim().to_string())
@@ -166,8 +168,21 @@ impl RemoteHub {
             revoked_tx,
             failed_pair_attempts: DashMap::new(),
             mdns: Mutex::new(None),
+            udp_shutdown_tx,
             apk_mirror_url: RwLock::new(mirror_from_env),
         })
+    }
+
+    /// Cleanly unregister & shut down the mDNS responder and terminate the UDP LAN discovery socket.
+    pub fn shutdown(&self) {
+        let _ = self.udp_shutdown_tx.send(true);
+        let mut slot = self.mdns.lock();
+        if let Some(mut old) = slot.take() {
+            if let Some(full) = old.fullname.take() {
+                let _ = old.daemon.unregister(&full);
+            }
+            let _ = old.daemon.shutdown();
+        }
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -296,9 +311,22 @@ impl RemoteHub {
             };
             let _ = sock.set_broadcast(true);
             tracing::info!(port = REMOTE_UDP_DISCOVERY_PORT, "Canto UDP LAN discovery listening");
+            let mut shutdown_rx = hub.udp_shutdown_tx.subscribe();
             let mut buf = [0u8; 256];
             loop {
-                let Ok((len, peer)) = sock.recv_from(&mut buf).await else {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+                let recv_res = tokio::select! {
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() {
+                            break;
+                        }
+                        continue;
+                    }
+                    r = sock.recv_from(&mut buf) => r,
+                };
+                let Ok((len, peer)) = recv_res else {
                     break;
                 };
                 if !hub.allow_lan() {

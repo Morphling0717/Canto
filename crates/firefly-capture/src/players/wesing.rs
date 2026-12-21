@@ -14,8 +14,8 @@ use crate::model::{
     CaptureEvent, CapturePermissionState, CapturePhase, CaptureRuntimeSettings,
     CaptureSourceKind, CaptureSourceStatus,
 };
+use crate::CaptureShutdown;
 use parking_lot::RwLock;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -37,8 +37,10 @@ mod imp {
         ProcessMemory, WindowInfo,
     };
     use firefly_miaosic::Lyrics;
-    use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
+
+    /// Reuse cached WeSing PID + HWND scan for up to 2s to eliminate per-tick Toolhelp32 storms.
+    const WESING_PROC_CACHE_TTL: Duration = Duration::from_secs(2);
 
     const TRACK_OFFSET_MAIN: usize = 0x0C;
     const TRACK_OFFSET_TRANS: usize = 0x7C;
@@ -126,7 +128,7 @@ mod imp {
     pub fn spawn_wesing_collector(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        shutdown: Arc<AtomicBool>,
+        shutdown: Arc<CaptureShutdown>,
     ) -> std::thread::JoinHandle<()> {
         std::thread::Builder::new()
             .name("firefly-capture-wesing".into())
@@ -137,13 +139,14 @@ mod imp {
     fn collector_loop(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        shutdown: Arc<AtomicBool>,
+        shutdown: Arc<CaptureShutdown>,
     ) {
         let mut cached: Option<CachedWeSingState> = None;
         let mut last_status: Option<CaptureSourceStatus> = None;
         let mut last_was_active = false;
+        let mut last_proc_scan_at: Option<Instant> = None;
 
-        while !shutdown.load(Ordering::Acquire) {
+        while !shutdown.is_shutdown() {
             let (enabled, wesing_enabled) = {
                 let s = settings.read();
                 (s.enabled, s.wesing_enabled)
@@ -151,6 +154,7 @@ mod imp {
 
             if !enabled || !wesing_enabled {
                 cached = None;
+                last_proc_scan_at = None;
                 if last_was_active {
                     last_was_active = false;
                     let _ = tx.send(CaptureEvent::Frame(CapturedMediaFrame::idle(
@@ -175,74 +179,95 @@ mod imp {
                         message: Some("已关闭全民K歌采集".into()),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(600));
+                shutdown.sleep_interruptible(Duration::from_millis(600));
                 continue;
             }
 
-            let procs = find_processes_by_names(&["WeSing.exe"]);
-            if procs.is_empty() {
-                cached = None;
-                if last_was_active {
-                    last_was_active = false;
-                    let _ = tx.send(CaptureEvent::Frame(CapturedMediaFrame::idle(
-                        CaptureSourceKind::WeSing,
-                        WESING_SOURCE_ID,
-                        WESING_SOURCE_LABEL,
-                    )));
+            // Fast path: reuse cached WeSing PID for up to 2s without running Toolhelp32 on every tick!
+            let fast_cached_windows = cached.as_ref().and_then(|c| {
+                let fresh = last_proc_scan_at
+                    .is_some_and(|t| t.elapsed() < WESING_PROC_CACHE_TTL);
+                if !fresh {
+                    return None;
                 }
-                emit_status_if_changed(
-                    &tx,
-                    &mut last_status,
-                    CaptureSourceStatus {
-                        kind: CaptureSourceKind::WeSing,
-                        id: WESING_SOURCE_ID.into(),
-                        label: WESING_SOURCE_LABEL.into(),
-                        enabled: true,
-                        phase: CapturePhase::Idle,
-                        permission: CapturePermissionState::Ok,
-                        active_title: None,
-                        active_artist: None,
-                        audio_pid: None,
-                        message: Some("等待全民K歌启动".into()),
-                    },
-                );
-                std::thread::sleep(Duration::from_millis(1200));
-                continue;
-            }
-
-            // Pick the WeSing.exe process that owns the singing window / main UI window (without
-            // calling `enum_windows_for_pid` twice for the same process).
-            let mut chosen_pid = procs[0].pid;
-            let mut windows = Vec::new();
-            let mut best_rank = 0u8;
-            for p in &procs {
-                let ws = enum_windows_for_pid(p.pid);
-                let has_singing = ws.iter().any(|w| {
-                    is_lyric_render_wnd(w)
-                        || (!w.is_child && parse_wesing_window_title(&w.title).is_some())
-                });
-                let has_main_lobby = ws
-                    .iter()
-                    .any(|w| !w.is_child && w.title.trim().starts_with("全民K歌"));
-                let is_root = !procs.iter().any(|other| other.pid == p.parent_pid);
-                let rank = if has_singing {
-                    4
-                } else if has_main_lobby {
-                    3
-                } else if is_root {
-                    2
+                let ws = enum_windows_for_pid(c.pid);
+                if ws.is_empty() {
+                    None
                 } else {
-                    1
-                };
-                if rank > best_rank {
-                    best_rank = rank;
-                    chosen_pid = p.pid;
-                    windows = ws;
-                    if rank == 4 {
-                        break;
+                    Some((c.pid, ws))
+                }
+            });
+
+            let (chosen_pid, windows) = if let Some(pair) = fast_cached_windows {
+                pair
+            } else {
+                let procs = find_processes_by_names(&["WeSing.exe"]);
+                last_proc_scan_at = Some(Instant::now());
+                if procs.is_empty() {
+                    cached = None;
+                    if last_was_active {
+                        last_was_active = false;
+                        let _ = tx.send(CaptureEvent::Frame(CapturedMediaFrame::idle(
+                            CaptureSourceKind::WeSing,
+                            WESING_SOURCE_ID,
+                            WESING_SOURCE_LABEL,
+                        )));
+                    }
+                    emit_status_if_changed(
+                        &tx,
+                        &mut last_status,
+                        CaptureSourceStatus {
+                            kind: CaptureSourceKind::WeSing,
+                            id: WESING_SOURCE_ID.into(),
+                            label: WESING_SOURCE_LABEL.into(),
+                            enabled: true,
+                            phase: CapturePhase::Idle,
+                            permission: CapturePermissionState::Ok,
+                            active_title: None,
+                            active_artist: None,
+                            audio_pid: None,
+                            message: Some("等待全民K歌启动".into()),
+                        },
+                    );
+                    shutdown.sleep_interruptible(Duration::from_millis(1200));
+                    continue;
+                }
+
+                // Pick the WeSing.exe process that owns the singing window / main UI window (without
+                // calling `enum_windows_for_pid` twice for the same process).
+                let mut picked_pid = procs[0].pid;
+                let mut picked_windows = Vec::new();
+                let mut best_rank = 0u8;
+                for p in &procs {
+                    let ws = enum_windows_for_pid(p.pid);
+                    let has_singing = ws.iter().any(|w| {
+                        is_lyric_render_wnd(w)
+                            || (!w.is_child && parse_wesing_window_title(&w.title).is_some())
+                    });
+                    let has_main_lobby = ws
+                        .iter()
+                        .any(|w| !w.is_child && w.title.trim().starts_with("全民K歌"));
+                    let is_root = !procs.iter().any(|other| other.pid == p.parent_pid);
+                    let rank = if has_singing {
+                        4
+                    } else if has_main_lobby {
+                        3
+                    } else if is_root {
+                        2
+                    } else {
+                        1
+                    };
+                    if rank > best_rank {
+                        best_rank = rank;
+                        picked_pid = p.pid;
+                        picked_windows = ws;
+                        if rank == 4 {
+                            break;
+                        }
                     }
                 }
-            }
+                (picked_pid, picked_windows)
+            };
 
             // 3-state window state machine (`CLyricRenderWnd` is a WS_POPUP with title="CLyricRenderWnd"!)
             let song_window = windows
@@ -330,7 +355,7 @@ mod imp {
                                 ),
                             },
                         );
-                        std::thread::sleep(Duration::from_millis(1200));
+                        shutdown.sleep_interruptible(Duration::from_millis(1200));
                         continue;
                     }
                     Err(_) => {
@@ -343,14 +368,14 @@ mod imp {
                                 WESING_SOURCE_LABEL,
                             )));
                         }
-                        std::thread::sleep(Duration::from_millis(800));
+                        shutdown.sleep_interruptible(Duration::from_millis(800));
                         continue;
                     }
                 }
             }
 
             let Some(st) = cached.as_mut() else {
-                std::thread::sleep(Duration::from_millis(500));
+                shutdown.sleep_interruptible(Duration::from_millis(500));
                 continue;
             };
 
@@ -381,7 +406,7 @@ mod imp {
                         message: Some("全民K歌运行中（等待点歌开唱）".into()),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(650));
+                shutdown.sleep_interruptible(Duration::from_millis(650));
                 continue;
             }
 
@@ -436,7 +461,7 @@ mod imp {
                         message: Some("全民K歌伴奏加载中...".into()),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(200));
+                shutdown.sleep_interruptible(Duration::from_millis(200));
                 continue;
             }
 
@@ -478,7 +503,7 @@ mod imp {
                         message: Some("需要管理员权限读取全民K歌模块信息".into()),
                     },
                 );
-                std::thread::sleep(Duration::from_millis(1200));
+                shutdown.sleep_interruptible(Duration::from_millis(1200));
                 continue;
             }
 
@@ -774,7 +799,8 @@ mod imp {
                 },
             );
 
-            std::thread::sleep(Duration::from_millis(100));
+            // Bounded polling throttle (150ms active singing, interruptible immediately on shutdown).
+            shutdown.sleep_interruptible(Duration::from_millis(150));
         }
 
         if last_was_active {
@@ -1030,7 +1056,7 @@ mod imp {
     pub fn spawn_wesing_collector(
         tx: mpsc::UnboundedSender<CaptureEvent>,
         _settings: Arc<RwLock<CaptureRuntimeSettings>>,
-        _shutdown: Arc<AtomicBool>,
+        _shutdown: Arc<CaptureShutdown>,
     ) -> std::thread::JoinHandle<()> {
         let _ = tx.send(CaptureEvent::Status(CaptureSourceStatus {
             kind: CaptureSourceKind::WeSing,

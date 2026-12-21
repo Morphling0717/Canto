@@ -19,8 +19,171 @@ use firefly_core::FireflyEngine;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WsCoalesceKind {
+    Snapshot,
+    ProgressTick,
+    StageProgressTick(String),
+    QueueUpdated,
+    Other,
+}
+
+/// Pre-serialized WebSocket broadcast payload shared across ALL `/ws` & `/ws/control` clients
+/// via `Arc<str>` so `redact_event` + `serde_json::to_string` execute ONCE at the source instead
+/// of N times across desktop, OBS overlays, Spout2 channels, and mobile remotes.
+#[derive(Debug, Clone)]
+pub(crate) struct SerializedWsEvent {
+    kind: WsCoalesceKind,
+    standard_json: Arc<str>,
+    mobile_json: Option<Arc<str>>,
+}
+
+impl SerializedWsEvent {
+    fn from_engine_event(ev: EngineEvent, build_mobile: bool) -> Option<Self> {
+        let kind = match &ev {
+            EngineEvent::Snapshot(_) => WsCoalesceKind::Snapshot,
+            EngineEvent::ProgressTick { .. } => WsCoalesceKind::ProgressTick,
+            EngineEvent::StageProgressTick { source_id, .. } => {
+                WsCoalesceKind::StageProgressTick(source_id.clone())
+            }
+            EngineEvent::QueueUpdated(_) => WsCoalesceKind::QueueUpdated,
+            _ => WsCoalesceKind::Other,
+        };
+        let safe = redact_event(ev);
+        let standard_str = serde_json::to_string(&safe).ok()?;
+        let standard_json: Arc<str> = Arc::from(standard_str);
+        let needs_mobile_trim = matches!(
+            safe,
+            EngineEvent::Snapshot(_) | EngineEvent::StageOutputChanged { .. }
+        );
+        let mobile_json = if !needs_mobile_trim {
+            Some(Arc::clone(&standard_json))
+        } else if build_mobile {
+            let slim = match safe {
+                EngineEvent::Snapshot(snap) => EngineEvent::Snapshot(slim_snapshot_for_mobile(snap)),
+                EngineEvent::StageOutputChanged {
+                    mut auto_view,
+                    capture,
+                    ..
+                } => {
+                    if let Some(ref mut st) = auto_view {
+                        if st.source == StageSourceKind::Internal {
+                            st.lyrics = std::sync::Arc::new(Vec::new());
+                        }
+                    }
+                    EngineEvent::StageOutputChanged {
+                        auto_view,
+                        wesing_view: None,
+                        capture,
+                    }
+                }
+                other => other,
+            };
+            serde_json::to_string(&slim).ok().map(Arc::from)
+        } else {
+            None
+        };
+        Some(Self {
+            kind,
+            standard_json,
+            mobile_json,
+        })
+    }
+
+    #[inline]
+    fn json_for(&self, is_mobile: bool) -> &Arc<str> {
+        if is_mobile {
+            self.mobile_json.as_ref().unwrap_or(&self.standard_json)
+        } else {
+            &self.standard_json
+        }
+    }
+}
+
+pub struct WsEventFanout {
+    engine: Arc<FireflyEngine>,
+    tx: tokio::sync::broadcast::Sender<SerializedWsEvent>,
+    started: AtomicBool,
+    mobile_clients: Arc<AtomicUsize>,
+}
+
+struct MobileClientCounterGuard(Arc<AtomicUsize>);
+impl Drop for MobileClientCounterGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl WsEventFanout {
+    pub fn new(engine: Arc<FireflyEngine>) -> Self {
+        let (tx, _) = tokio::sync::broadcast::channel(256);
+        Self {
+            engine,
+            tx,
+            started: AtomicBool::new(false),
+            mobile_clients: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn subscribe(
+        self: &Arc<Self>,
+        is_mobile: bool,
+    ) -> (
+        tokio::sync::broadcast::Receiver<SerializedWsEvent>,
+        Option<MobileClientCounterGuard>,
+    ) {
+        let mobile_guard = if is_mobile {
+            self.mobile_clients.fetch_add(1, Ordering::AcqRel);
+            Some(MobileClientCounterGuard(Arc::clone(&self.mobile_clients)))
+        } else {
+            None
+        };
+        let rx = self.tx.subscribe();
+        if !self.started.swap(true, Ordering::AcqRel) {
+            let engine = Arc::clone(&self.engine);
+            let tx = self.tx.clone();
+            let mobile_clients = Arc::clone(&self.mobile_clients);
+            let mut src_rx = engine.events.subscribe();
+            tokio::spawn(async move {
+                loop {
+                    match src_rx.recv().await {
+                        Ok(ev) => {
+                            if tx.receiver_count() == 0 {
+                                continue;
+                            }
+                            let has_mobile = mobile_clients.load(Ordering::Acquire) > 0;
+                            if let Some(pkt) = SerializedWsEvent::from_engine_event(ev, has_mobile) {
+                                let _ = tx.send(pkt);
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                            if tx.receiver_count() == 0 {
+                                continue;
+                            }
+                            tracing::warn!(
+                                skipped,
+                                "WsEventFanout lagged behind engine events; broadcasting fresh snapshot"
+                            );
+                            let has_mobile = mobile_clients.load(Ordering::Acquire) > 0;
+                            if let Some(pkt) = SerializedWsEvent::from_engine_event(
+                                EngineEvent::Snapshot(engine.snapshot()),
+                                has_mobile,
+                            ) {
+                                let _ = tx.send(pkt);
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            });
+        }
+        (rx, mobile_guard)
+    }
+}
 
 /// Narrow feedback-only command subset accepted from OBS `/overlay.html?widget=video` on `/ws`.
 #[derive(Debug, Deserialize)]
@@ -30,6 +193,8 @@ enum WsVideoFeedbackCommand {
         track_id: String,
         position_secs: f64,
         duration_secs: f64,
+        #[serde(default)]
+        from_obs: Option<bool>,
     },
     VideoEnded {
         track_id: String,
@@ -106,6 +271,8 @@ enum WsControlCommand {
         track_id: String,
         position_secs: f64,
         duration_secs: f64,
+        #[serde(default)]
+        from_obs: Option<bool>,
     },
     VideoEnded {
         track_id: String,
@@ -155,9 +322,11 @@ impl Drop for SpectrumDisconnectGuard {
 /// Tier 0 OBS Renderer WebSocket (`/ws`): read-only events + strictly scoped video progress/EOF.
 pub async fn ws_readonly_handler(
     ws: WebSocketUpgrade,
+    ext: Extensions,
     State(engine): State<Arc<FireflyEngine>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, false, None))
+    let fanout = ext.get::<Arc<WsEventFanout>>().cloned();
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, fanout, false, None))
 }
 
 /// Tier 1 Authenticated Control WebSocket (`/ws/control`): mounted behind `require_control_token`.
@@ -166,6 +335,7 @@ pub async fn ws_control_handler(
     ext: Extensions,
     State(engine): State<Arc<FireflyEngine>>,
 ) -> impl IntoResponse {
+    let fanout = ext.get::<Arc<WsEventFanout>>().cloned();
     let device_session = match (ext.get::<ControlCaller>(), ext.get::<Arc<RemoteHub>>()) {
         (Some(ControlCaller::Device(dev_id)), Some(hub)) => {
             let peer_ip = ext
@@ -175,7 +345,7 @@ pub async fn ws_control_handler(
         }
         _ => None,
     };
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, true, device_session))
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, engine, fanout, true, device_session))
 }
 
 /// Tier 0 Spectrum WebSocket (`/ws/spectrum`): read-only FFT spectrum frames.
@@ -246,19 +416,20 @@ async fn handle_ws_spectrum(
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0)
     };
-    let init_frame = sub
+    let init_pkt = sub
         .as_ref()
-        .map(|s| s.latest())
-        .unwrap_or_else(|| firefly_audiocap::SpectrumFrame::silence(now_ms()));
-    let mut last_active = init_frame.active;
+        .map(|s| s.latest_broadcast())
+        .unwrap_or_else(|| firefly_audiocap::SpectrumBroadcast::silence(now_ms()));
+    let mut last_active = init_pkt.frame.active;
     let mut last_sent = std::time::Instant::now();
-    if let Ok(json) = serde_json::to_string(&init_frame) {
-        if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
-            .await
-            .map_or(true, |r| r.is_err())
-        {
-            return;
-        }
+    if tokio::time::timeout(
+        send_timeout,
+        ws_tx.send(Message::Text(init_pkt.json.as_ref().into())),
+    )
+    .await
+    .map_or(true, |r| r.is_err())
+    {
+        return;
     }
 
     let watch_stage = matches!(
@@ -268,27 +439,28 @@ async fn handle_ws_spectrum(
 
     loop {
         tokio::select! {
-            frame_opt = async {
+            pkt_opt = async {
                 match sub.as_mut() {
-                    Some(s) => s.next_frame().await,
+                    Some(s) => s.next_broadcast().await,
                     None => std::future::pending().await,
                 }
             } => {
-                let Some(frame) = frame_opt else { break; };
+                let Some(pkt) = pkt_opt else { break; };
                 if let Some(gap) = min_interval {
-                    if frame.active == last_active && last_sent.elapsed() < gap {
+                    if pkt.frame.active == last_active && last_sent.elapsed() < gap {
                         continue;
                     }
                 }
                 last_sent = std::time::Instant::now();
-                last_active = frame.active;
-                if let Ok(json) = serde_json::to_string(&frame) {
-                    if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
-                        .await
-                        .map_or(true, |r| r.is_err())
-                    {
-                        break;
-                    }
+                last_active = pkt.frame.active;
+                if tokio::time::timeout(
+                    send_timeout,
+                    ws_tx.send(Message::Text(pkt.json.as_ref().into())),
+                )
+                .await
+                .map_or(true, |r| r.is_err())
+                {
+                    break;
                 }
             }
             res = stage_rx.changed(), if watch_stage => {
@@ -322,21 +494,22 @@ async fn handle_ws_spectrum(
                         _ => sub,
                     };
                     engine.notify_spectrum_subscribers_changed();
-                    let next_frame = sub
+                    let next_pkt = sub
                         .as_ref()
-                        .map(|s| s.latest())
+                        .map(|s| s.latest_broadcast())
                         .unwrap_or_else(|| {
-                            firefly_audiocap::SpectrumFrame::silence(now_ms())
+                            firefly_audiocap::SpectrumBroadcast::silence(now_ms())
                         });
                     last_sent = std::time::Instant::now();
-                    last_active = next_frame.active;
-                    if let Ok(json) = serde_json::to_string(&next_frame) {
-                        if tokio::time::timeout(send_timeout, ws_tx.send(Message::Text(json.into())))
-                            .await
-                            .map_or(true, |r| r.is_err())
-                        {
-                            break;
-                        }
+                    last_active = next_pkt.frame.active;
+                    if tokio::time::timeout(
+                        send_timeout,
+                        ws_tx.send(Message::Text(next_pkt.json.as_ref().into())),
+                    )
+                    .await
+                    .map_or(true, |r| r.is_err())
+                    {
+                        break;
                     }
                 }
             }
@@ -365,6 +538,7 @@ fn dispatch_video_progress_safe(
     track_id: &str,
     position_secs: f64,
     duration_secs: f64,
+    from_obs: bool,
 ) {
     if track_id.trim().is_empty()
         || !position_secs.is_finite()
@@ -374,7 +548,7 @@ fn dispatch_video_progress_safe(
     {
         return;
     }
-    engine.report_video_progress(track_id, position_secs, duration_secs);
+    engine.report_video_progress_with_origin(track_id, position_secs, duration_secs, from_obs);
 }
 
 struct RemoteDeviceWsGuard {
@@ -439,38 +613,39 @@ pub(crate) fn prepare_ws_event(ev: EngineEvent, is_mobile_device: bool) -> Engin
     }
 }
 
-/// Coalesce back-to-back redundant `Snapshot` / `ProgressTick` / `StageProgressTick` / `QueueUpdated`
-/// events already sitting in the broadcast channel so rapid bursts never cause Wi-Fi head-of-line lag.
-fn drain_coalesced_events(
-    first: EngineEvent,
-    rx: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
-) -> Vec<EngineEvent> {
+/// Coalesce back-to-back redundant pre-serialized `Snapshot` / `ProgressTick` /
+/// `StageProgressTick` / `QueueUpdated` packets already sitting in the fan-out channel so rapid
+/// bursts never cause Wi-Fi head-of-line lag.
+fn drain_coalesced_serialized(
+    first: SerializedWsEvent,
+    rx: &mut tokio::sync::broadcast::Receiver<SerializedWsEvent>,
+) -> Vec<SerializedWsEvent> {
     let mut pending = vec![first];
     for _ in 0..32 {
         match rx.try_recv() {
-            Ok(next) => match &next {
-                EngineEvent::Snapshot(_) => {
+            Ok(next) => match &next.kind {
+                WsCoalesceKind::Snapshot => {
                     pending.retain(|e| {
-                        !matches!(e, EngineEvent::Snapshot(_) | EngineEvent::ProgressTick { .. })
+                        !matches!(e.kind, WsCoalesceKind::Snapshot | WsCoalesceKind::ProgressTick)
                     });
                     pending.push(next);
                 }
-                EngineEvent::ProgressTick { .. } => {
-                    pending.retain(|e| !matches!(e, EngineEvent::ProgressTick { .. }));
+                WsCoalesceKind::ProgressTick => {
+                    pending.retain(|e| !matches!(e.kind, WsCoalesceKind::ProgressTick));
                     pending.push(next);
                 }
-                EngineEvent::StageProgressTick { source_id, .. } => {
-                    let sid = source_id.clone();
+                WsCoalesceKind::StageProgressTick(sid) => {
+                    let target = sid.clone();
                     pending.retain(|e| {
-                        !matches!(e, EngineEvent::StageProgressTick { source_id: s, .. } if s == &sid)
+                        !matches!(&e.kind, WsCoalesceKind::StageProgressTick(s) if s == &target)
                     });
                     pending.push(next);
                 }
-                EngineEvent::QueueUpdated(_) => {
-                    pending.retain(|e| !matches!(e, EngineEvent::QueueUpdated(_)));
+                WsCoalesceKind::QueueUpdated => {
+                    pending.retain(|e| !matches!(e.kind, WsCoalesceKind::QueueUpdated));
                     pending.push(next);
                 }
-                _ => pending.push(next),
+                WsCoalesceKind::Other => pending.push(next),
             },
             Err(tokio::sync::broadcast::error::TryRecvError::Empty) | Err(_) => break,
         }
@@ -481,6 +656,7 @@ fn drain_coalesced_events(
 async fn handle_ws_connection(
     socket: WebSocket,
     engine: Arc<FireflyEngine>,
+    fanout: Option<Arc<WsEventFanout>>,
     allow_control_commands: bool,
     device_session: Option<(Arc<RemoteHub>, String, Option<String>)>,
 ) {
@@ -500,9 +676,10 @@ async fn handle_ws_connection(
         None => (None, None, None),
     };
 
-    // Subscribe BEFORE taking the initial snapshot so events emitted during handshake are never lost.
-    let mut rx = engine.events.subscribe();
+    let fanout = fanout.unwrap_or_else(|| Arc::new(WsEventFanout::new(Arc::clone(&engine))));
     let is_mobile_device = device_id_opt.is_some();
+    // Subscribe BEFORE taking the initial snapshot so events emitted during handshake are never lost.
+    let (mut rx, _mobile_guard) = fanout.subscribe(is_mobile_device);
 
     let init_event = prepare_ws_event(EngineEvent::Snapshot(engine.snapshot()), is_mobile_device);
     if let Ok(txt) = serde_json::to_string(&init_event) {
@@ -567,27 +744,20 @@ async fn handle_ws_connection(
                 }
                 ev_res = rx.recv() => {
                     match ev_res {
-                        Ok(first_ev) => {
-                            let batch = drain_coalesced_events(first_ev, &mut rx);
+                        Ok(first_pkt) => {
+                            let batch = drain_coalesced_serialized(first_pkt, &mut rx);
                             let mut failed = false;
-                            for ev in batch {
-                                let safe_ev = prepare_ws_event(ev, is_mobile_device);
-                                match serde_json::to_string(&safe_ev) {
-                                    Ok(txt) => {
-                                        if tokio::time::timeout(
-                                            send_timeout,
-                                            sender.send(Message::Text(txt.into())),
-                                        )
-                                        .await
-                                        .map_or(true, |r| r.is_err())
-                                        {
-                                            failed = true;
-                                            break;
-                                        }
-                                    }
-                                    Err(err) => {
-                                        tracing::warn!(%err, "Failed to serialize WebSocket event");
-                                    }
+                            for pkt in batch {
+                                let json = pkt.json_for(is_mobile_device);
+                                if tokio::time::timeout(
+                                    send_timeout,
+                                    sender.send(Message::Text(json.as_ref().into())),
+                                )
+                                .await
+                                .map_or(true, |r| r.is_err())
+                                {
+                                    failed = true;
+                                    break;
                                 }
                             }
                             if failed {
@@ -721,7 +891,7 @@ async fn handle_ws_connection(
                                 WsControlCommand::SwitchEffectMode { mode } => {
                                     let trimmed = mode.trim().to_string();
                                     if !trimmed.is_empty() && trimmed.len() <= 80 {
-                                        let mut cfg = engine.snapshot().config;
+                                        let mut cfg = engine.config();
                                         cfg.overlay.effect.mode = trimmed;
                                         let _ = engine.update_config(cfg);
                                     }
@@ -729,7 +899,7 @@ async fn handle_ws_connection(
                                 WsControlCommand::SwitchBoardTheme { theme } => {
                                     let trimmed = theme.trim().to_string();
                                     if !trimmed.is_empty() && trimmed.len() <= 64 {
-                                        let mut cfg = engine.snapshot().config;
+                                        let mut cfg = engine.config();
                                         cfg.overlay.theme = trimmed;
                                         let _ = engine.update_config(cfg);
                                     }
@@ -741,12 +911,16 @@ async fn handle_ws_connection(
                                     track_id,
                                     position_secs,
                                     duration_secs,
+                                    from_obs,
                                 } => {
+                                    // Control WS clients are desktop/remote controllers (NOT OBS Browser
+                                    // Sources) unless explicitly flagged `from_obs: true`.
                                     dispatch_video_progress_safe(
                                         &engine,
                                         &track_id,
                                         position_secs,
                                         duration_secs,
+                                        from_obs.unwrap_or(false),
                                     );
                                 }
                                 WsControlCommand::VideoEnded { track_id } => {
@@ -765,12 +939,14 @@ async fn handle_ws_connection(
                                 track_id,
                                 position_secs,
                                 duration_secs,
+                                from_obs,
                             } => {
                                 dispatch_video_progress_safe(
                                     &engine,
                                     &track_id,
                                     position_secs,
                                     duration_secs,
+                                    from_obs.unwrap_or(true),
                                 );
                             }
                             WsVideoFeedbackCommand::VideoEnded { track_id } => {

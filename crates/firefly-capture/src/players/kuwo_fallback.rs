@@ -69,6 +69,8 @@ mod imp {
     const ACTIVE_SILENCE_HOLD: Duration = Duration::from_millis(1600);
     /// Throttle process enumeration when Kuwo is not running at all.
     const ABSENT_RECHECK_INTERVAL: Duration = Duration::from_secs(2);
+    /// 2s TTL cache for Kuwo UI/audio PIDs so we avoid 3 Toolhelp32 snapshots per 250ms tick.
+    const PROC_CACHE_TTL: Duration = Duration::from_secs(2);
 
     #[derive(Debug, Clone)]
     pub struct KuwoFallbackSample {
@@ -81,6 +83,10 @@ mod imp {
 
     pub struct KuwoFallbackReader {
         absent_checked_at: Option<Instant>,
+        proc_cached_at: Option<Instant>,
+        cached_ui_pids: Vec<u32>,
+        cached_audio_pids: HashSet<u32>,
+        cached_root_pid: u32,
         last_audio_peak_at: Option<Instant>,
         track_key: String,
         local_pos_secs: f64,
@@ -98,6 +104,10 @@ mod imp {
         pub fn new() -> Self {
             Self {
                 absent_checked_at: None,
+                proc_cached_at: None,
+                cached_ui_pids: Vec::new(),
+                cached_audio_pids: HashSet::new(),
+                cached_root_pid: 0,
                 last_audio_peak_at: None,
                 track_key: String::new(),
                 local_pos_secs: 0.0,
@@ -108,6 +118,10 @@ mod imp {
 
         pub fn reset(&mut self) {
             self.absent_checked_at = None;
+            self.proc_cached_at = None;
+            self.cached_ui_pids.clear();
+            self.cached_audio_pids.clear();
+            self.cached_root_pid = 0;
             self.last_audio_peak_at = None;
             self.track_key.clear();
             self.local_pos_secs = 0.0;
@@ -126,24 +140,39 @@ mod imp {
                 return None;
             }
 
-            let ui_procs = find_processes_by_names(KUWO_UI_EXES);
-            if ui_procs.is_empty() {
-                self.reset();
-                self.absent_checked_at = Some(now);
-                return None;
+            let cache_fresh = self
+                .proc_cached_at
+                .is_some_and(|t| now.duration_since(t) < PROC_CACHE_TTL)
+                && !self.cached_ui_pids.is_empty();
+            if !cache_fresh {
+                let ui_procs = find_processes_by_names(KUWO_UI_EXES);
+                if ui_procs.is_empty() {
+                    self.reset();
+                    self.absent_checked_at = Some(now);
+                    return None;
+                }
+                self.absent_checked_at = None;
+                let audio_procs = find_processes_by_names(KUWO_AUDIO_EXES);
+                self.cached_ui_pids = ui_procs.iter().map(|p| p.pid).collect();
+                self.cached_audio_pids = audio_procs.iter().map(|p| p.pid).collect();
+                // Prefer `kwmusic.exe` root PID so WASAPI Process Loopback captures the entire process
+                // tree (including its child `KwService.exe` even across audio worker restarts!).
+                self.cached_root_pid =
+                    find_root_pid_by_names(KUWO_UI_EXES).unwrap_or(ui_procs[0].pid);
+                self.proc_cached_at = Some(now);
             }
-            self.absent_checked_at = None;
 
-            let audio_procs = find_processes_by_names(KUWO_AUDIO_EXES);
-            let pid_set: HashSet<u32> = audio_procs.iter().map(|p| p.pid).collect();
-            // Prefer `kwmusic.exe` root PID so WASAPI Process Loopback captures the entire process
-            // tree (including its child `KwService.exe` even across audio worker restarts!).
-            let root_pid = find_root_pid_by_names(KUWO_UI_EXES).unwrap_or(ui_procs[0].pid);
+            let root_pid = self.cached_root_pid;
 
             // Inspect all top-level windows owned by Kuwo UI PIDs (works even when minimized!)
             let mut parsed_track: Option<(String, String)> = None;
-            for proc_entry in &ui_procs {
-                for w in enum_windows_for_pid(proc_entry.pid) {
+            let mut saw_any_window = false;
+            for &pid in &self.cached_ui_pids {
+                let ws = enum_windows_for_pid(pid);
+                if !ws.is_empty() {
+                    saw_any_window = true;
+                }
+                for w in ws {
                     if w.is_child || w.title.trim().is_empty() {
                         continue;
                     }
@@ -155,6 +184,10 @@ mod imp {
                 if parsed_track.is_some() {
                     break;
                 }
+            }
+            if !saw_any_window {
+                // Cached PID likely exited -> invalidate TTL cache so next tick re-scans promptly.
+                self.proc_cached_at = None;
             }
 
             let (title, artist) = match parsed_track {
@@ -169,7 +202,7 @@ mod imp {
                 }
             };
 
-            let peak_now = is_any_pid_streaming_audio(&pid_set);
+            let peak_now = is_any_pid_streaming_audio(&self.cached_audio_pids);
             if peak_now {
                 self.last_audio_peak_at = Some(now);
             }

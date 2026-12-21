@@ -210,6 +210,7 @@ pub fn current_desktop_lyrics_status(
 pub fn shutdown_desktop_subsystems(app: &tauri::AppHandle, state: &AppState) {
     state.hotkeys.shutdown();
     state.spout.shutdown();
+    state.remote_hub.shutdown();
     if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
         let _ = w.destroy();
     }

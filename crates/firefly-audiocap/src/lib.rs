@@ -13,7 +13,7 @@ pub use dsp::{
 pub use endpoint_watch::DefaultRenderEndpointWatcher;
 pub use helper::ExternalLoopbackManager;
 pub use protocol::{parse_audio_helper_args, EXIT_UNSUPPORTED_OS};
-pub use tap::{SpectrumHub, SpectrumSubscription};
+pub use tap::{SpectrumBroadcast, SpectrumHub, SpectrumSubscription};
 #[cfg(target_os = "windows")]
 pub use wasapi::run_audio_helper_stdio;
 

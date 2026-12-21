@@ -788,7 +788,7 @@ impl FireflyEngine {
         let user_key = diange::user_tracking_key(&effective_user);
         let now_secs = chrono::Utc::now().timestamp();
 
-        let pre_res = {
+        let pre_res: Result<(Option<u64>, bool, Option<i64>), String> = {
             let mut st = self.state.write();
             if let Err(reason) = diange::check_album_permission(
                 &st.config.diange,
@@ -822,28 +822,59 @@ impl FireflyEngine {
                                 let remain = st.config.diange.cooldown_secs as i64 - elapsed;
                                 Err(format!("{} 点播冷却中（剩余 {}s）", effective_user.name, remain))
                             } else {
-                                st.cooldowns.insert(user_key.clone(), now_secs);
-                                Ok(qualifying_album_sc)
+                                let prev = st.cooldowns.insert(user_key.clone(), now_secs);
+                                Ok((qualifying_album_sc, true, prev))
                             }
                         } else {
-                            st.cooldowns.insert(user_key.clone(), now_secs);
-                            Ok(qualifying_album_sc)
+                            let prev = st.cooldowns.insert(user_key.clone(), now_secs);
+                            Ok((qualifying_album_sc, true, prev))
                         }
                     } else {
-                        Ok(qualifying_album_sc)
+                        Ok((qualifying_album_sc, false, None))
                     }
                 } else {
-                    Ok(qualifying_album_sc)
+                    Ok((qualifying_album_sc, false, None))
                 }
             }
         };
 
-        let qualifying_album_sc = match pre_res {
-            Ok(sc) => sc,
+        let (qualifying_album_sc, cooldown_reserved, prev_cooldown) = match pre_res {
+            Ok(tuple) => tuple,
             Err(reason) => {
                 self.emit_toast("warning", "点专辑拦截", reason);
                 return;
             }
+        };
+
+        /// RAII guard refunding album-request cooldown on search miss / empty filtered batch / cancellation.
+        struct AlbumCooldownGuard {
+            engine: Arc<FireflyEngine>,
+            user_key: String,
+            cooldown_reserved: bool,
+            prev_cooldown: Option<i64>,
+            committed: bool,
+        }
+        impl Drop for AlbumCooldownGuard {
+            fn drop(&mut self) {
+                if self.cooldown_reserved && !self.committed {
+                    let mut st = self.engine.state.write();
+                    match self.prev_cooldown {
+                        Some(prev) => {
+                            st.cooldowns.insert(self.user_key.clone(), prev);
+                        }
+                        None => {
+                            st.cooldowns.remove(&self.user_key);
+                        }
+                    }
+                }
+            }
+        }
+        let mut album_cooldown_guard = AlbumCooldownGuard {
+            engine: Arc::clone(self),
+            user_key,
+            cooldown_reserved,
+            prev_cooldown,
+            committed: false,
         };
 
         let Some(album) = self
@@ -978,6 +1009,7 @@ impl FireflyEngine {
             );
             return;
         }
+        album_cooldown_guard.committed = true;
 
         let title_tag = if let Some(price) = qualifying_album_sc {
             format!("SC ¥{price} 点专辑成功")

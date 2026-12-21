@@ -45,7 +45,15 @@ impl FireflyEngine {
                 let reg = Arc::clone(&self.registry);
                 let kw = keyword.to_string();
                 set.spawn(async move {
-                    let items = reg.search(p, &kw, page, 4).await.unwrap_or_default();
+                    // 6s per-source timeout so one stalled upstream API never blocks multi-source search.
+                    let items = tokio::time::timeout(
+                        std::time::Duration::from_secs(6),
+                        reg.search(p, &kw, page, 4),
+                    )
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok())
+                    .unwrap_or_default();
                     (idx, items)
                 });
             }
@@ -589,8 +597,8 @@ impl FireflyEngine {
             st.config.play_order_mode = mode;
             st.config.clone()
         };
-        self.storage.enqueue_save_config(updated_cfg);
-        self.publish_full_snapshot();
+        self.storage.enqueue_save_config(updated_cfg.clone());
+        self.events.publish(crate::event::EngineEvent::ConfigUpdated(updated_cfg));
     }
 
 

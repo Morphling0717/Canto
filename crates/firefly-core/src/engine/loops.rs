@@ -240,6 +240,25 @@ impl FireflyEngine {
                             format!("已跟随系统默认切换至：{device_name}"),
                         );
                     }
+                    PlayerBackendEvent::LoudnessMeasured { track_id, loudness } => {
+                        let updated_np = {
+                            let mut st = engine.state.write();
+                            if let Some(np) = st.now_playing.as_mut() {
+                                if np.item.id == track_id {
+                                    np.measured_lufs = Some(loudness.integrated_lufs);
+                                    np.loudness_gain_db = Some(loudness.applied_gain_db);
+                                    Some(np.clone())
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(np) = updated_np {
+                            engine.events.publish(EngineEvent::NowPlayingChanged(Some(np)));
+                        }
+                    }
                 }
             }
         });

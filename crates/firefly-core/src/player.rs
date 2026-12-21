@@ -413,6 +413,10 @@ pub enum PlayerBackendEvent {
     OutputDeviceAutoSwitched {
         device_name: String,
     },
+    LoudnessMeasured {
+        track_id: String,
+        loudness: LoudnessAnalysis,
+    },
 }
 
 enum AudioCommand {
@@ -442,6 +446,72 @@ enum AudioCommand {
     SetOutputDevice(Option<String>),
     SystemDefaultDeviceChanged(Option<String>),
     UpdateLoudness(LoudnessConfig),
+    LoudnessReady {
+        track_id: String,
+        analysis: LoudnessAnalysis,
+    },
+}
+
+/// Hard per-track download limit (128 MiB) protecting RAM & disk against runaway streams.
+pub const MAX_AUDIO_DOWNLOAD_BYTES: u64 = 128 * 1024 * 1024;
+/// Total disk LRU budget for cached downloaded audio tracks (512 MiB).
+pub const AUDIO_CACHE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Maximum number of cached audio files retained alongside the 512 MiB byte cap.
+pub const AUDIO_CACHE_MAX_FILES: usize = 48;
+
+/// Evict oldest cached audio files (LRU by mtime) until total size <= `max_bytes` AND count <= `max_files`,
+/// and sweep abandoned `.part` temp files older than 10 minutes.
+pub fn cleanup_audio_cache_dir(cache_dir: &std::path::Path, max_bytes: u64, max_files: usize) {
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    let mut files: Vec<(PathBuf, std::time::SystemTime, u64)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let is_part = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("part"));
+        if is_part {
+            if now
+                .duration_since(mtime)
+                .is_ok_and(|age| age >= Duration::from_secs(600))
+            {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
+        let len = meta.len();
+        total_bytes = total_bytes.saturating_add(len);
+        files.push((path, mtime, len));
+    }
+
+    if total_bytes <= max_bytes && files.len() <= max_files {
+        return;
+    }
+
+    // Oldest mtime first (LRU eviction)
+    files.sort_by_key(|(_, mtime, _)| *mtime);
+    let mut remaining_files = files.len();
+    for (path, _, len) in files {
+        if total_bytes <= max_bytes && remaining_files <= max_files {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total_bytes = total_bytes.saturating_sub(len);
+            remaining_files = remaining_files.saturating_sub(1);
+        }
+    }
 }
 
 /// Pluggable, zero-dependency native Rust audio player powered by `rodio` + `symphonia` + EBU R128.
@@ -461,10 +531,13 @@ impl NativeAudioPlayer {
     ) -> Self {
         let _ = std::fs::create_dir_all(&cache_dir);
         let (cmd_tx, cmd_rx) = mpsc::channel::<AudioCommand>();
+        let self_cmd_tx = cmd_tx.clone();
 
         std::thread::Builder::new()
             .name("firefly-audio".into())
-            .spawn(move || audio_thread_loop(cmd_rx, initial_device, spectrum_hub, event_tx))
+            .spawn(move || {
+                audio_thread_loop(cmd_rx, self_cmd_tx, initial_device, spectrum_hub, event_tx)
+            })
             .expect("spawn firefly audio thread");
 
         let http = reqwest::Client::builder()
@@ -499,18 +572,73 @@ impl NativeAudioPlayer {
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect();
         let target = self.cache_dir.join(format!("{safe_id}.{ext}"));
+        let part_path = self.cache_dir.join(format!(
+            "{safe_id}.{ext}.{}.part",
+            uuid::Uuid::new_v4().simple()
+        ));
 
-        let bytes = self.download_media_bytes(media).await?;
-        if bytes.is_empty() {
-            return Err(anyhow!("音频流为空"));
+        // Stream directly into a sibling `.part` file enforcing the 128 MiB hard cap without
+        // buffering entire FLAC/DASH tracks in RAM; clean up `.part` immediately on any error/cap.
+        let download_res = self.stream_media_to_part(media, &part_path).await;
+        match download_res {
+            Ok(0) => {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(anyhow!("音频流为空"));
+            }
+            Ok(_) => {
+                if tokio::fs::rename(&part_path, &target).await.is_err() {
+                    // Windows fallback when target file already exists & is not locked
+                    let _ = tokio::fs::remove_file(&target).await;
+                    if let Err(err) = tokio::fs::rename(&part_path, &target).await {
+                        let _ = tokio::fs::remove_file(&part_path).await;
+                        return Err(anyhow!("落盘音频缓存失败: {err}"));
+                    }
+                }
+            }
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(err);
+            }
         }
 
-        tokio::fs::write(&target, &bytes).await?;
-        self.cleanup_old_cache();
+        // Offload 512 MiB LRU disk eviction off Tokio async worker threads.
+        let cache_dir = self.cache_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            cleanup_audio_cache_dir(&cache_dir, AUDIO_CACHE_MAX_BYTES, AUDIO_CACHE_MAX_FILES);
+        });
         Ok(target)
     }
 
-    async fn download_media_bytes(&self, media: &MediaUrl) -> Result<Vec<u8>> {
+    async fn stream_response_into_file(
+        mut resp: reqwest::Response,
+        file: &mut tokio::fs::File,
+        written: &mut u64,
+    ) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        while let Some(chunk) = resp.chunk().await? {
+            if chunk.is_empty() {
+                continue;
+            }
+            let next_total = written.saturating_add(chunk.len() as u64);
+            if next_total > MAX_AUDIO_DOWNLOAD_BYTES {
+                return Err(anyhow!(
+                    "音频流大小超过安全上限 ({} MiB)，已中止下载",
+                    MAX_AUDIO_DOWNLOAD_BYTES / (1024 * 1024)
+                ));
+            }
+            file.write_all(&chunk).await?;
+            *written = next_total;
+        }
+        Ok(())
+    }
+
+    async fn stream_media_to_part(
+        &self,
+        media: &MediaUrl,
+        part_path: &std::path::Path,
+    ) -> Result<u64> {
+        use tokio::io::AsyncWriteExt;
+
         let build_req = |range: Option<&str>| {
             let mut req = self.http.get(&media.url);
             for (k, v) in &media.headers {
@@ -525,11 +653,25 @@ impl NativeAudioPlayer {
             req
         };
 
+        let mut file = tokio::fs::File::create(part_path).await?;
+        let mut written: u64 = 0;
+
         // 1. Standard GET first
         let resp = build_req(None).send().await?;
         let status = resp.status();
         if status.is_success() {
-            return Ok(resp.bytes().await?.to_vec());
+            if let Some(cl) = resp.content_length() {
+                if cl > MAX_AUDIO_DOWNLOAD_BYTES {
+                    return Err(anyhow!(
+                        "音频文件体积 ({:.1} MiB) 超过上限 ({} MiB)",
+                        cl as f64 / (1024.0 * 1024.0),
+                        MAX_AUDIO_DOWNLOAD_BYTES / (1024 * 1024)
+                    ));
+                }
+            }
+            Self::stream_response_into_file(resp, &mut file, &mut written).await?;
+            file.flush().await?;
+            return Ok(written);
         }
 
         // 2. If rejected with 403/567/416 (e.g. Bilibili DASH CDN requires Range header),
@@ -544,14 +686,21 @@ impl NativeAudioPlayer {
                         .get(reqwest::header::CONTENT_RANGE)
                         .and_then(|v| v.to_str().ok()),
                 );
-                let mut data = r_open.bytes().await?.to_vec();
+                if total_len.is_some_and(|t| t > MAX_AUDIO_DOWNLOAD_BYTES) {
+                    return Err(anyhow!(
+                        "音频流总大小超过上限 ({} MiB)",
+                        MAX_AUDIO_DOWNLOAD_BYTES / (1024 * 1024)
+                    ));
+                }
+                Self::stream_response_into_file(r_open, &mut file, &mut written).await?;
                 if let Some(total) = total_len {
-                    if (data.len() as u64) < total {
-                        self.fetch_remaining_chunks(&build_req, &mut data, total)
+                    if written < total {
+                        self.stream_remaining_chunks(&build_req, &mut file, &mut written, total)
                             .await?;
                     }
                 }
-                return Ok(data);
+                file.flush().await?;
+                return Ok(written);
             }
 
             // 3. Some Akamai edges reject open-ended `bytes=0-` too and require bounded Range chunks
@@ -565,14 +714,21 @@ impl NativeAudioPlayer {
                         .get(reqwest::header::CONTENT_RANGE)
                         .and_then(|v| v.to_str().ok()),
                 );
-                let mut data = r_chunk.bytes().await?.to_vec();
+                if total_len.is_some_and(|t| t > MAX_AUDIO_DOWNLOAD_BYTES) {
+                    return Err(anyhow!(
+                        "音频流总大小超过上限 ({} MiB)",
+                        MAX_AUDIO_DOWNLOAD_BYTES / (1024 * 1024)
+                    ));
+                }
+                Self::stream_response_into_file(r_chunk, &mut file, &mut written).await?;
                 if let Some(total) = total_len {
-                    if (data.len() as u64) < total {
-                        self.fetch_remaining_chunks(&build_req, &mut data, total)
+                    if written < total {
+                        self.stream_remaining_chunks(&build_req, &mut file, &mut written, total)
                             .await?;
                     }
                 }
-                return Ok(data);
+                file.flush().await?;
+                return Ok(written);
             }
 
             return Err(anyhow!("下载音频失败，HTTP 状态码 {}", r_chunk.status()));
@@ -581,22 +737,27 @@ impl NativeAudioPlayer {
         Err(anyhow!("下载音频失败，HTTP 状态码 {}", status))
     }
 
-    async fn fetch_remaining_chunks<F>(
+    async fn stream_remaining_chunks<F>(
         &self,
         build_req: &F,
-        data: &mut Vec<u8>,
+        file: &mut tokio::fs::File,
+        written: &mut u64,
         total: u64,
     ) -> Result<()>
     where
         F: Fn(Option<&str>) -> reqwest::RequestBuilder,
     {
         const CHUNK_SIZE: u64 = 2 * 1024 * 1024;
-        const MAX_AUDIO_BYTES: u64 = 128 * 1024 * 1024;
-        let target_total = total.min(MAX_AUDIO_BYTES);
+        if total > MAX_AUDIO_DOWNLOAD_BYTES {
+            return Err(anyhow!(
+                "音频流总大小超过上限 ({} MiB)",
+                MAX_AUDIO_DOWNLOAD_BYTES / (1024 * 1024)
+            ));
+        }
 
-        while (data.len() as u64) < target_total {
-            let start = data.len() as u64;
-            let end = (start + CHUNK_SIZE - 1).min(target_total - 1);
+        while *written < total {
+            let start = *written;
+            let end = (start + CHUNK_SIZE - 1).min(total - 1);
             let range = format!("bytes={start}-{end}");
             let resp = build_req(Some(&range)).send().await?;
             if !resp.status().is_success() {
@@ -605,32 +766,13 @@ impl NativeAudioPlayer {
                     resp.status()
                 ));
             }
-            let chunk = resp.bytes().await?;
-            if chunk.is_empty() {
+            let before = *written;
+            Self::stream_response_into_file(resp, file, written).await?;
+            if *written == before {
                 break;
             }
-            data.extend_from_slice(&chunk);
         }
         Ok(())
-    }
-
-    fn cleanup_old_cache(&self) {
-        if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
-            let mut files: Vec<(PathBuf, std::time::SystemTime)> = entries
-                .flatten()
-                .filter_map(|e| {
-                    let meta = e.metadata().ok()?;
-                    let mtime = meta.modified().ok()?;
-                    Some((e.path(), mtime))
-                })
-                .collect();
-            if files.len() > 24 {
-                files.sort_by_key(|(_, t)| *t);
-                for (path, _) in files.iter().take(files.len() - 16) {
-                    let _ = std::fs::remove_file(path);
-                }
-            }
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1169,7 +1311,15 @@ fn start_sink_on_handle(
     crate::logging::record_breadcrumb("audio: sink_append_start");
     new_sink.append(tapped);
     if let Some(pos) = seek_to {
-        let _ = new_sink.try_seek(pos);
+        if pos > Duration::ZERO {
+            if let Err(err) = new_sink.try_seek(pos) {
+                tracing::warn!(
+                    %err,
+                    seek_secs = pos.as_secs_f64(),
+                    "Initial/hot-swap Sink::try_seek failed; continuing from container start"
+                );
+            }
+        }
     }
     if !start_paused {
         new_sink.play();
@@ -1192,6 +1342,7 @@ struct SuspendedTrack {
 
 fn audio_thread_loop(
     cmd_rx: mpsc::Receiver<AudioCommand>,
+    self_cmd_tx: mpsc::Sender<AudioCommand>,
     initial_device: Option<String>,
     spectrum_hub: Arc<SpectrumHub>,
     event_tx: tokio_mpsc::UnboundedSender<PlayerBackendEvent>,
@@ -1317,6 +1468,7 @@ fn audio_thread_loop(
                         AudioCommand::Seek(pos) => {
                             pending_seek = Some(pos);
                         }
+                        AudioCommand::LoudnessReady { .. } => {}
                     }
                 }
 
@@ -1375,35 +1527,10 @@ fn audio_thread_loop(
                     continue;
                 };
 
-                // Measure EBU R128 integrated loudness before playback (streaming up to 90s; panic-safe)
-                let analysis = if loud_cfg.enabled {
-                    crate::logging::record_breadcrumb(format!("audio: loudness_start tid={track_id}"));
-                    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        loudness::analyze_audio_file(
-                            &path,
-                            loud_cfg.target_lufs,
-                            loud_cfg.min_gain_db,
-                            loud_cfg.max_gain_db,
-                            90,
-                        )
-                    }))
-                    .ok()
-                    .flatten();
-                    crate::logging::record_breadcrumb(format!(
-                        "audio: loudness_done tid={track_id} ok={}",
-                        res.is_some()
-                    ));
-                    res
-                } else {
-                    None
-                };
-                if let Some(a) = analysis {
-                    tracing::info!(
-                        lufs = format!("{:.1}", a.integrated_lufs),
-                        gain_db = format!("{:+.1}", a.applied_gain_db),
-                        "EBU R128 loudness analyzed"
-                    );
-                }
+                // Start playback IMMEDIATELY without stalling on 90s EBU R128 full-file decode!
+                // Loudness analysis runs asynchronously on a background thread and applies gain
+                // cleanly via `AudioCommand::LoudnessReady` once measured.
+                let analysis: Option<LoudnessAnalysis> = None;
                 let eff_vol = effective_vol(volume, loud_cfg, analysis);
                 let next_fade = Arc::new(FadeControl::new(if start_paused { 0.0 } else { 1.0 }));
                 let next_pitch = Arc::new(PitchControl::with_config(
@@ -1433,17 +1560,57 @@ fn audio_thread_loop(
                         fade_ctrl = next_fade;
                         pitch_ctrl = next_pitch;
                         current_track_id = Some(track_id.clone());
-                        current_path = Some(path);
-                        current_analysis = analysis;
+                        current_path = Some(path.clone());
+                        current_analysis = None;
+                        if let Some(seek_pos) = pending_seek {
+                            if seek_pos > Duration::ZERO {
+                                pending_seek_guard = Some((Instant::now(), seek_pos.as_secs_f64()));
+                            }
+                        }
                         last_tick = Instant::now();
                         if start_paused {
                             spectrum_hub.reset_silence();
                         }
                         let _ = event_tx.send(PlayerBackendEvent::Started {
-                            track_id,
+                            track_id: track_id.clone(),
                             duration_secs,
-                            loudness: analysis,
+                            loudness: None,
                         });
+                        if loud_cfg.enabled {
+                            let bg_tx = self_cmd_tx.clone();
+                            let bg_tid = track_id;
+                            let bg_path = path;
+                            let _ = std::thread::Builder::new()
+                                .name("canto-r128".into())
+                                .spawn(move || {
+                                    crate::logging::record_breadcrumb(format!(
+                                        "audio: loudness_bg_start tid={bg_tid}"
+                                    ));
+                                    let res = std::panic::catch_unwind(
+                                        std::panic::AssertUnwindSafe(|| {
+                                            loudness::analyze_audio_file(
+                                                &bg_path,
+                                                loud_cfg.target_lufs,
+                                                loud_cfg.min_gain_db,
+                                                loud_cfg.max_gain_db,
+                                                90,
+                                            )
+                                        }),
+                                    )
+                                    .ok()
+                                    .flatten();
+                                    crate::logging::record_breadcrumb(format!(
+                                        "audio: loudness_bg_done tid={bg_tid} ok={}",
+                                        res.is_some()
+                                    ));
+                                    if let Some(a) = res {
+                                        let _ = bg_tx.send(AudioCommand::LoudnessReady {
+                                            track_id: bg_tid,
+                                            analysis: a,
+                                        });
+                                    }
+                                });
+                        }
                     }
                     Err(msg) => {
                         let _ = event_tx.send(PlayerBackendEvent::Error {
@@ -1533,6 +1700,10 @@ fn audio_thread_loop(
                                 pitch_ctrl = next_pitch;
                                 current_track_id = Some(tr.track_id);
                                 current_path = Some(tr.path);
+                                if tr.resume_pos > Duration::ZERO {
+                                    pending_seek_guard =
+                                        Some((Instant::now(), tr.resume_pos.as_secs_f64()));
+                                }
                                 last_tick = Instant::now();
                             }
                             Err(msg) => {
@@ -1573,6 +1744,41 @@ fn audio_thread_loop(
                     // 350ms debounce collapses burst USB/Bluetooth plug-unplug storms into one clean switch.
                     pending_default_reopen =
                         Some((Instant::now() + Duration::from_millis(350), 0));
+                }
+            }
+            Ok(AudioCommand::LoudnessReady { track_id, analysis }) => {
+                if current_track_id.as_deref() == Some(track_id.as_str()) {
+                    let recomputed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        loudness::compute_safe_gain(
+                            analysis.integrated_lufs,
+                            analysis.sample_peak,
+                            current_loudness_cfg.target_lufs,
+                            current_loudness_cfg.min_gain_db,
+                            current_loudness_cfg.max_gain_db,
+                        )
+                    }))
+                    .unwrap_or(analysis);
+                    tracing::info!(
+                        lufs = format!("{:.1}", recomputed.integrated_lufs),
+                        gain_db = format!("{:+.1}", recomputed.applied_gain_db),
+                        "Async EBU R128 loudness analyzed & applied"
+                    );
+                    current_analysis = Some(recomputed);
+                    if let Some(s) = sink.as_ref() {
+                        s.set_volume(effective_vol(
+                            current_volume,
+                            current_loudness_cfg,
+                            current_analysis,
+                        ));
+                    }
+                    let _ = event_tx.send(PlayerBackendEvent::LoudnessMeasured {
+                        track_id,
+                        loudness: recomputed,
+                    });
+                } else if let Some(susp) = suspended_track.as_mut() {
+                    if susp.track_id == track_id {
+                        susp.analysis = Some(analysis);
+                    }
                 }
             }
             Ok(AudioCommand::UpdateLoudness(cfg)) => {
@@ -1852,6 +2058,10 @@ fn audio_thread_loop(
                                 current_pitch_semitones = tr.pitch_semitones;
                                 current_preserve_formants = tr.preserve_formants;
                                 paused = tr.was_paused;
+                                if tr.resume_pos > Duration::ZERO {
+                                    pending_seek_guard =
+                                        Some((Instant::now(), tr.resume_pos.as_secs_f64()));
+                                }
                                 last_tick = Instant::now();
                                 if tr.was_paused {
                                     spectrum_hub.reset_silence();

@@ -8,7 +8,7 @@ use rodio::Source;
 use std::fs::File;
 use std::path::Path;
 use std::time::Duration;
-use symphonia::core::audio::{AudioBufferRef, SampleBuffer};
+use symphonia::core::audio::{AudioBufferRef, SampleBuffer, SignalSpec};
 use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
@@ -27,6 +27,8 @@ pub struct SymphoniaSource {
     channels: u16,
     sample_rate: u32,
     total_duration: Option<Duration>,
+    /// Reusable `SampleBuffer<f32>` so steady-state packet decoding does 0 heap allocations.
+    sample_buf: Option<(SignalSpec, SampleBuffer<f32>)>,
     samples: Vec<f32>,
     sample_pos: usize,
     eof: bool,
@@ -129,6 +131,7 @@ impl SymphoniaSource {
             decodable_tracks.swap_remove(pick_idx);
 
         // Decode first audio packet to confirm exact channels & sample_rate
+        let mut sample_buf: Option<(SignalSpec, SampleBuffer<f32>)> = None;
         let mut first_samples = Vec::new();
         let mut channels = hint_channels.unwrap_or(2);
         let mut sample_rate = hint_sr.unwrap_or(44_100);
@@ -145,7 +148,7 @@ impl SymphoniaSource {
                             let spec = *decoded.spec();
                             channels = spec.channels.count().max(1) as u16;
                             sample_rate = spec.rate.max(8_000);
-                            extract_f32_samples(decoded, &mut first_samples);
+                            extract_f32_samples(&mut sample_buf, decoded, &mut first_samples);
                             if !first_samples.is_empty() {
                                 break;
                             }
@@ -182,6 +185,7 @@ impl SymphoniaSource {
             channels,
             sample_rate,
             total_duration,
+            sample_buf,
             samples: first_samples,
             sample_pos: 0,
             eof: false,
@@ -204,7 +208,7 @@ impl SymphoniaSource {
                     }
                     match self.decoder.decode(&packet) {
                         Ok(decoded) => {
-                            extract_f32_samples(decoded, &mut self.samples);
+                            extract_f32_samples(&mut self.sample_buf, decoded, &mut self.samples);
                             if !self.samples.is_empty() {
                                 return true;
                             }
@@ -243,13 +247,27 @@ fn time_to_duration(t: Time) -> Duration {
     }
 }
 
-fn extract_f32_samples(decoded: AudioBufferRef<'_>, out: &mut Vec<f32>) {
+fn extract_f32_samples(
+    reusable: &mut Option<(SignalSpec, SampleBuffer<f32>)>,
+    decoded: AudioBufferRef<'_>,
+    out: &mut Vec<f32>,
+) {
     let frames = decoded.frames();
     if frames == 0 {
         return;
     }
     let spec = *decoded.spec();
-    let mut buf = SampleBuffer::<f32>::new(frames as u64, spec);
+    let needed_samples = frames.saturating_mul(spec.channels.count().max(1));
+    let needs_alloc = match reusable.as_ref() {
+        Some((prev_spec, buf)) => *prev_spec != spec || buf.capacity() < needed_samples,
+        None => true,
+    };
+    if needs_alloc {
+        // Reserve modest headroom (at least 4096 frames) so varying packet sizes never reallocate.
+        let alloc_frames = (frames as u64).max(4096);
+        *reusable = Some((spec, SampleBuffer::<f32>::new(alloc_frames, spec)));
+    }
+    let (_, buf) = reusable.as_mut().expect("reusable sample buffer initialized");
     buf.copy_interleaved_ref(decoded);
     out.extend(buf.samples().iter().map(|&s| {
         if s.is_finite() {

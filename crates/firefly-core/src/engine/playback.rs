@@ -1692,7 +1692,6 @@ impl FireflyEngine {
             effective_plane: next_plane,
             overridden,
         });
-        self.publish_full_snapshot();
         Ok((next_plane, overridden))
     }
 
@@ -1779,7 +1778,6 @@ impl FireflyEngine {
         self.events
             .publish(EngineEvent::VideoPlaybackRateChanged(clamped));
         self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
-        self.publish_full_snapshot();
     }
 
     pub async fn set_video_quality(self: &Arc<Self>, quality: String) -> Result<()> {
@@ -1951,8 +1949,8 @@ impl FireflyEngine {
             self.audio.set_volume(actual);
             st.config.clone()
         };
-        self.storage.enqueue_save_config(updated_cfg);
-        self.publish_full_snapshot();
+        self.storage.enqueue_save_config(updated_cfg.clone());
+        self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
     }
 
     /// Host master switch: toggle BV video stage display ON/OFF even mid-playback!
@@ -2039,7 +2037,7 @@ impl FireflyEngine {
             st.config.diange.manual_only_mode = mode == AutoPlayMode::ManualAll;
             st.config.clone()
         };
-        self.storage.enqueue_save_config(updated_cfg);
+        self.storage.enqueue_save_config(updated_cfg.clone());
         let (title, detail) = match mode {
             AutoPlayMode::AutoAll => (
                 "已切换为全部自动播放",
@@ -2055,7 +2053,7 @@ impl FireflyEngine {
             ),
         };
         self.emit_toast("info", title, detail);
-        self.publish_full_snapshot();
+        self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
     }
 
     /// Backwards-compatible toggle between `ManualAll` and `AutoAll`.

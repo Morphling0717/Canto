@@ -236,14 +236,14 @@ impl FireflyEngine {
             st.config.audio_output_device = normalized.clone();
             st.config.clone()
         };
-        self.storage.enqueue_save_config(updated_cfg);
+        self.storage.enqueue_save_config(updated_cfg.clone());
         self.audio.set_output_device(normalized.clone());
         self.emit_toast(
             "info",
             "音频输出设备已切换",
             normalized.unwrap_or_else(|| "跟随系统默认输出设备".into()),
         );
-        self.publish_full_snapshot();
+        self.events.publish(EngineEvent::ConfigUpdated(updated_cfg));
     }
 
 
@@ -356,7 +356,7 @@ impl FireflyEngine {
             self.audio.update_loudness(new_cfg.loudness);
         }
 
-        {
+        let lyric_plane_changed = {
             let mut st = self.state.write();
             // Re-restore in case secrets changed concurrently while saving
             new_cfg.restore_redacted_secrets(&st.config);
@@ -378,18 +378,19 @@ impl FireflyEngine {
                 self.spectrum.reset_silence();
             }
 
-            if st.config.spout.composite_options.lyric_auto_plane_rule
+            let plane_changed = st.config.spout.composite_options.lyric_auto_plane_rule
                 != new_cfg.spout.composite_options.lyric_auto_plane_rule
                 || st.config.spout.composite_options.plane_assignments.effect_lyrics
                     != new_cfg.spout.composite_options.plane_assignments.effect_lyrics
                 || st.config.spout.composite_options.plane_assignments.lyrics
-                    != new_cfg.spout.composite_options.plane_assignments.lyrics
-            {
+                    != new_cfg.spout.composite_options.plane_assignments.lyrics;
+            if plane_changed {
                 st.lyric_plane_override = None;
             }
 
             st.config = new_cfg.clone();
-        }
+            plane_changed
+        };
         if let Some(mgr) = self.capture_manager.lock().as_ref() {
             mgr.update_settings(CaptureRuntimeSettings {
                 enabled: new_cfg.capture.enabled,
@@ -401,8 +402,38 @@ impl FireflyEngine {
         }
         self.persist_queue();
         self.reconcile_stage_router(false);
-        self.events.publish(EngineEvent::ConfigUpdated(new_cfg));
-        self.publish_full_snapshot();
+        if backend_changed {
+            // Backend hot-switch resets pitch capability and active audio track -> full snapshot needed.
+            self.publish_full_snapshot();
+        } else {
+            self.events.publish(EngineEvent::ConfigUpdated(new_cfg.clone()));
+            if lyric_plane_changed {
+                let (effective_plane, overridden) = {
+                    let st = self.state.read();
+                    let active_src = self
+                        .stage_router
+                        .lock()
+                        .active_source_kind(chrono::Utc::now().timestamp_millis(), &st.config.capture);
+                    self.compute_effective_lyric_plane_for(
+                        &st.config.spout.composite_options,
+                        st.lyric_plane_override,
+                        st.now_playing.as_ref(),
+                        active_src,
+                    )
+                };
+                self.events.publish(EngineEvent::StageLyricPlaneChanged {
+                    effective_plane,
+                    overridden,
+                });
+            }
+            if new_cfg.textinfo.enabled {
+                let (np, q) = {
+                    let st = self.state.read();
+                    (st.now_playing.clone(), st.queue.clone())
+                };
+                crate::plugins::textinfo::write_text_info(&new_cfg.textinfo, np.as_ref(), &q);
+            }
+        }
         self.loopback_wake.notify_one();
         Ok(())
     }
