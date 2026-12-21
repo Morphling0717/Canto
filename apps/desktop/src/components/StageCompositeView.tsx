@@ -9,7 +9,10 @@ import {
 import {
   computeAspectFitDstRect,
   DEFAULT_SPOUT_COMPOSITE,
+  effectiveIncludeEffectLyrics,
   resolveCompositeLayout,
+  resolveCompositePlaneAssignments,
+  type CompositePlane,
   type CompositeWidgetPlacement,
   type DiangeConfig,
   type NowPlaying,
@@ -52,6 +55,10 @@ export interface StageCompositeViewProps {
   videoSeekSignal?: { seq: number; trackId: string; secs: number } | null;
   /** When true (`&hud_only=1`), lightweight lyrics are omitted unless `allow_lyrics_with_effect` is enabled. */
   hudOnly?: boolean;
+  /** Depth-plane filter for VTuber 2-layer sandwich (`"all"` default, `"back"` behind avatar, `"front"` in front). */
+  planeFilter?: "all" | CompositePlane;
+  /** Live resolved lyric plane from engine (used when automatic singing/BGM rule drives lightweight lyrics). */
+  effectiveLyricPlane?: CompositePlane | null;
   /** When true (`&no_video=1`), skip duplicate `<video>` decode because standalone `Canto - Video` is composited directly in D3D11. */
   disableVideo?: boolean;
   demoWhenIdle?: boolean;
@@ -285,6 +292,8 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   serverPort = 29580,
   videoSeekSignal = null,
   hudOnly = false,
+  planeFilter = "all",
+  effectiveLyricPlane = null,
   disableVideo = false,
   demoWhenIdle = false,
   audioEnabled = false,
@@ -307,6 +316,17 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
     () => resolveCompositeLayout(cfg, viewport.w, viewport.h),
     [cfg, viewport.w, viewport.h],
   );
+  const planes = useMemo(() => resolveCompositePlaneAssignments(cfg), [cfg]);
+  const hasEffectLyrics = effectiveIncludeEffectLyrics(cfg);
+  const resolvedLightLyricsPlane: CompositePlane =
+    !hasEffectLyrics &&
+    cfg.lyric_auto_plane_rule &&
+    cfg.lyric_auto_plane_rule !== "manual" &&
+    effectiveLyricPlane
+      ? effectiveLyricPlane
+      : planes.lyrics;
+  const matchesPlane = (target: CompositePlane) =>
+    planeFilter === "all" || target === planeFilter;
 
   const clampToSafeBounds = cfg.clamp_to_safe_bounds !== false;
   // Baseline proportional factor normalized against 1080p short edge
@@ -314,19 +334,25 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
 
   const effectiveVideoNp = videoNowPlaying ?? nowPlaying ?? null;
   const effectiveVideoStatus = videoStatus ?? status;
+  const videoInPlane = matchesPlane(planes.video);
   const hasRealVideo =
+    videoInPlane &&
     !disableVideo &&
     cfg.include_video &&
     Boolean(effectiveVideoNp) &&
     effectiveVideoNp?.effective_mode === "video_stage" &&
     Boolean(effectiveVideoNp?.proxy_url);
-  const showVideoSlot = hasRealVideo || (editorShowVideoPlaceholder && cfg.include_video && !disableVideo);
+  const showVideoSlot =
+    hasRealVideo || (videoInPlane && editorShowVideoPlaceholder && cfg.include_video && !disableVideo);
 
   const allowLyricsWithEffect = Boolean(cfg.allow_lyrics_with_effect);
   const showLightLyrics =
+    matchesPlane(resolvedLightLyricsPlane) &&
     cfg.include_lyrics &&
-    (!cfg.include_effect || allowLyricsWithEffect) &&
+    (!hasEffectLyrics || allowLyricsWithEffect) &&
     (!hudOnly || allowLyricsWithEffect);
+  const showSpectrum = cfg.include_spectrum && matchesPlane(planes.spectrum);
+  const showBoard = cfg.include_board && matchesPlane(planes.board);
 
   const isIdle = status === "idle" && !nowPlaying;
   const demoLoop = demoWhenIdle && isIdle;
@@ -462,7 +488,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
       )}
 
       {/* Layer 3: Real-time Audio Spectrum */}
-      {cfg.include_spectrum && (
+      {showSpectrum && (
         <CompositeFreeSlot
           id="spectrum"
           placement={layout.spectrum}
@@ -496,7 +522,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
       )}
 
       {/* Layer 4: Song Board HUD Card */}
-      {cfg.include_board && (
+      {showBoard && (
         <CompositeFreeSlot
           id="board"
           placement={layout.board}

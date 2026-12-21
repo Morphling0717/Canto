@@ -26,6 +26,7 @@ interface SpoutAtlasTileSpec {
   w: number;
   h: number;
   source?: ObsSourceParam;
+  plane?: "all" | "back" | "front";
   hud_only?: boolean;
   no_video?: boolean;
   demo?: boolean;
@@ -49,6 +50,7 @@ function parseAtlasSpecParam(raw: string | null): SpoutAtlasTileSpec[] {
 function parseOverlayParams(): {
   widgetMode: OverlaySurfaceWidget;
   sourceParam: ObsSourceParam;
+  planeParam: "all" | "back" | "front";
   isSpout: boolean;
   forceMuted: boolean;
   hudOnly: boolean;
@@ -70,6 +72,8 @@ function parseOverlayParams(): {
       : "auto";
   const s = (params.get("source") || "").trim().toLowerCase();
   const sourceParam: ObsSourceParam = s === "internal" || s === "wesing" ? s : "auto";
+  const p = (params.get("plane") || "").trim().toLowerCase();
+  const planeParam: "all" | "back" | "front" = p === "back" || p === "front" ? p : "all";
   const isSpout = params.get("spout") === "1";
   const forceMuted = params.get("muted") === "1" || isSpout;
   const hudOnly = params.get("hud_only") === "1";
@@ -80,6 +84,7 @@ function parseOverlayParams(): {
   return {
     widgetMode,
     sourceParam,
+    planeParam,
     isSpout,
     forceMuted,
     hudOnly,
@@ -136,6 +141,7 @@ const ObsOverlayApp: React.FC = () => {
   const {
     widgetMode,
     sourceParam,
+    planeParam,
     isSpout,
     forceMuted,
     hudOnly,
@@ -304,6 +310,7 @@ const ObsOverlayApp: React.FC = () => {
     tileHudOnly: boolean,
     tileNoVideo: boolean,
     tileDemo: boolean,
+    tilePlane: "all" | "back" | "front" = "all",
   ) => {
     const { effectiveStatus, effectiveNowPlaying, effectiveRate } = resolveWidgetRouting(
       snapshot,
@@ -333,6 +340,8 @@ const ObsOverlayApp: React.FC = () => {
           serverPort={snapshot.config.server_port}
           videoSeekSignal={videoSeekSignal}
           hudOnly={tileHudOnly}
+          planeFilter={tilePlane}
+          effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
           disableVideo={tileNoVideo}
           demoWhenIdle={tileDemo}
           audioEnabled={allowVideoAudio}
@@ -439,6 +448,8 @@ const ObsOverlayApp: React.FC = () => {
         {atlasTiles.map((tile) => {
           const tileSource: ObsSourceParam =
             tile.source === "internal" || tile.source === "wesing" ? tile.source : "auto";
+          const tilePlane: "all" | "back" | "front" =
+            tile.plane === "back" || tile.plane === "front" ? tile.plane : "all";
           return (
             <div
               key={tile.id}
@@ -460,6 +471,7 @@ const ObsOverlayApp: React.FC = () => {
                   Boolean(tile.hud_only),
                   Boolean(tile.no_video),
                   Boolean(tile.demo),
+                  tilePlane,
                 )}
               </StageViewportContext.Provider>
             </div>
@@ -469,7 +481,7 @@ const ObsOverlayApp: React.FC = () => {
     );
   }
 
-  return renderSingleWidget(widgetMode, sourceParam, hudOnly, noVideo, demoWhenIdle);
+  return renderSingleWidget(widgetMode, sourceParam, hudOnly, noVideo, demoWhenIdle, planeParam);
 };
 
 ReactDOM.createRoot(document.getElementById("overlay-root")!).render(

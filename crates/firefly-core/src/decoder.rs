@@ -23,6 +23,7 @@ pub struct SymphoniaSource {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track_id: u32,
+    time_base: Option<TimeBase>,
     channels: u16,
     sample_rate: u32,
     total_duration: Option<Duration>,
@@ -108,6 +109,7 @@ impl SymphoniaSource {
                 decodable_tracks.push((
                     track.id,
                     dec,
+                    track.codec_params.time_base,
                     track.codec_params.channels.map(|c| c.count() as u16),
                     track.codec_params.sample_rate,
                     total_duration,
@@ -123,7 +125,7 @@ impl SymphoniaSource {
         } else {
             0
         };
-        let (track_id, mut decoder, hint_channels, hint_sr, total_duration) =
+        let (track_id, mut decoder, time_base, hint_channels, hint_sr, total_duration) =
             decodable_tracks.swap_remove(pick_idx);
 
         // Decode first audio packet to confirm exact channels & sample_rate
@@ -176,6 +178,7 @@ impl SymphoniaSource {
             format,
             decoder,
             track_id,
+            time_base,
             channels,
             sample_rate,
             total_duration,
@@ -298,21 +301,66 @@ impl Source for SymphoniaSource {
     }
 
     fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), SeekError> {
-        let tb = TimeBase::new(1, self.sample_rate.max(1));
-        let target = Time::from(pos.as_secs_f64());
-        let _ = tb;
-        match self.format.seek(
-            SeekMode::Accurate,
-            SeekTo::Time {
-                time: target,
-                track_id: Some(self.track_id),
-            },
-        ) {
-            Ok(_) => {
+        // Clamp seeks at or slightly past the container end so dragging to 100% never fails
+        // with `OutOfRange`/`UnexpectedEof` and bounces back to the previous playback position.
+        let target_pos = match self.total_duration {
+            Some(dur) if dur > Duration::from_millis(120) => {
+                pos.min(dur.saturating_sub(Duration::from_millis(80)))
+            }
+            Some(dur) => pos.min(dur),
+            None => pos,
+        };
+        let target = Time::from(target_pos.as_secs_f64());
+        let seeked = self
+            .format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: target,
+                    track_id: Some(self.track_id),
+                },
+            )
+            .or_else(|_| {
+                self.format.seek(
+                    SeekMode::Coarse,
+                    SeekTo::Time {
+                        time: target,
+                        track_id: Some(self.track_id),
+                    },
+                )
+            });
+
+        match seeked {
+            Ok(res) => {
                 self.decoder.reset();
                 self.samples.clear();
                 self.sample_pos = 0;
                 self.eof = false;
+
+                // Trim exact pre-roll frames between packet/reference boundary (`actual_ts`) and
+                // requested timestamp (`required_ts`) so seeking is sample-accurate across MP3/AAC/FLAC/OGG/MKV.
+                if res.required_ts > res.actual_ts {
+                    let tb = self
+                        .time_base
+                        .unwrap_or_else(|| TimeBase::new(1, self.sample_rate.max(1)));
+                    let delta_ts = res.required_ts - res.actual_ts;
+                    let delta_secs = time_to_duration(tb.calc_time(delta_ts)).as_secs_f64();
+                    let frames_to_skip = (delta_secs * self.sample_rate as f64).round() as usize;
+                    let max_skip_frames = (self.sample_rate as usize).saturating_mul(15);
+                    if frames_to_skip > 0 && frames_to_skip <= max_skip_frames {
+                        let mut samples_to_skip =
+                            frames_to_skip.saturating_mul(self.channels.max(1) as usize);
+                        while samples_to_skip > 0 {
+                            if self.sample_pos >= self.samples.len() && !self.decode_next_packet() {
+                                break;
+                            }
+                            let avail = self.samples.len().saturating_sub(self.sample_pos);
+                            let take = avail.min(samples_to_skip);
+                            self.sample_pos += take;
+                            samples_to_skip -= take;
+                        }
+                    }
+                }
                 Ok(())
             }
             Err(_) => Err(SeekError::NotSupported {
@@ -368,7 +416,20 @@ mod tests {
         assert!(src.next().is_some());
         assert!(src.try_seek(Duration::from_millis(500)).is_ok());
         let rem: usize = src.count();
-        assert!(rem > 20_000, "expected samples after seeking to 0.5s, got {rem}");
+        // Exact sample-accurate seek to 0.500s of a 1.000s 44.1kHz stereo WAV -> ~44,100 samples left
+        assert!(
+            (43_800..=44_400).contains(&rem),
+            "expected sample-accurate ~44,100 samples after seeking to 0.5s, got {rem}"
+        );
+
+        // Seeking at or slightly past the track end must clamp safely instead of failing
+        let mut src2 = SymphoniaSource::open(&tmp).expect("reopen WAV");
+        assert!(
+            src2.try_seek(Duration::from_millis(1200)).is_ok(),
+            "seeking past EOF should clamp cleanly near end instead of failing"
+        );
+        let tail: usize = src2.count();
+        assert!(tail > 0 && tail < 12_000, "expected short clean tail near EOF, got {tail}");
 
         let _ = std::fs::remove_file(&tmp);
     }

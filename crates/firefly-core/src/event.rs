@@ -1,4 +1,4 @@
-use crate::config::AppConfig;
+use crate::config::{AppConfig, CompositePlane};
 use crate::model::{
     CaptureOverview, NowPlaying, PitchCapability, PlayerStatus, QueueItem, StageOutputView,
     StageSnapshot, StageSourceKind, ToastNotice,
@@ -53,6 +53,10 @@ pub enum EngineEvent {
         semitones: i8,
         preserve_formants: bool,
         capability: PitchCapability,
+    },
+    StageLyricPlaneChanged {
+        effective_plane: CompositePlane,
+        overridden: bool,
     },
     StageOutputChanged {
         auto_view: Option<StageOutputView>,

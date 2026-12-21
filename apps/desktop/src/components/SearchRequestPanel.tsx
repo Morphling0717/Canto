@@ -21,6 +21,7 @@ import { fireflyApi } from "../api/bridge";
 import { launchCoverFlight, type RectSnapshot } from "../motion/FlightPortal";
 import { useTrackPointerDrag } from "../motion/useTrackPointerDrag";
 import { derivePosterGradient, deriveSpineAccentColor } from "../theme/stageTheme";
+import { isShortcutRecording } from "../utils/shortcuts";
 import {
   formatTime,
   providerBadge,
@@ -66,6 +67,7 @@ function isPlaylistImportUri(raw: string): boolean {
 
 interface SearchRequestPanelProps {
   snapshot: StageSnapshot;
+  focusSearchNonce?: number;
   onOpenPlaylists?: () => void;
   onNavigateStage?: () => void;
 }
@@ -80,6 +82,7 @@ interface SearchRequestPanelProps {
  */
 export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
   snapshot,
+  focusSearchNonce = 0,
   onOpenPlaylists,
   onNavigateStage,
 }) => {
@@ -115,6 +118,15 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
   const noticeTimerRef = useRef<number | null>(null);
   const rowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const crateWheelLockRef = useRef(0);
+
+  useEffect(() => {
+    if (focusSearchNonce <= 0) return;
+    const t = window.setTimeout(() => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [focusSearchNonce]);
 
   useEffect(() => {
     if (
@@ -319,6 +331,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
   // DJ Keyboard Flow: ArrowUp/Down flip crate, Shift+Enter play, Q queue, S archive, / refocus beam
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isShortcutRecording()) return;
       if (tapeOpen || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();

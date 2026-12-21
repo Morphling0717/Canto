@@ -84,8 +84,8 @@ pub(crate) struct EngineState {
     pub(crate) now_playing: Option<NowPlaying>,
     /// Monotonic instant when `now_playing.position_secs` was last sampled (cleared while paused/idle).
     pub(crate) position_sample_instant: Option<std::time::Instant>,
-    /// Monotonic instant of the most recent explicit `seek()` to ignore stale in-flight backend ticks.
-    pub(crate) last_seek_at: Option<std::time::Instant>,
+    /// Monotonic instant & target position of the most recent explicit `seek()` to ignore stale in-flight backend ticks.
+    pub(crate) last_seek: Option<(std::time::Instant, f64)>,
     /// Monotonic instant when OBS Overlay last reported BV video progress (leader election over Desktop preview).
     pub(crate) last_obs_video_progress_at: Option<std::time::Instant>,
     /// Monotonic instant when Desktop Backstage Monitor last reported BV video progress.
@@ -130,6 +130,8 @@ pub(crate) struct EngineState {
     pub(crate) pitch_semitones: i8,
     /// Ephemeral session vocal formant preservation toggle (defaults to `true`, NEVER persisted).
     pub(crate) pitch_preserve_formants: bool,
+    /// Ephemeral per-track stage lyric plane override when `lyric_auto_plane_rule != Manual`.
+    pub(crate) lyric_plane_override: Option<config::CompositePlane>,
 }
 
 /// RAII guard for `/ws/spectrum?source=auto` clients so the WASAPI Process Loopback helper
@@ -386,7 +388,7 @@ impl FireflyEngine {
                 status: PlayerStatus::Idle,
                 now_playing: None,
                 position_sample_instant: None,
-                last_seek_at: None,
+                last_seek: None,
                 last_obs_video_progress_at: None,
                 last_desktop_video_progress_at: None,
                 queue,
@@ -416,6 +418,7 @@ impl FireflyEngine {
                 last_update_check: None,
                 pitch_semitones: 0,
                 pitch_preserve_formants: true,
+                lyric_plane_override: None,
             }),
         });
 

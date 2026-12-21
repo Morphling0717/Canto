@@ -361,6 +361,16 @@ impl FireflyEngine {
                 self.spectrum.reset_silence();
             }
 
+            if st.config.spout.composite_options.lyric_auto_plane_rule
+                != new_cfg.spout.composite_options.lyric_auto_plane_rule
+                || st.config.spout.composite_options.plane_assignments.effect_lyrics
+                    != new_cfg.spout.composite_options.plane_assignments.effect_lyrics
+                || st.config.spout.composite_options.plane_assignments.lyrics
+                    != new_cfg.spout.composite_options.plane_assignments.lyrics
+            {
+                st.lyric_plane_override = None;
+            }
+
             st.config = new_cfg.clone();
         }
         if let Some(mgr) = self.capture_manager.lock().as_ref() {

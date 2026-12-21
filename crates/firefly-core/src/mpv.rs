@@ -454,6 +454,7 @@ async fn mpv_ipc_loop(
     let mut current_pos_secs: f64 = 0.0;
     let mut active_fade: Option<MpvFadeState> = None;
     let mut pending_loads: usize = 0;
+    let mut pending_seek_guard: Option<(Instant, f64)> = None;
     let mut fade_ticker = tokio::time::interval(Duration::from_millis(20));
     fade_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -515,6 +516,7 @@ async fn mpv_ipc_loop(
                         initial_seek,
                     }) => {
                         active_fade = None;
+                        pending_seek_guard = None;
                         current_track_id = Some(track_id);
                         current_duration = None;
                         let start_secs = initial_seek
@@ -609,6 +611,7 @@ async fn mpv_ipc_loop(
                     }
                     Some(MpvCommand::Stop) => {
                         active_fade = None;
+                        pending_seek_guard = None;
                         current_track_id = None;
                         // Keep `pending_loads` intact: any in-flight `loadfile` still emits
                         // `start-file` on mpv's IPC pipeline and must be matched cleanly so a
@@ -670,10 +673,12 @@ async fn mpv_ipc_loop(
                         }
                     }
                     Some(MpvCommand::Seek(pos)) => {
-                        current_pos_secs = pos.as_secs_f64();
-                        last_pos_emit = Instant::now() - Duration::from_millis(250);
+                        let target_secs = pos.as_secs_f64();
+                        current_pos_secs = target_secs;
+                        pending_seek_guard = Some((Instant::now(), target_secs));
+                        last_pos_emit = Instant::now();
                         let _ = send_ipc_json(&mut writer, serde_json::json!({
-                            "command": ["seek", pos.as_secs_f64(), "absolute"]
+                            "command": ["seek", target_secs, "absolute+exact"]
                         })).await;
                     }
                     Some(MpvCommand::SetOutputDevice(dev)) => {
@@ -713,6 +718,12 @@ async fn mpv_ipc_loop(
                                 "start-file" => {
                                     pending_loads = pending_loads.saturating_sub(1);
                                 }
+                                "playback-restart" => {
+                                    if pending_loads == 0 && pending_seek_guard.is_some() {
+                                        pending_seek_guard = None;
+                                        last_pos_emit = Instant::now() - Duration::from_millis(250);
+                                    }
+                                }
                                 "property-change" => {
                                     let name = json["name"].as_str().unwrap_or_default();
                                     if name == "duration" {
@@ -730,6 +741,15 @@ async fn mpv_ipc_loop(
                                         }
                                     } else if name == "time-pos" {
                                         if let Some(pos) = json["data"].as_f64().filter(|&v| v >= 0.0 && v.is_finite()) {
+                                            if let Some((seek_at, target)) = pending_seek_guard {
+                                                if seek_at.elapsed() < Duration::from_millis(900)
+                                                    && (pos - target).abs() > 0.85
+                                                {
+                                                    continue;
+                                                }
+                                                pending_seek_guard = None;
+                                                last_pos_emit = Instant::now() - Duration::from_millis(250);
+                                            }
                                             if pending_loads == 0 {
                                                 current_pos_secs = pos;
                                             }
@@ -770,10 +790,12 @@ async fn mpv_ipc_loop(
                                         if reason == "eof" {
                                             current_track_id = None;
                                             active_fade = None;
+                                            pending_seek_guard = None;
                                             let _ = event_tx.send(PlayerBackendEvent::Finished { track_id: tid });
                                         } else if reason == "error" {
                                             current_track_id = None;
                                             active_fade = None;
+                                            pending_seek_guard = None;
                                             let _ = event_tx.send(PlayerBackendEvent::Error {
                                                 track_id: tid,
                                                 message: "mpv 解码/播放此曲目出错".into(),

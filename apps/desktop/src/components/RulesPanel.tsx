@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
 import { PlayerCapCompatCard } from "./PlayerCapCompatCard";
+import { ShortcutsSettingsPanel } from "./settings/ShortcutsSettingsPanel";
 import {
   DEFAULT_SHENGDIAO_CONFIG,
   getAutoPlayMode,
@@ -30,12 +31,19 @@ import {
   type BlacklistKind,
   type CaptureRouterConfig,
   type FireflyBackupBundle,
+  type GlobalHotkeyStatusSnapshot,
   type MpvProbeResult,
+  type ShortcutsConfig,
   type StageSnapshot,
 } from "../types";
 
+export type RulesBankId = "all" | "requests" | "sources" | "audio" | "capture" | "shortcuts";
+
 interface RulesPanelProps {
   snapshot: StageSnapshot;
+  hotkeyStatus?: GlobalHotkeyStatusSnapshot;
+  onToggleHotkeyLock?: () => void;
+  focusBankRequest?: { bank: RulesBankId; seq: number } | null;
   onCheckUpdate?: () => void;
   checkingUpdate?: boolean;
 }
@@ -171,6 +179,9 @@ const DraftIntInput: React.FC<{
 
 export const RulesPanel: React.FC<RulesPanelProps> = ({
   snapshot,
+  hotkeyStatus,
+  onToggleHotkeyLock,
+  focusBankRequest,
   onCheckUpdate,
   checkingUpdate = false,
 }) => {
@@ -194,9 +205,13 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   const [backupNotice, setBackupNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
-  const [ruleBank, setRuleBank] = useState<"all" | "requests" | "sources" | "audio" | "capture">(
-    "all",
-  );
+  const [ruleBank, setRuleBank] = useState<RulesBankId>(() => focusBankRequest?.bank ?? "all");
+
+  useEffect(() => {
+    if (focusBankRequest?.bank) {
+      setRuleBank(focusBankRequest.bank);
+    }
+  }, [focusBankRequest?.seq, focusBankRequest?.bank]);
 
   useEffect(() => {
     setMpvPathDraft(snapshot.config.mpv_path);
@@ -362,6 +377,24 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   const showSources = ruleBank === "all" || ruleBank === "sources";
   const showAudio = ruleBank === "all" || ruleBank === "audio";
   const showCapture = ruleBank === "all" || ruleBank === "capture";
+  const showShortcuts = ruleBank === "all" || ruleBank === "shortcuts";
+
+  const fallbackHotkeyStatus: GlobalHotkeyStatusSnapshot = hotkeyStatus ?? {
+    supported: false,
+    global_enabled: cfg.shortcuts?.global_enabled ?? true,
+    suspended: false,
+    manual_locked: false,
+    auto_locked_app: null,
+    auto_lock_bypassed: false,
+    effective_locked: false,
+    registered_count: 0,
+    conflict_count: 0,
+    entries: [],
+  };
+
+  const handleUpdateShortcuts = (nextShortcuts: ShortcutsConfig) => {
+    updateCfg((latest) => ({ ...latest, shortcuts: nextShortcuts }));
+  };
 
   return (
     <div className="canto-deck h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-[92px] sm:pl-[74px] sm:pr-8">
@@ -400,6 +433,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                 { id: "sources" as const, code: "02", label: "9 音源指令与插件" },
                 { id: "audio" as const, code: "03", label: "音频内核 · 响度 · 备份" },
                 { id: "capture" as const, code: "04", label: "唱见融合与 PlayerCap" },
+                { id: "shortcuts" as const, code: "05", label: "快捷键与全局热键" },
               ] as const
             ).map((bank) => {
               const active = ruleBank === bank.id;
@@ -2572,6 +2606,15 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       {/* Standalone PlayerCap v4 Compatible Server */}
       <PlayerCapCompatCard config={cfg} onUpdateConfig={(next) => patchConfig(next)} />
       </>
+      )}
+
+      {showShortcuts && (
+        <ShortcutsSettingsPanel
+          config={cfg}
+          hotkeyStatus={fallbackHotkeyStatus}
+          onUpdateShortcuts={handleUpdateShortcuts}
+          onToggleHotkeyLock={onToggleHotkeyLock ?? (() => {})}
+        />
       )}
       </div>
     </div>

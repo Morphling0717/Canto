@@ -1,5 +1,6 @@
 mod commands;
 pub mod crash;
+mod hotkeys;
 mod single_instance;
 mod smtc;
 
@@ -161,6 +162,10 @@ pub fn run() {
             spout.set_external_spectrum(Arc::clone(&engine.external_spectrum));
             spout.set_effect_mode(&snap.config.overlay.effect.mode);
             spout.set_effect_transparent(snap.config.overlay.effect.transparent);
+            spout.set_effective_lyric_plane(match snap.effective_lyric_plane {
+                firefly_core::config::CompositePlane::Back => firefly_spout::CompositePlane::Back,
+                firefly_core::config::CompositePlane::Front => firefly_spout::CompositePlane::Front,
+            });
             spout.notify_video_stage_needed(snapshot_needs_spout_video(&snap));
 
             tauri::async_runtime::spawn(async move {
@@ -204,11 +209,67 @@ pub fn run() {
             let desktop_lyrics_click_through = Arc::new(AtomicBool::new(false));
             let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
 
-            // Forward core EngineEvents directly to the Tauri frontend window & sync SpoutManager
+            // Create native system tray items early so `GlobalHotkeyManager` can live-sync the
+            // hotkey-lock menu text whenever manual lock or fullscreen auto-avoidance changes.
+            let show_i = MenuItem::with_id(app, "show", "打开歌匣 · Canto", true, None::<&str>)?;
+            let lyrics_i = MenuItem::with_id(
+                app,
+                "toggle_desktop_lyrics",
+                "显示 / 隐藏桌面提词窗",
+                true,
+                None::<&str>,
+            )?;
+            let unlock_lyrics_i = MenuItem::with_id(
+                app,
+                "unlock_desktop_lyrics",
+                "解锁提词窗鼠标穿透",
+                true,
+                None::<&str>,
+            )?;
+            let lock_hotkeys_i = MenuItem::with_id(
+                app,
+                "toggle_hotkey_lock",
+                "🔒 锁定快捷键（打游戏防误触）",
+                true,
+                None::<&str>,
+            )?;
+            let pause_i = MenuItem::with_id(app, "toggle_pause", "播放 / 暂停", true, None::<&str>)?;
+            let next_i = MenuItem::with_id(app, "play_next", "切下一首", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &show_i,
+                    &lock_hotkeys_i,
+                    &lyrics_i,
+                    &unlock_lyrics_i,
+                    &pause_i,
+                    &next_i,
+                    &quit_i,
+                ],
+            )?;
+
+            let hotkeys = hotkeys::GlobalHotkeyManager::start(
+                snap.config.shortcuts.clone(),
+                hotkeys::HotkeyRuntimeDeps {
+                    app: app.handle().clone(),
+                    engine: Arc::clone(&engine),
+                    spout: Arc::clone(&spout),
+                    desktop_lyrics_click_through: Arc::clone(&desktop_lyrics_click_through),
+                    desktop_lyrics_lock: Arc::clone(&desktop_lyrics_lock),
+                    tray_lock_item: Some(lock_hotkeys_i),
+                },
+            );
+            let last_shortcuts_cfg =
+                Arc::new(parking_lot::Mutex::new(snap.config.shortcuts.clone()));
+
+            // Forward core EngineEvents directly to the Tauri frontend window & sync SpoutManager + Hotkeys
             let app_handle = app.handle().clone();
             let ev_engine = Arc::clone(&engine);
             let ev_spout = Arc::clone(&spout);
+            let ev_hotkeys = Arc::clone(&hotkeys);
             let ev_last_spout = Arc::clone(&last_spout_cfg);
+            let ev_last_shortcuts = Arc::clone(&last_shortcuts_cfg);
             let ev_last_video_needed = Arc::new(AtomicBool::new(snapshot_needs_spout_video(&snap)));
             let ev_ct = Arc::clone(&desktop_lyrics_click_through);
             let ev_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
@@ -271,6 +332,21 @@ pub fn run() {
                                         ));
                                     }
                                     let snap = ev_engine.snapshot();
+                                    let next_plane = match snap.effective_lyric_plane {
+                                        firefly_core::config::CompositePlane::Back => {
+                                            firefly_spout::CompositePlane::Back
+                                        }
+                                        firefly_core::config::CompositePlane::Front => {
+                                            firefly_spout::CompositePlane::Front
+                                        }
+                                    };
+                                    let mgr_p = Arc::clone(&ev_spout);
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            mgr_p.set_effective_lyric_plane(next_plane);
+                                        })
+                                        .await;
+                                    });
                                     sync_video_standby(
                                         &ev_spout,
                                         &ev_last_video_needed,
@@ -303,6 +379,21 @@ pub fn run() {
                                     }
                                     ev_spout.set_effect_mode(&s.config.overlay.effect.mode);
                                     ev_spout.set_effect_transparent(s.config.overlay.effect.transparent);
+                                    let next_plane = match s.effective_lyric_plane {
+                                        firefly_core::config::CompositePlane::Back => {
+                                            firefly_spout::CompositePlane::Back
+                                        }
+                                        firefly_core::config::CompositePlane::Front => {
+                                            firefly_spout::CompositePlane::Front
+                                        }
+                                    };
+                                    let mgr_p = Arc::clone(&ev_spout);
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            mgr_p.set_effective_lyric_plane(next_plane);
+                                        })
+                                        .await;
+                                    });
                                     let ext_playing = s
                                         .stage_output
                                         .as_ref()
@@ -328,9 +419,41 @@ pub fn run() {
                                     let ext_playing = auto_view
                                         .as_ref()
                                         .is_some_and(|v| v.status == PlayerStatus::Playing);
-                                    let int_playing =
-                                        ev_engine.snapshot().status == PlayerStatus::Playing;
+                                    let snap = ev_engine.snapshot();
+                                    let int_playing = snap.status == PlayerStatus::Playing;
                                     ev_spout.notify_playback_active(int_playing || ext_playing);
+                                    let next_plane = match snap.effective_lyric_plane {
+                                        firefly_core::config::CompositePlane::Back => {
+                                            firefly_spout::CompositePlane::Back
+                                        }
+                                        firefly_core::config::CompositePlane::Front => {
+                                            firefly_spout::CompositePlane::Front
+                                        }
+                                    };
+                                    let mgr_p = Arc::clone(&ev_spout);
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            mgr_p.set_effective_lyric_plane(next_plane);
+                                        })
+                                        .await;
+                                    });
+                                }
+                                EngineEvent::StageLyricPlaneChanged { effective_plane, .. } => {
+                                    let next_plane = match effective_plane {
+                                        firefly_core::config::CompositePlane::Back => {
+                                            firefly_spout::CompositePlane::Back
+                                        }
+                                        firefly_core::config::CompositePlane::Front => {
+                                            firefly_spout::CompositePlane::Front
+                                        }
+                                    };
+                                    let mgr_p = Arc::clone(&ev_spout);
+                                    tauri::async_runtime::spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            mgr_p.set_effective_lyric_plane(next_plane);
+                                        })
+                                        .await;
+                                    });
                                 }
                                 EngineEvent::ConfigUpdated(cfg) => {
                                     let eff_mode = cfg.overlay.effect.mode.clone();
@@ -361,14 +484,35 @@ pub fn run() {
                                     if changed {
                                         let mgr = Arc::clone(&ev_spout);
                                         let rcfg = to_spout_runtime_config(&cfg.spout);
+                                        let next_plane = match snap.effective_lyric_plane {
+                                            firefly_core::config::CompositePlane::Back => {
+                                                firefly_spout::CompositePlane::Back
+                                            }
+                                            firefly_core::config::CompositePlane::Front => {
+                                                firefly_spout::CompositePlane::Front
+                                            }
+                                        };
                                         tauri::async_runtime::spawn(async move {
                                             let _ = tokio::task::spawn_blocking(move || {
+                                                mgr.set_effective_lyric_plane(next_plane);
                                                 if let Err(err) = mgr.apply_config(rcfg) {
                                                     tracing::warn!(%err, "Spout2 sync after ConfigUpdated failed");
                                                 }
                                             })
                                             .await;
                                         });
+                                    }
+                                    let shortcuts_changed = {
+                                        let mut guard = ev_last_shortcuts.lock();
+                                        if *guard != cfg.shortcuts {
+                                            *guard = cfg.shortcuts.clone();
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    };
+                                    if shortcuts_changed {
+                                        ev_hotkeys.apply_config(cfg.shortcuts.clone());
                                     }
                                 }
                                 _ => {}
@@ -392,37 +536,8 @@ pub fn run() {
             });
 
             // Setup native system tray for Windows/macOS streamers
-            let show_i = MenuItem::with_id(app, "show", "打开歌匣 · Canto", true, None::<&str>)?;
-            let lyrics_i = MenuItem::with_id(
-                app,
-                "toggle_desktop_lyrics",
-                "显示 / 隐藏桌面提词窗",
-                true,
-                None::<&str>,
-            )?;
-            let unlock_lyrics_i = MenuItem::with_id(
-                app,
-                "unlock_desktop_lyrics",
-                "解锁提词窗鼠标穿透",
-                true,
-                None::<&str>,
-            )?;
-            let pause_i = MenuItem::with_id(app, "toggle_pause", "播放 / 暂停", true, None::<&str>)?;
-            let next_i = MenuItem::with_id(app, "play_next", "切下一首", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(
-                app,
-                &[
-                    &show_i,
-                    &lyrics_i,
-                    &unlock_lyrics_i,
-                    &pause_i,
-                    &next_i,
-                    &quit_i,
-                ],
-            )?;
-
             let tray_engine = Arc::clone(&engine);
+            let tray_hotkeys = Arc::clone(&hotkeys);
             let tray_click_through = Arc::clone(&desktop_lyrics_click_through);
             let tray_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
             let mut tray_builder = TrayIconBuilder::new()
@@ -450,6 +565,9 @@ pub fn run() {
                             let _ = w.show();
                             let _ = w.set_focus();
                         }
+                    }
+                    "toggle_hotkey_lock" => {
+                        let _ = tray_hotkeys.toggle_lock();
                     }
                     "toggle_desktop_lyrics" => {
                         let app_handle = app.clone();
@@ -503,6 +621,7 @@ pub fn run() {
                             let _ = w.destroy();
                         }
                         if let Some(state) = app.try_state::<AppState>() {
+                            state.hotkeys.shutdown();
                             state.spout.shutdown();
                         }
                         tray_engine.prepare_shutdown();
@@ -533,6 +652,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 spout,
+                hotkeys,
                 playercap_rt,
                 remote_hub,
                 desktop_lyrics_click_through,
@@ -561,6 +681,7 @@ pub fn run() {
                     if let Some(w) = window.app_handle().get_webview_window(DESKTOP_LYRICS_LABEL) {
                         let _ = w.destroy();
                     }
+                    state.hotkeys.shutdown();
                     state.spout.shutdown();
                     state.engine.prepare_shutdown();
                 }
@@ -666,8 +787,14 @@ pub fn run() {
             commands::list_spout_gpu_adapters,
             commands::list_active_spout_senders,
             commands::apply_spout_preset,
+            commands::toggle_stage_lyric_plane,
             commands::notify_spout_layout_editing,
             commands::open_windows_graphics_settings,
+            commands::get_global_hotkey_status,
+            commands::set_global_hotkeys_suspended,
+            commands::set_hotkey_lock,
+            commands::toggle_hotkey_lock,
+            commands::list_running_window_apps,
         ])
         .build(tauri::generate_context!())
         .expect("error while building FireflyStage desktop application")
@@ -677,6 +804,7 @@ pub fn run() {
                     let _ = w.destroy();
                 }
                 if let Some(state) = app_handle.try_state::<AppState>() {
+                    state.hotkeys.shutdown();
                     state.spout.shutdown();
                     state.engine.prepare_shutdown();
                 }

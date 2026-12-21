@@ -1206,6 +1206,8 @@ impl FireflyEngine {
                 pitch_semitones: st.pitch_semitones,
                 pitch_preserve_formants: st.pitch_preserve_formants,
                 pitch_capability: PitchCapability::Supported,
+                effective_lyric_plane: crate::config::CompositePlane::Front,
+                lyric_plane_overridden: false,
                 last_update_check: st.last_update_check.clone(),
                 vote_skip_count: st.vote_skip_voters.len(),
                 stage_output: None,
@@ -1231,6 +1233,16 @@ impl FireflyEngine {
         snap.stage_output = auto_view;
         snap.wesing_output = wesing_view;
         snap.capture = capture;
+        let lyric_plane_override = self.state.read().lyric_plane_override;
+        let (effective_lyric_plane, lyric_plane_overridden) = self
+            .compute_effective_lyric_plane_for(
+                &snap.config.spout.composite_options,
+                lyric_plane_override,
+                snap.now_playing.as_ref(),
+                snap.capture.active_source,
+            );
+        snap.effective_lyric_plane = effective_lyric_plane;
+        snap.lyric_plane_overridden = lyric_plane_overridden;
         snap.pitch_capability = self.compute_pitch_capability_for(
             snap.now_playing.as_ref().map(|np| np.effective_mode),
             snap.capture.active_source,
@@ -1334,10 +1346,7 @@ impl FireflyEngine {
             let is_paused = st.status != PlayerStatus::Playing;
             let video_rate = st.config.video_playback_rate.clamp(0.5, 2.0);
             let now_ms = chrono::Utc::now().timestamp_millis();
-            let recent_seek = !from_explicit_seek
-                && st
-                    .last_seek_at
-                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(450));
+            let last_seek = st.last_seek;
 
             let Some(np) = st.now_playing.as_mut() else {
                 return;
@@ -1345,9 +1354,51 @@ impl FireflyEngine {
             if np.item.id != track_id {
                 return;
             }
-            // Drop stale in-flight backend/video ticks arriving right after an explicit seek
-            if recent_seek && (position_secs - np.position_secs).abs() > 1.0 {
-                return;
+            let effective_mode = np.effective_mode;
+            let playback_rate = if effective_mode == PlaybackMode::VideoStage {
+                video_rate
+            } else {
+                1.0
+            };
+            // Drop stale in-flight backend/video ticks arriving right after an explicit seek so
+            // neither short nudges nor long jumps ever bounce back to the pre-seek position.
+            let mut clear_last_seek = false;
+            if !from_explicit_seek {
+                if let Some((seek_at, seek_target)) = last_seek {
+                    let elapsed = seek_at.elapsed();
+                    let guard_window = if effective_mode == PlaybackMode::VideoStage {
+                        std::time::Duration::from_millis(1800)
+                    } else {
+                        std::time::Duration::from_millis(650)
+                    };
+                    if elapsed < guard_window {
+                        let expected = seek_target
+                            + if is_paused {
+                                0.0
+                            } else {
+                                elapsed.as_secs_f64() * playback_rate as f64
+                            };
+                        let behind_tol = if effective_mode == PlaybackMode::VideoStage {
+                            0.30
+                        } else {
+                            0.12
+                        };
+                        let tight_window = if effective_mode == PlaybackMode::VideoStage {
+                            std::time::Duration::from_millis(260)
+                        } else {
+                            std::time::Duration::from_millis(140)
+                        };
+                        let delta_tol = if elapsed < tight_window { 0.35 } else { 0.90 };
+                        if position_secs + behind_tol < seek_target
+                            || (position_secs - expected).abs() > delta_tol
+                        {
+                            return;
+                        }
+                        clear_last_seek = true;
+                    } else {
+                        clear_last_seek = true;
+                    }
+                }
             }
             // While paused, only accept explicit seeks or bounded pause-fade resting positions
             // (prevents stale pre-pause ticks from overwriting a paused seek target!)
@@ -1371,17 +1422,12 @@ impl FireflyEngine {
             np.lyric_now = lyric_now.clone();
             np.lyric_trans = lyric_trans.clone();
             np.lyric_roma = lyric_roma.clone();
-            let playback_rate = if np.effective_mode == PlaybackMode::VideoStage {
-                video_rate
-            } else {
-                1.0
-            };
 
             let mut reason = None;
             let is_viewer = !np.item.is_idle
                 && !np.item.requester.is_host_or_anchor()
                 && !requester_is_priv;
-            let limit = match np.effective_mode {
+            let limit = match effective_mode {
                 PlaybackMode::VideoStage => max_video,
                 PlaybackMode::AudioOnly => max_audio,
             };
@@ -1408,6 +1454,9 @@ impl FireflyEngine {
                 is_paused,
                 playback_rate,
             );
+            if clear_last_seek {
+                st.last_seek = None;
+            }
             if !is_paused {
                 st.position_sample_instant = Some(std::time::Instant::now());
             } else {

@@ -13,6 +13,7 @@ interface StageDashboardProps {
   onOpenRackDrawer?: () => void;
   onLocateNowPlaying?: () => void;
   onOpenVideoInBrowser?: () => void;
+  onOpenTutorial?: () => void;
 }
 
 /**
@@ -29,6 +30,7 @@ export const StageDashboard: React.FC<StageDashboardProps> = ({
   onOpenRackDrawer,
   onLocateNowPlaying,
   onOpenVideoInBrowser,
+  onOpenTutorial,
 }) => {
   const stageView = useStageThemeStore((s) => s.stageView);
 
@@ -53,6 +55,7 @@ export const StageDashboard: React.FC<StageDashboardProps> = ({
       onOpenRackDrawer={onOpenRackDrawer}
       onLocateNowPlaying={onLocateNowPlaying}
       onOpenVideoInBrowser={onOpenVideoInBrowser}
+      onOpenTutorial={onOpenTutorial}
     />
   );
 };

@@ -714,10 +714,11 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
               onTimeUpdate={(e) => {
                 if (!isLiveObs || !onVideoProgress || fadeCtrlRef.current.isFadingOut()) return;
                 if (status !== "playing") return;
+                const v = e.currentTarget;
+                if (v.seeking) return;
                 const now = performance.now();
                 if (now - lastReportRef.current >= 240) {
                   lastReportRef.current = now;
-                  const v = e.currentTarget;
                   const safeDur =
                     Number.isFinite(v.duration) && v.duration > 0
                       ? v.duration

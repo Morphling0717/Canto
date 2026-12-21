@@ -20,6 +20,37 @@
 
 ---
 
+## v1.4.0（2026-12-21）— 进度条拖拽手感重构、皮套前后景自由分工、46 项自定义快捷键与防误触锁、1920×1140 实机新手教程
+
+`v1.3.0` 发出去之后，主播实际开播又撞上四个高频硬痛点：底部进度条只能点不能拖且偶尔回弹、一图全包没法单独决定每个挂件（尤其是特效 PV 歌词）放在皮套前还是皮套后、快捷键太少不能改而且打游戏容易误触、以及新主播第一次打开面对 OBS/Spout2/Shoost 还是不知道从哪点起。这一版把这四件事一口气做到位。
+
+### 1. 播放进度条拖拽与定位重构（指哪打哪、零回弹）
+- **以前为什么拖不了还会弹回去**：前端原本只是个点击条，没接 Pointer Capture 连续拖拽；更隐蔽的坑在后端 `rodio 0.19`——`Sink::try_seek()` 返回 `Ok(())` 时并不会立刻改写内部 `controls.position`，要等下一拍 `5ms` 的 `periodic_access` 回调才更新，之前 `audio_thread_loop` 紧跟着读 `s.get_pos()` 把旧秒数又广播回前端，进度条看起来就往回弹了一截。
+- **修法**：前端底部胶囊与审片条改成 `PointerCapture` 拖拽预览 + 松手提交（拖拽期间冻结服务端 tick 覆写）；后端 `crates/firefly-core/src/player.rs` 增加 `pending_seek_guard` 拦住 seek 后首拍过期时间戳，同时在 `try_seek` 对部分编码格式失败时自动平滑重开解码流到目标秒数（保留当前音量、升降调与暂停态），真机连拖连点零回弹。
+
+### 2. 一图全包自由前后景分工（`CompositePlane`）与 `Alt+P` 皮套前后瞬移
+- **真实直播场景**：虚拟主播平时挂歌单放背景歌时，希望特效 PV 歌词铺在皮套后面当氛围背景；轮到自己开麦唱副歌时，又希望歌词切到皮套前面让观众一眼看清。只靠单一前后固定层级根本不够用。
+- **架构落地**：在 `firefly-core` / `firefly-spout` 给 `StageCompositeSlot` 与特效 PV 歌词加上独立的 `CompositePlane`（`Background` / `Foreground`）分工开关，`06 全包舞台` 拖拽编辑器里每个挂件都能随手指定放前景还是后景；Spout2 的「VTuber 两源夹心」动态按每个槽位的 `plane` 把画面分流送进 `Canto - Stage BG`（皮套后）和 `Canto - Stage`（皮套前），并加上默认快捷键 **`Alt+P`**，播歌与唱歌之间一键把歌词在皮套前后瞬移，零重连、零闪黑。
+
+### 3. 统一 46 项快捷键注册表 + 原生 Win32 全局热键 & 三层防误触锁
+- **单一真源与增量覆盖**：把散落在 `App.tsx` 与各组件里的零碎键盘监听收编进 `apps/desktop/src/utils/shortcuts.ts`（46 项指令覆盖播控、升降调、歌词对齐、皮套前后切层、点歌开关与页面导航），配置采用增量 `overrides` 语义——没改过跟着默认走、手动清空绝不偷偷回滚、以后新版本加指令也不会冲掉老用户的键位；`Ctrl+/` 速查表和 `Ctrl+K` 指令台全从这份表自动生成。
+- **真注销、零钩子、零反作弊风险**（`apps/desktop/src-tauri/src/hotkeys.rs`）：
+  - 不绑第三方热键 crate、坚决不用 `WH_KEYBOARD_LL` 键盘钩子，纯用标准 Win32 `RegisterHotKey` / `UnregisterHotKey` + 进程外 `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 监听前台窗口切换 + `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` 精确识别物理显示器全屏（绕开 `GetWindowRect` 的隐形边框和 DPI 虚化误差）。
+  - 每次改键、上锁、解锁或前台窗口切换，严格执行原子 `unregister_all -> compute -> register` 周期，彻底杜绝 Windows 为同 `(hwnd, id)` 保留幽灵旧热键；被别的软件占用的组合键在设置页实时标红冲突。
+  - **三层防误触锁**：手动锁（`Ctrl+Alt+F10`，刻意避开 Windows 调试器保留键 `F12`，且强制保留解锁热键防把自己锁死）+ 全屏游戏毫秒级自动避让（支持给 OBS 投影/Shoost 等配排除白名单）+ 窗口化游戏进程自定义避让名单（可直接从运行中的窗口勾选，比如 `YuanShen.exe`）。锁定后是**真正向系统注销普通热键**把组合键完整还给游戏，而不是截获后再丢弃；默认不抢用户任何系统热键，需要后台盲操时再一键开启 14 项主播全局热键包，30 项核心动作由 Rust 直接执行，最小化到托盘照样稳。
+
+### 4. 软件内 10 课交互式新手教程 + 1920×1140 抗色块实机录制管线
+- **面向真人的“说人话”指南**：新增软件内交互式新手引导（`BeginnerGuideModal.tsx` + `TutorialMediaPlayer.tsx` + `docs/GUIDE.md`），按“新手 3 分钟开播 / 日常点歌与唱见 / 舞台美化与进阶”拆成 10 课，每课都带实机缩放演示、要点卡片和一键直达对应配置页的跳转按钮（首次启动轻弹一次，随时可从顶栏「教程」重看）。
+- **自动化导演引擎 + 真机 OBS/Shoost 实机录制**：
+  - 写了 `scripts/tutorial-director/`（Playwright + Canvas 2D 矢量光标/点击波纹/镜头跟随放大 + FFmpeg 合成 + 12 格全时间轴自动审核表），所有演示步骤均跑强断言，彻底杜绝“点空气”或“漏搜歌/漏粘贴”；
+  - 针对外部软件门槛最高的两步，直接实机录制了真实 **OBS Studio 32.0.1**（`工具 → WebSocket 服务器设置`，密码全程密文点号）和 **Shoost v0.17.2**（先教新手去 `设置 → Spout设置 → 勾选 Spout捕获`，再配 `Canto - Stage BG` + 皮套 + `Canto - Stage` 三层夹心，顺手写了开发专用例程 `crates/firefly-spout/examples/tutorial_spout_feeder.rs` 给真机 Shoost 喂实时 1080p60 透明舞台画面）。
+- **画质翻车与彻底根治**：初版为了死压 `1.85 MB` WebP 体积，6 条动图被降级到 `880×522 @ q=62`，在 2.5K 屏幕上拉大后既发糊又在暗室灰底上爆出一大片 8×8 色块。复盘后直接改成双轨高清方案：
+  - 软件内主源升为 **`1920×1140` 抗色块 H.264 MP4**（`crf 18` + `aq-mode=3:aq-strength=1.15:deblock=-1,-1` + 纯深曜石底色 `#0e1017`），在 WebView2 里走硬件解码，同时解锁暂停、0.75× 慢放、进度条拖动和全屏放大联动；
+  - GitHub `GUIDE.md` 同步产出锁定 **`1280×760 @ q=82–88`（`-preset text`）** 的高清 WebP，永不降分辨率；
+  - 全部 24 个媒体文件通过香港高速镜像（`firefly.uliuli.cn/updates/tutorial/`）→ jsDelivr → GitHub Raw 多路在线懒加载，并配自动同步 CI（`.github/workflows/sync-tutorial-media.yml`），**`apps/desktop/dist/` 保持 `0` 字节媒体膨胀**，安装包依然轻量。
+
+---
+
 ## v1.3.0（2026-12-18）— 纯 Rust 实时升降调、歌词链路大修、一图全包自由排版与 Shoost 透明校准
 
 `v1.2.1` 把 Spout2 性能压下来之后，真机试播和用户反馈集中打在四个真痛点上：Shoost 里画面发糊且半透明发淡、一图全包没法挪位置也夹不住皮套、外源和内播经常“明明别处有词但歌匣不出词”、以及除全民K歌外其他平台都没法升降调。这次一次性把这四块硬骨头全部啃完。

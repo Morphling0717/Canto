@@ -6,11 +6,14 @@ import type {
   AutoPlayMode,
   BlacklistEntry,
   BlacklistKind,
+  CompositePlane,
   DesktopLyricsStatus,
   EffectModInfo,
   EngineEvent,
   ExternalSpoutSenderInfo,
   FireflyBackupBundle,
+  GlobalHotkeyStatusSnapshot,
+  HotkeyTriggeredPayload,
   LyricCandidateSummary,
   MediaInfo,
   MpvProbeResult,
@@ -26,6 +29,7 @@ import type {
   QrLoginSession,
   QueueItem,
   RemotePairingInfo,
+  RunningAppCandidate,
   SavedPlaylist,
   SavedRoomProfile,
   SpoutConfig,
@@ -496,6 +500,24 @@ export const fireflyApi = {
     });
   },
 
+  async toggleStageLyricPlane(
+    plane?: CompositePlane | null,
+  ): Promise<{ effective_plane: CompositePlane; overridden: boolean }> {
+    if (isTauriRuntime()) {
+      return invoke<{ effective_plane: CompositePlane; overridden: boolean }>(
+        "toggle_stage_lyric_plane",
+        { plane: plane ?? null },
+      );
+    }
+    return apiJson<{ effective_plane: CompositePlane; overridden: boolean }>(
+      "/api/stage/lyric_plane",
+      {
+        method: "POST",
+        body: JSON.stringify({ plane: plane ?? null }),
+      },
+    );
+  },
+
   async connectRoom(roomId: number, cookie?: string): Promise<void> {
     if (isTauriRuntime()) return invoke("connect_room", { roomId, cookie: cookie ?? null });
     throw new Error(DESKTOP_ONLY_SECURITY_MSG);
@@ -946,6 +968,110 @@ export const fireflyApi = {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
     return invoke<void>("open_windows_graphics_settings");
+  },
+
+  async getGlobalHotkeyStatus(): Promise<GlobalHotkeyStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      return {
+        supported: false,
+        global_enabled: false,
+        suspended: false,
+        manual_locked: false,
+        auto_locked_app: null,
+        auto_lock_bypassed: false,
+        effective_locked: false,
+        registered_count: 0,
+        conflict_count: 0,
+        entries: [],
+      };
+    }
+    return invoke<GlobalHotkeyStatusSnapshot>("get_global_hotkey_status");
+  },
+
+  async setGlobalHotkeysSuspended(suspended: boolean): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke<void>("set_global_hotkeys_suspended", { suspended }).catch(() => {});
+  },
+
+  async setHotkeyLock(locked: boolean): Promise<GlobalHotkeyStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      return {
+        supported: false,
+        global_enabled: false,
+        suspended: false,
+        manual_locked: locked,
+        auto_locked_app: null,
+        auto_lock_bypassed: false,
+        effective_locked: locked,
+        registered_count: 0,
+        conflict_count: 0,
+        entries: [],
+      };
+    }
+    return invoke<GlobalHotkeyStatusSnapshot>("set_hotkey_lock", { locked });
+  },
+
+  async toggleHotkeyLock(): Promise<GlobalHotkeyStatusSnapshot> {
+    if (!isTauriRuntime()) {
+      return {
+        supported: false,
+        global_enabled: false,
+        suspended: false,
+        manual_locked: false,
+        auto_locked_app: null,
+        auto_lock_bypassed: false,
+        effective_locked: false,
+        registered_count: 0,
+        conflict_count: 0,
+        entries: [],
+      };
+    }
+    return invoke<GlobalHotkeyStatusSnapshot>("toggle_hotkey_lock");
+  },
+
+  async listRunningWindowApps(): Promise<RunningAppCandidate[]> {
+    if (!isTauriRuntime()) return [];
+    return invoke<RunningAppCandidate[]>("list_running_window_apps");
+  },
+
+  subscribeGlobalHotkeyStatus(
+    onStatus: (status: GlobalHotkeyStatusSnapshot) => void,
+  ): () => void {
+    if (!isTauriRuntime()) return () => {};
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<GlobalHotkeyStatusSnapshot>("firefly://hotkeys-status", (e) => {
+      if (!disposed) onStatus(e.payload);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  },
+
+  subscribeGlobalHotkeyTriggered(
+    onTrigger: (payload: HotkeyTriggeredPayload) => void,
+  ): () => void {
+    if (!isTauriRuntime()) return () => {};
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<HotkeyTriggeredPayload>("firefly://hotkey-triggered", (e) => {
+      if (!disposed) onTrigger(e.payload);
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
   },
 
   subscribeEvents(onEvent: (ev: EngineEvent) => void): () => void {

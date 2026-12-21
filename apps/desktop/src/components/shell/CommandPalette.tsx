@@ -1,11 +1,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  BookOpen,
   Crosshair,
   Disc3,
   ExternalLink,
   Eye,
   GalleryHorizontalEnd,
+  Keyboard,
+  Lock,
   Moon,
   Palette,
   Pause,
@@ -19,9 +22,11 @@ import {
   Sparkles,
   Square,
   Sun,
+  Unlock,
   X,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../../api/bridge";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { consumeOriginMorph } from "../../motion/FlightPortal";
 import { SPRING_SNAPPY } from "../../motion/springLinear";
 import {
@@ -36,6 +41,7 @@ import {
   formatTime,
   locateNowPlayingInPlaylists,
   type DesktopLyricsStatus,
+  type GlobalHotkeyStatusSnapshot,
   type StageSnapshot,
 } from "../../types";
 
@@ -66,6 +72,11 @@ interface CommandPaletteProps {
   onCheckUpdate: () => void;
   onLocateNowPlaying?: () => void;
   onOpenVideoInBrowser?: () => void;
+  hotkeyStatus?: GlobalHotkeyStatusSnapshot | null;
+  onToggleHotkeyLock?: () => void;
+  onOpenShortcutsSettings?: () => void;
+  onOpenShortcutsHelp?: () => void;
+  onOpenTutorial?: () => void;
 }
 
 const BOKEH_MOTES = [
@@ -100,6 +111,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onCheckUpdate,
   onLocateNowPlaying,
   onOpenVideoInBrowser,
+  hotkeyStatus,
+  onToggleHotkeyLock,
+  onOpenShortcutsSettings,
+  onOpenShortcutsHelp,
+  onOpenTutorial,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -122,6 +138,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const isPlaying = snapshot.status === "playing";
 
   const commands = useMemo<CommandItem[]>(() => {
+    const sc = (id: Parameters<typeof getActionShortcutLabel>[1]) =>
+      getActionShortcutLabel(snapshot.config, id) || undefined;
+
     const items: CommandItem[] = [
       {
         id: "stage-toggle-view",
@@ -132,7 +151,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             : "掀开 3D「声匣弧轨」Canto Carousel",
         englishTag: "3d carousel",
         subtitle: "3D 歌匣剧场主景 ↔ 立体黑胶唱片时间轴弧轨",
-        shortcut: "Ctrl+B",
+        shortcut: sc("toggle_stage_view"),
         keywords: "carousel arc 弧轨 唱片 3d 主景 stage",
         icon: <GalleryHorizontalEnd className="h-4 w-4 text-[var(--canto-accent)]" />,
         run: () => {
@@ -146,7 +165,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "打开 / 收起右侧「导播机柜」",
         englishTag: "broadcast rack",
         subtitle: "齿孔电传弹幕、9 身份矩阵注入、已唱磁带卷与声卡跳线盘",
-        shortcut: "Ctrl+D",
+        shortcut: sc("toggle_rack_drawer"),
         keywords: "danmaku rack drawer 弹幕 模拟 导播 声卡 机柜",
         icon: <Radio className="h-4 w-4 text-[var(--canto-accent)]" />,
         run: onToggleRackDrawer,
@@ -170,6 +189,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: theme === "nocturne" ? "开灯 · 切换至「宣纸明场」" : "关灯 · 切换至「暗夜剧场」",
         englishTag: "switch lighting",
         subtitle: "径向光波转场切换剧院明暗照明",
+        shortcut: sc("toggle_theme"),
         keywords: "theme dark light 开灯 关灯 宣纸 暗夜 主题",
         icon: theme === "nocturne" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />,
         run: () =>
@@ -206,7 +226,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "前往「01 台前」声场主舞台",
         englishTag: "soundstage",
         subtitle: "剧场主景、3D 实体歌匣与全屏节目拼贴墙",
-        shortcut: "Ctrl+1",
+        shortcut: sc("nav_stage"),
         keywords: "stage 台前 主页 舞台",
         icon: <Disc3 className="h-4 w-4" />,
         run: () => onNavigate("stage"),
@@ -217,7 +237,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "前往「02 点播」九源检索",
         englishTag: "search request",
         subtitle: "全 9 音源聚合搜歌、歌单链接与 B 站 BV 直达",
-        shortcut: "Ctrl+2",
+        shortcut: sc("nav_search"),
         keywords: "search 点播 搜歌 bv",
         icon: <Search className="h-4 w-4" />,
         run: () => onNavigate("search"),
@@ -228,7 +248,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "前往「03 曲目册」多歌单库",
         englishTag: "playlists",
         subtitle: "空闲歌单管理、多平台导入与网易云每日推荐",
-        shortcut: "Ctrl+3",
+        shortcut: sc("nav_playlists"),
         keywords: "playlists 歌单 曲目册",
         icon: <ArrowRight className="h-4 w-4" />,
         run: () => onNavigate("playlists"),
@@ -239,7 +259,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "前往「04 放映室」OBS 暗房工坊",
         englishTag: "obs studio",
         subtitle: "五路 OBS 透明源、18 套 Folia 特效与 1:1 真实预览",
-        shortcut: "Ctrl+4",
+        shortcut: sc("nav_overlay"),
         keywords: "overlay obs 放映室 特效 字幕",
         icon: <Sparkles className="h-4 w-4" />,
         run: () => onNavigate("overlay"),
@@ -250,7 +270,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: "前往「05 连接」直播间与账号",
         englishTag: "broadcast room",
         subtitle: "多房弹幕直连、OpenBLive 与多平台扫码登录",
-        shortcut: "Ctrl+5",
+        shortcut: sc("nav_room"),
         keywords: "room 直播间 连接 账号 登录",
         icon: <ArrowRight className="h-4 w-4" />,
         run: () => onNavigate("room"),
@@ -260,18 +280,84 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: "空间航道",
         label: "前往「06 规则」点歌规则与引擎",
         englishTag: "rules engine",
-        subtitle: "8 级优先权、SC 插队、R128 响度与配置备份",
-        shortcut: "Ctrl+6",
+        subtitle: "8 级优先权、SC 插队、R128 响度、快捷键与配置备份",
+        shortcut: sc("nav_rules"),
         keywords: "rules 规则 设置",
         icon: <ArrowRight className="h-4 w-4" />,
         run: () => onNavigate("rules"),
       },
+      ...(onOpenTutorial
+        ? [
+            {
+              id: "open-beginner-tutorial",
+              group: "快捷键与防误触",
+              label: "打开「新手上手指南」（10 课高清动图教程）",
+              englishTag: "beginner guide",
+              subtitle: "3 分钟学会连房间、接 OBS/Shoost 皮套夹心、升降调与游戏锁",
+              keywords: "tutorial guide help newbie beginner 新手 教程 指南 入门 帮助 动图",
+              icon: <BookOpen className="h-4 w-4 text-[var(--canto-accent)]" />,
+              run: onOpenTutorial,
+            },
+          ]
+        : []),
+      ...(onOpenShortcutsSettings
+        ? [
+            {
+              id: "open-shortcuts-settings",
+              group: "快捷键与防误触",
+              label: "自定义快捷键与系统全局热键",
+              englishTag: "shortcuts",
+              subtitle: "46 项动作自由改键、14 项直播全局包、打游戏自动避让名单",
+              keywords: "shortcut hotkey keybind 快捷键 热键 改键 全局 游戏 锁",
+              icon: <Keyboard className="h-4 w-4 text-[var(--canto-accent)]" />,
+              run: onOpenShortcutsSettings,
+            },
+          ]
+        : []),
+      ...(onOpenShortcutsHelp
+        ? [
+            {
+              id: "open-shortcuts-help",
+              group: "快捷键与防误触",
+              label: "查看快捷键速查表",
+              englishTag: "cheatsheet",
+              subtitle: "一屏查看所有当前生效的应用内与后台全局按键",
+              shortcut: sc("open_shortcuts_help"),
+              keywords: "shortcut help cheatsheet 快捷键 速查 帮助",
+              icon: <Keyboard className="h-4 w-4" />,
+              run: onOpenShortcutsHelp,
+            },
+          ]
+        : []),
+      ...(onToggleHotkeyLock
+        ? [
+            {
+              id: "toggle-hotkey-lock",
+              group: "快捷键与防误触",
+              label: hotkeyStatus?.effective_locked
+                ? "解锁快捷键（恢复全部热键）"
+                : "锁定快捷键（打游戏防误触）",
+              englishTag: "hotkey lock",
+              subtitle: hotkeyStatus?.effective_locked
+                ? "立即恢复普通全局热键与应用内快捷操作"
+                : "向系统注销普通全局热键归还给游戏，绝不吞键",
+              shortcut: sc("toggle_hotkey_lock"),
+              keywords: "lock unlock game hotkey 快捷键锁 锁定 解锁 游戏 防误触",
+              icon: hotkeyStatus?.effective_locked ? (
+                <Unlock className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Lock className="h-4 w-4 text-[var(--canto-accent)]" />
+              ),
+              run: onToggleHotkeyLock,
+            },
+          ]
+        : []),
       {
         id: "play-pause",
         group: "演播控制",
         label: isPlaying ? "暂停当前播放" : "开始 / 恢复播放",
         englishTag: "toggle play",
-        shortcut: "Space",
+        shortcut: sc("play_pause"),
         keywords: "play pause 播放 暂停",
         icon: isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />,
         run: () => fireflyApi.togglePause(),
@@ -281,7 +367,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: "演播控制",
         label: "切下一首",
         englishTag: "next track",
-        shortcut: "Alt+→",
+        shortcut: sc("next_track"),
         keywords: "skip next 切歌 下一首",
         icon: <SkipForward className="h-4 w-4" />,
         run: () => fireflyApi.playNext(),
@@ -291,6 +377,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: "演播控制",
         label: "停止播放",
         englishTag: "stop",
+        shortcut: sc("stop_playback"),
         keywords: "stop 停止",
         icon: <Square className="h-4 w-4" />,
         run: () => fireflyApi.stopPlayback(),
@@ -308,7 +395,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   ? `跳转至「${loc.playlistName}」并高亮正在播放的曲目`
                   : "快速跳转到正在播放的空闲歌单曲目位置";
               })(),
-              shortcut: "Alt+L",
+              shortcut: sc("locate_now_playing"),
               keywords: "locate playlist songbook 定位 曲目册 歌单 空闲",
               icon: <Crosshair className="h-4 w-4 text-[var(--canto-accent)]" />,
               run: onLocateNowPlaying,
@@ -325,6 +412,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               label: "浏览器续播当前 B 站视频",
               englishTag: "open in browser",
               subtitle: `从 ${formatTime(snapshot.now_playing.position_secs)} 继续播放，并自动暂停歌匣防止回音`,
+              shortcut: sc("open_video_in_browser"),
               keywords: "browser video bilibili bv 浏览器 续播 跳转 视频",
               icon: <ExternalLink className="h-4 w-4 text-sky-400" />,
               run: onOpenVideoInBrowser,
@@ -338,6 +426,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           ? "全局关闭 B 站视频画面（切纯音频）"
           : "全局开启 B 站视频画面输出",
         englishTag: "toggle video",
+        shortcut: sc("toggle_global_video"),
         keywords: "bv video 视频 画面 纯音频",
         icon: <Eye className="h-4 w-4" />,
         run: () => fireflyApi.setGlobalVideoEnabled(!snapshot.config.global_video_enabled),
@@ -376,6 +465,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           label: "打开「手机无线遥控与提词台」配对",
           englishTag: "mobile remote",
           subtitle: "扫码配对手机/平板遥控歌匣，横屏即变低延迟提词器",
+          shortcut: sc("open_mobile_remote"),
           keywords: "remote mobile phone qr 手机 遥控 扫码 无线 提词器 pwa",
           icon: <Smartphone className="h-4 w-4 text-[var(--canto-accent)]" />,
           run: onOpenMobileRemote,
@@ -387,6 +477,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: desktopLyrics.visible ? "关闭桌面提词器" : "打开桌面提词器",
         englishTag: "teleprompter",
         subtitle: "独立 4-Line 主播提词浮窗",
+        shortcut: sc("toggle_desktop_lyrics"),
         keywords: "lyrics teleprompter 提词器 桌面歌词",
         icon: <span className="text-xs font-bold">词</span>,
         run: onToggleDesktopLyrics,
@@ -397,6 +488,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           group: "演播控制",
           label: desktopLyrics.click_through ? "解锁提词器拖拽" : "锁定提词器防误触",
           englishTag: "lock teleprompter",
+          shortcut: sc("toggle_desktop_lyrics_lock"),
           keywords: "lock clickthrough 锁定 穿透",
           icon: <span className="text-xs font-bold">锁</span>,
           run: onToggleClickThrough,
@@ -426,6 +518,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onCheckUpdate,
     onLocateNowPlaying,
     onOpenVideoInBrowser,
+    hotkeyStatus,
+    onToggleHotkeyLock,
+    onOpenShortcutsSettings,
+    onOpenShortcutsHelp,
+    onOpenTutorial,
     toggleAccentMode,
     toggleQueueStyle,
     setSpotlightDim,

@@ -1,0 +1,66 @@
+name: Sync Tutorial Media to HK Mirror
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/tutorial/media/**"
+      - ".github/workflows/sync-tutorial-media.yml"
+  workflow_dispatch:
+
+jobs:
+  sync-hk-tutorial-media:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Upload tutorial MP4 & WebP media to HK mirror & verify HTTPS 200
+        env:
+          MIA_SSH_KEY: ${{ secrets.MIA_SSH_KEY }}
+          MIA_SSH_HOST: ${{ secrets.MIA_SSH_HOST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MIA_SSH_KEY:-}" ] || [ -z "${MIA_SSH_HOST:-}" ]; then
+            echo "MIA_SSH_KEY or MIA_SSH_HOST secret is not configured; skipping HK tutorial mirror sync."
+            exit 0
+          fi
+
+          shopt -s nullglob
+          files=(docs/tutorial/media/*.mp4 docs/tutorial/media/*.webp)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No .mp4 or .webp files found in docs/tutorial/media/"
+            exit 1
+          fi
+
+          KEY_PATH="$(mktemp)"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          printf '%s\n' "$MIA_SSH_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+
+          SSH_OPTS=(-i "$KEY_PATH" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          REMOTE="root@${MIA_SSH_HOST}"
+
+          ssh "${SSH_OPTS[@]}" "$REMOTE" "mkdir -p /opt/firefly-updates/tutorial"
+
+          for f in "${files[@]}"; do
+            name="$(basename "$f")"
+            echo "Uploading $name ..."
+            scp "${SSH_OPTS[@]}" "$f" "${REMOTE}:/opt/firefly-updates/tutorial/${name}.tmp"
+            ssh "${SSH_OPTS[@]}" "$REMOTE" "chmod 644 /opt/firefly-updates/tutorial/${name}.tmp && mv /opt/firefly-updates/tutorial/${name}.tmp /opt/firefly-updates/tutorial/${name}"
+          done
+
+          echo "Verifying live HK HTTPS endpoints..."
+          for f in "${files[@]}"; do
+            name="$(basename "$f")"
+            expected_len="$(stat -c%s "$f")"
+            url="https://firefly.uliuli.cn/updates/tutorial/${name}"
+            headers="$(curl -fsSI --retry 3 --retry-delay 2 "$url")"
+            live_len="$(printf '%s\n' "$headers" | awk 'tolower($1)=="content-length:" {gsub("\r","",$2); print $2}' | tail -n 1)"
+            if [ "${live_len:-0}" != "$expected_len" ]; then
+              echo "Verification mismatch for $url: live=${live_len:-none} expected=$expected_len" >&2
+              exit 1
+            fi
+            echo "  [OK] $url ($expected_len bytes)"
+          done

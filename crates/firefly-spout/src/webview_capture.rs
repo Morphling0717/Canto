@@ -2615,6 +2615,16 @@ fn handle_upsert_surface_plan(
                 }
 
                 st.outputs = next_outputs;
+                // Immediately alias existing `owned_capture_rt` onto any newly wired underlay slot
+                // so cross-plane hot-swaps (e.g. teleporting Effect Lyrics Back <-> Front) composite
+                // Frame 0 instantaneously without waiting for the next WGC capture tick.
+                if let Some(ref owned_rt) = st.owned_capture_rt {
+                    for slot in &st.outputs {
+                        if !slot.publish_spout || shared_gpu.has_dependents(&slot.channel_id) {
+                            shared_gpu.set_latest_capture(&slot.channel_id, owned_rt.clone());
+                        }
+                    }
+                }
                 st.republish_slots(shared_gpu, None)
             };
             if need_poke {

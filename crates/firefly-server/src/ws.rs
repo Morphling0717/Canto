@@ -12,7 +12,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::Extensions;
 use axum::response::IntoResponse;
-use firefly_core::config::{AutoPlayMode, PlayOrderMode};
+use firefly_core::config::{AutoPlayMode, CompositePlane, PlayOrderMode};
 use firefly_core::event::EngineEvent;
 use firefly_core::model::StageSourceKind;
 use firefly_core::FireflyEngine;
@@ -67,6 +67,10 @@ enum WsControlCommand {
         delta: i8,
     },
     ResetPitch,
+    ToggleStageLyricPlane {
+        #[serde(default)]
+        plane: Option<CompositePlane>,
+    },
     Seek {
         secs: f64,
     },
@@ -673,6 +677,9 @@ async fn handle_ws_connection(
                                 }
                                 WsControlCommand::ResetPitch => {
                                     let _ = engine.reset_pitch();
+                                }
+                                WsControlCommand::ToggleStageLyricPlane { plane } => {
+                                    let _ = engine.toggle_stage_lyric_plane(plane);
                                 }
                                 WsControlCommand::Seek { secs } => engine.seek(secs),
                                 WsControlCommand::SetGlobalVideoEnabled { enabled } => {

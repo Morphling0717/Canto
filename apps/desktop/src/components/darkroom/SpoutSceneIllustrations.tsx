@@ -366,31 +366,63 @@ export const SpoutSceneDiagram: React.FC<{
  * immediately grasp Back -> Avatar -> Front order without reading jargon.
  */
 export const ShoostLayerStackBadge: React.FC<{
+  bgTitle?: string;
   bgLabel?: string;
+  bgSummary?: string;
   fgLabel?: string;
   fgTitle?: string;
-}> = ({ bgLabel = "Effect BG", fgLabel = "Effect FG", fgTitle = "飘浮歌词" }) => (
-  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-2 text-center">
-    <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-1.5">
+  fgSummary?: string;
+}> = ({
+  bgTitle = "后景（皮套后）",
+  bgLabel = "Canto - Stage BG",
+  bgSummary,
+  fgLabel = "Canto - Stage",
+  fgTitle = "前景（皮套前）",
+  fgSummary,
+}) => (
+  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-1.5 text-center">
+    <div className="min-w-0 rounded-lg border border-sky-400/30 bg-[var(--canto-surface)] px-1 py-1.5">
       <div className="text-[9.5px] text-[var(--canto-ink-muted)]">底层（最下面）</div>
-      <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">舞台背景</div>
-      <div className="canto-mono mt-0.5 truncate text-[9.5px] text-[var(--canto-accent)]">
+      <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">{bgTitle}</div>
+      <div
+        className="canto-mono mt-0.5 truncate text-[8.5px] tracking-tight text-sky-400"
+        title={bgLabel}
+      >
         {bgLabel}
       </div>
+      {bgSummary && (
+        <div
+          className="mt-0.5 truncate text-[9px] text-[var(--canto-ink-secondary)]"
+          title={bgSummary}
+        >
+          {bgSummary}
+        </div>
+      )}
     </div>
-    <div className="rounded-lg border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-1.5 py-1.5">
+    <div className="min-w-0 rounded-lg border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-1 py-1.5">
       <div className="text-[9.5px] text-[var(--canto-ink-secondary)]">中层（C 位）</div>
       <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">你的皮套</div>
-      <div className="mt-0.5 truncate text-[9.5px] text-[var(--canto-ink-secondary)]">
+      <div className="mt-0.5 truncate text-[9px] text-[var(--canto-ink-secondary)]">
         VTS / 人物图层
       </div>
     </div>
-    <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-1.5">
+    <div className="min-w-0 rounded-lg border border-[var(--canto-accent)]/30 bg-[var(--canto-surface)] px-1 py-1.5">
       <div className="text-[9.5px] text-[var(--canto-ink-muted)]">顶层（最前面）</div>
       <div className="mt-0.5 text-[10.5px] font-semibold text-[var(--canto-ink)]">{fgTitle}</div>
-      <div className="canto-mono mt-0.5 truncate text-[9.5px] text-[var(--canto-accent)]">
+      <div
+        className="canto-mono mt-0.5 truncate text-[8.5px] tracking-tight text-[var(--canto-accent)]"
+        title={fgLabel}
+      >
         {fgLabel}
       </div>
+      {fgSummary && (
+        <div
+          className="mt-0.5 truncate text-[9px] text-[var(--canto-ink-secondary)]"
+          title={fgSummary}
+        >
+          {fgSummary}
+        </div>
+      )}
     </div>
   </div>
 );

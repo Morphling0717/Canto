@@ -1568,16 +1568,81 @@ fn default_bloom_threshold() -> f32 {
 
 /// Layer composition toggles for single-channel `Canto - Stage`.
 /// How `Canto - Stage` (`stage_composite`) incorporates the Folia Effect PV engine:
-/// - `Full`: full Effect PV (BG + FG) rendered inside single-source `Canto - Stage`.
-/// - `FgOnly`: VTuber 2-Layer Sandwich — `Canto - Effect BG` carries opaque BG (+ optional Stage Light)
-///   behind the VTuber avatar, while `Canto - Stage` carries ONLY transparent Effect FG + optional Video + HUD
-///   in front of the avatar!
+/// - `Full`: single-source `Canto - Stage` containing all enabled layers.
+/// - `FgOnly`: VTuber 2-Layer Sandwich — `Canto - Stage BG` (behind avatar) + `Canto - Stage` (in front of avatar),
+///   with every visual component freely assignable to Back or Front via `plane_assignments`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CompositeEffectLayerMode {
     #[default]
     Full,
     FgOnly,
+}
+
+/// Depth plane for a component inside VTuber 2-Layer Sandwich (`Canto - Stage BG` vs `Canto - Stage`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositePlane {
+    Back,
+    #[default]
+    Front,
+}
+
+/// Optional live automation rule for moving stage lyrics between Front (singing) and Back (BGM playback).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositeLyricAutoPlaneRule {
+    /// Always follow `plane_assignments` and manual hotkeys/buttons.
+    #[default]
+    Manual,
+    /// Move lyrics to Front when singing via WeSing (`wesing`) or instrumental tracks (`kugou-instr`),
+    /// and Back during regular BGM playback.
+    SingingSourceFront,
+    /// Move lyrics to Front during viewer/manual song requests (or WeSing), and Back during idle playlists.
+    QueueFrontIdleBack,
+}
+
+fn default_plane_back() -> CompositePlane {
+    CompositePlane::Back
+}
+
+fn default_plane_front() -> CompositePlane {
+    CompositePlane::Front
+}
+
+/// Per-component Back (behind VTuber avatar) vs Front (in front of VTuber avatar) plane routing.
+/// Shared across landscape & portrait layouts so switching aspect ratio never flips stage depth.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CompositePlaneAssignments {
+    #[serde(default = "default_plane_back")]
+    pub effect_bg: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub effect_lyrics: CompositePlane,
+    #[serde(default = "default_plane_back")]
+    pub stage_light: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub board: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub lyrics: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub spectrum: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub video: CompositePlane,
+}
+
+impl Default for CompositePlaneAssignments {
+    fn default() -> Self {
+        Self {
+            effect_bg: CompositePlane::Back,
+            effect_lyrics: CompositePlane::Front,
+            stage_light: CompositePlane::Back,
+            board: CompositePlane::Front,
+            lyrics: CompositePlane::Front,
+            spectrum: CompositePlane::Front,
+            video: CompositePlane::Front,
+        }
+    }
 }
 
 /// Normalized center-point placement for one widget inside `Canto - Stage` (`StageCompositeView`).
@@ -1699,20 +1764,31 @@ impl CompositeLayoutSet {
 /// Layer composition toggles & free-layout placement for `Canto - Stage`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpoutCompositeConfig {
-    /// Include 18 Folia Effect PV modes underneath via 0.05ms D3D11 GPU compositor.
+    /// Legacy combined Effect PV flag (synchronized with `include_effect_bg || include_effect_lyrics`).
     #[serde(default = "default_true")]
     pub include_effect: bool,
-    /// `Full` (single source) vs `FgOnly` (VTuber 2-layer sandwich: `Effect BG` behind avatar + transparent `Stage` in front).
+    /// Independent toggle for Effect PV backdrop / 3D scene (`None` inherits legacy `include_effect`).
+    #[serde(default)]
+    pub include_effect_bg: Option<bool>,
+    /// Independent toggle for Effect PV animated lyrics (`None` inherits legacy `include_effect`).
+    #[serde(default)]
+    pub include_effect_lyrics: Option<bool>,
+    /// `Full` (single source) vs `FgOnly` (VTuber 2-layer sandwich: `Canto - Stage BG` + `Canto - Stage`).
     #[serde(default)]
     pub effect_layer_mode: CompositeEffectLayerMode,
-    /// Include pure-GPU `Stage Light` composited ABOVE opaque `Effect BG` (inside `Canto - Stage` in `Full`
-    /// or inside `Canto - Effect BG` in `FgOnly`, so it stays behind the VTuber avatar and is never buried by opaque BG).
+    /// Per-component Back (behind avatar) vs Front (in front of avatar) assignment for 2-layer sandwich.
+    #[serde(default)]
+    pub plane_assignments: CompositePlaneAssignments,
+    /// Optional live auto-rule for shifting stage lyrics Front (singing) vs Back (casual BGM playback).
+    #[serde(default)]
+    pub lyric_auto_plane_rule: CompositeLyricAutoPlaneRule,
+    /// Include pure-GPU `Stage Light` composited inside whichever plane `plane_assignments.stage_light` targets.
     #[serde(default)]
     pub include_stage_light: bool,
-    /// Include lightweight scrolling lyrics (rendered when `!include_effect || allow_lyrics_with_effect`).
+    /// Include lightweight scrolling lyrics (rendered when `!effective_include_effect_lyrics() || allow_lyrics_with_effect`).
     #[serde(default = "default_true")]
     pub include_lyrics: bool,
-    /// Explicitly allow lightweight scrolling lyrics to render simultaneously with Effect PV.
+    /// Explicitly allow lightweight scrolling lyrics to render simultaneously with Effect PV lyrics.
     #[serde(default)]
     pub allow_lyrics_with_effect: bool,
     /// Include Song Board HUD card.
@@ -1745,7 +1821,11 @@ impl Default for SpoutCompositeConfig {
     fn default() -> Self {
         Self {
             include_effect: true,
+            include_effect_bg: None,
+            include_effect_lyrics: None,
             effect_layer_mode: CompositeEffectLayerMode::Full,
+            plane_assignments: CompositePlaneAssignments::default(),
+            lyric_auto_plane_rule: CompositeLyricAutoPlaneRule::Manual,
             include_stage_light: false,
             include_lyrics: true,
             allow_lyrics_with_effect: false,
@@ -1762,6 +1842,14 @@ impl Default for SpoutCompositeConfig {
 }
 
 impl SpoutCompositeConfig {
+    pub fn effective_include_effect_bg(&self) -> bool {
+        self.include_effect_bg.unwrap_or(self.include_effect)
+    }
+
+    pub fn effective_include_effect_lyrics(&self) -> bool {
+        self.include_effect_lyrics.unwrap_or(self.include_effect)
+    }
+
     pub fn effective_landscape_layout(&self) -> CompositeLayoutSet {
         let mut set = self
             .landscape_layout
@@ -1781,6 +1869,13 @@ impl SpoutCompositeConfig {
     }
 
     pub fn sanitize(&mut self) {
+        if self.include_effect_bg.is_some() || self.include_effect_lyrics.is_some() {
+            let bg = self.effective_include_effect_bg();
+            let ly = self.effective_include_effect_lyrics();
+            self.include_effect_bg = Some(bg);
+            self.include_effect_lyrics = Some(ly);
+            self.include_effect = bg || ly;
+        }
         let valid_corner = matches!(
             self.board_corner.as_str(),
             "top_right" | "top_left" | "bottom_right" | "bottom_left"
@@ -2066,6 +2161,8 @@ impl SpoutConfig {
                 self.master_enabled = true;
                 self.effect_layer_mode = SpoutEffectLayerMode::Full;
                 self.composite_options.include_effect = true;
+                self.composite_options.include_effect_bg = Some(true);
+                self.composite_options.include_effect_lyrics = Some(true);
                 self.composite_options.effect_layer_mode = CompositeEffectLayerMode::Full;
                 self.composite_options.include_board = true;
                 self.composite_options.include_spectrum = true;
@@ -2082,11 +2179,12 @@ impl SpoutConfig {
             }
             "vtuber_2layer" => {
                 // VTuber 2-Layer Sandwich: ONLY 2 sources in Shoost/OBS!
-                // Back (`Canto - Effect BG`): Effect BG + pure-GPU Stage Light behind avatar.
-                // Front (`Canto - Stage`): Transparent Effect FG + optional Video + freely laid-out HUD in front of avatar.
+                // Back (`Canto - Stage BG`): Behind avatar (defaults to Effect BG + Stage Light, freely customizable).
+                // Front (`Canto - Stage`): In front of avatar (defaults to Effect Lyrics + Video + HUD, freely customizable).
                 self.master_enabled = true;
-                self.effect_layer_mode = SpoutEffectLayerMode::SplitBgFg;
                 self.composite_options.include_effect = true;
+                self.composite_options.include_effect_bg = Some(true);
+                self.composite_options.include_effect_lyrics = Some(true);
                 self.composite_options.effect_layer_mode = CompositeEffectLayerMode::FgOnly;
                 self.composite_options.include_stage_light = true;
                 self.composite_options.include_board = true;
@@ -2156,6 +2254,306 @@ impl SpoutConfig {
             }
             _ => false,
         }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShortcutBinding {
+    /// Canonical in-app shortcut (e.g. "Space", "Alt+P", "Ctrl+K").
+    /// `None` = inherit built-in default; `Some("")` = explicitly unbound by user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Canonical OS-wide global hotkey (e.g. "Ctrl+Alt+P", "F9").
+    /// `None` or `Some("")` = disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global: Option<String>,
+}
+
+pub fn default_auto_lock_exempt_apps() -> Vec<String> {
+    vec![
+        "obs64.exe".to_string(),
+        "VTube Studio.exe".to_string(),
+        "Shoost.exe".to_string(),
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ShortcutsConfig {
+    /// Master switch for OS-wide global hotkeys.
+    #[serde(default = "default_true")]
+    pub global_enabled: bool,
+    /// When manually locked (快捷键锁), also block regular in-app shortcuts (keeps unlock key, Ctrl+K, Ctrl+/).
+    #[serde(default = "default_true")]
+    pub lock_in_app_when_locked: bool,
+    /// Automatically unregister regular global hotkeys while a fullscreen / borderless-fullscreen window is foreground.
+    #[serde(default = "default_true")]
+    pub auto_lock_fullscreen_game: bool,
+    /// Process basenames exempted from fullscreen auto-lock (defaults to live companion tools).
+    #[serde(default = "default_auto_lock_exempt_apps")]
+    pub auto_lock_exempt_apps: Vec<String>,
+    /// Optional process basenames (e.g. "YuanShen.exe", "League of Legends.exe") that auto-lock global hotkeys even in windowed mode.
+    #[serde(default)]
+    pub auto_lock_apps: Vec<String>,
+    /// Delta overrides only (`action_id -> ShortcutBinding`) so future releases adding new actions
+    /// automatically grant defaults without clobbering customized bindings.
+    #[serde(default)]
+    pub bindings: HashMap<String, ShortcutBinding>,
+}
+
+impl Default for ShortcutsConfig {
+    fn default() -> Self {
+        Self {
+            global_enabled: true,
+            lock_in_app_when_locked: true,
+            auto_lock_fullscreen_game: true,
+            auto_lock_exempt_apps: default_auto_lock_exempt_apps(),
+            auto_lock_apps: Vec::new(),
+            bindings: HashMap::new(),
+        }
+    }
+}
+
+/// Normalize a single non-modifier key token into Canto's canonical cross-platform representation.
+pub fn normalize_shortcut_key_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.len() == 1 {
+        let ch = trimmed.chars().next()?;
+        if ch.is_ascii_alphabetic() {
+            return Some(ch.to_ascii_uppercase().to_string());
+        }
+        if ch.is_ascii_digit() {
+            return Some(ch.to_string());
+        }
+        return match ch {
+            '[' | ']' | '-' | '=' | ',' | '.' | '/' | ';' | '\'' | '\\' | '`' => {
+                Some(ch.to_string())
+            }
+            _ => None,
+        };
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("key") {
+        if rest.len() == 1 && rest.as_bytes()[0].is_ascii_alphabetic() {
+            return Some(rest.to_ascii_uppercase());
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("digit") {
+        if rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit() {
+            return Some(rest.to_string());
+        }
+    }
+    if let Some(rest) = lower.strip_prefix('f') {
+        if let Ok(num) = rest.parse::<u8>() {
+            if (1..=24).contains(&num) {
+                return Some(format!("F{num}"));
+            }
+        }
+    }
+    if let Some(rest) = lower.strip_prefix("numpad") {
+        if rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit() {
+            return Some(format!("Numpad{rest}"));
+        }
+        return match rest {
+            "add" | "+" => Some("NumpadAdd".to_string()),
+            "subtract" | "-" => Some("NumpadSubtract".to_string()),
+            "multiply" | "*" => Some("NumpadMultiply".to_string()),
+            "divide" | "/" => Some("NumpadDivide".to_string()),
+            "decimal" | "." => Some("NumpadDecimal".to_string()),
+            _ => None,
+        };
+    }
+
+    let mapped = match lower.as_str() {
+        "space" | "spacebar" => "Space",
+        "enter" | "return" => "Enter",
+        "backspace" => "Backspace",
+        "tab" => "Tab",
+        "delete" | "del" => "Delete",
+        "insert" | "ins" => "Insert",
+        "home" => "Home",
+        "end" => "End",
+        "pageup" | "pgup" => "PageUp",
+        "pagedown" | "pgdn" => "PageDown",
+        "arrowup" | "up" => "ArrowUp",
+        "arrowdown" | "down" => "ArrowDown",
+        "arrowleft" | "left" => "ArrowLeft",
+        "arrowright" | "right" => "ArrowRight",
+        "bracketleft" => "[",
+        "bracketright" => "]",
+        "minus" => "-",
+        "equal" | "plus" => "=",
+        "comma" => ",",
+        "period" => ".",
+        "slash" => "/",
+        "semicolon" => ";",
+        "quote" => "'",
+        "backslash" => "\\",
+        "backquote" => "`",
+        "scrolllock" => "ScrollLock",
+        "pause" => "Pause",
+        "mediaplaypause" => "MediaPlayPause",
+        "medianexttrack" | "mediatracknext" => "MediaNextTrack",
+        "mediaprevioustrack" | "mediatrackprevious" => "MediaPreviousTrack",
+        "mediastop" => "MediaStop",
+        "volumemute" | "audiovolumemute" => "VolumeMute",
+        "volumeup" | "audiovolumeup" => "VolumeUp",
+        "volumedown" | "audiovolumedown" => "VolumeDown",
+        _ => return None,
+    };
+    Some(mapped.to_string())
+}
+
+/// Normalize a shortcut string into canonical `"Ctrl+Alt+Shift+Meta+<Key>"` order.
+/// Returns `None` if empty or invalid (e.g., modifier-only or unrecognized token).
+pub fn normalize_shortcut_combo(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut ctrl = false;
+    let mut alt = false;
+    let mut shift = false;
+    let mut meta = false;
+    let mut key: Option<String> = None;
+
+    for part in trimmed.split('+') {
+        let tok = part.trim();
+        if tok.is_empty() {
+            return None;
+        }
+        match tok.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => ctrl = true,
+            "alt" | "option" => alt = true,
+            "shift" => shift = true,
+            "meta" | "win" | "super" | "cmd" | "command" => meta = true,
+            _ => {
+                if key.is_some() {
+                    return None;
+                }
+                key = Some(normalize_shortcut_key_token(tok)?);
+            }
+        }
+    }
+
+    let main_key = key?;
+    let mut out = Vec::with_capacity(5);
+    if ctrl {
+        out.push("Ctrl");
+    }
+    if alt {
+        out.push("Alt");
+    }
+    if shift {
+        out.push("Shift");
+    }
+    if meta {
+        out.push("Meta");
+    }
+    out.push(&main_key);
+    Some(out.join("+"))
+}
+
+/// Validate whether a canonical shortcut combo is safe and eligible for Windows `RegisterHotKey`.
+/// - Rejects `F12` (reserved for debugger by Windows `RegisterHotKey` spec).
+/// - Requires `Ctrl`, `Alt`, or `Meta`, OR a dedicated function (`F1..F24` excl. `F12`),
+///   media (`Media*` / `Volume*`), `ScrollLock`, or `Pause` key so typing in games/chat is never hijacked.
+pub fn is_valid_global_hotkey(raw: &str) -> bool {
+    let Some(norm) = normalize_shortcut_combo(raw) else {
+        return false;
+    };
+    let mut has_primary_mod = false;
+    let mut main_key = "";
+    for part in norm.split('+') {
+        match part {
+            "Ctrl" | "Alt" | "Meta" => has_primary_mod = true,
+            "Shift" => {}
+            other => main_key = other,
+        }
+    }
+    if main_key.is_empty() || main_key == "F12" {
+        return false;
+    }
+    if has_primary_mod {
+        return true;
+    }
+    let is_fn_key = main_key
+        .strip_prefix('F')
+        .and_then(|n| n.parse::<u8>().ok())
+        .is_some_and(|n| (1..=24).contains(&n) && n != 12);
+    is_fn_key
+        || matches!(
+            main_key,
+            "ScrollLock"
+                | "Pause"
+                | "MediaPlayPause"
+                | "MediaNextTrack"
+                | "MediaPreviousTrack"
+                | "MediaStop"
+                | "VolumeMute"
+                | "VolumeUp"
+                | "VolumeDown"
+        )
+}
+
+fn sanitize_process_name_list(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut cleaned = Vec::new();
+    for raw in list.iter() {
+        let t = raw.trim();
+        if t.is_empty() || t.len() > 128 {
+            continue;
+        }
+        let key = t.to_ascii_lowercase();
+        if seen.insert(key) {
+            cleaned.push(t.to_string());
+            if cleaned.len() >= 64 {
+                break;
+            }
+        }
+    }
+    *list = cleaned;
+}
+
+impl ShortcutsConfig {
+    pub fn sanitize(&mut self) {
+        sanitize_process_name_list(&mut self.auto_lock_apps);
+        sanitize_process_name_list(&mut self.auto_lock_exempt_apps);
+
+        let mut cleaned_bindings: HashMap<String, ShortcutBinding> = HashMap::new();
+        for (raw_id, raw_binding) in self.bindings.drain() {
+            let id = raw_id.trim().to_ascii_lowercase();
+            if id.is_empty()
+                || id.len() > 64
+                || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                continue;
+            }
+
+            let app = match raw_binding.app {
+                None => None,
+                Some(ref s) if s.trim().is_empty() => Some(String::new()),
+                Some(ref s) => normalize_shortcut_combo(s),
+            };
+
+            let global = match raw_binding.global {
+                None => None,
+                Some(ref s) if s.trim().is_empty() => None,
+                Some(ref s) => normalize_shortcut_combo(s).filter(|n| is_valid_global_hotkey(n)),
+            };
+
+            if app.is_none() && global.is_none() {
+                continue;
+            }
+            cleaned_bindings.insert(id, ShortcutBinding { app, global });
+            if cleaned_bindings.len() >= 128 {
+                break;
+            }
+        }
+        self.bindings = cleaned_bindings;
     }
 }
 
@@ -2255,6 +2653,8 @@ pub struct AppConfig {
     pub playercap_compat: PlayerCapCompatConfig,
     #[serde(default)]
     pub spout: SpoutConfig,
+    #[serde(default)]
+    pub shortcuts: ShortcutsConfig,
     pub textinfo: TextInfoConfig,
 }
 
@@ -2334,6 +2734,7 @@ impl AppConfig {
         self.overlay.lyrics.sanitize();
         self.overlay.effect.sanitize();
         self.spout.sanitize();
+        self.shortcuts.sanitize();
         if self.playercap_compat.port < 1024 || self.playercap_compat.port == self.server_port {
             self.playercap_compat.port = if self.server_port == default_playercap_port() {
                 8766
@@ -2758,6 +3159,7 @@ impl Default for AppConfig {
             capture: CaptureRouterConfig::default(),
             playercap_compat: PlayerCapCompatConfig::default(),
             spout: SpoutConfig::default(),
+            shortcuts: ShortcutsConfig::default(),
             textinfo: TextInfoConfig::default(),
         }
     }
@@ -3139,5 +3541,147 @@ mod effect_config_tests {
         parsed.video_volume = f32::NAN;
         parsed.sanitize();
         assert!((parsed.video_volume - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn composite_plane_assignments_and_v130_backward_compat() {
+        // Legacy v1.3.0 JSON with `include_effect: false` must NEVER accidentally turn effect back on!
+        let legacy_off = r#"{
+            "include_effect": false,
+            "effect_layer_mode": "fg_only",
+            "include_stage_light": true,
+            "include_lyrics": true,
+            "include_board": true,
+            "include_spectrum": true,
+            "include_video": true
+        }"#;
+        let mut parsed_off: SpoutCompositeConfig = serde_json::from_str(legacy_off).unwrap();
+        parsed_off.sanitize();
+        assert!(!parsed_off.effective_include_effect_bg());
+        assert!(!parsed_off.effective_include_effect_lyrics());
+        assert!(!parsed_off.include_effect);
+        assert_eq!(parsed_off.plane_assignments.effect_bg, CompositePlane::Back);
+        assert_eq!(parsed_off.plane_assignments.effect_lyrics, CompositePlane::Front);
+        assert_eq!(parsed_off.plane_assignments.stage_light, CompositePlane::Back);
+        assert_eq!(parsed_off.plane_assignments.board, CompositePlane::Front);
+        assert_eq!(parsed_off.lyric_auto_plane_rule, CompositeLyricAutoPlaneRule::Manual);
+
+        // Legacy v1.3.0 JSON with `include_effect: true` enables both BG and Effect Lyrics
+        let legacy_on = r#"{ "include_effect": true, "effect_layer_mode": "fg_only" }"#;
+        let mut parsed_on: SpoutCompositeConfig = serde_json::from_str(legacy_on).unwrap();
+        parsed_on.sanitize();
+        assert!(parsed_on.effective_include_effect_bg());
+        assert!(parsed_on.effective_include_effect_lyrics());
+
+        // Independent Effect BG OFF + Effect Lyrics ON syncs legacy `include_effect = true`
+        parsed_on.include_effect_bg = Some(false);
+        parsed_on.include_effect_lyrics = Some(true);
+        parsed_on.plane_assignments.effect_lyrics = CompositePlane::Back;
+        parsed_on.sanitize();
+        assert!(parsed_on.include_effect);
+        assert!(!parsed_on.effective_include_effect_bg());
+        assert!(parsed_on.effective_include_effect_lyrics());
+        assert_eq!(parsed_on.plane_assignments.effect_lyrics, CompositePlane::Back);
+
+        // Both explicitly OFF syncs legacy `include_effect = false`
+        parsed_on.include_effect_lyrics = Some(false);
+        parsed_on.sanitize();
+        assert!(!parsed_on.include_effect);
+    }
+
+    #[test]
+    fn shortcuts_config_normalizes_validates_global_safety_and_preserves_legacy_json() {
+        // Legacy JSON lacking `shortcuts` field must deserialize with safe defaults
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("shortcuts");
+        let parsed: AppConfig = serde_json::from_value(legacy).unwrap();
+        assert!(parsed.shortcuts.global_enabled);
+        assert!(parsed.shortcuts.lock_in_app_when_locked);
+        assert!(parsed.shortcuts.auto_lock_fullscreen_game);
+        assert!(parsed.shortcuts.bindings.is_empty());
+        assert!(parsed
+            .shortcuts
+            .auto_lock_exempt_apps
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case("obs64.exe")));
+        assert!(parsed
+            .shortcuts
+            .auto_lock_exempt_apps
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case("Shoost.exe")));
+
+        // Canonical modifier ordering & DOM code normalization
+        assert_eq!(
+            normalize_shortcut_combo("alt + ctrl + keyp").as_deref(),
+            Some("Ctrl+Alt+P")
+        );
+        assert_eq!(
+            normalize_shortcut_combo("shift + alt + bracketleft").as_deref(),
+            Some("Alt+Shift+[")
+        );
+        assert_eq!(
+            normalize_shortcut_combo("control + digit0").as_deref(),
+            Some("Ctrl+0")
+        );
+        assert_eq!(
+            normalize_shortcut_combo("alt + right").as_deref(),
+            Some("Alt+ArrowRight")
+        );
+        assert_eq!(normalize_shortcut_combo("Ctrl+Alt"), None); // modifier-only rejected
+
+        // Global hotkey safety guardrails: block bare Space/letters/Shift+A/F12, allow Ctrl+Alt+P, F10, MediaPlayPause
+        assert!(!is_valid_global_hotkey("Space"));
+        assert!(!is_valid_global_hotkey("M"));
+        assert!(!is_valid_global_hotkey("Shift+M"));
+        assert!(!is_valid_global_hotkey("F12"));
+        assert!(!is_valid_global_hotkey("Ctrl+Alt+F12"));
+        assert!(is_valid_global_hotkey("Ctrl+Alt+F10"));
+        assert!(is_valid_global_hotkey("F9"));
+        assert!(is_valid_global_hotkey("MediaPlayPause"));
+        assert!(is_valid_global_hotkey("Ctrl+Alt+Space"));
+
+        // Sanitize keeps explicit app unbind `Some("")`, strips invalid globals, dedupes process lists
+        let mut cfg = AppConfig::default();
+        cfg.shortcuts.bindings.insert(
+            "PLAY_PAUSE".into(),
+            ShortcutBinding {
+                app: Some("".into()),
+                global: Some("space".into()), // unsafe bare Space global -> stripped!
+            },
+        );
+        cfg.shortcuts.bindings.insert(
+            "toggle_hotkey_lock".into(),
+            ShortcutBinding {
+                app: Some("shift+alt+keyl".into()),
+                global: Some("alt+ctrl+f10".into()),
+            },
+        );
+        cfg.shortcuts.bindings.insert(
+            "bad-action!".into(),
+            ShortcutBinding {
+                app: Some("Ctrl+K".into()),
+                global: None,
+            },
+        );
+        cfg.shortcuts.auto_lock_apps = vec![
+            " YuanShen.exe ".into(),
+            "yuanshen.exe".into(),
+            "".into(),
+            "League of Legends.exe".into(),
+        ];
+        cfg.sanitize();
+
+        let pp = cfg.shortcuts.bindings.get("play_pause").unwrap();
+        assert_eq!(pp.app.as_deref(), Some(""));
+        assert_eq!(pp.global, None);
+
+        let lock = cfg.shortcuts.bindings.get("toggle_hotkey_lock").unwrap();
+        assert_eq!(lock.app.as_deref(), Some("Alt+Shift+L"));
+        assert_eq!(lock.global.as_deref(), Some("Ctrl+Alt+F10"));
+        assert!(!cfg.shortcuts.bindings.contains_key("bad-action!"));
+        assert_eq!(
+            cfg.shortcuts.auto_lock_apps,
+            vec!["YuanShen.exe", "League of Legends.exe"]
+        );
     }
 }

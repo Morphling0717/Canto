@@ -238,8 +238,8 @@ mod imp {
     };
     use crate::types::{
         compute_aspect_fit_dst_rect, sanitize_dimensions, sanitize_sender_name, CalibrationParams,
-        CompositeEffectLayerMode, FrameCountPolicy, PostFxParams, SpoutChannelRuntimeConfig,
-        SpoutEffectLayerMode, SpoutStageLightStyle,
+        CompositeEffectLayerMode, CompositeLyricAutoPlaneRule, CompositePlane, FrameCountPolicy,
+        PostFxParams, SpoutChannelRuntimeConfig, SpoutEffectLayerMode, SpoutStageLightStyle,
     };
     use crate::webview_capture::{
         is_wgc_supported, CaptureHostPlan, OffscreenHostMode, OutputSlotSpec, SharedGpuPipeline,
@@ -257,15 +257,15 @@ mod imp {
             .unwrap_or(0)
     }
 
-    #[derive(Clone)]
-    struct StageLightParams {
-        sender_name: String,
-        width: u32,
-        height: u32,
-        target_fps: u32,
-        test_pattern: bool,
-        style: SpoutStageLightStyle,
-        fx: PostFxParams,
+    #[derive(Debug, Clone)]
+    pub(crate) struct StageLightParams {
+        pub sender_name: String,
+        pub width: u32,
+        pub height: u32,
+        pub target_fps: u32,
+        pub test_pattern: bool,
+        pub style: SpoutStageLightStyle,
+        pub fx: PostFxParams,
     }
 
     struct StageLightTelemetry {
@@ -286,6 +286,7 @@ mod imp {
         w: u32,
         h: u32,
         source: &'a str,
+        plane: &'a str,
         hud_only: bool,
         no_video: bool,
         demo: bool,
@@ -605,6 +606,7 @@ mod imp {
     struct HudCandidate {
         channel_id: String,
         widget: &'static str,
+        plane: &'static str,
         sender_name: String,
         width: u32,
         height: u32,
@@ -620,6 +622,1000 @@ mod imp {
         stage_light_overlay: Option<StageLightOverlaySpec>,
     }
 
+    pub(crate) struct PlannedSpoutHost {
+        pub host_plan: CaptureHostPlan,
+        pub light_workers: HashMap<String, StageLightParams>,
+        pub reused_effect_for_stage: bool,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn plan_spout_host(
+        cfg: &SpoutRuntimeConfig,
+        port: u16,
+        playing: bool,
+        layout_boost_active: bool,
+        video_live_now: bool,
+        effect_mode: &str,
+        effect_transparent: bool,
+        effective_lyric_plane_override: Option<CompositePlane>,
+    ) -> PlannedSpoutHost {
+        let mut surfaces: Vec<SurfacePlanSpec> = Vec::new();
+        let mut standby: Vec<StandbySenderSpec> = Vec::new();
+        let mut hud_candidates: Vec<HudCandidate> = Vec::new();
+        let mut light_workers: HashMap<String, StageLightParams> = HashMap::new();
+        let mut reused_effect_for_stage = false;
+
+        let idle_for = |ch: &SpoutChannelRuntimeConfig| -> bool {
+            !playing && !ch.demo_when_idle && !ch.test_pattern
+        };
+        let idle_for_stage = |ch: &SpoutChannelRuntimeConfig| -> bool {
+            !playing && !layout_boost_active && !ch.demo_when_idle && !ch.test_pattern
+        };
+        let eff_fps_of = |ch: &SpoutChannelRuntimeConfig, idle: bool| -> u32 {
+            if idle && !ch.test_pattern {
+                2
+            } else {
+                ch.target_fps.clamp(15, 120)
+            }
+        };
+        let route_of = |ch: &SpoutChannelRuntimeConfig| -> &'static str {
+            match ch.source_route.as_str() {
+                "internal" => "internal",
+                "wesing" => "wesing",
+                _ => "auto",
+            }
+        };
+
+        // 1. Standalone Effect channel (`Full` or `SplitBgFg`)
+        let mut standalone_effect_idx: Option<usize> = None;
+        let mut standalone_effect_bg_idx: Option<usize> = None;
+        let mut standalone_effect_fg_idx: Option<usize> = None;
+        if cfg.effect.enabled {
+            let (w, h) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
+            let route = route_of(&cfg.effect);
+            let demo_q = if cfg.effect.demo_when_idle {
+                "&demo=1"
+            } else {
+                ""
+            };
+            let idle = idle_for(&cfg.effect);
+            let init_fps = eff_fps_of(&cfg.effect, idle);
+            let target_fps = cfg.effect.target_fps.clamp(15, 120);
+
+            match cfg.effect_layer_mode {
+                SpoutEffectLayerMode::Full => {
+                    let base_url = format!(
+                        "http://127.0.0.1:{port}/effect.html?spout=1&source={route}{demo_q}"
+                    );
+                    let initial_url = format!("{base_url}&fps={init_fps}");
+                    standalone_effect_idx = Some(surfaces.len());
+                    surfaces.push(SurfacePlanSpec {
+                        surface_id: "effect".into(),
+                        base_url,
+                        initial_url,
+                        atlas_json: None,
+                        width: w,
+                        height: h,
+                        muted: true,
+                        host_mode: OffscreenHostMode::OffscreenCoords,
+                        outputs: vec![OutputSlotSpec {
+                            channel_id: "effect".into(),
+                            sender_name: sanitize_sender_name(
+                                &cfg.effect.sender_name,
+                                "Canto - Effect",
+                            ),
+                            crop_x: 0,
+                            crop_y: 0,
+                            width: w,
+                            height: h,
+                            target_fps,
+                            test_pattern: cfg.effect.test_pattern,
+                            idle_low_power: idle,
+                            post_fx: cfg.effect.fx,
+                            framecount_policy: FrameCountPolicy::FromRegistry,
+                            publish_spout: true,
+                            underlay_channels: Vec::new(),
+                            stage_light_overlay: None,
+                        }],
+                    });
+                }
+                SpoutEffectLayerMode::SplitBgFg => {
+                    let base_name =
+                        sanitize_sender_name(&cfg.effect.sender_name, "Canto - Effect");
+                    let bg_name =
+                        sanitize_sender_name(&format!("{base_name} BG"), "Canto - Effect BG");
+                    let fg_name =
+                        sanitize_sender_name(&format!("{base_name} FG"), "Canto - Effect FG");
+
+                    let bg_base = format!(
+                        "http://127.0.0.1:{port}/effect.html?spout=1&layer=bg&source={route}{demo_q}"
+                    );
+                    standalone_effect_bg_idx = Some(surfaces.len());
+                    surfaces.push(SurfacePlanSpec {
+                        surface_id: "effect_bg".into(),
+                        initial_url: format!("{bg_base}&fps={init_fps}"),
+                        base_url: bg_base,
+                        atlas_json: None,
+                        width: w,
+                        height: h,
+                        muted: true,
+                        host_mode: OffscreenHostMode::OffscreenCoords,
+                        outputs: vec![OutputSlotSpec {
+                            channel_id: "effect_bg".into(),
+                            sender_name: bg_name,
+                            crop_x: 0,
+                            crop_y: 0,
+                            width: w,
+                            height: h,
+                            target_fps,
+                            test_pattern: cfg.effect.test_pattern,
+                            idle_low_power: idle,
+                            post_fx: cfg.effect.fx,
+                            framecount_policy: FrameCountPolicy::FromRegistry,
+                            publish_spout: true,
+                            underlay_channels: Vec::new(),
+                            stage_light_overlay: None,
+                        }],
+                    });
+
+                    let fg_base = format!(
+                        "http://127.0.0.1:{port}/effect.html?spout=1&layer=fg&source={route}{demo_q}"
+                    );
+                    standalone_effect_fg_idx = Some(surfaces.len());
+                    surfaces.push(SurfacePlanSpec {
+                        surface_id: "effect_fg".into(),
+                        initial_url: format!("{fg_base}&fps={init_fps}"),
+                        base_url: fg_base,
+                        atlas_json: None,
+                        width: w,
+                        height: h,
+                        muted: true,
+                        host_mode: OffscreenHostMode::OffscreenCoords,
+                        outputs: vec![OutputSlotSpec {
+                            channel_id: "effect_fg".into(),
+                            sender_name: fg_name,
+                            crop_x: 0,
+                            crop_y: 0,
+                            width: w,
+                            height: h,
+                            target_fps,
+                            test_pattern: cfg.effect.test_pattern,
+                            idle_low_power: idle,
+                            post_fx: cfg.effect.fx,
+                            framecount_policy: FrameCountPolicy::FromRegistry,
+                            publish_spout: true,
+                            underlay_channels: Vec::new(),
+                            stage_light_overlay: None,
+                        }],
+                    });
+                }
+            }
+        }
+
+        // 2. Standalone BV Video Stage (persistent-handle standby when no video is active/queued)
+        let mut video_is_live_surface = false;
+        let (vid_w, vid_h) = sanitize_dimensions(cfg.video.width, cfg.video.height);
+        if cfg.video.enabled {
+            let video_name = sanitize_sender_name(&cfg.video.sender_name, "Canto - Video");
+            if video_live_now {
+                video_is_live_surface = true;
+                let idle = idle_for(&cfg.video);
+                let init_fps = eff_fps_of(&cfg.video, idle);
+                let base_url =
+                    format!("http://127.0.0.1:{port}/overlay.html?widget=video&spout=1&muted=1");
+                surfaces.push(SurfacePlanSpec {
+                    surface_id: "video".into(),
+                    initial_url: format!("{base_url}&fps={init_fps}"),
+                    base_url,
+                    atlas_json: None,
+                    width: vid_w,
+                    height: vid_h,
+                    muted: true,
+                    host_mode: OffscreenHostMode::OffscreenCoords,
+                    outputs: vec![OutputSlotSpec {
+                        channel_id: "video".into(),
+                        sender_name: video_name,
+                        crop_x: 0,
+                        crop_y: 0,
+                        width: vid_w,
+                        height: vid_h,
+                        target_fps: cfg.video.target_fps.clamp(15, 120),
+                        test_pattern: cfg.video.test_pattern,
+                        idle_low_power: idle,
+                        post_fx: cfg.video.fx,
+                        framecount_policy: FrameCountPolicy::FromRegistry,
+                        publish_spout: true,
+                        underlay_channels: Vec::new(),
+                        stage_light_overlay: None,
+                    }],
+                });
+            } else {
+                standby.push(StandbySenderSpec {
+                    channel_id: "video".into(),
+                    sender_name: video_name,
+                    width: vid_w,
+                    height: vid_h,
+                    test_pattern: cfg.video.test_pattern,
+                    post_fx: cfg.video.fx,
+                    framecount_policy: FrameCountPolicy::FromRegistry,
+                });
+            }
+        }
+
+        // 3. Stage Composite (`Canto - Stage` single-layer OR `Canto - Stage BG` + `Canto - Stage` VTuber 2-layer)
+        if cfg.stage_composite.enabled {
+            let (w, h) = sanitize_dimensions(cfg.stage_composite.width, cfg.stage_composite.height);
+            let route = route_of(&cfg.stage_composite);
+            let demo_q = if cfg.stage_composite.demo_when_idle {
+                "&demo=1"
+            } else {
+                ""
+            };
+            let idle = idle_for_stage(&cfg.stage_composite);
+            let target_fps = cfg.stage_composite.target_fps.clamp(15, 120);
+            let init_fps = eff_fps_of(&cfg.stage_composite, idle);
+            let active_layout = cfg.composite_options.active_layout_for_size(w, h);
+            let front_name =
+                sanitize_sender_name(&cfg.stage_composite.sender_name, "Canto - Stage");
+            let back_name =
+                sanitize_sender_name(&format!("{front_name} BG"), "Canto - Stage BG");
+            let want_eff_bg = cfg.composite_options.effective_include_effect_bg();
+            let want_eff_ly = cfg.composite_options.effective_include_effect_lyrics();
+            let hud_only = want_eff_ly && !cfg.composite_options.allow_lyrics_with_effect;
+            let show_lw_lyrics = cfg.composite_options.include_lyrics && !hud_only;
+            let unsplittable = is_fg_only_unsupported_mode(effect_mode);
+
+            let (ew, eh) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
+            let common_effect_match = cfg.effect.enabled
+                && aspect_matches_and_sharp(ew, eh, w, h)
+                && route_of(&cfg.effect) == route
+                && cfg.effect.demo_when_idle == cfg.stage_composite.demo_when_idle;
+            // Direct multi-slot publishing on standalone Effect requires EXACT resolution match so
+            // `UvCropRect::from_pixels` never crops a higher-res Effect (e.g. 1440p -> 1080p)!
+            let exact_effect_size = common_effect_match && ew == w && eh == h;
+
+            let make_internal_effect_surface =
+                |surface_id: &str, layer_q: &str, slot: OutputSlotSpec| -> SurfacePlanSpec {
+                    let base_url = format!(
+                        "http://127.0.0.1:{port}/effect.html?spout=1{layer_q}&source={route}{demo_q}"
+                    );
+                    SurfacePlanSpec {
+                        surface_id: surface_id.into(),
+                        initial_url: format!("{base_url}&fps={init_fps}"),
+                        base_url,
+                        atlas_json: None,
+                        width: w,
+                        height: h,
+                        muted: true,
+                        host_mode: OffscreenHostMode::OffscreenCoords,
+                        outputs: vec![slot],
+                    }
+                };
+            let make_underlay_only_slot = |channel_id: &str| -> OutputSlotSpec {
+                OutputSlotSpec {
+                    channel_id: channel_id.into(),
+                    sender_name: String::new(),
+                    crop_x: 0,
+                    crop_y: 0,
+                    width: w,
+                    height: h,
+                    target_fps,
+                    test_pattern: false,
+                    idle_low_power: idle,
+                    post_fx: PostFxParams::default(),
+                    framecount_policy: FrameCountPolicy::ForceDisabled,
+                    publish_spout: false,
+                    underlay_channels: Vec::new(),
+                    stage_light_overlay: None,
+                }
+            };
+            let make_stage_publish_slot = |channel_id: &str,
+                                           sender_name: String,
+                                           underlays: Vec<UnderlayLayerSpec>,
+                                           sl: Option<StageLightOverlaySpec>|
+             -> OutputSlotSpec {
+                OutputSlotSpec {
+                    channel_id: channel_id.into(),
+                    sender_name,
+                    crop_x: 0,
+                    crop_y: 0,
+                    width: w,
+                    height: h,
+                    target_fps,
+                    test_pattern: cfg.stage_composite.test_pattern,
+                    idle_low_power: idle,
+                    post_fx: cfg.stage_composite.fx,
+                    framecount_policy: FrameCountPolicy::FromRegistry,
+                    publish_spout: true,
+                    underlay_channels: underlays,
+                    stage_light_overlay: sl,
+                }
+            };
+
+            match cfg.composite_options.effect_layer_mode {
+                CompositeEffectLayerMode::Full => {
+                    let mut underlays: Vec<UnderlayLayerSpec> = Vec::new();
+                    let mut sl_insert_after = 0usize;
+
+                    if want_eff_bg && want_eff_ly {
+                        let can_reuse_full = common_effect_match
+                            && cfg.effect_layer_mode == SpoutEffectLayerMode::Full;
+                        let can_reuse_split = common_effect_match
+                            && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                            && !is_split_bg_fg_special_mode(effect_mode)
+                            && !effect_transparent;
+                        if can_reuse_full {
+                            reused_effect_for_stage = true;
+                            underlays.push(UnderlayLayerSpec::full("effect"));
+                            sl_insert_after = 1;
+                        } else if can_reuse_split {
+                            reused_effect_for_stage = true;
+                            underlays.push(UnderlayLayerSpec::full("effect_bg"));
+                            underlays.push(UnderlayLayerSpec::full("effect_fg"));
+                            sl_insert_after = 1;
+                        } else {
+                            surfaces.push(make_internal_effect_surface(
+                                "_stage_effect_underlay",
+                                "",
+                                make_underlay_only_slot("_stage_effect_underlay"),
+                            ));
+                            underlays.push(UnderlayLayerSpec::full("_stage_effect_underlay"));
+                            sl_insert_after = 1;
+                        }
+                    } else if want_eff_bg {
+                        if common_effect_match
+                            && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                        {
+                            reused_effect_for_stage = true;
+                            underlays.push(UnderlayLayerSpec::full("effect_bg"));
+                        } else {
+                            surfaces.push(make_internal_effect_surface(
+                                "_stage_effect_bg",
+                                "&layer=bg",
+                                make_underlay_only_slot("_stage_effect_bg"),
+                            ));
+                            underlays.push(UnderlayLayerSpec::full("_stage_effect_bg"));
+                        }
+                        sl_insert_after = 1;
+                    } else if want_eff_ly {
+                        if !unsplittable {
+                            if common_effect_match
+                                && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                            {
+                                reused_effect_for_stage = true;
+                                underlays.push(UnderlayLayerSpec::full("effect_fg"));
+                            } else {
+                                surfaces.push(make_internal_effect_surface(
+                                    "_stage_effect_fg",
+                                    "&layer=fg",
+                                    make_underlay_only_slot("_stage_effect_fg"),
+                                ));
+                                underlays.push(UnderlayLayerSpec::full("_stage_effect_fg"));
+                            }
+                            sl_insert_after = 0;
+                        } else {
+                            surfaces.push(make_internal_effect_surface(
+                                "_stage_effect_underlay",
+                                "",
+                                make_underlay_only_slot("_stage_effect_underlay"),
+                            ));
+                            underlays.push(UnderlayLayerSpec::full("_stage_effect_underlay"));
+                            sl_insert_after = 1;
+                        }
+                    }
+
+                    let stage_light_overlay = cfg.composite_options.include_stage_light.then_some(
+                        StageLightOverlaySpec {
+                            style: cfg.stage_light_style,
+                            insert_after_underlay_count: sl_insert_after,
+                            on_top_of_self: false,
+                            opacity: 1.0,
+                        },
+                    );
+
+                    let max_underlays = if stage_light_overlay.is_some() { 3 } else { 4 };
+                    let reuse_standalone_video = cfg.composite_options.include_video
+                        && video_is_live_surface
+                        && underlays.len() < max_underlays;
+                    if reuse_standalone_video {
+                        let vid_dst = compute_aspect_fit_dst_rect(
+                            w,
+                            h,
+                            vid_w,
+                            vid_h,
+                            &active_layout.video,
+                            active_layout.video_fullscreen,
+                            cfg.composite_options.clamp_to_safe_bounds,
+                        );
+                        underlays.push(UnderlayLayerSpec {
+                            channel_id: "video".to_string(),
+                            dst_rect: vid_dst,
+                            opacity: active_layout.video.opacity.clamp(0.0, 1.0),
+                        });
+                    }
+
+                    hud_candidates.push(HudCandidate {
+                        channel_id: "stage_composite".into(),
+                        widget: "composite",
+                        plane: "all",
+                        sender_name: front_name,
+                        width: w,
+                        height: h,
+                        target_fps,
+                        route: route.to_string(),
+                        hud_only,
+                        no_video: reuse_standalone_video,
+                        demo_when_idle: cfg.stage_composite.demo_when_idle,
+                        test_pattern: cfg.stage_composite.test_pattern,
+                        idle_low_power: idle,
+                        post_fx: cfg.stage_composite.fx,
+                        underlay_channels: underlays,
+                        stage_light_overlay,
+                    });
+                }
+                CompositeEffectLayerMode::FgOnly => {
+                    let pa = &cfg.composite_options.plane_assignments;
+                    let use_auto_override = cfg.composite_options.lyric_auto_plane_rule
+                        != CompositeLyricAutoPlaneRule::Manual;
+                    let eff_ly_plane = if want_eff_ly && use_auto_override {
+                        effective_lyric_plane_override.unwrap_or(pa.effect_lyrics)
+                    } else {
+                        pa.effect_lyrics
+                    };
+                    let lw_ly_plane = if !want_eff_ly && use_auto_override {
+                        effective_lyric_plane_override.unwrap_or(pa.lyrics)
+                    } else {
+                        pa.lyrics
+                    };
+
+                    // Track which internal effect surfaces we create so `_stage_effect_bg` always
+                    // precedes `_stage_effect_fg`, and both precede HUD surfaces for 0ms Frame-0 compositing.
+                    let mut bg_surface_slot: Option<SurfacePlanSpec> = None;
+                    let mut fg_surface_slot: Option<SurfacePlanSpec> = None;
+                    let mut full_surface_slot: Option<SurfacePlanSpec> = None;
+
+                    let can_reuse_split_underlay = common_effect_match
+                        && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg;
+                    let can_reuse_full_underlay =
+                        common_effect_match && cfg.effect_layer_mode == SpoutEffectLayerMode::Full;
+
+                    for plane in [CompositePlane::Back, CompositePlane::Front] {
+                        let (channel_id, sender_name, plane_str) = match plane {
+                            CompositePlane::Back => {
+                                ("stage_composite_bg", back_name.clone(), "back")
+                            }
+                            CompositePlane::Front => {
+                                ("stage_composite", front_name.clone(), "front")
+                            }
+                        };
+
+                        let (has_eff_full, has_eff_bg, has_eff_ly) =
+                            if unsplittable && (want_eff_bg || want_eff_ly) {
+                                // Unsplittable 3D/Mod effects safely stay on Back so opaque scenes never cover avatar
+                                (plane == CompositePlane::Back, false, false)
+                            } else {
+                                (
+                                    false,
+                                    want_eff_bg && pa.effect_bg == plane,
+                                    want_eff_ly && eff_ly_plane == plane,
+                                )
+                            };
+
+                        let has_light =
+                            cfg.composite_options.include_stage_light && pa.stage_light == plane;
+                        let has_board =
+                            cfg.composite_options.include_board && pa.board == plane;
+                        let has_lyrics = show_lw_lyrics && lw_ly_plane == plane;
+                        let has_spectrum =
+                            cfg.composite_options.include_spectrum && pa.spectrum == plane;
+                        let has_video =
+                            cfg.composite_options.include_video && pa.video == plane;
+                        let reuse_standalone_video = has_video && video_is_live_surface;
+                        let needs_dom_video = has_video && !reuse_standalone_video;
+                        let needs_dom_hud =
+                            has_board || has_lyrics || has_spectrum || needs_dom_video;
+
+                        if needs_dom_hud || reuse_standalone_video {
+                            // Form A: Plane HUD (+ optional GPU 5-slot Effect / Light / Video underlays)
+                            let mut underlays: Vec<UnderlayLayerSpec> = Vec::new();
+                            let mut sl_insert_after = 0usize;
+
+                            if has_eff_full {
+                                if can_reuse_full_underlay {
+                                    reused_effect_for_stage = true;
+                                    underlays.push(UnderlayLayerSpec::full("effect"));
+                                } else {
+                                    if full_surface_slot.is_none() {
+                                        full_surface_slot = Some(make_internal_effect_surface(
+                                            "_stage_effect_underlay",
+                                            "",
+                                            make_underlay_only_slot("_stage_effect_underlay"),
+                                        ));
+                                    }
+                                    underlays
+                                        .push(UnderlayLayerSpec::full("_stage_effect_underlay"));
+                                }
+                                sl_insert_after = 1;
+                            } else {
+                                if has_eff_bg {
+                                    if can_reuse_split_underlay {
+                                        reused_effect_for_stage = true;
+                                        underlays.push(UnderlayLayerSpec::full("effect_bg"));
+                                    } else {
+                                        if bg_surface_slot.is_none() {
+                                            bg_surface_slot = Some(make_internal_effect_surface(
+                                                "_stage_effect_bg",
+                                                "&layer=bg",
+                                                make_underlay_only_slot("_stage_effect_bg"),
+                                            ));
+                                        }
+                                        underlays.push(UnderlayLayerSpec::full("_stage_effect_bg"));
+                                    }
+                                    sl_insert_after = 1;
+                                }
+                                if has_eff_ly {
+                                    if can_reuse_split_underlay {
+                                        reused_effect_for_stage = true;
+                                        underlays.push(UnderlayLayerSpec::full("effect_fg"));
+                                    } else {
+                                        if fg_surface_slot.is_none() {
+                                            fg_surface_slot = Some(make_internal_effect_surface(
+                                                "_stage_effect_fg",
+                                                "&layer=fg",
+                                                make_underlay_only_slot("_stage_effect_fg"),
+                                            ));
+                                        }
+                                        underlays.push(UnderlayLayerSpec::full("_stage_effect_fg"));
+                                    }
+                                }
+                            }
+
+                            let stage_light_overlay = has_light.then_some(StageLightOverlaySpec {
+                                style: cfg.stage_light_style,
+                                insert_after_underlay_count: sl_insert_after,
+                                on_top_of_self: false,
+                                opacity: 1.0,
+                            });
+
+                            let max_underlays = if stage_light_overlay.is_some() { 3 } else { 4 };
+                            let attach_video_underlay =
+                                reuse_standalone_video && underlays.len() < max_underlays;
+                            if attach_video_underlay {
+                                let vid_dst = compute_aspect_fit_dst_rect(
+                                    w,
+                                    h,
+                                    vid_w,
+                                    vid_h,
+                                    &active_layout.video,
+                                    active_layout.video_fullscreen,
+                                    cfg.composite_options.clamp_to_safe_bounds,
+                                );
+                                underlays.push(UnderlayLayerSpec {
+                                    channel_id: "video".to_string(),
+                                    dst_rect: vid_dst,
+                                    opacity: active_layout.video.opacity.clamp(0.0, 1.0),
+                                });
+                            }
+
+                            hud_candidates.push(HudCandidate {
+                                channel_id: channel_id.into(),
+                                widget: "composite",
+                                plane: plane_str,
+                                sender_name,
+                                width: w,
+                                height: h,
+                                target_fps,
+                                route: route.to_string(),
+                                hud_only,
+                                no_video: attach_video_underlay || !has_video,
+                                demo_when_idle: cfg.stage_composite.demo_when_idle,
+                                test_pattern: cfg.stage_composite.test_pattern,
+                                idle_low_power: idle,
+                                post_fx: cfg.stage_composite.fx,
+                                underlay_channels: underlays,
+                                stage_light_overlay,
+                            });
+                        } else if has_eff_full || has_eff_bg || has_eff_ly {
+                            // Form B: Direct Effect Surface Publisher (0 extra HUD WebView2!)
+                            if has_eff_full {
+                                let sl = has_light.then_some(StageLightOverlaySpec {
+                                    style: cfg.stage_light_style,
+                                    insert_after_underlay_count: 0,
+                                    on_top_of_self: true,
+                                    opacity: 1.0,
+                                });
+                                let pub_slot =
+                                    make_stage_publish_slot(channel_id, sender_name, Vec::new(), sl);
+                                if exact_effect_size
+                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::Full
+                                {
+                                    if let Some(idx) = standalone_effect_idx {
+                                        reused_effect_for_stage = true;
+                                        surfaces[idx].outputs.push(pub_slot);
+                                    }
+                                } else {
+                                    full_surface_slot = Some(make_internal_effect_surface(
+                                        "_stage_effect_underlay",
+                                        "",
+                                        pub_slot,
+                                    ));
+                                }
+                            } else if has_eff_bg && has_eff_ly {
+                                // Both Effect BG + Effect Lyrics on same plane (e.g. casual BGM Back):
+                                // BG is underlay 0 -> optional Stage Light (index 1) -> FG Lyrics is `self`!
+                                let bg_underlay_id = if can_reuse_split_underlay {
+                                    reused_effect_for_stage = true;
+                                    "effect_bg"
+                                } else {
+                                    if bg_surface_slot.is_none() {
+                                        bg_surface_slot = Some(make_internal_effect_surface(
+                                            "_stage_effect_bg",
+                                            "&layer=bg",
+                                            make_underlay_only_slot("_stage_effect_bg"),
+                                        ));
+                                    }
+                                    "_stage_effect_bg"
+                                };
+                                let sl = has_light.then_some(StageLightOverlaySpec {
+                                    style: cfg.stage_light_style,
+                                    insert_after_underlay_count: 1,
+                                    on_top_of_self: false,
+                                    opacity: 1.0,
+                                });
+                                let pub_slot = make_stage_publish_slot(
+                                    channel_id,
+                                    sender_name,
+                                    vec![UnderlayLayerSpec::full(bg_underlay_id)],
+                                    sl,
+                                );
+                                if exact_effect_size
+                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                                {
+                                    if let Some(idx) = standalone_effect_fg_idx {
+                                        reused_effect_for_stage = true;
+                                        surfaces[idx].outputs.push(pub_slot);
+                                    }
+                                } else {
+                                    fg_surface_slot = Some(make_internal_effect_surface(
+                                        "_stage_effect_fg",
+                                        "&layer=fg",
+                                        pub_slot,
+                                    ));
+                                }
+                            } else if has_eff_bg {
+                                // Only Effect BG (+ optional Stage Light above it)
+                                let sl = has_light.then_some(StageLightOverlaySpec {
+                                    style: cfg.stage_light_style,
+                                    insert_after_underlay_count: 0,
+                                    on_top_of_self: true,
+                                    opacity: 1.0,
+                                });
+                                let pub_slot =
+                                    make_stage_publish_slot(channel_id, sender_name, Vec::new(), sl);
+                                if exact_effect_size
+                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                                {
+                                    if let Some(idx) = standalone_effect_bg_idx {
+                                        reused_effect_for_stage = true;
+                                        surfaces[idx].outputs.push(pub_slot);
+                                    }
+                                } else {
+                                    bg_surface_slot = Some(make_internal_effect_surface(
+                                        "_stage_effect_bg",
+                                        "&layer=bg",
+                                        pub_slot,
+                                    ));
+                                }
+                            } else {
+                                // Only Effect Lyrics (+ optional Stage Light underneath it!)
+                                let sl = has_light.then_some(StageLightOverlaySpec {
+                                    style: cfg.stage_light_style,
+                                    insert_after_underlay_count: 0,
+                                    on_top_of_self: false,
+                                    opacity: 1.0,
+                                });
+                                let pub_slot =
+                                    make_stage_publish_slot(channel_id, sender_name, Vec::new(), sl);
+                                if exact_effect_size
+                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                                {
+                                    if let Some(idx) = standalone_effect_fg_idx {
+                                        reused_effect_for_stage = true;
+                                        surfaces[idx].outputs.push(pub_slot);
+                                    }
+                                } else {
+                                    fg_surface_slot = Some(make_internal_effect_surface(
+                                        "_stage_effect_fg",
+                                        "&layer=fg",
+                                        pub_slot,
+                                    ));
+                                }
+                            }
+                        } else if has_light {
+                            // Form C: Pure-GPU Stage Light Worker (0 WebView2, <0.1% CPU!)
+                            light_workers.insert(
+                                channel_id.to_string(),
+                                StageLightParams {
+                                    sender_name,
+                                    width: w,
+                                    height: h,
+                                    target_fps,
+                                    test_pattern: cfg.stage_composite.test_pattern,
+                                    style: cfg.stage_light_style,
+                                    fx: cfg.stage_composite.fx,
+                                },
+                            );
+                        } else {
+                            // Form D: Empty plane -> zero-WebView2 transparent Standby (Shoost/OBS never drops!)
+                            standby.push(StandbySenderSpec {
+                                channel_id: channel_id.into(),
+                                sender_name,
+                                width: w,
+                                height: h,
+                                test_pattern: cfg.stage_composite.test_pattern,
+                                post_fx: cfg.stage_composite.fx,
+                                framecount_policy: FrameCountPolicy::FromRegistry,
+                            });
+                        }
+                    }
+
+                    // Push internal Effect surfaces in strict topological order (BG -> FG -> Full)
+                    // before HUD surfaces so `latest_captures` is hot on Frame 0!
+                    if let Some(s) = bg_surface_slot {
+                        surfaces.push(s);
+                    }
+                    if let Some(s) = fg_surface_slot {
+                        surfaces.push(s);
+                    }
+                    if let Some(s) = full_surface_slot {
+                        surfaces.push(s);
+                    }
+                }
+            }
+        }
+
+        // 4. Standalone Board (HUD atlas candidate)
+        if cfg.board.enabled {
+            let (w, h) = sanitize_dimensions(cfg.board.width, cfg.board.height);
+            hud_candidates.push(HudCandidate {
+                channel_id: "board".into(),
+                widget: "board",
+                plane: "all",
+                sender_name: sanitize_sender_name(&cfg.board.sender_name, "Canto - Board"),
+                width: w,
+                height: h,
+                target_fps: cfg.board.target_fps.clamp(15, 120),
+                route: route_of(&cfg.board).to_string(),
+                hud_only: false,
+                no_video: false,
+                demo_when_idle: false,
+                test_pattern: cfg.board.test_pattern,
+                idle_low_power: false,
+                post_fx: cfg.board.fx,
+                underlay_channels: Vec::new(),
+                stage_light_overlay: None,
+            });
+        }
+
+        // 5. Standalone Scrolling Lyrics (HUD atlas candidate)
+        if cfg.lyrics.enabled {
+            let (w, h) = sanitize_dimensions(cfg.lyrics.width, cfg.lyrics.height);
+            hud_candidates.push(HudCandidate {
+                channel_id: "lyrics".into(),
+                widget: "lyrics",
+                plane: "all",
+                sender_name: sanitize_sender_name(&cfg.lyrics.sender_name, "Canto - Lyrics"),
+                width: w,
+                height: h,
+                target_fps: cfg.lyrics.target_fps.clamp(15, 120),
+                route: route_of(&cfg.lyrics).to_string(),
+                hud_only: false,
+                no_video: false,
+                demo_when_idle: cfg.lyrics.demo_when_idle,
+                test_pattern: cfg.lyrics.test_pattern,
+                idle_low_power: idle_for(&cfg.lyrics),
+                post_fx: cfg.lyrics.fx,
+                underlay_channels: Vec::new(),
+                stage_light_overlay: None,
+            });
+        }
+
+        // 6. Standalone Audio Spectrum (HUD atlas candidate)
+        if cfg.spectrum.enabled {
+            let (w, h) = sanitize_dimensions(cfg.spectrum.width, cfg.spectrum.height);
+            hud_candidates.push(HudCandidate {
+                channel_id: "spectrum".into(),
+                widget: "spectrum",
+                plane: "all",
+                sender_name: sanitize_sender_name(&cfg.spectrum.sender_name, "Canto - Spectrum"),
+                width: w,
+                height: h,
+                target_fps: cfg.spectrum.target_fps.clamp(15, 120),
+                route: route_of(&cfg.spectrum).to_string(),
+                hud_only: false,
+                no_video: false,
+                demo_when_idle: cfg.spectrum.demo_when_idle,
+                test_pattern: cfg.spectrum.test_pattern,
+                idle_low_power: idle_for(&cfg.spectrum),
+                post_fx: cfg.spectrum.fx,
+                underlay_channels: Vec::new(),
+                stage_light_overlay: None,
+            });
+        }
+
+        // 7. Standalone pure-GPU Stage Light
+        if cfg.stage_light.enabled {
+            light_workers.insert(
+                "stage_light".to_string(),
+                StageLightParams {
+                    sender_name: sanitize_sender_name(
+                        &cfg.stage_light.sender_name,
+                        "Canto - Stage Light",
+                    ),
+                    width: cfg.stage_light.width,
+                    height: cfg.stage_light.height,
+                    target_fps: cfg.stage_light.target_fps,
+                    test_pattern: cfg.stage_light.test_pattern,
+                    style: cfg.stage_light_style,
+                    fx: cfg.stage_light.fx,
+                },
+            );
+        }
+
+        // 8. Pack 2+ HUD candidates into `SpoutHudAtlas` (<= 4096x4096, 4px transparent gutter)
+        if !hud_candidates.is_empty() {
+            let mut by_id: HashMap<String, HudCandidate> = hud_candidates
+                .into_iter()
+                .map(|c| (c.channel_id.clone(), c))
+                .collect();
+            let pack_inputs: Vec<AtlasPackInput> = by_id
+                .values()
+                .map(|c| AtlasPackInput {
+                    id: c.channel_id.clone(),
+                    width: c.width,
+                    height: c.height,
+                })
+                .collect();
+            let bins = pack_hud_atlas_bins(pack_inputs, MAX_HUD_ATLAS_DIM, HUD_ATLAS_GUTTER);
+
+            let mut atlas_idx = 0usize;
+            for bin in bins {
+                if bin.tiles.len() == 1 {
+                    let tile = &bin.tiles[0];
+                    if let Some(c) = by_id.remove(&tile.id) {
+                        let hud_q = if c.hud_only { "&hud_only=1" } else { "" };
+                        let no_vid_q = if c.no_video { "&no_video=1" } else { "" };
+                        let demo_q = if c.demo_when_idle { "&demo=1" } else { "" };
+                        let plane_q = if c.widget == "composite" && c.plane != "all" {
+                            format!("&plane={}", c.plane)
+                        } else {
+                            String::new()
+                        };
+                        let muted_q = if c.widget == "composite" {
+                            "&muted=1"
+                        } else {
+                            ""
+                        };
+                        let init_fps = if c.idle_low_power && !c.test_pattern {
+                            2
+                        } else {
+                            c.target_fps
+                        };
+                        let base_url = format!(
+                            "http://127.0.0.1:{port}/overlay.html?widget={}&spout=1{muted_q}{plane_q}{hud_q}{no_vid_q}&source={}{demo_q}",
+                            c.widget, c.route
+                        );
+                        surfaces.push(SurfacePlanSpec {
+                            surface_id: c.channel_id.clone(),
+                            initial_url: format!("{base_url}&fps={init_fps}"),
+                            base_url,
+                            atlas_json: None,
+                            width: c.width,
+                            height: c.height,
+                            muted: true,
+                            host_mode: OffscreenHostMode::OffscreenCoords,
+                            outputs: vec![OutputSlotSpec {
+                                channel_id: c.channel_id,
+                                sender_name: c.sender_name,
+                                crop_x: 0,
+                                crop_y: 0,
+                                width: c.width,
+                                height: c.height,
+                                target_fps: c.target_fps,
+                                test_pattern: c.test_pattern,
+                                idle_low_power: c.idle_low_power,
+                                post_fx: c.post_fx,
+                                framecount_policy: FrameCountPolicy::FromRegistry,
+                                publish_spout: true,
+                                underlay_channels: c.underlay_channels,
+                                stage_light_overlay: c.stage_light_overlay,
+                            }],
+                        });
+                    }
+                } else {
+                    let mut js_tiles: Vec<JsAtlasTileSpec<'_>> =
+                        Vec::with_capacity(bin.tiles.len());
+                    let mut placed_candidates: Vec<(AtlasPlacedTile, HudCandidate)> =
+                        Vec::with_capacity(bin.tiles.len());
+                    for tile in bin.tiles {
+                        if let Some(c) = by_id.remove(&tile.id) {
+                            placed_candidates.push((tile, c));
+                        }
+                    }
+                    for (tile, c) in &placed_candidates {
+                        js_tiles.push(JsAtlasTileSpec {
+                            id: &c.channel_id,
+                            widget: c.widget,
+                            x: tile.x,
+                            y: tile.y,
+                            w: tile.width,
+                            h: tile.height,
+                            source: &c.route,
+                            plane: c.plane,
+                            hud_only: c.hud_only,
+                            no_video: c.no_video,
+                            demo: c.demo_when_idle,
+                        });
+                    }
+                    let atlas_json =
+                        serde_json::to_string(&js_tiles).unwrap_or_else(|_| "[]".to_string());
+                    let mut outputs = Vec::with_capacity(placed_candidates.len());
+                    let mut max_init_fps = 2u32;
+                    for (tile, c) in placed_candidates {
+                        let eff = if c.idle_low_power && !c.test_pattern {
+                            2
+                        } else {
+                            c.target_fps
+                        };
+                        max_init_fps = max_init_fps.max(eff);
+                        outputs.push(OutputSlotSpec {
+                            channel_id: c.channel_id,
+                            sender_name: c.sender_name,
+                            crop_x: tile.x,
+                            crop_y: tile.y,
+                            width: tile.width,
+                            height: tile.height,
+                            target_fps: c.target_fps,
+                            test_pattern: c.test_pattern,
+                            idle_low_power: c.idle_low_power,
+                            post_fx: c.post_fx,
+                            framecount_policy: FrameCountPolicy::FromRegistry,
+                            publish_spout: true,
+                            underlay_channels: c.underlay_channels,
+                            stage_light_overlay: c.stage_light_overlay,
+                        });
+                    }
+
+                    let encoded = percent_encode_query_value(&atlas_json);
+                    let base_url = format!(
+                        "http://127.0.0.1:{port}/overlay.html?widget=spout_atlas&spout=1&muted=1"
+                    );
+                    let initial_url = format!("{base_url}&fps={max_init_fps}&atlas={encoded}");
+                    let surface_id = format!("_hud_atlas_{atlas_idx}");
+                    atlas_idx += 1;
+
+                    surfaces.push(SurfacePlanSpec {
+                        surface_id,
+                        base_url,
+                        initial_url,
+                        atlas_json: Some(atlas_json),
+                        width: bin.width,
+                        height: bin.height,
+                        muted: true,
+                        host_mode: OffscreenHostMode::OffscreenCoords,
+                        outputs,
+                    });
+                }
+            }
+        }
+
+        PlannedSpoutHost {
+            host_plan: CaptureHostPlan { surfaces, standby },
+            light_workers,
+            reused_effect_for_stage,
+        }
+    }
+
     struct ActiveSpoutRuntime {
         gpu_luid: u64,
         shared_gpu: Arc<SharedGpuPipeline>,
@@ -627,7 +1623,7 @@ mod imp {
         active_surfaces: HashMap<String, SurfacePlanSpec>,
         active_standby: HashMap<String, StandbySenderSpec>,
         reused_effect_for_stage: bool,
-        stage_light_worker: Option<PureGpuLightWorker>,
+        light_workers: HashMap<String, PureGpuLightWorker>,
     }
 
     pub struct SpoutManager {
@@ -640,6 +1636,7 @@ mod imp {
         video_cooldown_until: Mutex<Option<Instant>>,
         effect_mode: RwLock<String>,
         effect_transparent: AtomicBool,
+        effective_lyric_plane: Mutex<Option<CompositePlane>>,
         /// Monotonic epoch-ms deadline for temporary 60fps drag-boost during Darkroom layout editing.
         layout_edit_boost_until_ms: AtomicU64,
         cover_palette: Arc<RwLock<[[f32; 3]; 3]>>,
@@ -661,6 +1658,7 @@ mod imp {
                 video_cooldown_until: Mutex::new(None),
                 effect_mode: RwLock::new("classic".to_string()),
                 effect_transparent: AtomicBool::new(false),
+                effective_lyric_plane: Mutex::new(None),
                 layout_edit_boost_until_ms: AtomicU64::new(0),
                 cover_palette: Arc::new(RwLock::new([
                     [0.96, 0.72, 0.37],
@@ -711,7 +1709,8 @@ mod imp {
                 let cfg = self.config.read().clone();
                 if cfg.master_enabled
                     && cfg.stage_composite.enabled
-                    && cfg.composite_options.include_effect
+                    && (cfg.composite_options.effective_include_effect_bg()
+                        || cfg.composite_options.effective_include_effect_lyrics())
                 {
                     let _ = self.reconcile_live_runtime(&cfg);
                 }
@@ -726,9 +1725,35 @@ mod imp {
                 let cfg = self.config.read().clone();
                 if cfg.master_enabled
                     && cfg.stage_composite.enabled
-                    && cfg.composite_options.include_effect
+                    && (cfg.composite_options.effective_include_effect_bg()
+                        || cfg.composite_options.effective_include_effect_lyrics())
                     && cfg.effect.enabled
                     && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
+                {
+                    let _ = self.reconcile_live_runtime(&cfg);
+                }
+            }
+        }
+
+        /// Update resolved live stage lyric depth plane (used by automatic singing/BGM rules and
+        /// ephemeral per-track manual overrides to teleport Effect Lyrics Back <-> Front in <16ms).
+        pub fn set_effective_lyric_plane(&self, plane: CompositePlane) {
+            let changed = {
+                let mut g = self.effective_lyric_plane.lock();
+                if *g != Some(plane) {
+                    *g = Some(plane);
+                    true
+                } else {
+                    false
+                }
+            };
+            if changed {
+                let cfg = self.config.read().clone();
+                if cfg.master_enabled
+                    && cfg.stage_composite.enabled
+                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly
+                    && cfg.composite_options.lyric_auto_plane_rule
+                        != CompositeLyricAutoPlaneRule::Manual
                 {
                     let _ = self.reconcile_live_runtime(&cfg);
                 }
@@ -844,7 +1869,7 @@ mod imp {
             }
         }
 
-        fn build_host_plan(&self, cfg: &SpoutRuntimeConfig) -> (CaptureHostPlan, bool) {
+        fn build_host_plan(&self, cfg: &SpoutRuntimeConfig) -> PlannedSpoutHost {
             let port = self.server_port.load(Ordering::Relaxed);
             let playing = self.is_playing.load(Ordering::Relaxed);
             let layout_boost_active =
@@ -852,675 +1877,18 @@ mod imp {
             let video_live_now = self.is_video_surface_live();
             let effect_mode = self.effect_mode.read().clone();
             let effect_transparent = self.effect_transparent.load(Ordering::Relaxed);
+            let lyric_override = *self.effective_lyric_plane.lock();
 
-            let mut surfaces: Vec<SurfacePlanSpec> = Vec::new();
-            let mut standby: Vec<StandbySenderSpec> = Vec::new();
-            let mut hud_candidates: Vec<HudCandidate> = Vec::new();
-            let mut reused_effect_for_stage = false;
-
-            let idle_for = |ch: &SpoutChannelRuntimeConfig| -> bool {
-                !playing && !ch.demo_when_idle && !ch.test_pattern
-            };
-            let idle_for_stage = |ch: &SpoutChannelRuntimeConfig| -> bool {
-                !playing && !layout_boost_active && !ch.demo_when_idle && !ch.test_pattern
-            };
-            let eff_fps_of = |ch: &SpoutChannelRuntimeConfig, idle: bool| -> u32 {
-                if idle && !ch.test_pattern {
-                    2
-                } else {
-                    ch.target_fps.clamp(15, 120)
-                }
-            };
-            let route_of = |ch: &SpoutChannelRuntimeConfig| -> &'static str {
-                match ch.source_route.as_str() {
-                    "internal" => "internal",
-                    "wesing" => "wesing",
-                    _ => "auto",
-                }
-            };
-
-            let stage_wants_fg_only = cfg.stage_composite.enabled
-                && cfg.composite_options.include_effect
-                && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly;
-
-            // 1. Standalone Effect channel (`Full` or `SplitBgFg`)
-            if cfg.effect.enabled {
-                let (w, h) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
-                let route = route_of(&cfg.effect);
-                let demo_q = if cfg.effect.demo_when_idle {
-                    "&demo=1"
-                } else {
-                    ""
-                };
-                let idle = idle_for(&cfg.effect);
-                let init_fps = eff_fps_of(&cfg.effect, idle);
-                let target_fps = cfg.effect.target_fps.clamp(15, 120);
-
-                match cfg.effect_layer_mode {
-                    SpoutEffectLayerMode::Full => {
-                        let base_url = format!(
-                            "http://127.0.0.1:{port}/effect.html?spout=1&source={route}{demo_q}"
-                        );
-                        let initial_url = format!("{base_url}&fps={init_fps}");
-                        surfaces.push(SurfacePlanSpec {
-                            surface_id: "effect".into(),
-                            base_url,
-                            initial_url,
-                            atlas_json: None,
-                            width: w,
-                            height: h,
-                            muted: true,
-                            host_mode: OffscreenHostMode::OffscreenCoords,
-                            outputs: vec![OutputSlotSpec {
-                                channel_id: "effect".into(),
-                                sender_name: sanitize_sender_name(
-                                    &cfg.effect.sender_name,
-                                    "Canto - Effect",
-                                ),
-                                crop_x: 0,
-                                crop_y: 0,
-                                width: w,
-                                height: h,
-                                target_fps,
-                                test_pattern: cfg.effect.test_pattern,
-                                idle_low_power: idle,
-                                post_fx: cfg.effect.fx,
-                                framecount_policy: FrameCountPolicy::FromRegistry,
-                                publish_spout: true,
-                                underlay_channels: Vec::new(),
-                                stage_light_overlay: None,
-                            }],
-                        });
-                    }
-                    SpoutEffectLayerMode::SplitBgFg => {
-                        let base_name =
-                            sanitize_sender_name(&cfg.effect.sender_name, "Canto - Effect");
-                        let bg_name = sanitize_sender_name(
-                            &format!("{base_name} BG"),
-                            "Canto - Effect BG",
-                        );
-                        let fg_name = sanitize_sender_name(
-                            &format!("{base_name} FG"),
-                            "Canto - Effect FG",
-                        );
-
-                        let bg_stage_light = if stage_wants_fg_only
-                            && cfg.composite_options.include_stage_light
-                            && !cfg.stage_light.enabled
-                        {
-                            Some(StageLightOverlaySpec {
-                                style: cfg.stage_light_style,
-                                insert_after_underlay_count: 0,
-                                on_top_of_self: true,
-                                opacity: 1.0,
-                            })
-                        } else {
-                            None
-                        };
-
-                        let bg_base = format!(
-                            "http://127.0.0.1:{port}/effect.html?spout=1&layer=bg&source={route}{demo_q}"
-                        );
-                        surfaces.push(SurfacePlanSpec {
-                            surface_id: "effect_bg".into(),
-                            initial_url: format!("{bg_base}&fps={init_fps}"),
-                            base_url: bg_base,
-                            atlas_json: None,
-                            width: w,
-                            height: h,
-                            muted: true,
-                            host_mode: OffscreenHostMode::OffscreenCoords,
-                            outputs: vec![OutputSlotSpec {
-                                channel_id: "effect_bg".into(),
-                                sender_name: bg_name,
-                                crop_x: 0,
-                                crop_y: 0,
-                                width: w,
-                                height: h,
-                                target_fps,
-                                test_pattern: cfg.effect.test_pattern,
-                                idle_low_power: idle,
-                                post_fx: cfg.effect.fx,
-                                framecount_policy: FrameCountPolicy::FromRegistry,
-                                publish_spout: true,
-                                underlay_channels: Vec::new(),
-                                stage_light_overlay: bg_stage_light,
-                            }],
-                        });
-
-                        let fg_base = format!(
-                            "http://127.0.0.1:{port}/effect.html?spout=1&layer=fg&source={route}{demo_q}"
-                        );
-                        surfaces.push(SurfacePlanSpec {
-                            surface_id: "effect_fg".into(),
-                            initial_url: format!("{fg_base}&fps={init_fps}"),
-                            base_url: fg_base,
-                            atlas_json: None,
-                            width: w,
-                            height: h,
-                            muted: true,
-                            host_mode: OffscreenHostMode::OffscreenCoords,
-                            outputs: vec![OutputSlotSpec {
-                                channel_id: "effect_fg".into(),
-                                sender_name: fg_name,
-                                crop_x: 0,
-                                crop_y: 0,
-                                width: w,
-                                height: h,
-                                target_fps,
-                                test_pattern: cfg.effect.test_pattern,
-                                idle_low_power: idle,
-                                post_fx: cfg.effect.fx,
-                                framecount_policy: FrameCountPolicy::FromRegistry,
-                                publish_spout: true,
-                                underlay_channels: Vec::new(),
-                                stage_light_overlay: None,
-                            }],
-                        });
-                    }
-                }
-            }
-
-            // 2. Standalone BV Video Stage:
-            //    - Zero-WebView2 persistent-handle standby when no BV video is active/queued (95%+ of stream!)
-            //    - Wakes seamlessly onto the exact same DX11 shareHandle when a video is playing or queued!
-            let mut video_is_live_surface = false;
-            let (vid_w, vid_h) = sanitize_dimensions(cfg.video.width, cfg.video.height);
-            if cfg.video.enabled {
-                let video_name = sanitize_sender_name(&cfg.video.sender_name, "Canto - Video");
-                if video_live_now {
-                    video_is_live_surface = true;
-                    let idle = idle_for(&cfg.video);
-                    let init_fps = eff_fps_of(&cfg.video, idle);
-                    let base_url =
-                        format!("http://127.0.0.1:{port}/overlay.html?widget=video&spout=1&muted=1");
-                    surfaces.push(SurfacePlanSpec {
-                        surface_id: "video".into(),
-                        initial_url: format!("{base_url}&fps={init_fps}"),
-                        base_url,
-                        atlas_json: None,
-                        width: vid_w,
-                        height: vid_h,
-                        muted: true,
-                        host_mode: OffscreenHostMode::OffscreenCoords,
-                        outputs: vec![OutputSlotSpec {
-                            channel_id: "video".into(),
-                            sender_name: video_name,
-                            crop_x: 0,
-                            crop_y: 0,
-                            width: vid_w,
-                            height: vid_h,
-                            target_fps: cfg.video.target_fps.clamp(15, 120),
-                            test_pattern: cfg.video.test_pattern,
-                            idle_low_power: idle,
-                            post_fx: cfg.video.fx,
-                            framecount_policy: FrameCountPolicy::FromRegistry,
-                            publish_spout: true,
-                            underlay_channels: Vec::new(),
-                            stage_light_overlay: None,
-                        }],
-                    });
-                } else {
-                    standby.push(StandbySenderSpec {
-                        channel_id: "video".into(),
-                        sender_name: video_name,
-                        width: vid_w,
-                        height: vid_h,
-                        test_pattern: cfg.video.test_pattern,
-                        post_fx: cfg.video.fx,
-                        framecount_policy: FrameCountPolicy::FromRegistry,
-                    });
-                }
-            }
-
-            // 3. Single-channel `Canto - Stage` (or VTuber 2-Layer Sandwich `Canto - Effect BG` + `Canto - Stage`)
-            if cfg.stage_composite.enabled {
-                let (w, h) =
-                    sanitize_dimensions(cfg.stage_composite.width, cfg.stage_composite.height);
-                let route = route_of(&cfg.stage_composite);
-                let demo_q = if cfg.stage_composite.demo_when_idle {
-                    "&demo=1"
-                } else {
-                    ""
-                };
-                let idle = idle_for_stage(&cfg.stage_composite);
-                let target_fps = cfg.stage_composite.target_fps.clamp(15, 120);
-                let init_fps = eff_fps_of(&cfg.stage_composite, idle);
-                let active_layout = cfg.composite_options.active_layout_for_size(w, h);
-                let mut underlays: Vec<UnderlayLayerSpec> = Vec::new();
-                let mut stage_light_overlay: Option<StageLightOverlaySpec> = None;
-
-                let (ew, eh) = sanitize_dimensions(cfg.effect.width, cfg.effect.height);
-                let common_effect_match = cfg.effect.enabled
-                    && aspect_matches_and_sharp(ew, eh, w, h)
-                    && route_of(&cfg.effect) == route
-                    && cfg.effect.demo_when_idle == cfg.stage_composite.demo_when_idle;
-
-                match cfg.composite_options.effect_layer_mode {
-                    CompositeEffectLayerMode::Full => {
-                        let mut sl_insert_after = 0usize;
-                        if cfg.composite_options.include_effect {
-                            let can_reuse_full = common_effect_match
-                                && cfg.effect_layer_mode == SpoutEffectLayerMode::Full;
-                            // NEVER reuse opaque `effect_bg` when `overlay.effect.transparent == true`!
-                            let can_reuse_split = common_effect_match
-                                && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg
-                                && !is_split_bg_fg_special_mode(&effect_mode)
-                                && !effect_transparent;
-
-                            if can_reuse_full {
-                                reused_effect_for_stage = true;
-                                underlays.push(UnderlayLayerSpec::full("effect"));
-                                sl_insert_after = 1;
-                            } else if can_reuse_split {
-                                reused_effect_for_stage = true;
-                                underlays.push(UnderlayLayerSpec::full("effect_bg"));
-                                underlays.push(UnderlayLayerSpec::full("effect_fg"));
-                                // Insert Stage Light ABOVE opaque `effect_bg` and BELOW `effect_fg`!
-                                sl_insert_after = 1;
-                            } else {
-                                let base_url = format!(
-                                    "http://127.0.0.1:{port}/effect.html?spout=1&source={route}{demo_q}"
-                                );
-                                surfaces.push(SurfacePlanSpec {
-                                    surface_id: "_stage_effect_underlay".into(),
-                                    initial_url: format!("{base_url}&fps={init_fps}"),
-                                    base_url,
-                                    atlas_json: None,
-                                    width: w,
-                                    height: h,
-                                    muted: true,
-                                    host_mode: OffscreenHostMode::OffscreenCoords,
-                                    outputs: vec![OutputSlotSpec {
-                                        channel_id: "_stage_effect_underlay".into(),
-                                        sender_name: String::new(),
-                                        crop_x: 0,
-                                        crop_y: 0,
-                                        width: w,
-                                        height: h,
-                                        target_fps,
-                                        test_pattern: false,
-                                        idle_low_power: idle,
-                                        post_fx: PostFxParams::default(),
-                                        framecount_policy: FrameCountPolicy::ForceDisabled,
-                                        publish_spout: false,
-                                        underlay_channels: Vec::new(),
-                                        stage_light_overlay: None,
-                                    }],
-                                });
-                                underlays.push(UnderlayLayerSpec::full("_stage_effect_underlay"));
-                                sl_insert_after = 1;
-                            }
-                        }
-                        if cfg.composite_options.include_stage_light {
-                            stage_light_overlay = Some(StageLightOverlaySpec {
-                                style: cfg.stage_light_style,
-                                insert_after_underlay_count: sl_insert_after,
-                                on_top_of_self: false,
-                                opacity: 1.0,
-                            });
-                        }
-                    }
-                    CompositeEffectLayerMode::FgOnly => {
-                        if cfg.composite_options.include_effect {
-                            // 1. Back layer (`Canto - Effect BG`): only spawn automatically when
-                            //    standalone `effect` (SplitBgFg) isn't already publishing it.
-                            let standalone_publishes_bg = cfg.effect.enabled
-                                && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg;
-                            if !standalone_publishes_bg {
-                                let bg_base = format!(
-                                    "http://127.0.0.1:{port}/effect.html?spout=1&layer=bg&source={route}{demo_q}"
-                                );
-                                let bg_sl = if cfg.composite_options.include_stage_light {
-                                    Some(StageLightOverlaySpec {
-                                        style: cfg.stage_light_style,
-                                        insert_after_underlay_count: 0,
-                                        on_top_of_self: true,
-                                        opacity: 1.0,
-                                    })
-                                } else {
-                                    None
-                                };
-                                surfaces.push(SurfacePlanSpec {
-                                    surface_id: "stage_effect_bg".into(),
-                                    initial_url: format!("{bg_base}&fps={init_fps}"),
-                                    base_url: bg_base,
-                                    atlas_json: None,
-                                    width: w,
-                                    height: h,
-                                    muted: true,
-                                    host_mode: OffscreenHostMode::OffscreenCoords,
-                                    outputs: vec![OutputSlotSpec {
-                                        channel_id: "stage_effect_bg".into(),
-                                        sender_name: "Canto - Effect BG".to_string(),
-                                        crop_x: 0,
-                                        crop_y: 0,
-                                        width: w,
-                                        height: h,
-                                        target_fps,
-                                        test_pattern: cfg.stage_composite.test_pattern,
-                                        idle_low_power: idle,
-                                        post_fx: cfg.stage_composite.fx,
-                                        framecount_policy: FrameCountPolicy::FromRegistry,
-                                        publish_spout: true,
-                                        underlay_channels: Vec::new(),
-                                        stage_light_overlay: bg_sl,
-                                    }],
-                                });
-                            }
-
-                            // 2. Front transparent Effect FG underlay inside `Canto - Stage`
-                            //    (gracefully skipped for `metaphor`/`nebbia`/`still`/`mod:*`).
-                            if !is_fg_only_unsupported_mode(&effect_mode) {
-                                let can_reuse_fg = common_effect_match
-                                    && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg;
-                                if can_reuse_fg {
-                                    reused_effect_for_stage = true;
-                                    underlays.push(UnderlayLayerSpec::full("effect_fg"));
-                                } else {
-                                    let fg_base = format!(
-                                        "http://127.0.0.1:{port}/effect.html?spout=1&layer=fg&source={route}{demo_q}"
-                                    );
-                                    surfaces.push(SurfacePlanSpec {
-                                        surface_id: "_stage_effect_fg_underlay".into(),
-                                        initial_url: format!("{fg_base}&fps={init_fps}"),
-                                        base_url: fg_base,
-                                        atlas_json: None,
-                                        width: w,
-                                        height: h,
-                                        muted: true,
-                                        host_mode: OffscreenHostMode::OffscreenCoords,
-                                        outputs: vec![OutputSlotSpec {
-                                            channel_id: "_stage_effect_fg_underlay".into(),
-                                            sender_name: String::new(),
-                                            crop_x: 0,
-                                            crop_y: 0,
-                                            width: w,
-                                            height: h,
-                                            target_fps,
-                                            test_pattern: false,
-                                            idle_low_power: idle,
-                                            post_fx: PostFxParams::default(),
-                                            framecount_policy: FrameCountPolicy::ForceDisabled,
-                                            publish_spout: false,
-                                            underlay_channels: Vec::new(),
-                                            stage_light_overlay: None,
-                                        }],
-                                    });
-                                    underlays
-                                        .push(UnderlayLayerSpec::full("_stage_effect_fg_underlay"));
-                                }
-                            }
-                        } else if cfg.composite_options.include_stage_light {
-                            stage_light_overlay = Some(StageLightOverlaySpec {
-                                style: cfg.stage_light_style,
-                                insert_after_underlay_count: 0,
-                                on_top_of_self: false,
-                                opacity: 1.0,
-                            });
-                        }
-                    }
-                }
-
-                // Single-decoder Video texture reuse with aspect-preserving PiP / fullscreen dst_rect!
-                let max_underlays = if stage_light_overlay.is_some() { 3 } else { 4 };
-                let reuse_standalone_video = cfg.composite_options.include_video
-                    && video_is_live_surface
-                    && underlays.len() < max_underlays;
-                if reuse_standalone_video {
-                    let vid_dst = compute_aspect_fit_dst_rect(
-                        w,
-                        h,
-                        vid_w,
-                        vid_h,
-                        &active_layout.video,
-                        active_layout.video_fullscreen,
-                        cfg.composite_options.clamp_to_safe_bounds,
-                    );
-                    underlays.push(UnderlayLayerSpec {
-                        channel_id: "video".to_string(),
-                        dst_rect: vid_dst,
-                        opacity: active_layout.video.opacity.clamp(0.0, 1.0),
-                    });
-                }
-
-                hud_candidates.push(HudCandidate {
-                    channel_id: "stage_composite".into(),
-                    widget: "composite",
-                    sender_name: sanitize_sender_name(
-                        &cfg.stage_composite.sender_name,
-                        "Canto - Stage",
-                    ),
-                    width: w,
-                    height: h,
-                    target_fps,
-                    route: route.to_string(),
-                    hud_only: cfg.composite_options.include_effect
-                        && !cfg.composite_options.allow_lyrics_with_effect,
-                    no_video: reuse_standalone_video,
-                    demo_when_idle: cfg.stage_composite.demo_when_idle,
-                    test_pattern: cfg.stage_composite.test_pattern,
-                    idle_low_power: idle,
-                    post_fx: cfg.stage_composite.fx,
-                    underlay_channels: underlays,
-                    stage_light_overlay,
-                });
-            }
-
-            // 4. Standalone Board (HUD atlas candidate)
-            if cfg.board.enabled {
-                let (w, h) = sanitize_dimensions(cfg.board.width, cfg.board.height);
-                hud_candidates.push(HudCandidate {
-                    channel_id: "board".into(),
-                    widget: "board",
-                    sender_name: sanitize_sender_name(&cfg.board.sender_name, "Canto - Board"),
-                    width: w,
-                    height: h,
-                    target_fps: cfg.board.target_fps.clamp(15, 120),
-                    route: route_of(&cfg.board).to_string(),
-                    hud_only: false,
-                    no_video: false,
-                    demo_when_idle: false,
-                    test_pattern: cfg.board.test_pattern,
-                    idle_low_power: false,
-                    post_fx: cfg.board.fx,
-                    underlay_channels: Vec::new(),
-                    stage_light_overlay: None,
-                });
-            }
-
-            // 5. Standalone Scrolling Lyrics (HUD atlas candidate)
-            if cfg.lyrics.enabled {
-                let (w, h) = sanitize_dimensions(cfg.lyrics.width, cfg.lyrics.height);
-                hud_candidates.push(HudCandidate {
-                    channel_id: "lyrics".into(),
-                    widget: "lyrics",
-                    sender_name: sanitize_sender_name(&cfg.lyrics.sender_name, "Canto - Lyrics"),
-                    width: w,
-                    height: h,
-                    target_fps: cfg.lyrics.target_fps.clamp(15, 120),
-                    route: route_of(&cfg.lyrics).to_string(),
-                    hud_only: false,
-                    no_video: false,
-                    demo_when_idle: cfg.lyrics.demo_when_idle,
-                    test_pattern: cfg.lyrics.test_pattern,
-                    idle_low_power: idle_for(&cfg.lyrics),
-                    post_fx: cfg.lyrics.fx,
-                    underlay_channels: Vec::new(),
-                    stage_light_overlay: None,
-                });
-            }
-
-            // 6. Standalone Audio Spectrum (HUD atlas candidate)
-            if cfg.spectrum.enabled {
-                let (w, h) = sanitize_dimensions(cfg.spectrum.width, cfg.spectrum.height);
-                hud_candidates.push(HudCandidate {
-                    channel_id: "spectrum".into(),
-                    widget: "spectrum",
-                    sender_name: sanitize_sender_name(
-                        &cfg.spectrum.sender_name,
-                        "Canto - Spectrum",
-                    ),
-                    width: w,
-                    height: h,
-                    target_fps: cfg.spectrum.target_fps.clamp(15, 120),
-                    route: route_of(&cfg.spectrum).to_string(),
-                    hud_only: false,
-                    no_video: false,
-                    demo_when_idle: cfg.spectrum.demo_when_idle,
-                    test_pattern: cfg.spectrum.test_pattern,
-                    idle_low_power: idle_for(&cfg.spectrum),
-                    post_fx: cfg.spectrum.fx,
-                    underlay_channels: Vec::new(),
-                    stage_light_overlay: None,
-                });
-            }
-
-            // 7. Pack 2+ HUD candidates into `SpoutHudAtlas` (<= 4096x4096, 4px transparent gutter)
-            if !hud_candidates.is_empty() {
-                let mut by_id: HashMap<String, HudCandidate> = hud_candidates
-                    .into_iter()
-                    .map(|c| (c.channel_id.clone(), c))
-                    .collect();
-                let pack_inputs: Vec<AtlasPackInput> = by_id
-                    .values()
-                    .map(|c| AtlasPackInput {
-                        id: c.channel_id.clone(),
-                        width: c.width,
-                        height: c.height,
-                    })
-                    .collect();
-                let bins = pack_hud_atlas_bins(pack_inputs, MAX_HUD_ATLAS_DIM, HUD_ATLAS_GUTTER);
-
-                let mut atlas_idx = 0usize;
-                for bin in bins {
-                    if bin.tiles.len() == 1 {
-                        // Single tile bin -> emit direct standalone overlay surface (0 atlas wrapper overhead)
-                        let tile = &bin.tiles[0];
-                        if let Some(c) = by_id.remove(&tile.id) {
-                            let hud_q = if c.hud_only { "&hud_only=1" } else { "" };
-                            let no_vid_q = if c.no_video { "&no_video=1" } else { "" };
-                            let demo_q = if c.demo_when_idle { "&demo=1" } else { "" };
-                            let muted_q = if c.widget == "composite" {
-                                "&muted=1"
-                            } else {
-                                ""
-                            };
-                            let init_fps = if c.idle_low_power && !c.test_pattern {
-                                2
-                            } else {
-                                c.target_fps
-                            };
-                            let base_url = format!(
-                                "http://127.0.0.1:{port}/overlay.html?widget={}&spout=1{muted_q}{hud_q}{no_vid_q}&source={}{demo_q}",
-                                c.widget, c.route
-                            );
-                            surfaces.push(SurfacePlanSpec {
-                                surface_id: c.channel_id.clone(),
-                                initial_url: format!("{base_url}&fps={init_fps}"),
-                                base_url,
-                                atlas_json: None,
-                                width: c.width,
-                                height: c.height,
-                                muted: true,
-                                host_mode: OffscreenHostMode::OffscreenCoords,
-                                outputs: vec![OutputSlotSpec {
-                                    channel_id: c.channel_id,
-                                    sender_name: c.sender_name,
-                                    crop_x: 0,
-                                    crop_y: 0,
-                                    width: c.width,
-                                    height: c.height,
-                                    target_fps: c.target_fps,
-                                    test_pattern: c.test_pattern,
-                                    idle_low_power: c.idle_low_power,
-                                    post_fx: c.post_fx,
-                                    framecount_policy: FrameCountPolicy::FromRegistry,
-                                    publish_spout: true,
-                                    underlay_channels: c.underlay_channels,
-                                    stage_light_overlay: c.stage_light_overlay,
-                                }],
-                            });
-                        }
-                    } else {
-                        // Multi-tile `SpoutHudAtlas` -> 1 WebView2 + 1 WGC session serves all tiles!
-                        let mut js_tiles: Vec<JsAtlasTileSpec<'_>> =
-                            Vec::with_capacity(bin.tiles.len());
-                        let mut placed_candidates: Vec<(AtlasPlacedTile, HudCandidate)> =
-                            Vec::with_capacity(bin.tiles.len());
-                        for tile in bin.tiles {
-                            if let Some(c) = by_id.remove(&tile.id) {
-                                placed_candidates.push((tile, c));
-                            }
-                        }
-                        for (tile, c) in &placed_candidates {
-                            js_tiles.push(JsAtlasTileSpec {
-                                id: &c.channel_id,
-                                widget: c.widget,
-                                x: tile.x,
-                                y: tile.y,
-                                w: tile.width,
-                                h: tile.height,
-                                source: &c.route,
-                                hud_only: c.hud_only,
-                                no_video: c.no_video,
-                                demo: c.demo_when_idle,
-                            });
-                        }
-                        let atlas_json =
-                            serde_json::to_string(&js_tiles).unwrap_or_else(|_| "[]".to_string());
-                        let mut outputs = Vec::with_capacity(placed_candidates.len());
-                        let mut max_init_fps = 2u32;
-                        for (tile, c) in placed_candidates {
-                            let eff = if c.idle_low_power && !c.test_pattern {
-                                2
-                            } else {
-                                c.target_fps
-                            };
-                            max_init_fps = max_init_fps.max(eff);
-                            outputs.push(OutputSlotSpec {
-                                channel_id: c.channel_id,
-                                sender_name: c.sender_name,
-                                crop_x: tile.x,
-                                crop_y: tile.y,
-                                width: tile.width,
-                                height: tile.height,
-                                target_fps: c.target_fps,
-                                test_pattern: c.test_pattern,
-                                idle_low_power: c.idle_low_power,
-                                post_fx: c.post_fx,
-                                framecount_policy: FrameCountPolicy::FromRegistry,
-                                publish_spout: true,
-                                underlay_channels: c.underlay_channels,
-                                stage_light_overlay: c.stage_light_overlay,
-                            });
-                        }
-
-                        let encoded = percent_encode_query_value(&atlas_json);
-                        let base_url = format!(
-                            "http://127.0.0.1:{port}/overlay.html?widget=spout_atlas&spout=1&muted=1"
-                        );
-                        let initial_url =
-                            format!("{base_url}&fps={max_init_fps}&atlas={encoded}");
-                        let surface_id = format!("_hud_atlas_{atlas_idx}");
-                        atlas_idx += 1;
-
-                        surfaces.push(SurfacePlanSpec {
-                            surface_id,
-                            base_url,
-                            initial_url,
-                            atlas_json: Some(atlas_json),
-                            width: bin.width,
-                            height: bin.height,
-                            muted: true,
-                            host_mode: OffscreenHostMode::OffscreenCoords,
-                            outputs,
-                        });
-                    }
-                }
-            }
-
-            (CaptureHostPlan { surfaces, standby }, reused_effect_for_stage)
+            plan_spout_host(
+                cfg,
+                port,
+                playing,
+                layout_boost_active,
+                video_live_now,
+                &effect_mode,
+                effect_transparent,
+                lyric_override,
+            )
         }
 
         /// Reconcile an already-running `ActiveSpoutRuntime` against `cfg` using fast FX-only
@@ -1539,8 +1907,39 @@ mod imp {
             rt: &mut ActiveSpoutRuntime,
             cfg: &SpoutRuntimeConfig,
         ) {
-            let (plan, reused_effect) = self.build_host_plan(cfg);
-            rt.reused_effect_for_stage = reused_effect;
+            let planned = self.build_host_plan(cfg);
+            let plan = planned.host_plan;
+            let desired_light_workers = planned.light_workers;
+            rt.reused_effect_for_stage = planned.reused_effect_for_stage;
+
+            // Phase 1: Stop & drop any `PureGpuLightWorker` being removed or renamed BEFORE
+            // `webview_host.reconcile_plan` runs, preventing sender-name collision when a plane
+            // transitions between PureGpuLightWorker <-> WebViewCaptureHost.
+            let plan_sender_names: std::collections::HashSet<String> = plan
+                .surfaces
+                .iter()
+                .flat_map(|s| s.outputs.iter())
+                .filter(|o| o.publish_spout && !o.sender_name.is_empty())
+                .map(|o| o.sender_name.clone())
+                .chain(plan.standby.iter().map(|sb| sb.sender_name.clone()))
+                .collect();
+            let remove_light_ids: Vec<String> = rt
+                .light_workers
+                .iter()
+                .filter(|(id, worker)| {
+                    let cur_name = worker.telemetry().sender_name;
+                    match desired_light_workers.get(*id) {
+                        None => true,
+                        Some(next_p) => {
+                            next_p.sender_name != cur_name || plan_sender_names.contains(&cur_name)
+                        }
+                    }
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in remove_light_ids {
+                rt.light_workers.remove(&id);
+            }
 
             // Enable Rust `SpectrumHub` subscription on `SharedGpuPipeline` ONLY when any
             // WebView channel uses `bass_chromatic > 0` or inline GPU `stage_light_overlay`!
@@ -1557,9 +1956,7 @@ mod imp {
                 ext_hub.as_ref(),
             );
 
-            // Fast-path: check if topology (surface IDs, URLs, dimensions, atlas JSON, slot rects,
-            // underlay channel IDs, sender names, and standby set) is 100% unchanged and ONLY
-            // FX/FPS/idle/test/underlay-dst-rect/stage-light-overlay changed!
+            // Phase 2: Reconcile `WebViewCaptureHost` (fast FX-only path or atomic `reconcile_plan`)
             let topology_identical = rt.active_surfaces.len() == plan.surfaces.len()
                 && rt.active_standby.len() == plan.standby.len()
                 && plan.surfaces.iter().all(|s| {
@@ -1664,33 +2061,22 @@ mod imp {
                 }
             }
 
-            // Reconcile pure-GPU `stage_light` worker (zero WebView2!)
-            if cfg.stage_light.enabled {
-                let p = StageLightParams {
-                    sender_name: sanitize_sender_name(
-                        &cfg.stage_light.sender_name,
-                        "Canto - Stage Light",
-                    ),
-                    width: cfg.stage_light.width,
-                    height: cfg.stage_light.height,
-                    target_fps: cfg.stage_light.target_fps,
-                    test_pattern: cfg.stage_light.test_pattern,
-                    style: cfg.stage_light_style,
-                    fx: cfg.stage_light.fx,
-                };
-                if let Some(worker) = rt.stage_light_worker.as_ref() {
+            // Phase 3: Start or update all desired zero-WebView2 pure-GPU Stage Light workers
+            for (channel_id, p) in desired_light_workers {
+                if let Some(worker) = rt.light_workers.get(&channel_id) {
                     worker.update(p);
                 } else {
-                    rt.stage_light_worker = Some(PureGpuLightWorker::start(
-                        Arc::clone(&rt.shared_gpu),
-                        Arc::clone(&self.spectrum),
-                        self.external_spectrum.read().clone(),
-                        Arc::clone(&self.cover_palette),
-                        p,
-                    ));
+                    rt.light_workers.insert(
+                        channel_id,
+                        PureGpuLightWorker::start(
+                            Arc::clone(&rt.shared_gpu),
+                            Arc::clone(&self.spectrum),
+                            self.external_spectrum.read().clone(),
+                            Arc::clone(&self.cover_palette),
+                            p,
+                        ),
+                    );
                 }
-            } else {
-                rt.stage_light_worker = None;
             }
         }
 
@@ -1712,7 +2098,7 @@ mod imp {
             if !cfg.master_enabled || !cfg.any_channel_enabled() {
                 if let Some(old) = rt_slot.take() {
                     tracing::info!("Spout2 master disabled or all channels off; releasing GPU & WebView2 resources");
-                    drop(old.stage_light_worker);
+                    drop(old.light_workers);
                     old.webview_host.shutdown();
                 }
                 *self.last_error.write() = None;
@@ -1734,7 +2120,7 @@ mod imp {
             if need_new_runtime {
                 if let Some(old) = rt_slot.take() {
                     tracing::info!("Switching Spout2 DXGI GPU adapter; recreating runtime");
-                    drop(old.stage_light_worker);
+                    drop(old.light_workers);
                     old.webview_host.shutdown();
                 }
 
@@ -1764,7 +2150,7 @@ mod imp {
                     active_surfaces: HashMap::new(),
                     active_standby: HashMap::new(),
                     reused_effect_for_stage: false,
-                    stage_light_worker: None,
+                    light_workers: HashMap::new(),
                 });
             }
 
@@ -1803,7 +2189,7 @@ mod imp {
             let mut active_adapter = None;
             let mut active_webview_count = 0usize;
             let mut reused_effect = false;
-            let mut light_tel: Option<StageLightTelemetry> = None;
+            let mut light_tel_map: HashMap<String, StageLightTelemetry> = HashMap::new();
 
             if let Some(rt) = rt_slot.as_ref() {
                 active_adapter = Some(rt.shared_gpu.gpu.adapter_info().clone());
@@ -1812,7 +2198,9 @@ mod imp {
                 for t in rt.webview_host.telemetry() {
                     tel_map.insert(t.channel_id.clone(), t);
                 }
-                light_tel = rt.stage_light_worker.as_ref().map(|w| w.telemetry());
+                for (id, w) in &rt.light_workers {
+                    light_tel_map.insert(id.clone(), w.telemetry());
+                }
             }
 
             let mut channels = Vec::new();
@@ -1821,26 +2209,64 @@ mod imp {
                            ch_cfg: &SpoutChannelRuntimeConfig,
                            fallback_name: &str,
                            reused: bool| {
-                let t = tel_map.get(id);
                 let (w, h) = sanitize_dimensions(ch_cfg.width, ch_cfg.height);
-                channels.push(SpoutChannelStatus {
-                    channel_id: id.to_string(),
-                    sender_name: t
-                        .map(|x| x.sender_name.clone())
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| sanitize_sender_name(&ch_cfg.sender_name, fallback_name)),
-                    enabled: ch_cfg.enabled,
-                    running: t.is_some(),
-                    width: t.map(|x| x.width).unwrap_or(w),
-                    height: t.map(|x| x.height).unwrap_or(h),
-                    fps: t.map(|x| x.fps).unwrap_or(0.0),
-                    frames_published: t.map(|x| x.frames_published).unwrap_or(0),
-                    uses_webview: t.map(|x| x.uses_webview).unwrap_or(true),
-                    reused_effect_surface: reused,
-                    last_error: t.and_then(|x| x.last_error.clone()),
-                });
+                if let Some(t) = tel_map.get(id) {
+                    channels.push(SpoutChannelStatus {
+                        channel_id: id.to_string(),
+                        sender_name: if !t.sender_name.is_empty() {
+                            t.sender_name.clone()
+                        } else {
+                            sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
+                        },
+                        enabled: ch_cfg.enabled,
+                        running: true,
+                        width: t.width,
+                        height: t.height,
+                        fps: t.fps,
+                        frames_published: t.frames_published,
+                        uses_webview: t.uses_webview,
+                        reused_effect_surface: reused,
+                        last_error: t.last_error.clone(),
+                    });
+                } else if let Some(lt) = light_tel_map.get(id) {
+                    channels.push(SpoutChannelStatus {
+                        channel_id: id.to_string(),
+                        sender_name: if !lt.sender_name.is_empty() {
+                            lt.sender_name.clone()
+                        } else {
+                            sanitize_sender_name(&ch_cfg.sender_name, fallback_name)
+                        },
+                        enabled: ch_cfg.enabled,
+                        running: true,
+                        width: lt.width,
+                        height: lt.height,
+                        fps: lt.fps,
+                        frames_published: lt.frames_published,
+                        uses_webview: false,
+                        reused_effect_surface: false,
+                        last_error: lt.last_error.clone(),
+                    });
+                } else {
+                    channels.push(SpoutChannelStatus {
+                        channel_id: id.to_string(),
+                        sender_name: sanitize_sender_name(&ch_cfg.sender_name, fallback_name),
+                        enabled: ch_cfg.enabled,
+                        running: false,
+                        width: w,
+                        height: h,
+                        fps: 0.0,
+                        frames_published: 0,
+                        uses_webview: true,
+                        reused_effect_surface: reused,
+                        last_error: None,
+                    });
+                }
             };
 
+            let stage_front_name =
+                sanitize_sender_name(&cfg.stage_composite.sender_name, "Canto - Stage");
+            let stage_back_name =
+                sanitize_sender_name(&format!("{stage_front_name} BG"), "Canto - Stage BG");
             push_wv(
                 &mut channels,
                 "stage_composite",
@@ -1848,21 +2274,20 @@ mod imp {
                 "Canto - Stage",
                 reused_effect,
             );
-            // When VTuber 2-Layer Sandwich (`FgOnly`) auto-spawns `Canto - Effect BG`, surface its
-            // live telemetry in the channel status list so users see exact 2-sender status!
-            if tel_map.contains_key("stage_effect_bg")
+            // When VTuber 2-Layer Sandwich (`FgOnly`) is active, always surface `stage_composite_bg`
+            // (`Canto - Stage BG`) regardless of whether it runs via HUD/Effect/PureGpuLight/Standby!
+            if tel_map.contains_key("stage_composite_bg")
+                || light_tel_map.contains_key("stage_composite_bg")
                 || (cfg.stage_composite.enabled
-                    && cfg.composite_options.include_effect
-                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly
-                    && !(cfg.effect.enabled && cfg.effect_layer_mode == SpoutEffectLayerMode::SplitBgFg))
+                    && cfg.composite_options.effect_layer_mode == CompositeEffectLayerMode::FgOnly)
             {
                 let mut bg_virtual = cfg.stage_composite.clone();
-                bg_virtual.sender_name = "Canto - Effect BG".to_string();
+                bg_virtual.sender_name = stage_back_name.clone();
                 push_wv(
                     &mut channels,
-                    "stage_effect_bg",
+                    "stage_composite_bg",
                     &bg_virtual,
-                    "Canto - Effect BG",
+                    &stage_back_name,
                     false,
                 );
             }
@@ -1906,6 +2331,7 @@ mod imp {
 
             // Stage Light (pure GPU, zero WebView2!)
             let (lw, lh) = sanitize_dimensions(cfg.stage_light.width, cfg.stage_light.height);
+            let light_tel = light_tel_map.remove("stage_light");
             channels.push(SpoutChannelStatus {
                 channel_id: "stage_light".into(),
                 sender_name: light_tel
@@ -1971,7 +2397,7 @@ mod imp {
             let mut rt_slot = self.runtime.lock();
             if let Some(old) = rt_slot.take() {
                 tracing::info!("Shutting down SpoutManager cleanly");
-                drop(old.stage_light_worker);
+                drop(old.light_workers);
                 old.webview_host.shutdown();
             }
         }
@@ -2006,6 +2432,7 @@ mod imp {
         pub fn set_track_palette_seed(&self, _seed: &str) {}
         pub fn set_effect_mode(&self, _mode: &str) {}
         pub fn set_effect_transparent(&self, _transparent: bool) {}
+        pub fn set_effective_lyric_plane(&self, _plane: crate::types::CompositePlane) {}
         pub fn notify_layout_editing_pulse(&self) {}
         pub fn flush_expired_layout_boost(&self) {}
         pub fn notify_video_stage_needed(&self, _needed: bool) {}
@@ -2048,3 +2475,216 @@ mod imp {
 }
 
 pub use imp::SpoutManager;
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::imp::plan_spout_host;
+    use crate::types::{
+        CompositeEffectLayerMode, CompositeLyricAutoPlaneRule, CompositePlane,
+        SpoutEffectLayerMode, SpoutRuntimeConfig,
+    };
+
+    #[test]
+    fn dual_plane_planner_matrix_covers_all_four_execution_forms_and_hot_swap() {
+        // 1. Singing state (Effect BG + Light in Back, Effect Lyrics + HUD in Front)
+        let mut cfg = SpoutRuntimeConfig {
+            master_enabled: true,
+            ..Default::default()
+        };
+        cfg.stage_composite.enabled = true;
+        cfg.stage_composite.width = 1920;
+        cfg.stage_composite.height = 1080;
+        cfg.composite_options.effect_layer_mode = CompositeEffectLayerMode::FgOnly;
+        cfg.composite_options.include_effect = true;
+        cfg.composite_options.include_effect_bg = Some(true);
+        cfg.composite_options.include_effect_lyrics = Some(true);
+        cfg.composite_options.include_stage_light = true;
+        cfg.composite_options.include_board = true;
+        cfg.composite_options.include_spectrum = true;
+        cfg.composite_options.include_video = false;
+
+        let p_sing = plan_spout_host(&cfg, 29580, true, false, false, "classic", false, None);
+        assert!(p_sing.light_workers.is_empty());
+        assert!(p_sing.host_plan.standby.is_empty());
+        let bg_surf = p_sing
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_stage_effect_bg")
+            .expect("stable _stage_effect_bg surface");
+        assert_eq!(bg_surf.outputs[0].channel_id, "stage_composite_bg");
+        assert_eq!(bg_surf.outputs[0].sender_name, "Canto - Stage BG");
+        assert!(bg_surf.outputs[0].stage_light_overlay.is_some());
+        let fg_surf = p_sing
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_stage_effect_fg")
+            .expect("stable _stage_effect_fg surface");
+        assert!(!fg_surf.outputs[0].publish_spout);
+        let front_hud = p_sing
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "stage_composite")
+            .expect("front HUD surface");
+        assert!(front_hud.base_url.contains("&plane=front"));
+        assert_eq!(front_hud.outputs[0].underlay_channels.len(), 1);
+        assert_eq!(
+            front_hud.outputs[0].underlay_channels[0].channel_id,
+            "_stage_effect_fg"
+        );
+
+        // 2. Casual BGM state (Effect Lyrics teleports to Back -> SAME stable surface_ids, ZERO reload!)
+        let mut cfg_bgm = cfg.clone();
+        cfg_bgm.composite_options.plane_assignments.effect_lyrics = CompositePlane::Back;
+        let p_bgm = plan_spout_host(&cfg_bgm, 29580, true, false, false, "classic", false, None);
+        let bg_surf_bgm = p_bgm
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_stage_effect_bg")
+            .expect("_stage_effect_bg stays alive with same surface_id");
+        assert!(!bg_surf_bgm.outputs[0].publish_spout);
+        let fg_surf_bgm = p_bgm
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_stage_effect_fg")
+            .expect("_stage_effect_fg stays alive with same surface_id");
+        assert_eq!(fg_surf_bgm.outputs[0].channel_id, "stage_composite_bg");
+        assert_eq!(fg_surf_bgm.outputs[0].sender_name, "Canto - Stage BG");
+        assert_eq!(fg_surf_bgm.outputs[0].underlay_channels[0].channel_id, "_stage_effect_bg");
+        assert_eq!(
+            fg_surf_bgm.outputs[0]
+                .stage_light_overlay
+                .unwrap()
+                .insert_after_underlay_count,
+            1
+        );
+        let front_hud_bgm = p_bgm
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "stage_composite")
+            .unwrap();
+        assert!(front_hud_bgm.outputs[0].underlay_channels.is_empty());
+
+        // 3. Avatar-Front Stage (Board + Spectrum in Back, Lyrics in Front -> 1 packed SpoutHudAtlas!)
+        let mut cfg_atlas = cfg.clone();
+        cfg_atlas.composite_options.plane_assignments.board = CompositePlane::Back;
+        cfg_atlas.composite_options.plane_assignments.spectrum = CompositePlane::Back;
+        cfg_atlas.composite_options.allow_lyrics_with_effect = true;
+        let p_atlas =
+            plan_spout_host(&cfg_atlas, 29580, true, false, false, "classic", false, None);
+        let atlas = p_atlas
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_hud_atlas_0")
+            .expect("two 1080p composite HUD planes must pack into 1 SpoutHudAtlas");
+        assert!(atlas.width <= 4096 && atlas.height <= 4096);
+        assert_eq!(atlas.outputs.len(), 2);
+        let atlas_json = atlas.atlas_json.as_deref().unwrap();
+        assert!(atlas_json.contains("\"plane\":\"back\""));
+        assert!(atlas_json.contains("\"plane\":\"front\""));
+
+        // 4. Transparent Effect Lyrics ONLY (Effect BG OFF, Effect Lyrics in Back, no Back HUD)
+        let mut cfg_trans = cfg.clone();
+        cfg_trans.composite_options.include_effect_bg = Some(false);
+        cfg_trans.composite_options.include_effect_lyrics = Some(true);
+        cfg_trans.composite_options.include_stage_light = false;
+        cfg_trans.composite_options.plane_assignments.effect_lyrics = CompositePlane::Back;
+        let p_trans =
+            plan_spout_host(&cfg_trans, 29580, true, false, false, "classic", true, None);
+        assert!(p_trans
+            .host_plan
+            .surfaces
+            .iter()
+            .all(|s| s.surface_id != "_stage_effect_bg"));
+        let fg_only = p_trans
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_stage_effect_fg")
+            .expect("only _stage_effect_fg should spawn");
+        assert_eq!(fg_only.outputs[0].sender_name, "Canto - Stage BG");
+
+        // 5. Light-only Back plane (Effect OFF, Stage Light in Back -> Form C PureGpuLightWorker, 0 WebView2!)
+        let mut cfg_light = cfg.clone();
+        cfg_light.composite_options.include_effect = false;
+        cfg_light.composite_options.include_effect_bg = Some(false);
+        cfg_light.composite_options.include_effect_lyrics = Some(false);
+        cfg_light.composite_options.include_stage_light = true;
+        cfg_light.composite_options.plane_assignments.stage_light = CompositePlane::Back;
+        let p_light =
+            plan_spout_host(&cfg_light, 29580, true, false, false, "classic", false, None);
+        assert!(p_light.light_workers.contains_key("stage_composite_bg"));
+        assert_eq!(
+            p_light.light_workers["stage_composite_bg"].sender_name,
+            "Canto - Stage BG"
+        );
+
+        // 6. Empty Back plane (Effect OFF, Stage Light OFF, all HUD in Front -> Form D Standby, never disconnects!)
+        let mut cfg_empty = cfg_light.clone();
+        cfg_empty.composite_options.include_stage_light = false;
+        let p_empty =
+            plan_spout_host(&cfg_empty, 29580, true, false, false, "classic", false, None);
+        assert_eq!(p_empty.host_plan.standby.len(), 1);
+        assert_eq!(p_empty.host_plan.standby[0].channel_id, "stage_composite_bg");
+        assert_eq!(p_empty.host_plan.standby[0].sender_name, "Canto - Stage BG");
+
+        // 7. Single-decoder Video reuse in Back + High-Res standalone Effect crop protection + Auto override
+        let mut cfg_vid = cfg.clone();
+        cfg_vid.video.enabled = true;
+        cfg_vid.composite_options.include_video = true;
+        cfg_vid.composite_options.plane_assignments.video = CompositePlane::Back;
+        cfg_vid.composite_options.lyric_auto_plane_rule =
+            CompositeLyricAutoPlaneRule::SingingSourceFront;
+        cfg_vid.effect.enabled = true;
+        cfg_vid.effect.width = 2560;
+        cfg_vid.effect.height = 1440;
+        cfg_vid.effect_layer_mode = SpoutEffectLayerMode::SplitBgFg;
+        let p_vid = plan_spout_host(
+            &cfg_vid,
+            29580,
+            true,
+            false,
+            true,
+            "classic",
+            false,
+            Some(CompositePlane::Back),
+        );
+        // High-res standalone `effect_bg` must NOT get a direct 1920x1080 crop slot attached!
+        let standalone_bg = p_vid
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "effect_bg")
+            .unwrap();
+        assert_eq!(standalone_bg.outputs.len(), 1);
+        // Back plane composites `effect_bg`, `effect_fg` (from Back auto override), and `"video"` underlay!
+        let atlas_vid = p_vid
+            .host_plan
+            .surfaces
+            .iter()
+            .find(|s| s.surface_id == "_hud_atlas_0")
+            .unwrap();
+        let back_slot = atlas_vid
+            .outputs
+            .iter()
+            .find(|o| o.channel_id == "stage_composite_bg")
+            .unwrap();
+        let u_ids: Vec<&str> = back_slot
+            .underlay_channels
+            .iter()
+            .map(|u| u.channel_id.as_str())
+            .collect();
+        assert_eq!(u_ids, vec!["effect_bg", "effect_fg", "video"]);
+        assert!(atlas_vid
+            .atlas_json
+            .as_deref()
+            .unwrap()
+            .contains("\"no_video\":true"));
+    }
+}

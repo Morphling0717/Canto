@@ -189,14 +189,75 @@ pub enum SpoutStageLightStyle {
 }
 
 /// How `Canto - Stage` (`stage_composite`) incorporates Folia Effect PV:
-/// - `Full`: full Effect PV inside single-source `Canto - Stage`.
-/// - `FgOnly`: VTuber 2-Layer Sandwich (`Canto - Effect BG` behind avatar + transparent `Canto - Stage` in front).
+/// - `Full`: single-source `Canto - Stage`.
+/// - `FgOnly`: VTuber 2-Layer Sandwich (`Canto - Stage BG` behind avatar + `Canto - Stage` in front).
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CompositeEffectLayerMode {
     #[default]
     Full,
     FgOnly,
+}
+
+/// Depth plane for a component inside VTuber 2-Layer Sandwich (`Canto - Stage BG` vs `Canto - Stage`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositePlane {
+    Back,
+    #[default]
+    Front,
+}
+
+/// Optional live automation rule for shifting stage lyrics between Front (singing) and Back (BGM playback).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CompositeLyricAutoPlaneRule {
+    #[default]
+    Manual,
+    SingingSourceFront,
+    QueueFrontIdleBack,
+}
+
+fn default_plane_back() -> CompositePlane {
+    CompositePlane::Back
+}
+
+fn default_plane_front() -> CompositePlane {
+    CompositePlane::Front
+}
+
+/// Per-component Back (behind avatar) vs Front (in front of avatar) plane routing.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CompositePlaneAssignments {
+    #[serde(default = "default_plane_back")]
+    pub effect_bg: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub effect_lyrics: CompositePlane,
+    #[serde(default = "default_plane_back")]
+    pub stage_light: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub board: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub lyrics: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub spectrum: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub video: CompositePlane,
+}
+
+impl Default for CompositePlaneAssignments {
+    fn default() -> Self {
+        Self {
+            effect_bg: CompositePlane::Back,
+            effect_lyrics: CompositePlane::Front,
+            stage_light: CompositePlane::Back,
+            board: CompositePlane::Front,
+            lyrics: CompositePlane::Front,
+            spectrum: CompositePlane::Front,
+            video: CompositePlane::Front,
+        }
+    }
 }
 
 /// Normalized center-point placement for one widget inside `Canto - Stage`.
@@ -268,7 +329,15 @@ impl CompositeLayoutSet {
 pub struct SpoutCompositeConfig {
     pub include_effect: bool,
     #[serde(default)]
+    pub include_effect_bg: Option<bool>,
+    #[serde(default)]
+    pub include_effect_lyrics: Option<bool>,
+    #[serde(default)]
     pub effect_layer_mode: CompositeEffectLayerMode,
+    #[serde(default)]
+    pub plane_assignments: CompositePlaneAssignments,
+    #[serde(default)]
+    pub lyric_auto_plane_rule: CompositeLyricAutoPlaneRule,
     #[serde(default)]
     pub include_stage_light: bool,
     pub include_lyrics: bool,
@@ -291,7 +360,11 @@ impl Default for SpoutCompositeConfig {
     fn default() -> Self {
         Self {
             include_effect: true,
+            include_effect_bg: None,
+            include_effect_lyrics: None,
             effect_layer_mode: CompositeEffectLayerMode::Full,
+            plane_assignments: CompositePlaneAssignments::default(),
+            lyric_auto_plane_rule: CompositeLyricAutoPlaneRule::Manual,
             include_stage_light: false,
             include_lyrics: true,
             allow_lyrics_with_effect: false,
@@ -308,6 +381,14 @@ impl Default for SpoutCompositeConfig {
 }
 
 impl SpoutCompositeConfig {
+    pub fn effective_include_effect_bg(&self) -> bool {
+        self.include_effect_bg.unwrap_or(self.include_effect)
+    }
+
+    pub fn effective_include_effect_lyrics(&self) -> bool {
+        self.include_effect_lyrics.unwrap_or(self.include_effect)
+    }
+
     /// Return the active layout set for a canvas of size `(width, height)`.
     pub fn active_layout_for_size(&self, width: u32, height: u32) -> CompositeLayoutSet {
         let aspect = (width.max(1) as f32) / (height.max(1) as f32);

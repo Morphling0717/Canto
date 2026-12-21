@@ -415,7 +415,7 @@ impl FireflyEngine {
                 // Hold extrapolation until the `<video>` element reports its first decoded frame
                 // so initial MP4 buffering (1-3s) never causes false forward drift!
                 st.position_sample_instant = None;
-                st.last_seek_at = None;
+                st.last_seek = None;
                 st.last_obs_video_progress_at = None;
                 st.last_desktop_video_progress_at = None;
                 st.consecutive_play_errors = 0;
@@ -1270,6 +1270,7 @@ impl FireflyEngine {
                 st.position_sample_instant = None;
                 st.vote_skip_voters.clear();
                 st.pitch_semitones = 0;
+                st.lyric_plane_override = None;
                 (None, None)
             }
         };
@@ -1483,8 +1484,10 @@ impl FireflyEngine {
             st.status = PlayerStatus::Idle;
             st.now_playing = None;
             st.position_sample_instant = None;
+            st.last_seek = None;
             st.vote_skip_voters.clear();
             st.pitch_semitones = 0;
+            st.lyric_plane_override = None;
             self.audio.set_pitch(0, st.pitch_preserve_formants);
             self.audio.stop();
             self.spectrum.reset_silence();
@@ -1588,6 +1591,111 @@ impl FireflyEngine {
         (0, formants, capability)
     }
 
+    /// Resolve the live stage lyric depth plane (`Back` behind avatar vs `Front` in front of avatar)
+    /// combining configured `plane_assignments`, optional `lyric_auto_plane_rule`, active playback/source,
+    /// and any ephemeral per-track manual override.
+    pub(crate) fn compute_effective_lyric_plane_for(
+        &self,
+        comp: &config::SpoutCompositeConfig,
+        override_plane: Option<config::CompositePlane>,
+        now_playing: Option<&crate::model::NowPlaying>,
+        active_source: StageSourceKind,
+    ) -> (config::CompositePlane, bool) {
+        let configured = if comp.effective_include_effect_lyrics() {
+            comp.plane_assignments.effect_lyrics
+        } else {
+            comp.plane_assignments.lyrics
+        };
+        match comp.lyric_auto_plane_rule {
+            config::CompositeLyricAutoPlaneRule::Manual => (configured, false),
+            config::CompositeLyricAutoPlaneRule::SingingSourceFront => {
+                if let Some(ov) = override_plane {
+                    (ov, true)
+                } else {
+                    let is_singing = active_source == StageSourceKind::WeSing
+                        || now_playing.is_some_and(|np| {
+                            np.item
+                                .media
+                                .meta
+                                .provider
+                                .eq_ignore_ascii_case("kugou-instr")
+                        });
+                    let plane = if is_singing {
+                        config::CompositePlane::Front
+                    } else {
+                        config::CompositePlane::Back
+                    };
+                    (plane, false)
+                }
+            }
+            config::CompositeLyricAutoPlaneRule::QueueFrontIdleBack => {
+                if let Some(ov) = override_plane {
+                    (ov, true)
+                } else {
+                    let is_active_request = active_source == StageSourceKind::WeSing
+                        || now_playing.is_some_and(|np| !np.item.is_idle);
+                    let plane = if is_active_request {
+                        config::CompositePlane::Front
+                    } else {
+                        config::CompositePlane::Back
+                    };
+                    (plane, false)
+                }
+            }
+        }
+    }
+
+    /// Flip or explicitly set the live stage lyric plane (`Front` in front of VTuber vs `Back` behind VTuber).
+    /// - Under `Manual` rule: persists to `plane_assignments` so all views stay synchronized.
+    /// - Under automatic rules: stores an ephemeral per-track override cleared on next track/stop.
+    pub fn toggle_stage_lyric_plane(
+        &self,
+        target: Option<config::CompositePlane>,
+    ) -> Result<(config::CompositePlane, bool)> {
+        let snap = self.snapshot();
+        let next_plane = target.unwrap_or(match snap.effective_lyric_plane {
+            config::CompositePlane::Front => config::CompositePlane::Back,
+            config::CompositePlane::Back => config::CompositePlane::Front,
+        });
+        let rule = snap.config.spout.composite_options.lyric_auto_plane_rule;
+        if rule == config::CompositeLyricAutoPlaneRule::Manual {
+            let mut cfg = snap.config;
+            if cfg
+                .spout
+                .composite_options
+                .effective_include_effect_lyrics()
+            {
+                cfg.spout.composite_options.plane_assignments.effect_lyrics = next_plane;
+            } else {
+                cfg.spout.composite_options.plane_assignments.lyrics = next_plane;
+            }
+            self.update_config(cfg)?;
+            self.events.publish(EngineEvent::StageLyricPlaneChanged {
+                effective_plane: next_plane,
+                overridden: false,
+            });
+            return Ok((next_plane, false));
+        }
+
+        let (natural_plane, _) = self.compute_effective_lyric_plane_for(
+            &snap.config.spout.composite_options,
+            None,
+            snap.now_playing.as_ref(),
+            snap.capture.active_source,
+        );
+        let overridden = next_plane != natural_plane;
+        {
+            let mut st = self.state.write();
+            st.lyric_plane_override = if overridden { Some(next_plane) } else { None };
+        }
+        self.events.publish(EngineEvent::StageLyricPlaneChanged {
+            effective_plane: next_plane,
+            overridden,
+        });
+        self.publish_full_snapshot();
+        Ok((next_plane, overridden))
+    }
+
     pub fn seek(self: &Arc<Self>, secs: f64) {
         let clamped_raw = finite_non_neg(secs, 86_400.0);
         let (mode_and_id, clamped) = {
@@ -1617,7 +1725,7 @@ impl FireflyEngine {
                 } else {
                     None
                 };
-                st.last_seek_at = Some(std::time::Instant::now());
+                st.last_seek = Some((std::time::Instant::now(), target));
                 res
             } else {
                 (None, clamped_raw)

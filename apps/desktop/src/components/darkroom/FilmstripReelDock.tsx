@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, Film, Sparkles } from "lucide-react";
 import type { FoliumModVisualizerDescriptor } from "../../types";
+import { isShortcutRecording } from "../../utils/shortcuts";
 import {
   BOARD_THEMES,
   EFFECT_VISUALIZER_PRESETS,
@@ -141,9 +142,10 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
     onSelectPreset(items[next].id);
   };
 
-  // Keyboard `[` / `]` reel stepping (skipping inputs)
+  // Keyboard `[` / `]` reel stepping (skipping inputs and shortcut recorder)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isShortcutRecording()) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
@@ -179,7 +181,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       : activeChannel === "spectrum"
       ? "WAVE REEL // 真 FFT 声纹波形"
       : activeChannel === "composite"
-      ? "COMPOSITE TEMPLATES // 4 套一键全包舞台布局模板"
+      ? "COMPOSITE TEMPLATES // 6 套一键全包舞台布局模板"
       : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;
 
   return (

@@ -1,10 +1,83 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { resolve } from "path";
+import { createReadStream, existsSync, statSync } from "fs";
+import { extname, resolve } from "path";
+
+const TUTORIAL_MEDIA_DIR = resolve(__dirname, "../../docs/tutorial/media");
+const DEMO_VIDEO_FILE = resolve(__dirname, "../../target/tutorial-demo-video.mp4");
+
+function tutorialDevMediaPlugin(): Plugin {
+  return {
+    name: "canto-tutorial-dev-media",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const urlPath = (req.url || "").split("?")[0];
+        if (urlPath === "/__tutorial_demo_video.mp4") {
+          if (existsSync(DEMO_VIDEO_FILE)) {
+            const stat = statSync(DEMO_VIDEO_FILE);
+            res.setHeader("Content-Type", "video/mp4");
+            res.setHeader("Content-Length", String(stat.size));
+            res.setHeader("Accept-Ranges", "bytes");
+            createReadStream(DEMO_VIDEO_FILE).pipe(res);
+            return;
+          }
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        if (urlPath.startsWith("/__tutorial_media/")) {
+          const name = urlPath.slice("/__tutorial_media/".length);
+          if (!name || name.includes("..") || name.includes("/") || name.includes("\\")) {
+            res.statusCode = 400;
+            res.end();
+            return;
+          }
+          const filePath = resolve(TUTORIAL_MEDIA_DIR, name);
+          if (existsSync(filePath)) {
+            const ext = extname(filePath).toLowerCase();
+            const mime =
+              ext === ".mp4"
+                ? "video/mp4"
+                : ext === ".webp"
+                ? "image/webp"
+                : ext === ".png"
+                ? "image/png"
+                : ext === ".jpg" || ext === ".jpeg"
+                ? "image/jpeg"
+                : "application/octet-stream";
+            const stat = statSync(filePath);
+            const total = stat.size;
+            const range = req.headers.range;
+            res.setHeader("Content-Type", mime);
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Cache-Control", "no-cache");
+            if (range && ext === ".mp4") {
+              const m = /bytes=(\d*)-(\d*)/.exec(range);
+              const start = m && m[1] ? Math.min(total - 1, Number(m[1])) : 0;
+              const end = m && m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+              res.statusCode = 206;
+              res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+              res.setHeader("Content-Length", String(end - start + 1));
+              createReadStream(filePath, { start, end }).pipe(res);
+              return;
+            }
+            res.setHeader("Content-Length", String(total));
+            createReadStream(filePath).pipe(res);
+            return;
+          }
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), tutorialDevMediaPlugin()],
   clearScreen: false,
   resolve: {
     alias: {

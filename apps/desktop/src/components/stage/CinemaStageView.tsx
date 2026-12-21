@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpToLine,
+  BookOpen,
   Check,
   Copy,
   Crosshair,
@@ -52,6 +53,7 @@ interface CinemaStageViewProps {
   onOpenRackDrawer?: () => void;
   onLocateNowPlaying?: () => void;
   onOpenVideoInBrowser?: () => void;
+  onOpenTutorial?: () => void;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -83,6 +85,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
   onOpenRackDrawer,
   onLocateNowPlaying,
   onOpenVideoInBrowser,
+  onOpenTutorial,
 }) => {
   const [stripTab, setStripTab] = useState<"queue" | "idle" | "history">("queue");
   const [dragItemId, setDragItemId] = useState<string | null>(null);
@@ -447,6 +450,16 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                           <Disc3 className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 掀开声匣弧轨
                         </button>
                       </div>
+                      {onOpenTutorial && (
+                        <button
+                          type="button"
+                          onClick={onOpenTutorial}
+                          className="mt-3 inline-flex items-center gap-1.5 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:text-[var(--canto-accent)]"
+                        >
+                          <BookOpen className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+                          <span>首次使用歌匣？看 3 分钟高清动图新手教程 →</span>
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

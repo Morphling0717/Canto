@@ -1155,6 +1155,69 @@ export interface TextInfoConfig {
   playlist_template: string;
 }
 
+export interface ShortcutBinding {
+  /** Canonical in-app shortcut (e.g. "Space", "Alt+P"); undefined = default, "" = unbound. */
+  app?: string;
+  /** Canonical OS-wide global hotkey (e.g. "Ctrl+Alt+P"); undefined or "" = disabled. */
+  global?: string;
+}
+
+export interface ShortcutsConfig {
+  global_enabled: boolean;
+  lock_in_app_when_locked: boolean;
+  auto_lock_fullscreen_game: boolean;
+  auto_lock_exempt_apps: string[];
+  auto_lock_apps: string[];
+  bindings: Record<string, ShortcutBinding>;
+}
+
+export const DEFAULT_AUTO_LOCK_EXEMPT_APPS = [
+  "obs64.exe",
+  "VTube Studio.exe",
+  "Shoost.exe",
+];
+
+export const DEFAULT_SHORTCUTS_CONFIG: ShortcutsConfig = {
+  global_enabled: true,
+  lock_in_app_when_locked: true,
+  auto_lock_fullscreen_game: true,
+  auto_lock_exempt_apps: [...DEFAULT_AUTO_LOCK_EXEMPT_APPS],
+  auto_lock_apps: [],
+  bindings: {},
+};
+
+export type GlobalHotkeyItemState = "ok" | "conflict" | "locked" | "suspended" | "invalid";
+
+export interface GlobalHotkeyEntryStatus {
+  action_id: string;
+  combo: string;
+  state: GlobalHotkeyItemState;
+  message?: string | null;
+}
+
+export interface GlobalHotkeyStatusSnapshot {
+  supported: boolean;
+  global_enabled: boolean;
+  suspended: boolean;
+  manual_locked: boolean;
+  auto_locked_app?: string | null;
+  auto_lock_bypassed: boolean;
+  effective_locked: boolean;
+  registered_count: number;
+  conflict_count: number;
+  entries: GlobalHotkeyEntryStatus[];
+}
+
+export interface RunningAppCandidate {
+  process_name: string;
+  window_title: string;
+}
+
+export interface HotkeyTriggeredPayload {
+  action_id: string;
+  from_global: boolean;
+}
+
 export interface AppConfig {
   server_port: number;
   allow_lan_remote: boolean;
@@ -1198,6 +1261,7 @@ export interface AppConfig {
   capture?: CaptureRouterConfig;
   playercap_compat?: PlayerCapCompatConfig;
   spout?: SpoutConfig;
+  shortcuts?: ShortcutsConfig;
   textinfo: TextInfoConfig;
 }
 
@@ -1206,6 +1270,31 @@ export type SpoutEffectLayerMode = "full" | "split_bg_fg";
 export type SpoutStageLightStyle = "aurora" | "stage_rim" | "pulse_wash";
 export type SpoutBoardCorner = "top_right" | "top_left" | "bottom_right" | "bottom_left";
 export type CompositeEffectLayerMode = "full" | "fg_only";
+export type CompositePlane = "back" | "front";
+export type CompositeLyricAutoPlaneRule =
+  | "manual"
+  | "singing_source_front"
+  | "queue_front_idle_back";
+
+export interface CompositePlaneAssignments {
+  effect_bg: CompositePlane;
+  effect_lyrics: CompositePlane;
+  stage_light: CompositePlane;
+  board: CompositePlane;
+  lyrics: CompositePlane;
+  spectrum: CompositePlane;
+  video: CompositePlane;
+}
+
+export const DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS: CompositePlaneAssignments = {
+  effect_bg: "back",
+  effect_lyrics: "front",
+  stage_light: "back",
+  board: "front",
+  lyrics: "front",
+  spectrum: "front",
+  video: "front",
+};
 
 export interface CompositeWidgetPlacement {
   x: number;
@@ -1225,7 +1314,11 @@ export interface CompositeLayoutSet {
 
 export interface SpoutCompositeConfig {
   include_effect: boolean;
+  include_effect_bg?: boolean | null;
+  include_effect_lyrics?: boolean | null;
   effect_layer_mode?: CompositeEffectLayerMode;
+  plane_assignments?: Partial<CompositePlaneAssignments> | null;
+  lyric_auto_plane_rule?: CompositeLyricAutoPlaneRule;
   include_stage_light?: boolean;
   include_lyrics: boolean;
   allow_lyrics_with_effect?: boolean;
@@ -1237,6 +1330,38 @@ export interface SpoutCompositeConfig {
   board_scale: number;
   landscape_layout?: CompositeLayoutSet | null;
   portrait_layout?: CompositeLayoutSet | null;
+}
+
+export function effectiveIncludeEffectBg(cfg?: Partial<SpoutCompositeConfig> | null): boolean {
+  if (typeof cfg?.include_effect_bg === "boolean") return cfg.include_effect_bg;
+  return cfg?.include_effect !== false;
+}
+
+export function effectiveIncludeEffectLyrics(cfg?: Partial<SpoutCompositeConfig> | null): boolean {
+  if (typeof cfg?.include_effect_lyrics === "boolean") return cfg.include_effect_lyrics;
+  return cfg?.include_effect !== false;
+}
+
+export function resolveCompositePlaneAssignments(
+  cfg?: Partial<SpoutCompositeConfig> | null,
+): CompositePlaneAssignments {
+  const raw = cfg?.plane_assignments;
+  const pick = (v: unknown, def: CompositePlane): CompositePlane =>
+    v === "back" || v === "front" ? v : def;
+  return {
+    effect_bg: pick(raw?.effect_bg, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.effect_bg),
+    effect_lyrics: pick(raw?.effect_lyrics, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.effect_lyrics),
+    stage_light: pick(raw?.stage_light, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.stage_light),
+    board: pick(raw?.board, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.board),
+    lyrics: pick(raw?.lyrics, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.lyrics),
+    spectrum: pick(raw?.spectrum, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.spectrum),
+    video: pick(raw?.video, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.video),
+  };
+}
+
+export function resolveStageBgSenderName(frontSenderName?: string | null): string {
+  const base = (frontSenderName ?? "").trim() || "Canto - Stage";
+  return `${base} BG`;
 }
 
 export interface SpoutFxConfig {
@@ -1491,7 +1616,11 @@ export function computeAspectFitDstRect(
 
 export const DEFAULT_SPOUT_COMPOSITE: SpoutCompositeConfig = {
   include_effect: true,
+  include_effect_bg: true,
+  include_effect_lyrics: true,
   effect_layer_mode: "full",
+  plane_assignments: { ...DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS },
+  lyric_auto_plane_rule: "manual",
   include_stage_light: false,
   include_lyrics: true,
   allow_lyrics_with_effect: false,
@@ -1550,10 +1679,22 @@ export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConf
     fx: { ...DEFAULT_SPOUT_FX, ...(ch?.fx ?? {}) },
   });
   const rawComp = raw?.composite_options;
+  const effBg = effectiveIncludeEffectBg(rawComp);
+  const effLy = effectiveIncludeEffectLyrics(rawComp);
+  const rawRule = rawComp?.lyric_auto_plane_rule;
+  const mergedRule: CompositeLyricAutoPlaneRule =
+    rawRule === "singing_source_front" || rawRule === "queue_front_idle_back"
+      ? rawRule
+      : "manual";
   const mergedComp: SpoutCompositeConfig = {
     ...DEFAULT_SPOUT_COMPOSITE,
     ...(rawComp ?? {}),
+    include_effect: effBg || effLy,
+    include_effect_bg: effBg,
+    include_effect_lyrics: effLy,
     effect_layer_mode: rawComp?.effect_layer_mode === "fg_only" ? "fg_only" : "full",
+    plane_assignments: resolveCompositePlaneAssignments(rawComp),
+    lyric_auto_plane_rule: mergedRule,
     include_stage_light: Boolean(rawComp?.include_stage_light ?? false),
     allow_lyrics_with_effect: Boolean(rawComp?.allow_lyrics_with_effect ?? false),
     clamp_to_safe_bounds: rawComp?.clamp_to_safe_bounds !== false,
@@ -1603,6 +1744,8 @@ export interface StageSnapshot {
   pitch_semitones?: number;
   pitch_preserve_formants?: boolean;
   pitch_capability?: PitchCapability;
+  effective_lyric_plane?: CompositePlane;
+  lyric_plane_overridden?: boolean;
   last_update_check?: UpdateCheckResult | null;
   vote_skip_count: number;
   stage_output?: StageOutputView | null;
@@ -1747,6 +1890,13 @@ export type EngineEvent =
         semitones: number;
         preserve_formants: boolean;
         capability: PitchCapability;
+      };
+    }
+  | {
+      event: "stage_lyric_plane_changed";
+      data: {
+        effective_plane: CompositePlane;
+        overridden: boolean;
       };
     }
   | {

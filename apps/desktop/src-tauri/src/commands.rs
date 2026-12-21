@@ -32,6 +32,7 @@ pub struct DesktopLyricsStatus {
 pub struct AppState {
     pub engine: Arc<FireflyEngine>,
     pub spout: Arc<firefly_spout::SpoutManager>,
+    pub hotkeys: Arc<crate::hotkeys::GlobalHotkeyManager>,
     pub playercap_rt: Arc<firefly_server::playercap::PlayerCapRuntime>,
     pub remote_hub: Arc<firefly_server::remote::RemoteHub>,
     pub desktop_lyrics_click_through: Arc<AtomicBool>,
@@ -99,6 +100,23 @@ pub fn to_spout_runtime_config(
         }
     };
 
+    let map_plane = |p: firefly_core::config::CompositePlane| match p {
+        firefly_core::config::CompositePlane::Back => firefly_spout::CompositePlane::Back,
+        firefly_core::config::CompositePlane::Front => firefly_spout::CompositePlane::Front,
+    };
+    let map_rule = |r: firefly_core::config::CompositeLyricAutoPlaneRule| match r {
+        firefly_core::config::CompositeLyricAutoPlaneRule::Manual => {
+            firefly_spout::CompositeLyricAutoPlaneRule::Manual
+        }
+        firefly_core::config::CompositeLyricAutoPlaneRule::SingingSourceFront => {
+            firefly_spout::CompositeLyricAutoPlaneRule::SingingSourceFront
+        }
+        firefly_core::config::CompositeLyricAutoPlaneRule::QueueFrontIdleBack => {
+            firefly_spout::CompositeLyricAutoPlaneRule::QueueFrontIdleBack
+        }
+    };
+    let pa = &cfg.composite_options.plane_assignments;
+
     firefly_spout::SpoutRuntimeConfig {
         master_enabled: cfg.master_enabled,
         gpu_adapter_luid: cfg.gpu_adapter_luid,
@@ -124,6 +142,8 @@ pub fn to_spout_runtime_config(
         },
         composite_options: firefly_spout::SpoutCompositeConfig {
             include_effect: cfg.composite_options.include_effect,
+            include_effect_bg: cfg.composite_options.include_effect_bg,
+            include_effect_lyrics: cfg.composite_options.include_effect_lyrics,
             effect_layer_mode: match cfg.composite_options.effect_layer_mode {
                 firefly_core::config::CompositeEffectLayerMode::Full => {
                     firefly_spout::CompositeEffectLayerMode::Full
@@ -132,6 +152,16 @@ pub fn to_spout_runtime_config(
                     firefly_spout::CompositeEffectLayerMode::FgOnly
                 }
             },
+            plane_assignments: firefly_spout::CompositePlaneAssignments {
+                effect_bg: map_plane(pa.effect_bg),
+                effect_lyrics: map_plane(pa.effect_lyrics),
+                stage_light: map_plane(pa.stage_light),
+                board: map_plane(pa.board),
+                lyrics: map_plane(pa.lyrics),
+                spectrum: map_plane(pa.spectrum),
+                video: map_plane(pa.video),
+            },
+            lyric_auto_plane_rule: map_rule(cfg.composite_options.lyric_auto_plane_rule),
             include_stage_light: cfg.composite_options.include_stage_light,
             include_lyrics: cfg.composite_options.include_lyrics,
             allow_lyrics_with_effect: cfg.composite_options.allow_lyrics_with_effect,
@@ -1319,6 +1349,33 @@ pub async fn apply_spout_preset(
         .map_err(|e| format!("应用 Spout2 预设失败: {e}"))
 }
 
+#[derive(serde::Serialize)]
+pub struct StageLyricPlaneResponse {
+    pub effective_plane: firefly_core::config::CompositePlane,
+    pub overridden: bool,
+}
+
+#[tauri::command]
+pub async fn toggle_stage_lyric_plane(
+    state: State<'_, AppState>,
+    plane: Option<firefly_core::config::CompositePlane>,
+) -> Result<StageLyricPlaneResponse, String> {
+    let (effective_plane, overridden) = state
+        .engine
+        .toggle_stage_lyric_plane(plane)
+        .map_err(|e| format!("切换舞台歌词前后景失败: {e}"))?;
+    let spout_plane = match effective_plane {
+        firefly_core::config::CompositePlane::Back => firefly_spout::CompositePlane::Back,
+        firefly_core::config::CompositePlane::Front => firefly_spout::CompositePlane::Front,
+    };
+    let mgr = Arc::clone(&state.spout);
+    let _ = tokio::task::spawn_blocking(move || mgr.set_effective_lyric_plane(spout_plane)).await;
+    Ok(StageLyricPlaneResponse {
+        effective_plane,
+        overridden,
+    })
+}
+
 #[tauri::command]
 pub fn notify_spout_layout_editing(state: State<'_, AppState>) {
     let mgr = Arc::clone(&state.spout);
@@ -1353,4 +1410,45 @@ pub async fn open_windows_graphics_settings() -> Result<(), String> {
     {
         Err("图形性能设置仅在 Windows 10/11 上可用".into())
     }
+}
+
+#[tauri::command]
+pub fn get_global_hotkey_status(
+    state: State<'_, AppState>,
+) -> crate::hotkeys::GlobalHotkeyStatusSnapshot {
+    state.hotkeys.status()
+}
+
+#[tauri::command]
+pub fn set_global_hotkeys_suspended(state: State<'_, AppState>, suspended: bool) {
+    state.hotkeys.set_suspended(suspended);
+}
+
+#[tauri::command]
+pub async fn set_hotkey_lock(
+    state: State<'_, AppState>,
+    locked: bool,
+) -> Result<crate::hotkeys::GlobalHotkeyStatusSnapshot, String> {
+    let hk = Arc::clone(&state.hotkeys);
+    tokio::task::spawn_blocking(move || hk.set_manual_lock(locked))
+        .await
+        .map_err(|e| format!("更新快捷键锁状态失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn toggle_hotkey_lock(
+    state: State<'_, AppState>,
+) -> Result<crate::hotkeys::GlobalHotkeyStatusSnapshot, String> {
+    let hk = Arc::clone(&state.hotkeys);
+    tokio::task::spawn_blocking(move || hk.toggle_lock())
+        .await
+        .map_err(|e| format!("切换快捷键锁状态失败: {e}"))
+}
+
+#[tauri::command]
+pub async fn list_running_window_apps(
+) -> Result<Vec<crate::hotkeys::RunningAppCandidate>, String> {
+    tokio::task::spawn_blocking(crate::hotkeys::list_running_window_apps)
+        .await
+        .map_err(|e| format!("枚举运行中窗口失败: {e}"))
 }

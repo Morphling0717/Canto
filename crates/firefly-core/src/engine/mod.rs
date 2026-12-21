@@ -108,8 +108,10 @@ pub(crate) fn reserve_play_slot_with_options(
     st.duration_skip_triggered = false;
     st.pending_pause_on_start = false;
     st.video_ended_for_track = None;
+    st.last_seek = None;
     if !preserve_pitch {
         st.pitch_semitones = 0;
+        st.lyric_plane_override = None;
     }
     st.status = PlayerStatus::Loading;
     st.position_sample_instant = None;

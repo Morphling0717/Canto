@@ -21,12 +21,15 @@ import { fireflyApi, isTauriRuntime } from "../../api/bridge";
 import { launchCoverFlight } from "../../motion/FlightPortal";
 import type { NavTab } from "../../motion/StagePageTransition";
 import {
+  effectiveIncludeEffectLyrics,
   formatTime,
+  resolveCompositePlaneAssignments,
   type DesktopLyricsStatus,
   type PlayOrderMode,
   type StageSnapshot,
 } from "../../types";
 import { resolveLocalAssetUrl } from "../../utils/videoFade";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { CoverImage } from "../CoverImage";
 import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 
@@ -35,17 +38,28 @@ interface FloatingTransportCapsuleProps {
   activeTab: NavTab;
   desktopLyrics: DesktopLyricsStatus;
   drawerOpen?: boolean;
+  lyricPickerOpenNonce?: number;
   onNavigateStage: () => void;
   onToggleDesktopLyrics: () => void;
   onToggleClickThrough: () => void;
   onSeekVideoPreview?: (secs: number) => void;
 }
 
+interface PendingSeekLatch {
+  trackId: string;
+  targetSecs: number;
+  committedPerfMs: number;
+  wasPlaying: boolean;
+  rate: number;
+  baselineKey: string;
+  isVideo: boolean;
+}
+
 /**
  * Bottom-Center Sculptural Floating Optical Transport Capsule:
  * - Zero full-width bottom bar — floats serenely 16px above the bottom edge over full-bleed visuals
  * - Circular/mini cover (click triggers M-02 Cover Flight to Stage) + stark circular Play/Pause focal block
- * - Track title + live timecode + interactive hairline optical scrubber with hover timecode bubble
+ * - Track title + live timecode + interactive hairline optical scrubber with hover/drag timecode bubble
  * - Play order, hover-expanded hairline volume, and `词` desktop teleprompter toggle/lock
  */
 export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> = ({
@@ -53,6 +67,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   activeTab,
   desktopLyrics,
   drawerOpen = false,
+  lyricPickerOpenNonce = 0,
   onNavigateStage,
   onToggleDesktopLyrics,
   onToggleClickThrough,
@@ -66,13 +81,23 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const [volOpen, setVolOpen] = useState(false);
   const [pitchOpen, setPitchOpen] = useState(false);
   const [hoverFrac, setHoverFrac] = useState<number | null>(null);
-  const [draggingSecs, setDraggingSecs] = useState<number | null>(null);
+  const [dragSecs, setDragSecs] = useState<number | null>(null);
+  const [pendingSeek, setPendingSeek] = useState<PendingSeekLatch | null>(null);
+  const [liveNowPerf, setLiveNowPerf] = useState<number>(() => performance.now());
   const volTimerRef = useRef<number | null>(null);
   const lastVolSendRef = useRef(0);
   const videoVolTimerRef = useRef<number | null>(null);
   const lastVideoVolSendRef = useRef(0);
   const railRef = useRef<HTMLDivElement | null>(null);
   const coverRef = useRef<HTMLButtonElement | null>(null);
+  const dragPointerIdRef = useRef<number | null>(null);
+  const dragSecsRef = useRef<number | null>(null);
+  const pendingSeekTimerRef = useRef<number | null>(null);
+  const liveAnchorRef = useRef<{
+    trackId: string | null;
+    basePos: number;
+    anchorPerfMs: number;
+  }>({ trackId: null, basePos: 0, anchorPerfMs: performance.now() });
 
   useEffect(() => {
     setLocalVol(snapshot.config.muted ? 0 : Math.round(snapshot.config.volume * 100));
@@ -87,6 +112,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     return () => {
       if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
       if (videoVolTimerRef.current) window.clearTimeout(videoVolTimerRef.current);
+      if (pendingSeekTimerRef.current) window.clearTimeout(pendingSeekTimerRef.current);
     };
   }, []);
 
@@ -94,9 +120,28 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const activeSrc = snapshot.capture?.active_source ?? "internal";
   const isExternalActive = activeSrc !== "internal" && Boolean(snapshot.stage_output?.title);
   const extOut = isExternalActive ? snapshot.stage_output : null;
+  const isVideoStage = !isExternalActive && np?.effective_mode === "video_stage";
+  const activeTrackId = extOut
+    ? `ext:${extOut.source_id}:${extOut.track_key}`
+    : np?.item.id ?? null;
+
+  const scCmd = getActionShortcutLabel(snapshot.config, "open_command_palette");
+  const scPlay = getActionShortcutLabel(snapshot.config, "play_pause");
+  const scNext = getActionShortcutLabel(snapshot.config, "next_track");
+  const scStop = getActionShortcutLabel(snapshot.config, "stop_playback");
+  const scPitchDown = getActionShortcutLabel(snapshot.config, "pitch_down");
+  const scPitchUp = getActionShortcutLabel(snapshot.config, "pitch_up");
+  const scPitchReset = getActionShortcutLabel(snapshot.config, "pitch_reset");
+  const scPlane = getActionShortcutLabel(snapshot.config, "toggle_stage_lyric_plane");
+  const scLyricPicker = getActionShortcutLabel(snapshot.config, "open_lyric_picker");
+  const scDeskLyrics = getActionShortcutLabel(snapshot.config, "toggle_desktop_lyrics");
+  const scDeskLock = getActionShortcutLabel(snapshot.config, "toggle_desktop_lyrics_lock");
 
   const displayTitle = extOut?.title || np?.item.media.title || "静候开场 · 歌匣 Canto";
-  const displayArtist = extOut?.artist || np?.item.media.artist || "按 Ctrl+K 快速点播或指挥";
+  const displayArtist =
+    extOut?.artist ||
+    np?.item.media.artist ||
+    (scCmd ? `按 ${scCmd} 快速点播或指挥` : "点击右上角命令舱快速点播或指挥");
   const displayCover = extOut
     ? resolveLocalAssetUrl(extOut.cover_url)
     : np?.item.media.cover.url;
@@ -106,22 +151,274 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     ? Math.max(0, extOut.duration_secs || 0)
     : Math.max(0, np?.duration_secs || np?.item.media.duration_secs || 0);
   const rawElapsed = extOut ? extOut.position_secs || 0 : np?.position_secs || 0;
-  const elapsed = draggingSecs !== null ? draggingSecs : rawElapsed;
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (elapsed / duration) * 100)) : 0;
+  const rawPosAtMs = extOut ? extOut.position_at_ms || 0 : np?.position_at_ms || 0;
+  const activeRate = extOut
+    ? extOut.playback_rate ?? 1
+    : isVideoStage
+    ? snapshot.config.video_playback_rate ?? 1
+    : 1;
+  const rawTickKey = `${activeTrackId ?? ""}|${rawElapsed.toFixed(3)}|${rawPosAtMs}`;
   const canSeek = Boolean(np) && !isExternalActive && duration > 0;
 
-  const commitSeek = (frac: number) => {
+  const clearPendingSeek = () => {
+    if (pendingSeekTimerRef.current) {
+      window.clearTimeout(pendingSeekTimerRef.current);
+      pendingSeekTimerRef.current = null;
+    }
+    setPendingSeek(null);
+  };
+
+  // Re-anchor live playback interpolation whenever a fresh authoritative tick arrives
+  useEffect(() => {
+    liveAnchorRef.current = {
+      trackId: activeTrackId,
+      basePos: rawElapsed,
+      anchorPerfMs: performance.now(),
+    };
+    setLiveNowPerf(performance.now());
+  }, [activeTrackId, rawElapsed, rawPosAtMs, isPlaying, activeRate]);
+
+  // Clear drag/pending latch immediately if track switches, stops, or external capture takes over
+  useEffect(() => {
+    if (pendingSeek && (!np || isExternalActive || activeTrackId !== pendingSeek.trackId)) {
+      clearPendingSeek();
+    }
+    if (!canSeek && dragPointerIdRef.current !== null) {
+      dragPointerIdRef.current = null;
+      dragSecsRef.current = null;
+      setDragSecs(null);
+      setHoverFrac(null);
+    }
+  }, [activeTrackId, canSeek, isExternalActive, np, pendingSeek]);
+
+  // Keep pending optimistic latch aligned if user pauses/resumes right after seeking
+  useEffect(() => {
+    setPendingSeek((prev) => {
+      if (!prev || prev.wasPlaying === isPlaying) return prev;
+      const nowPerf = performance.now();
+      const currentTarget = prev.wasPlaying
+        ? Math.min(
+            duration,
+            prev.targetSecs + (Math.max(0, nowPerf - prev.committedPerfMs) / 1000) * prev.rate,
+          )
+        : prev.targetSecs;
+      return {
+        ...prev,
+        targetSecs: currentTarget,
+        committedPerfMs: nowPerf,
+        wasPlaying: isPlaying,
+        rate: activeRate,
+      };
+    });
+  }, [isPlaying, activeRate, duration]);
+
+  // Release pending seek latch seamlessly ONLY once a genuine post-seek tick converges
+  useEffect(() => {
+    if (!pendingSeek) return;
+    if (rawTickKey === pendingSeek.baselineKey) return;
+    const elapsedSec = Math.max(0, (performance.now() - pendingSeek.committedPerfMs) / 1000);
+    const minHoldSec = pendingSeek.isVideo ? 0.28 : 0.14;
+    if (elapsedSec < minHoldSec) return;
+    const expectedPos = pendingSeek.wasPlaying
+      ? Math.min(duration, pendingSeek.targetSecs + elapsedSec * pendingSeek.rate)
+      : pendingSeek.targetSecs;
+    const behindTol = pendingSeek.isVideo ? 0.35 : 0.14;
+    const tol = pendingSeek.isVideo ? 1.0 : 0.65;
+    if (
+      rawElapsed + behindTol >= pendingSeek.targetSecs &&
+      Math.abs(rawElapsed - expectedPos) <= tol
+    ) {
+      clearPendingSeek();
+    }
+  }, [rawTickKey, rawElapsed, duration, pendingSeek]);
+
+  // Smooth ~15Hz visual glide between 4Hz backend progress ticks while actively playing
+  useEffect(() => {
+    if (!isPlaying || dragSecs !== null || duration <= 0) return;
+    let rafId = 0;
+    let lastPaint = 0;
+    const step = (now: number) => {
+      if (now - lastPaint >= 66) {
+        lastPaint = now;
+        setLiveNowPerf(now);
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, dragSecs !== null, duration]);
+
+  const isDragging = dragSecs !== null;
+
+  const computeEffectiveElapsed = (): number => {
+    if (dragSecs !== null) {
+      return Math.max(0, Math.min(duration, dragSecs));
+    }
+    if (pendingSeek && activeTrackId === pendingSeek.trackId) {
+      const dtSec = pendingSeek.wasPlaying
+        ? Math.max(0, (liveNowPerf - pendingSeek.committedPerfMs) / 1000) * pendingSeek.rate
+        : 0;
+      return Math.max(0, Math.min(duration, pendingSeek.targetSecs + dtSec));
+    }
+    if (isPlaying && duration > 0 && liveAnchorRef.current.trackId === activeTrackId) {
+      // Cap local extrapolation between 4Hz ticks to 0.45s so a stalled buffer never runs away
+      const dtSec = Math.min(
+        0.45,
+        Math.max(0, (liveNowPerf - liveAnchorRef.current.anchorPerfMs) / 1000),
+      );
+      return Math.max(0, Math.min(duration, liveAnchorRef.current.basePos + dtSec * activeRate));
+    }
+    return Math.max(0, Math.min(duration > 0 ? duration : rawElapsed, rawElapsed));
+  };
+
+  const elapsed = computeEffectiveElapsed();
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (elapsed / duration) * 100)) : 0;
+
+  const computeFracFromClientX = (clientX: number): number => {
+    const rect = railRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const commitSeekSecs = (targetSecs: number) => {
+    if (!canSeek || !activeTrackId) return;
+    const clampedSecs = Math.max(0, Math.min(duration, targetSecs));
+    const nowPerf = performance.now();
+    if (pendingSeekTimerRef.current) {
+      window.clearTimeout(pendingSeekTimerRef.current);
+    }
+    liveAnchorRef.current = {
+      trackId: activeTrackId,
+      basePos: clampedSecs,
+      anchorPerfMs: nowPerf,
+    };
+    setLiveNowPerf(nowPerf);
+    setPendingSeek({
+      trackId: activeTrackId,
+      targetSecs: clampedSecs,
+      committedPerfMs: nowPerf,
+      wasPlaying: isPlaying,
+      rate: activeRate,
+      baselineKey: rawTickKey,
+      isVideo: isVideoStage,
+    });
+    dragSecsRef.current = null;
+    setDragSecs(null);
+
+    const fallbackMs = isVideoStage ? 2400 : 1200;
+    pendingSeekTimerRef.current = window.setTimeout(() => {
+      pendingSeekTimerRef.current = null;
+      setPendingSeek(null);
+    }, fallbackMs);
+
+    fireflyApi.seekPlayback(clampedSecs).catch(() => {});
+    onSeekVideoPreview?.(clampedSecs);
+  };
+
+  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canSeek) return;
-    const clamped = Math.max(0, Math.min(1, frac));
-    const secs = clamped * duration;
-    setDraggingSecs(secs);
-    fireflyApi
-      .seekPlayback(secs)
-      .catch(() => {})
-      .finally(() => {
-        window.setTimeout(() => setDraggingSecs(null), 220);
-      });
-    onSeekVideoPreview?.(secs);
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    clearPendingSeek();
+    dragPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if browser declines pointer capture
+    }
+    e.currentTarget.focus({ preventScroll: true });
+
+    const frac = computeFracFromClientX(e.clientX);
+    const secs = frac * duration;
+    dragSecsRef.current = secs;
+    setDragSecs(secs);
+    setHoverFrac(frac);
+  };
+
+  const handleScrubberPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canSeek) return;
+    const frac = computeFracFromClientX(e.clientX);
+    if (dragPointerIdRef.current === e.pointerId) {
+      e.preventDefault();
+      const secs = frac * duration;
+      dragSecsRef.current = secs;
+      setDragSecs(secs);
+      setHoverFrac(frac);
+    } else if (e.pointerType === "mouse") {
+      setHoverFrac(frac);
+    }
+  };
+
+  const handleScrubberPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragPointerIdRef.current = null;
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    const frac = computeFracFromClientX(e.clientX);
+    const finalSecs = frac * duration;
+    commitSeekSecs(finalSecs);
+
+    const rect = railRef.current?.getBoundingClientRect();
+    const stillInside =
+      e.pointerType === "mouse" &&
+      Boolean(rect) &&
+      e.clientX >= rect!.left &&
+      e.clientX <= rect!.right &&
+      e.clientY >= rect!.top &&
+      e.clientY <= rect!.bottom;
+    setHoverFrac(stillInside ? frac : null);
+  };
+
+  const cancelActiveDrag = (el?: HTMLDivElement | null) => {
+    const pid = dragPointerIdRef.current;
+    dragPointerIdRef.current = null;
+    if (el && pid !== null) {
+      try {
+        if (el.hasPointerCapture(pid)) {
+          el.releasePointerCapture(pid);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    dragSecsRef.current = null;
+    setDragSecs(null);
+    setHoverFrac(null);
+  };
+
+  const handleScrubberKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!canSeek) return;
+    if (e.key === "Escape" && dragPointerIdRef.current !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelActiveDrag(e.currentTarget);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? 1 : 5;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      commitSeekSecs(elapsed + step);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      commitSeekSecs(elapsed - step);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      commitSeekSecs(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      commitSeekSecs(duration);
+    }
   };
 
   const handleVolumeChange = (nextVolPct: number) => {
@@ -170,7 +467,6 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     }
   };
 
-  const isVideoStage = !isExternalActive && np?.effective_mode === "video_stage";
   const activeChannelVol = isVideoStage ? localVideoVol : localVol;
   const pitchSemitones = snapshot.pitch_semitones ?? 0;
   const pitchPreserveFormants = snapshot.pitch_preserve_formants !== false;
@@ -249,7 +545,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               }
             }}
             disabled={!np && snapshot.queue.length === 0 && snapshot.idle_playlist.length === 0}
-            title={isPlaying ? "暂停 (Space)" : "播放 (Space)"}
+            title={
+              isPlaying
+                ? `暂停${scPlay ? ` (${scPlay})` : ""}`
+                : `播放${scPlay ? ` (${scPlay})` : ""}`
+            }
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] shadow-[0_6px_18px_rgba(0,0,0,0.28)] transition-transform duration-150 hover:scale-[1.06] active:scale-95 disabled:opacity-35"
           >
             {isPlaying ? (
@@ -263,7 +563,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             type="button"
             onClick={() => fireflyApi.playNext()}
             disabled={!np && snapshot.queue.length === 0 && snapshot.idle_playlist.length === 0}
-            title="切下一首 (Alt+→)"
+            title={`切下一首${scNext ? ` (${scNext})` : ""}`}
             className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:opacity-30"
           >
             <SkipForward className="h-3.5 w-3.5" />
@@ -273,7 +573,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             type="button"
             onClick={() => fireflyApi.stopPlayback()}
             disabled={!np}
-            title="停止播放"
+            title={`停止播放${scStop ? ` (${scStop})` : ""}`}
             className="hidden h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-muted)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:opacity-25 sm:flex"
           >
             <Square className="h-2.5 w-2.5 fill-current" />
@@ -298,43 +598,99 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             </span>
           </div>
 
-          {/* Interactive Optical Hairline Scrubber */}
+          {/* Interactive Optical Hairline Scrubber (Full Drag + Click + Keyboard, Zero Snap-Back) */}
           <div
             ref={railRef}
-            onMouseMove={(e) => {
-              if (!canSeek || !railRef.current) return;
-              const rect = railRef.current.getBoundingClientRect();
-              setHoverFrac(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
+            role="slider"
+            tabIndex={canSeek ? 0 : -1}
+            aria-label="播放进度"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(elapsed)}
+            aria-valuetext={`${formatTime(elapsed)} / ${formatTime(duration)}`}
+            aria-disabled={!canSeek}
+            onPointerDown={handleScrubberPointerDown}
+            onPointerMove={handleScrubberPointerMove}
+            onPointerUp={handleScrubberPointerUp}
+            onPointerCancel={(e) => {
+              if (dragPointerIdRef.current === e.pointerId) {
+                cancelActiveDrag(e.currentTarget);
+              }
             }}
-            onMouseLeave={() => setHoverFrac(null)}
-            onClick={(e) => {
-              if (!canSeek || !railRef.current) return;
-              const rect = railRef.current.getBoundingClientRect();
-              commitSeek((e.clientX - rect.left) / rect.width);
+            onLostPointerCapture={() => {
+              if (dragPointerIdRef.current !== null) {
+                const pending = dragSecsRef.current;
+                dragPointerIdRef.current = null;
+                if (pending !== null) {
+                  commitSeekSecs(pending);
+                } else {
+                  setDragSecs(null);
+                }
+                setHoverFrac(null);
+              }
             }}
-            className={`group relative mt-1.5 flex h-3 items-center ${
-              canSeek ? "cursor-pointer" : "cursor-default"
+            onPointerLeave={() => {
+              if (dragPointerIdRef.current === null) {
+                setHoverFrac(null);
+              }
+            }}
+            onKeyDown={handleScrubberKeyDown}
+            style={{ touchAction: "none" }}
+            className={`group relative mt-0.5 -mb-1 flex h-5 select-none items-center focus:outline-none ${
+              isDragging
+                ? "cursor-grabbing"
+                : canSeek
+                ? "cursor-pointer"
+                : "cursor-default"
             }`}
           >
-            {/* Hover Timecode Flag */}
-            {hoverFrac !== null && canSeek && (
+            {/* Hover / Active Drag Timecode Flag */}
+            {(isDragging || hoverFrac !== null) && canSeek && (
               <div
-                style={{ left: `${hoverFrac * 100}%` }}
-                className="canto-mono pointer-events-none absolute -top-7 -translate-x-1/2 rounded-full bg-[var(--canto-cta-bg)] px-2 py-0.5 text-[9px] font-semibold text-[var(--canto-cta-ink)] shadow-lg"
+                style={{
+                  left: `${Math.min(
+                    93,
+                    Math.max(7, isDragging ? progressPct : (hoverFrac ?? 0) * 100),
+                  )}%`,
+                }}
+                className={`canto-mono pointer-events-none absolute -top-10 -translate-x-1/2 rounded-full px-2 py-0.5 text-[9.5px] font-semibold shadow-lg ${
+                  isDragging
+                    ? "border border-[var(--canto-accent)] bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] shadow-[0_6px_18px_rgba(0,0,0,0.42)]"
+                    : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                }`}
               >
-                {formatTime(hoverFrac * duration)}
+                {formatTime(isDragging ? elapsed : (hoverFrac ?? 0) * duration)}
               </div>
             )}
 
-            <div className="relative h-[2.5px] w-full overflow-visible rounded-full bg-[var(--canto-hairline-strong)]">
+            <div
+              className={`relative w-full overflow-visible rounded-full bg-[var(--canto-hairline-strong)] transition-[height] duration-100 ${
+                isDragging ? "h-[4px]" : "h-[2.5px] group-hover:h-[4px]"
+              }`}
+            >
+              {/* Subtle Hover Preview Fill when hovering ahead of current position */}
+              {!isDragging && hoverFrac !== null && canSeek && hoverFrac * 100 > progressPct && (
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-[var(--canto-ink)]/20"
+                  style={{ width: `${hoverFrac * 100}%` }}
+                />
+              )}
+
+              {/* Active Progress Fill (Zero Width Transition -> 1:1 Pixel-Locked to Thumb!) */}
               <div
-                className="h-full rounded-full bg-[var(--canto-accent)] transition-[width] duration-150"
+                className="relative h-full rounded-full bg-[var(--canto-accent)]"
                 style={{ width: `${progressPct}%` }}
               />
+
+              {/* Precision Tactile Thumb */}
               {duration > 0 && (
                 <div
                   style={{ left: `${progressPct}%` }}
-                  className="pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--canto-bg)] bg-[var(--canto-ink)] shadow-[0_0_8px_var(--canto-accent)] transition-transform group-hover:scale-125"
+                  className={`pointer-events-none absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--canto-bg)] bg-[var(--canto-ink)] transition-transform duration-100 ${
+                    isDragging
+                      ? "scale-[1.35] shadow-[0_0_12px_var(--canto-accent)] ring-2 ring-[var(--canto-accent)]/40"
+                      : "shadow-[0_0_8px_var(--canto-accent)] group-hover:scale-125"
+                  }`}
                 />
               )}
             </div>
@@ -596,7 +952,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
 
                       <div className="mt-2 flex items-center justify-between text-[9.5px] text-[var(--canto-ink-muted)]">
                         <span>切歌/停止自动回原调</span>
-                        <span className="canto-mono">Alt+[ / ] / 0</span>
+                        {(scPitchDown || scPitchUp || scPitchReset) && (
+                          <span className="canto-mono">
+                            {[scPitchDown, scPitchUp, scPitchReset].filter(Boolean).join(" / ")}
+                          </span>
+                        )}
                       </div>
                     </>
                   )}
@@ -605,8 +965,56 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             )}
           </div>
 
+          {/* Live VTuber 2-Layer Stage Lyric Front/Back Teleport (`词·前` <-> `词·后`, Alt+P) */}
+          {(() => {
+            const sp = snapshot.config.spout;
+            const comp = sp?.composite_options;
+            if (!sp?.stage_composite?.enabled || comp?.effect_layer_mode !== "fg_only") {
+              return null;
+            }
+            const hasAnyLyrics = effectiveIncludeEffectLyrics(comp) || comp.include_lyrics;
+            if (!hasAnyLyrics) return null;
+            const planes = resolveCompositePlaneAssignments(comp);
+            const curPlane =
+              snapshot.effective_lyric_plane ??
+              (effectiveIncludeEffectLyrics(comp) ? planes.effect_lyrics : planes.lyrics);
+            const isFront = curPlane === "front";
+            const overridden = Boolean(snapshot.lyric_plane_overridden);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  fireflyApi.toggleStageLyricPlane().catch(() => {});
+                }}
+                title={
+                  isFront
+                    ? `当前舞台歌词在皮套前（唱歌模式）· 点击${scPlane ? `或按 ${scPlane} ` : ""}瞬切到皮套后`
+                    : `当前舞台歌词在皮套后（平时放歌不挡脸）· 点击${scPlane ? `或按 ${scPlane} ` : ""}瞬切到皮套前`
+                }
+                className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[10.5px] font-semibold transition-all ${
+                  isFront
+                    ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)] hover:border-[var(--canto-accent)]"
+                    : "border-sky-400/45 bg-sky-500/12 text-sky-400 hover:border-sky-400"
+                }`}
+              >
+                <span>{isFront ? "词·前" : "词·后"}</span>
+                {overridden && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-current opacity-85"
+                    title="本首临时覆盖自动规则，下首恢复"
+                  />
+                )}
+              </button>
+            );
+          })()}
+
           {/* Manual Lyric Switcher & Ephemeral ±0.5s Track Offset */}
-          <LyricPickerPopover snapshot={snapshot} variant="capsule" />
+          <LyricPickerPopover
+            snapshot={snapshot}
+            variant="capsule"
+            openRequestNonce={lyricPickerOpenNonce}
+            shortcutHint={scLyricPicker}
+          />
 
           {/* Desktop Teleprompter (`词`) */}
           {inTauri && (
@@ -614,7 +1022,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               <button
                 type="button"
                 onClick={onToggleDesktopLyrics}
-                title={desktopLyrics.visible ? "关闭桌面提词器" : "打开桌面提词器"}
+                title={
+                  desktopLyrics.visible
+                    ? `关闭桌面提词器${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
+                    : `打开桌面提词器${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
+                }
                 className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition-colors ${
                   desktopLyrics.visible
                     ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
@@ -627,7 +1039,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                 <button
                   type="button"
                   onClick={onToggleClickThrough}
-                  title={desktopLyrics.click_through ? "解锁提词器拖拽" : "锁定提词器防误触"}
+                  title={
+                    desktopLyrics.click_through
+                      ? `解锁提词器拖拽${scDeskLock ? ` (${scDeskLock})` : ""}`
+                      : `锁定提词器防误触${scDeskLock ? ` (${scDeskLock})` : ""}`
+                  }
                   className={`flex h-7 w-6 items-center justify-center rounded-full transition-colors ${
                     desktopLyrics.click_through
                       ? "text-[var(--canto-accent)]"

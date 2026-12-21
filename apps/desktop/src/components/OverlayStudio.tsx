@@ -66,9 +66,17 @@ import {
   StageCompositeMonitor,
 } from "./darkroom/StageCompositeEditor";
 import { StageOutputModal, type StageOutputTab } from "./darkroom/StageOutputModal";
+import { getActionShortcutLabel } from "../utils/shortcuts";
+
+export interface OverlayFocusRequest {
+  channel?: DarkroomChannel;
+  outputModal?: StageOutputTab | null;
+  seq: number;
+}
 
 interface OverlayStudioProps {
   snapshot: StageSnapshot;
+  focusRequest?: OverlayFocusRequest | null;
 }
 
 const CHANNEL_TABS: {
@@ -114,12 +122,29 @@ function formatAspectTag(w: number, h: number): string {
  * - Bottom 35mm Contact-Sheet Filmstrip Reel (18 visualizers + Folium mods / live theme & LUT auditioning)
  * - Right Braun 3-Bank Grading Console (Layout / Color / Type / Mods)
  */
-export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
-  const [activeChannel, setActiveChannel] = useState<DarkroomChannel>("board");
+export const OverlayStudio: React.FC<OverlayStudioProps> = ({
+  snapshot,
+  focusRequest = null,
+}) => {
+  const [activeChannel, setActiveChannel] = useState<DarkroomChannel>(
+    focusRequest?.channel ?? "board",
+  );
   const [useDemoData, setUseDemoData] = useState(true);
   const [backdrop, setBackdrop] = useState<DarkroomBackdrop>("checker");
   const [cinemaExpanded, setCinemaExpanded] = useState(false);
-  const [outputModalTab, setOutputModalTab] = useState<StageOutputTab | null>(null);
+  const [outputModalTab, setOutputModalTab] = useState<StageOutputTab | null>(
+    focusRequest?.outputModal ?? null,
+  );
+  const lastFocusSeqRef = useRef<number>(focusRequest?.seq ?? 0);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.seq === lastFocusSeqRef.current) return;
+    lastFocusSeqRef.current = focusRequest.seq;
+    if (focusRequest.channel) setActiveChannel(focusRequest.channel);
+    if (focusRequest.outputModal !== undefined) {
+      setOutputModalTab(focusRequest.outputModal);
+    }
+  }, [focusRequest]);
   const [spoutStatus, setSpoutStatus] = useState<SpoutStatusSnapshot | null>(null);
   const [urlSourceMode, setUrlSourceMode] = useState<ObsSourceParam>("auto");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -536,6 +561,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
   const lyricsUrl = `${baseUrl}?widget=lyrics${sourceSuffix}`;
   const spectrumUrl = `${baseUrl}?widget=spectrum${sourceSuffix}`;
   const compositeUrl = `${baseUrl}?widget=composite${sourceSuffix}`;
+  const compositeBackUrl = `${baseUrl}?widget=composite&plane=back${sourceSuffix}`;
+  const compositeFrontUrl = `${baseUrl}?widget=composite&plane=front${sourceSuffix}`;
+  const isComposite2Layer = spoutCfg.composite_options.effect_layer_mode === "fg_only";
   const effectUrl =
     urlSourceMode === "auto"
       ? `${serverOrigin}/effect.html`
@@ -895,11 +923,19 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
       {
         key: "composite",
         code: "CH-06",
-        title: "全包舞台",
+        title: isComposite2Layer ? "全包舞台（双层夹心）" : "全包舞台",
         sizeHint: `${spoutCfg.stage_composite.width || 1920} × ${spoutCfg.stage_composite.height || 1080}`,
-        desc: "自由拖拽点歌板、逐字歌词、频谱与 B 站视频；支持 VTuber 双层夹心",
-        url: compositeUrl,
+        desc: isComposite2Layer
+          ? "分后景（皮套后）与前景（皮套前）两路浏览器源；如需特效 PV 动效请使用 Spout2 或搭配 05 特效源"
+          : "自由拖拽点歌板、逐字歌词、频谱与 B 站视频；支持 VTuber 双层夹心",
+        url: isComposite2Layer ? compositeFrontUrl : compositeUrl,
         accent: "#2dd4bf",
+        extraUrls: isComposite2Layer
+          ? [
+              { key: "composite_back", label: "后景（皮套后）", url: compositeBackUrl },
+              { key: "composite_front", label: "前景（皮套前）", url: compositeFrontUrl },
+            ]
+          : undefined,
       },
     ];
   }, [
@@ -922,6 +958,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
     effH,
     effectUrl,
     compositeUrl,
+    compositeBackUrl,
+    compositeFrontUrl,
+    isComposite2Layer,
     spoutCfg.stage_composite.width,
     spoutCfg.stage_composite.height,
   ]);
@@ -1117,30 +1156,62 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
 
           {/* Right: Active URL Quick-Copy + Signal Switch + OBS Patchbay Trigger + Cinema Expand */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => void copyUrl(activeSourceCard.key, activeSourceCard.url)}
-                title={`一键复制当前频道 OBS 地址：${activeSourceCard.url}`}
-                className="inline-flex h-full items-center gap-1.5 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
-              >
-                {copiedKey === activeSourceCard.key ? (
-                  <Check className="h-3 w-3 text-emerald-400" />
-                ) : (
-                  <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
-                )}
-                <span>{copiedKey === activeSourceCard.key ? "已复制链接" : "复制本源"}</span>
-              </button>
-              <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
-              <button
-                type="button"
-                onClick={() => fireflyApi.openExternalUrl(activeSourceCard.url).catch(() => {})}
-                title="在系统浏览器打开当前 OBS 源预览"
-                className="flex h-full items-center justify-center rounded-full px-2 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-              >
-                <ExternalLink className="h-3 w-3" />
-              </button>
-            </div>
+            {activeChannel === "composite" && isComposite2Layer ? (
+              <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => void copyUrl("composite_back", compositeBackUrl)}
+                  title={`复制 OBS 后景（皮套后）链接：${compositeBackUrl}`}
+                  className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
+                >
+                  {copiedKey === "composite_back" ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-sky-400" />
+                  )}
+                  <span>{copiedKey === "composite_back" ? "已复制后景" : "复制后景"}</span>
+                </button>
+                <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
+                <button
+                  type="button"
+                  onClick={() => void copyUrl("composite_front", compositeFrontUrl)}
+                  title={`复制 OBS 前景（皮套前）链接：${compositeFrontUrl}`}
+                  className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
+                >
+                  {copiedKey === "composite_front" ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
+                  )}
+                  <span>{copiedKey === "composite_front" ? "已复制前景" : "复制前景"}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => void copyUrl(activeSourceCard.key, activeSourceCard.url)}
+                  title={`一键复制当前频道 OBS 地址：${activeSourceCard.url}`}
+                  className="inline-flex h-full items-center gap-1.5 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
+                >
+                  {copiedKey === activeSourceCard.key ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
+                  )}
+                  <span>{copiedKey === activeSourceCard.key ? "已复制链接" : "复制本源"}</span>
+                </button>
+                <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
+                <button
+                  type="button"
+                  onClick={() => fireflyApi.openExternalUrl(activeSourceCard.url).catch(() => {})}
+                  title="在系统浏览器打开当前 OBS 源预览"
+                  className="flex h-full items-center justify-center rounded-full px-2 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
@@ -1324,6 +1395,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                     onSelectWidget={setSelectedCompositeWidget}
                     showAvatarSilhouette={showCompositeAvatar}
                     showVideoPlaceholder={showCompositeVideoPlaceholder}
+                    effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
                     onChangePlacement={handleCompositePlacementChange}
                   />
                 ) : activeChannel === "effect" ? (
@@ -1426,6 +1498,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                 <StageCompositeInspector
                   spoutConfig={spoutCfg}
                   effectMode={effectCfg.mode}
+                  effectTransparent={Boolean(effectCfg.transparent)}
+                  effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
+                  lyricPlaneOverridden={Boolean(snapshot.lyric_plane_overridden)}
                   selectedWidget={selectedCompositeWidget}
                   onSelectWidget={setSelectedCompositeWidget}
                   showAvatarSilhouette={showCompositeAvatar}
@@ -1433,6 +1508,13 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({ snapshot }) => {
                   showVideoPlaceholder={showCompositeVideoPlaceholder}
                   onToggleVideoPlaceholder={setShowCompositeVideoPlaceholder}
                   onUpdateSpout={commitSpoutConfig}
+                  planeShortcut={getActionShortcutLabel(
+                    snapshot.config,
+                    "toggle_stage_lyric_plane",
+                  )}
+                  onToggleLiveLyricPlane={(target) => {
+                    fireflyApi.toggleStageLyricPlane(target ?? null).catch(() => {});
+                  }}
                   onOpenSpoutModal={() => setOutputModalTab("spout")}
                 />
               ) : (

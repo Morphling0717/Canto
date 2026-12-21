@@ -17,10 +17,11 @@ pub mod webview_capture;
 pub use manager::SpoutManager;
 pub use types::{
     compute_aspect_fit_dst_rect, sanitize_dimensions, sanitize_sender_name, CalibrationParams,
-    CompositeEffectLayerMode, CompositeLayoutSet, CompositeWidgetPlacement,
-    ExternalSpoutSenderInfo, FrameCountPolicy, GpuAdapterInfo, PostFxParams, SpoutAlphaMode,
-    SpoutChannelRuntimeConfig, SpoutChannelStatus, SpoutCompositeConfig, SpoutEffectLayerMode,
-    SpoutRuntimeConfig, SpoutStageLightStyle, SpoutStatusSnapshot,
+    CompositeEffectLayerMode, CompositeLayoutSet, CompositeLyricAutoPlaneRule, CompositePlane,
+    CompositePlaneAssignments, CompositeWidgetPlacement, ExternalSpoutSenderInfo,
+    FrameCountPolicy, GpuAdapterInfo, PostFxParams, SpoutAlphaMode, SpoutChannelRuntimeConfig,
+    SpoutChannelStatus, SpoutCompositeConfig, SpoutEffectLayerMode, SpoutRuntimeConfig,
+    SpoutStageLightStyle, SpoutStatusSnapshot,
 };
 
 /// Platform-neutral diagnostic helpers callable from `firefly-core` / Tauri on all OSes.

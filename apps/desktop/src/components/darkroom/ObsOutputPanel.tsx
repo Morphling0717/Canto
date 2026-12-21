@@ -26,6 +26,7 @@ export interface PatchbaySourceCard {
   desc: string;
   url: string;
   accent: string;
+  extraUrls?: { key: string; label: string; url: string }[];
 }
 
 export interface ObsOutputPanelProps {
@@ -472,34 +473,80 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
 
                 <div className="mt-1 text-[11.5px] text-[var(--canto-ink-secondary)]">{src.desc}</div>
 
-                <div
-                  className="mt-2.5 flex items-center gap-1.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <code className="canto-mono min-w-0 flex-1 truncate rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] select-text">
-                    {src.url}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => onCopyUrl(src.key, src.url)}
-                    className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-3 text-[11.5px] font-semibold transition-all ${
-                      copied
-                        ? "border border-emerald-500/45 bg-emerald-500/15 text-[var(--canto-ink)]"
-                        : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] hover:opacity-90"
-                    }`}
+                {src.extraUrls && src.extraUrls.length > 0 ? (
+                  <div className="mt-2.5 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                    {src.extraUrls.map((eu) => {
+                      const euCopied = copiedKey === eu.key;
+                      return (
+                        <div key={eu.key} className="flex items-center gap-1.5">
+                          <span className="shrink-0 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-1 text-[10.5px] font-semibold text-[var(--canto-ink)]">
+                            {eu.label}
+                          </span>
+                          <code className="canto-mono min-w-0 flex-1 truncate rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] select-text">
+                            {eu.url}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => onCopyUrl(eu.key, eu.url)}
+                            className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2.5 text-[11px] font-semibold transition-all ${
+                              euCopied
+                                ? "border border-emerald-500/45 bg-emerald-500/15 text-[var(--canto-ink)]"
+                                : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] hover:opacity-90"
+                            }`}
+                          >
+                            {euCopied ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-500" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            <span>{euCopied ? "已复制" : "复制"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => fireflyApi.openExternalUrl(eu.url).catch(() => {})}
+                            title="在浏览器打开看看效果"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className="mt-2.5 flex items-center gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copied ? "已复制" : "复制"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fireflyApi.openExternalUrl(src.url).catch(() => {})}
-                    title="在浏览器打开看看效果"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                    <code className="canto-mono min-w-0 flex-1 truncate rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] select-text">
+                      {src.url}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => onCopyUrl(src.key, src.url)}
+                      className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-3 text-[11.5px] font-semibold transition-all ${
+                        copied
+                          ? "border border-emerald-500/45 bg-emerald-500/15 text-[var(--canto-ink)]"
+                          : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] hover:opacity-90"
+                      }`}
+                    >
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copied ? "已复制" : "复制"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fireflyApi.openExternalUrl(src.url).catch(() => {})}
+                      title="在浏览器打开看看效果"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

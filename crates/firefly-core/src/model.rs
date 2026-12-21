@@ -408,6 +408,12 @@ pub struct StageSnapshot {
     /// Authoritative real-time pitch capability for the current playback source/mode/backend.
     #[serde(default)]
     pub pitch_capability: PitchCapability,
+    /// Resolved live stage lyric plane (`Back` behind avatar vs `Front` in front of avatar) for 2-layer sandwich.
+    #[serde(default)]
+    pub effective_lyric_plane: crate::config::CompositePlane,
+    /// True when the active track has an ephemeral manual plane override over an automatic rule.
+    #[serde(default)]
+    pub lyric_plane_overridden: bool,
     #[serde(default)]
     pub last_update_check: Option<UpdateCheckResult>,
     pub vote_skip_count: usize,

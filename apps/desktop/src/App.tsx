@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -12,15 +13,22 @@ import {
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
 import { MobileRemoteModal } from "./components/MobileRemoteModal";
-import { OverlayStudio } from "./components/OverlayStudio";
+import { OverlayStudio, type OverlayFocusRequest } from "./components/OverlayStudio";
 import { PlaylistsPanel, type LocateTrackRequest } from "./components/PlaylistsPanel";
 import { RoomAccountPanel } from "./components/RoomAccountPanel";
-import { RulesPanel } from "./components/RulesPanel";
+import { RulesPanel, type RulesBankId } from "./components/RulesPanel";
 import { SearchRequestPanel } from "./components/SearchRequestPanel";
+import { BeginnerGuideModal } from "./components/tutorial/BeginnerGuideModal";
+import {
+  TUTORIAL_STORAGE_SEEN_KEY,
+  type TutorialDeepLinkAction,
+} from "./data/tutorialChapters";
+import { EFFECT_VISUALIZER_PRESETS } from "./components/darkroom/darkroomPresets";
 import { BreathingStageSpine } from "./components/shell/BreathingStageSpine";
 import { CommandPalette } from "./components/shell/CommandPalette";
 import { FloatingTransportCapsule } from "./components/shell/FloatingTransportCapsule";
 import { FramelessWindowChrome } from "./components/shell/FramelessWindowChrome";
+import { ShortcutsCheatsheetModal } from "./components/shell/ShortcutsCheatsheetModal";
 import { StageCurtainSplash } from "./components/shell/StageCurtainSplash";
 import { StageUtilityPopover } from "./components/shell/StageUtilityPopover";
 import { BroadcastRackDrawer } from "./components/stage/BroadcastRackDrawer";
@@ -28,21 +36,34 @@ import { LivingBackdropCanvas } from "./components/stage/LivingBackdropCanvas";
 import { StageDashboard } from "./components/StageDashboard";
 import { FlightPortal, launchStageViewMorph } from "./motion/FlightPortal";
 import { StagePageTransition, type NavTab } from "./motion/StagePageTransition";
+import { resolveEffectiveMotionLevel, useUiMotionStore } from "./motion/useUiMotionStore";
 import {
   applyStagePaletteToDocument,
+  switchThemeWithRipple,
   useStageThemeStore,
   type StageViewMode,
 } from "./theme/stageTheme";
 import { useCoverColors } from "./utils/coverColor";
 import { applyEngineEvent } from "./utils/engineEvents";
+import {
+  SHORTCUT_ACTION_MAP,
+  eventToCanonicalShortcut,
+  getActionShortcutLabel,
+  isShortcutRecording,
+  resolveShortcutsIndex,
+  type ShortcutActionId,
+} from "./utils/shortcuts";
 import { resolveLocalAssetUrl } from "./utils/videoFade";
 import {
   extractBilibiliVideoUrl,
   formatTime,
   getAutoPlayMode,
   locateNowPlayingInPlaylists,
+  type AutoPlayMode,
   type DesktopLyricsStatus,
   type EngineEvent,
+  type GlobalHotkeyStatusSnapshot,
+  type PlayOrderMode,
   type StageSnapshot,
   type ToastNotice,
   type UpdateCheckResult,
@@ -55,13 +76,17 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-const TAB_BY_DIGIT: Record<string, NavTab> = {
-  Digit1: "stage",
-  Digit2: "search",
-  Digit3: "playlists",
-  Digit4: "overlay",
-  Digit5: "room",
-  Digit6: "rules",
+const DEFAULT_HOTKEY_STATUS: GlobalHotkeyStatusSnapshot = {
+  supported: false,
+  global_enabled: true,
+  suspended: false,
+  manual_locked: false,
+  auto_locked_app: null,
+  auto_lock_bypassed: false,
+  effective_locked: false,
+  registered_count: 0,
+  conflict_count: 0,
+  entries: [],
 };
 
 export const App: React.FC = () => {
@@ -72,11 +97,32 @@ export const App: React.FC = () => {
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
   const [remoteOnlineCount, setRemoteOnlineCount] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialInitialChapter, setTutorialInitialChapter] = useState<string | null>(null);
+  const [tutorialSeen, setTutorialSeen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(TUTORIAL_STORAGE_SEEN_KEY) === "1";
+    } catch {
+      return true;
+    }
+  });
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const [overlayFocusRequest, setOverlayFocusRequest] = useState<OverlayFocusRequest | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [desktopLyrics, setDesktopLyrics] = useState<DesktopLyricsStatus>({
     visible: false,
     click_through: false,
   });
+  const [hotkeyStatus, setHotkeyStatus] = useState<GlobalHotkeyStatusSnapshot>(
+    DEFAULT_HOTKEY_STATUS,
+  );
+  const [rulesBankRequest, setRulesBankRequest] = useState<{
+    bank: RulesBankId;
+    seq: number;
+  } | null>(null);
+  const [focusSearchNonce, setFocusSearchNonce] = useState(0);
+  const [lyricPickerOpenNonce, setLyricPickerOpenNonce] = useState(0);
   const [fallbackUpdate, setFallbackUpdate] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [downloadingUpdate, setDownloadingUpdate] = useState(false);
@@ -89,8 +135,17 @@ export const App: React.FC = () => {
   remoteModalOpenRef.current = remoteModalOpen;
   const paletteOpenRef = useRef(false);
   paletteOpenRef.current = paletteOpen;
+  const cheatsheetOpenRef = useRef(false);
+  cheatsheetOpenRef.current = cheatsheetOpen;
+  const tutorialOpenRef = useRef(false);
+  tutorialOpenRef.current = tutorialOpen;
   const drawerOpenRef = useRef(false);
   drawerOpenRef.current = drawerOpen;
+  const desktopLyricsRef = useRef(desktopLyrics);
+  desktopLyricsRef.current = desktopLyrics;
+  const hotkeyStatusRef = useRef(hotkeyStatus);
+  hotkeyStatusRef.current = hotkeyStatus;
+  const lastLockHintToastRef = useRef(0);
   const tabRef = useRef<NavTab>("stage");
   tabRef.current = tab;
 
@@ -220,6 +275,16 @@ export const App: React.FC = () => {
     return fireflyApi.subscribeDesktopLyricsState(setDesktopLyrics);
   }, [inTauri]);
 
+  // Subscribe to Windows native OS Global Hotkeys status & lock state
+  useEffect(() => {
+    if (!inTauri) return;
+    fireflyApi
+      .getGlobalHotkeyStatus()
+      .then(setHotkeyStatus)
+      .catch(() => {});
+    return fireflyApi.subscribeGlobalHotkeyStatus(setHotkeyStatus);
+  }, [inTauri]);
+
   // Light background poll for online mobile remote devices so top bar badge stays fresh
   useEffect(() => {
     if (!inTauri) return;
@@ -318,36 +383,435 @@ export const App: React.FC = () => {
     }
   }, [pushLocalToast]);
 
-  // Global Shortcuts: Ctrl+K Bokeh Commander, Ctrl+B Mosaic Morph, Ctrl+D Backstage Pass, Ctrl+1..6, Space, Alt+Arrows, Alt+L
+  const handleOpenShortcutsSettings = useCallback(() => {
+    setPaletteOpen(false);
+    setCheatsheetOpen(false);
+    setTab("rules");
+    setRulesBankRequest((prev) => ({ bank: "shortcuts", seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
+  const handleToggleHotkeyLock = useCallback(() => {
+    if (inTauri) {
+      fireflyApi
+        .toggleHotkeyLock()
+        .then((next) => {
+          setHotkeyStatus(next);
+          if (next.manual_locked) {
+            const scLock = getActionShortcutLabel(
+              snapshotRef.current?.config,
+              "toggle_hotkey_lock",
+            );
+            pushLocalToast(
+              "warning",
+              "快捷键已锁定（打游戏防误触）",
+              scLock
+                ? `普通全局热键已归还给游戏，按 ${scLock} 或点顶栏小锁随时解锁`
+                : "普通全局热键已归还给游戏，右键系统托盘或点顶栏小锁随时解锁",
+            );
+          } else if (next.auto_locked_app && next.auto_lock_bypassed) {
+            pushLocalToast(
+              "info",
+              `已为「${next.auto_locked_app}」临时放行热键`,
+              "切出当前窗口后自动恢复防误触保护",
+            );
+          } else {
+            pushLocalToast("success", "快捷键已解锁", "所有全局热键与窗口快捷键均已恢复");
+          }
+        })
+        .catch(() => {});
+    } else {
+      setHotkeyStatus((prev) => {
+        const nextLocked = !prev.manual_locked;
+        pushLocalToast(
+          nextLocked ? "warning" : "success",
+          nextLocked ? "应用内快捷键已锁定" : "应用内快捷键已解锁",
+        );
+        return {
+          ...prev,
+          manual_locked: nextLocked,
+          effective_locked: nextLocked,
+        };
+      });
+    }
+  }, [inTauri, pushLocalToast]);
+
+  const handleToggleDesktopLyrics = useCallback(() => {
+    fireflyApi
+      .toggleDesktopLyrics()
+      .then(setDesktopLyrics)
+      .catch(() => {});
+  }, []);
+
+  const handleToggleClickThrough = useCallback(() => {
+    fireflyApi
+      .setDesktopLyricsClickThrough(!desktopLyricsRef.current.click_through)
+      .then(setDesktopLyrics)
+      .catch(() => {});
+  }, []);
+
+  const syncLocalVideoPreviewSeek = useCallback((targetSecs: number) => {
+    const snap = snapshotRef.current;
+    if (previewVideoRef.current) {
+      try {
+        previewVideoRef.current.currentTime = targetSecs;
+      } catch {
+        // ignore
+      }
+    }
+    if (snap?.now_playing?.effective_mode === "video_stage") {
+      setVideoSeekSignal((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        trackId: snap.now_playing!.item.id,
+        secs: targetSecs,
+      }));
+    }
+  }, []);
+
+  const executeShortcutAction = useCallback(
+    (actionId: ShortcutActionId) => {
+      const snap = snapshotRef.current;
+      if (!snap) return;
+
+      switch (actionId) {
+        case "open_command_palette":
+          setCheatsheetOpen(false);
+          setPaletteOpen((prev) => !prev);
+          return;
+        case "open_shortcuts_help":
+          setPaletteOpen(false);
+          setCheatsheetOpen((prev) => !prev);
+          return;
+        case "toggle_hotkey_lock":
+          handleToggleHotkeyLock();
+          return;
+        case "toggle_stage_view":
+          setPaletteOpen(false);
+          handleToggleStageView();
+          return;
+        case "toggle_rack_drawer":
+          setDrawerOpen((prev) => !prev);
+          return;
+        case "focus_search":
+          setPaletteOpen(false);
+          setCheatsheetOpen(false);
+          setTab("search");
+          setFocusSearchNonce((n) => n + 1);
+          return;
+        case "open_mobile_remote":
+          if (inTauri) setRemoteModalOpen((v) => !v);
+          return;
+        case "nav_stage":
+          setPaletteOpen(false);
+          setTab("stage");
+          return;
+        case "nav_search":
+          setPaletteOpen(false);
+          setTab("search");
+          return;
+        case "nav_playlists":
+          setPaletteOpen(false);
+          setTab("playlists");
+          return;
+        case "nav_overlay":
+          setPaletteOpen(false);
+          setTab("overlay");
+          return;
+        case "nav_room":
+          setPaletteOpen(false);
+          setTab("room");
+          return;
+        case "nav_rules":
+          setPaletteOpen(false);
+          setTab("rules");
+          return;
+        case "play_pause":
+          if (snap.now_playing && snap.status !== "error") {
+            fireflyApi.togglePause().catch(() => {});
+          } else if (getAutoPlayMode(snap.config.diange) !== "manual_all") {
+            fireflyApi.playNext().catch(() => {});
+          }
+          return;
+        case "next_track":
+          fireflyApi.playNext().catch(() => {});
+          return;
+        case "stop_playback":
+          fireflyApi.stopPlayback().catch(() => {});
+          return;
+        case "restart_track": {
+          if (!snap.now_playing) return;
+          fireflyApi.seekPlayback(0).catch(() => {});
+          syncLocalVideoPreviewSeek(0);
+          pushLocalToast("info", "已从头重播本首", snap.now_playing.item.media.title);
+          return;
+        }
+        case "seek_backward":
+        case "seek_forward": {
+          const np = snap.now_playing;
+          if (!np) return;
+          const dur = Math.max(np.duration_secs || 0, np.item.media.duration_secs || 0);
+          const cur =
+            np.effective_mode === "video_stage" && previewVideoRef.current
+              ? previewVideoRef.current.currentTime
+              : np.position_secs || 0;
+          const delta = actionId === "seek_forward" ? 5 : -5;
+          const target = dur > 0 ? Math.max(0, Math.min(dur, cur + delta)) : Math.max(0, cur + delta);
+          fireflyApi.seekPlayback(target).catch(() => {});
+          syncLocalVideoPreviewSeek(target);
+          return;
+        }
+        case "cycle_play_order": {
+          const order: PlayOrderMode[] = ["sequential", "shuffle", "repeat_one"];
+          const curIdx = Math.max(0, order.indexOf(snap.config.play_order_mode));
+          const next = order[(curIdx + 1) % order.length];
+          fireflyApi.setPlayOrderMode(next).catch(() => {});
+          const labels: Record<PlayOrderMode, string> = {
+            sequential: "顺序播放",
+            shuffle: "随机漫游",
+            repeat_one: "单曲循环",
+          };
+          pushLocalToast("info", `播放顺序：${labels[next]}`);
+          return;
+        }
+        case "open_video_in_browser":
+          void handleOpenCurrentVideoInBrowser();
+          return;
+        case "volume_up":
+        case "volume_down": {
+          const delta = actionId === "volume_up" ? 0.05 : -0.05;
+          if (snap.now_playing?.effective_mode === "video_stage") {
+            const cur = snap.config.video_volume ?? snap.config.volume;
+            fireflyApi.setVideoVolume(Math.max(0, Math.min(1, cur + delta))).catch(() => {});
+          } else {
+            fireflyApi.setVolume(Math.max(0, Math.min(1, snap.config.volume + delta))).catch(() => {});
+          }
+          return;
+        }
+        case "video_volume_up":
+        case "video_volume_down": {
+          const delta = actionId === "video_volume_up" ? 0.05 : -0.05;
+          const cur = snap.config.video_volume ?? snap.config.volume;
+          fireflyApi.setVideoVolume(Math.max(0, Math.min(1, cur + delta))).catch(() => {});
+          return;
+        }
+        case "toggle_mute":
+          fireflyApi.setMuted(!snap.config.muted).catch(() => {});
+          return;
+        case "pitch_down":
+          fireflyApi
+            .adjustPitch(-1)
+            .catch((err) => pushLocalToast("warning", "当前无法降调", String(err)));
+          return;
+        case "pitch_up":
+          fireflyApi
+            .adjustPitch(1)
+            .catch((err) => pushLocalToast("warning", "当前无法升调", String(err)));
+          return;
+        case "pitch_reset":
+          fireflyApi.resetPitch().catch(() => {});
+          return;
+        case "toggle_stage_lyric_plane": {
+          const sp = snap.config.spout;
+          if (sp?.stage_composite?.enabled && sp.composite_options?.effect_layer_mode === "fg_only") {
+            fireflyApi
+              .toggleStageLyricPlane()
+              .then((res) => {
+                pushLocalToast(
+                  "info",
+                  res.effective_plane === "front"
+                    ? "舞台歌词已置前（皮套前）"
+                    : "舞台歌词已置后（皮套后）",
+                  res.overridden ? "已为当前歌曲临时覆盖自动规则" : "已实时无闪烁切换",
+                );
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        case "toggle_desktop_lyrics":
+          if (inTauri) handleToggleDesktopLyrics();
+          return;
+        case "toggle_desktop_lyrics_lock":
+          if (inTauri) handleToggleClickThrough();
+          return;
+        case "open_lyric_picker":
+          setLyricPickerOpenNonce((n) => n + 1);
+          return;
+        case "lyric_offset_earlier":
+        case "lyric_offset_later":
+        case "lyric_offset_reset": {
+          const isExt =
+            snap.capture?.active_source &&
+            snap.capture.active_source !== "internal" &&
+            snap.stage_output?.title;
+          const curOffset = isExt
+            ? snap.stage_output?.track_lyric_offset_ms ?? 0
+            : snap.now_playing?.track_lyric_offset_ms ?? 0;
+          const nextOffset =
+            actionId === "lyric_offset_earlier"
+              ? curOffset + 100
+              : actionId === "lyric_offset_later"
+              ? curOffset - 100
+              : 0;
+          fireflyApi
+            .setTrackLyricOffsetMs(nextOffset)
+            .then((applied) => {
+              const txt =
+                applied === 0
+                  ? "0ms（已归零）"
+                  : applied > 0
+                  ? `提前 +${applied}ms`
+                  : `延后 ${applied}ms`;
+              pushLocalToast("info", `本首歌词偏移：${txt}`);
+            })
+            .catch(() => {});
+          return;
+        }
+        case "toggle_spout_master": {
+          if (!snap.config.spout) return;
+          const nextSpout = {
+            ...snap.config.spout,
+            master_enabled: !snap.config.spout.master_enabled,
+          };
+          const req = inTauri
+            ? fireflyApi.applySpoutConfig(nextSpout)
+            : fireflyApi.updateConfig({ ...snap.config, spout: nextSpout });
+          req
+            .then(() => {
+              pushLocalToast(
+                "info",
+                nextSpout.master_enabled ? "Spout2 画面直连已开启" : "Spout2 画面直连已暂停",
+              );
+            })
+            .catch((err) => pushLocalToast("error", "切换 Spout2 失败", String(err)));
+          return;
+        }
+        case "toggle_global_video": {
+          const next = !snap.config.global_video_enabled;
+          // Rust `set_global_video_enabled` already emits the official ToastNotice
+          fireflyApi.setGlobalVideoEnabled(next).catch(() => {});
+          return;
+        }
+        case "effect_next_mode":
+        case "effect_prev_mode": {
+          const curMode = snap.config.overlay.effect?.mode || "fume";
+          const builtIns = EFFECT_VISUALIZER_PRESETS.map((p) => ({ id: p.id, name: p.name }));
+          const idx = builtIns.findIndex((p) => p.id === curMode);
+          const nextIdx =
+            actionId === "effect_next_mode"
+              ? (idx + 1 + builtIns.length) % builtIns.length
+              : (idx <= 0 ? builtIns.length - 1 : idx - 1);
+          const chosen = builtIns[nextIdx];
+          if (chosen && snap.config.overlay.effect) {
+            fireflyApi
+              .updateConfig({
+                ...snap.config,
+                overlay: {
+                  ...snap.config.overlay,
+                  effect: { ...snap.config.overlay.effect, mode: chosen.id },
+                },
+              })
+              .then(() => {
+                pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        case "toggle_theme": {
+          const curTheme = useStageThemeStore.getState().theme;
+          const effMotion = resolveEffectiveMotionLevel(useUiMotionStore.getState());
+          switchThemeWithRipple(
+            curTheme === "nocturne" ? "playbill" : "nocturne",
+            { x: window.innerWidth / 2, y: window.innerHeight / 2 },
+            effMotion !== "off",
+            coverPalette?.primary ?? null,
+          );
+          return;
+        }
+        case "toggle_diange_enabled": {
+          const nextEnabled = !snap.config.diange.enabled;
+          fireflyApi
+            .updateConfig({
+              ...snap.config,
+              diange: { ...snap.config.diange, enabled: nextEnabled },
+            })
+            .then(() => {
+              pushLocalToast(
+                nextEnabled ? "success" : "warning",
+                nextEnabled ? "已恢复观众弹幕点歌" : "已截单 · 暂停观众弹幕点歌",
+              );
+            })
+            .catch(() => {});
+          return;
+        }
+        case "cycle_auto_play_mode": {
+          const modes: AutoPlayMode[] = ["auto_all", "audio_only_auto", "manual_all"];
+          const cur = getAutoPlayMode(snap.config.diange);
+          const next = modes[(modes.indexOf(cur) + 1) % modes.length];
+          fireflyApi.setAutoPlayMode(next).catch(() => {});
+          const labels: Record<AutoPlayMode, string> = {
+            auto_all: "全自动接播（歌+视频）",
+            audio_only_auto: "仅歌自动 · 视频待点击",
+            manual_all: "纯手动点单",
+          };
+          pushLocalToast("info", `接播策略：${labels[next]}`);
+          return;
+        }
+        case "locate_now_playing":
+          handleLocateNowPlaying();
+          return;
+        case "clear_queue":
+          fireflyApi
+            .clearQueue()
+            .then(() => pushLocalToast("warning", "已清空观众待播队列"))
+            .catch(() => {});
+          return;
+        case "toggle_main_window":
+          return;
+      }
+    },
+    [
+      inTauri,
+      coverPalette?.primary,
+      handleLocateNowPlaying,
+      handleOpenCurrentVideoInBrowser,
+      handleToggleClickThrough,
+      handleToggleDesktopLyrics,
+      handleToggleHotkeyLock,
+      handleToggleStageView,
+      pushLocalToast,
+      syncLocalVideoPreviewSeek,
+    ],
+  );
+
+  // Listen to UI-bound actions forwarded from native Windows Global Hotkeys
+  useEffect(() => {
+    if (!inTauri) return;
+    return fireflyApi.subscribeGlobalHotkeyTriggered((payload) => {
+      if (payload.action_id === "sync_video_seek_0") {
+        syncLocalVideoPreviewSeek(0);
+        return;
+      }
+      if (payload.action_id.startsWith("sync_video_seek:")) {
+        const secs = Number(payload.action_id.slice("sync_video_seek:".length));
+        if (Number.isFinite(secs)) syncLocalVideoPreviewSeek(secs);
+        return;
+      }
+      if (payload.action_id in SHORTCUT_ACTION_MAP) {
+        executeShortcutAction(payload.action_id as ShortcutActionId);
+      }
+    });
+  }, [inTauri, executeShortcutAction, syncLocalVideoPreviewSeek]);
+
+  // Unified App-Level Shortcut Dispatcher (Single Source of Truth: `utils/shortcuts.ts`)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyB") {
-        e.preventDefault();
-        setPaletteOpen(false);
-        handleToggleStageView();
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyD") {
-        e.preventDefault();
-        setDrawerOpen((prev) => !prev);
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && TAB_BY_DIGIT[e.code]) {
-        e.preventDefault();
-        setPaletteOpen(false);
-        setTab(TAB_BY_DIGIT[e.code]);
-        return;
-      }
+      // Never intercept while user is recording a new keybind
+      if (isShortcutRecording()) return;
 
       if (e.key === "Escape") {
+        if (tutorialOpenRef.current) return; // BeginnerGuideModal handles Escape itself
+        if (cheatsheetOpenRef.current) return; // ShortcutsCheatsheetModal handles Escape itself
         if (paletteOpenRef.current) return; // CommandPalette handles Escape itself
         if (remoteModalOpenRef.current) return; // MobileRemoteModal handles Escape itself
         if (updateModalOpenRef.current) {
@@ -364,21 +828,43 @@ export const App: React.FC = () => {
         }
       }
 
-      if (e.repeat) return;
-      if (
+      const snap = snapshotRef.current;
+      if (!snap) return;
+
+      const combo = eventToCanonicalShortcut(e);
+      if (!combo) return;
+
+      const idx = resolveShortcutsIndex(snap.config);
+      const actionId = idx.appComboToAction.get(combo);
+      if (!actionId) return;
+
+      const def = SHORTCUT_ACTION_MAP[actionId];
+      if (!def) return;
+
+      if (e.repeat && !def.repeatable) return;
+
+      const hasModalOpen = Boolean(
         paletteOpenRef.current ||
-        remoteModalOpenRef.current ||
-        updateModalOpenRef.current ||
-        document.querySelector('[role="dialog"], [aria-modal="true"]')
+          cheatsheetOpenRef.current ||
+          tutorialOpenRef.current ||
+          remoteModalOpenRef.current ||
+          updateModalOpenRef.current ||
+          document.querySelector('[role="dialog"], [aria-modal="true"]'),
+      );
+      if (
+        hasModalOpen &&
+        actionId !== "open_command_palette" &&
+        actionId !== "open_shortcuts_help" &&
+        actionId !== "toggle_hotkey_lock"
       ) {
         return;
       }
+
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (tag === "textarea" || tag === "select" || target?.isContentEditable) {
-        return;
-      }
-      if (tag === "input") {
+      let inTextInput =
+        tag === "textarea" || tag === "select" || Boolean(target?.isContentEditable);
+      if (!inTextInput && tag === "input") {
         const inputType = ((target as HTMLInputElement).type || "text").toLowerCase();
         const nonTextTypes = new Set([
           "range",
@@ -389,64 +875,125 @@ export const App: React.FC = () => {
           "reset",
           "color",
         ]);
-        if (!nonTextTypes.has(inputType)) return;
-        if (e.code === "Space" && inputType !== "range") return;
+        if (!nonTextTypes.has(inputType)) {
+          inTextInput = true;
+        } else if (e.code === "Space" && inputType !== "range") {
+          return;
+        }
       }
-      if (tag === "button" && e.code === "Space") return;
-
-      const snap = snapshotRef.current;
-      if (!snap) return;
-
-      if (e.code === "Space" && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        if (snap.now_playing && snap.status !== "error") {
-          fireflyApi.togglePause().catch(() => {});
-        } else if (getAutoPlayMode(snap.config.diange) !== "manual_all") {
-          fireflyApi.playNext().catch(() => {});
-        }
-      } else if (e.altKey && e.code === "ArrowRight") {
-        e.preventDefault();
-        fireflyApi.playNext().catch(() => {});
-      } else if (e.altKey && e.code === "ArrowUp") {
-        e.preventDefault();
-        if (snap.now_playing?.effective_mode === "video_stage") {
-          const cur = snap.config.video_volume ?? snap.config.volume;
-          fireflyApi.setVideoVolume(Math.min(1, cur + 0.05)).catch(() => {});
-        } else {
-          fireflyApi.setVolume(Math.min(1, snap.config.volume + 0.05)).catch(() => {});
-        }
-      } else if (e.altKey && e.code === "ArrowDown") {
-        e.preventDefault();
-        if (snap.now_playing?.effective_mode === "video_stage") {
-          const cur = snap.config.video_volume ?? snap.config.volume;
-          fireflyApi.setVideoVolume(Math.max(0, cur - 0.05)).catch(() => {});
-        } else {
-          fireflyApi.setVolume(Math.max(0, snap.config.volume - 0.05)).catch(() => {});
-        }
-      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "BracketLeft") {
-        e.preventDefault();
-        fireflyApi
-          .adjustPitch(-1)
-          .catch((err) => pushLocalToast("warning", "当前无法降调", String(err)));
-      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "BracketRight") {
-        e.preventDefault();
-        fireflyApi
-          .adjustPitch(1)
-          .catch((err) => pushLocalToast("warning", "当前无法升调", String(err)));
-      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Digit0") {
-        e.preventDefault();
-        fireflyApi.resetPitch().catch(() => {});
-      } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyL") {
-        e.preventDefault();
-        handleLocateNowPlaying();
-      } else if (e.code === "KeyM" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        fireflyApi.setMuted(!snap.config.muted).catch(() => {});
+      if (tag === "button" && e.code === "Space" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        return;
       }
+
+      if (inTextInput) {
+        const hasChordMod = e.ctrlKey || e.altKey || e.metaKey;
+        if (!def.allowInInput || !hasChordMod) {
+          return;
+        }
+      }
+
+      // Enforce manual hotkey lock on regular in-app shortcuts when configured
+      if (
+        hotkeyStatusRef.current.manual_locked &&
+        idx.config.lock_in_app_when_locked &&
+        !def.lockExempt
+      ) {
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastLockHintToastRef.current > 4000) {
+          lastLockHintToastRef.current = now;
+          const unlockHint = getActionShortcutLabel(snap.config, "toggle_hotkey_lock");
+          pushLocalToast(
+            "warning",
+            "快捷键当前已锁定",
+            unlockHint ? `按 ${unlockHint} 或点顶栏小锁即可解锁` : "点击顶栏小锁即可解锁",
+          );
+        }
+        return;
+      }
+
+      e.preventDefault();
+      executeShortcutAction(actionId);
     };
+
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleToggleStageView, handleSelectStageView, handleLocateNowPlaying, pushLocalToast]);
+  }, [executeShortcutAction, handleSelectStageView, pushLocalToast]);
+
+  const handleOpenTutorial = useCallback((chapterId?: string | null) => {
+    setTutorialInitialChapter(chapterId ?? null);
+    setTutorialOpen(true);
+    setTutorialSeen(true);
+    setWelcomeDismissed(true);
+    try {
+      window.localStorage.setItem(TUTORIAL_STORAGE_SEEN_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleDismissWelcome = useCallback(() => {
+    setWelcomeDismissed(true);
+    setTutorialSeen(true);
+    try {
+      window.localStorage.setItem(TUTORIAL_STORAGE_SEEN_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleTutorialDeepLink = useCallback(
+    (action: TutorialDeepLinkAction) => {
+      switch (action.kind) {
+        case "room":
+          setTab("room");
+          return;
+        case "search":
+          setTab("search");
+          setFocusSearchNonce((n) => n + 1);
+          return;
+        case "playlists":
+          setTab("playlists");
+          return;
+        case "overlay":
+          setOverlayFocusRequest((prev) => ({
+            channel: action.channel,
+            outputModal: action.outputModal ?? null,
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+          setTab("overlay");
+          return;
+        case "stage_rack":
+          setTab("stage");
+          setDrawerOpen(true);
+          return;
+        case "stage_teleprompter":
+          setTab("stage");
+          if (inTauri && !desktopLyricsRef.current.visible) {
+            void handleToggleDesktopLyrics();
+          } else if (!inTauri) {
+            pushLocalToast("info", "桌面提词窗需在桌面端使用", "可在歌匣客户端底栏点「词」呼出");
+          }
+          return;
+        case "mobile_remote":
+          if (inTauri) {
+            setRemoteModalOpen(true);
+          } else {
+            setTab("room");
+          }
+          return;
+        case "rules_requests":
+          setRulesBankRequest((prev) => ({ bank: "requests", seq: (prev?.seq ?? 0) + 1 }));
+          setTab("rules");
+          return;
+        case "rules_shortcuts":
+          setRulesBankRequest((prev) => ({ bank: "shortcuts", seq: (prev?.seq ?? 0) + 1 }));
+          setTab("rules");
+          return;
+      }
+    },
+    [inTauri, handleToggleDesktopLyrics, pushLocalToast],
+  );
 
   const handleCheckUpdate = async () => {
     const currentUpd = snapshotRef.current?.last_update_check;
@@ -503,21 +1050,8 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleDesktopLyrics = () => {
-    fireflyApi
-      .toggleDesktopLyrics()
-      .then(setDesktopLyrics)
-      .catch(() => {});
-  };
-
-  const handleToggleClickThrough = () => {
-    fireflyApi
-      .setDesktopLyricsClickThrough(!desktopLyrics.click_through)
-      .then(setDesktopLyrics)
-      .catch(() => {});
-  };
-
   const activeUpdate: UpdateCheckResult | null = snapshot?.last_update_check ?? fallbackUpdate;
+  const shortcutsIdx = snapshot ? resolveShortcutsIndex(snapshot.config) : null;
   const isPlayingLive = snapshot
     ? snapshot.capture?.active_source &&
       snapshot.capture.active_source !== "internal" &&
@@ -552,10 +1086,20 @@ export const App: React.FC = () => {
             lastUpdate={snapshot.last_update_check}
             checkingUpdate={checkingUpdate}
             remoteOnlineCount={remoteOnlineCount}
+            commandPaletteShortcut={getActionShortcutLabel(
+              snapshot.config,
+              "open_command_palette",
+            )}
+            hotkeyLockShortcut={getActionShortcutLabel(snapshot.config, "toggle_hotkey_lock")}
+            hotkeyStatus={hotkeyStatus}
+            hasGlobalHotkeys={(shortcutsIdx?.globalCount ?? 0) > 0}
+            onToggleHotkeyLock={handleToggleHotkeyLock}
             onNavigateRoom={() => setTab("room")}
             onCheckUpdate={handleCheckUpdate}
             onOpenCommandPalette={() => setPaletteOpen(true)}
             onOpenMobileRemote={() => setRemoteModalOpen(true)}
+            onOpenTutorial={() => handleOpenTutorial()}
+            showTutorialDot={!tutorialSeen}
           />
 
           {/* Left-Edge Breathing Architectural Spine (`2A`) */}
@@ -566,6 +1110,7 @@ export const App: React.FC = () => {
             playlistCount={(snapshot.saved_playlists ?? []).length}
             stageView={stageView}
             onToggleStageView={handleToggleStageView}
+            stageViewShortcut={getActionShortcutLabel(snapshot.config, "toggle_stage_view")}
           />
 
           {/* Floating Developer Privilege Disclosure Pill (if unacknowledged) */}
@@ -626,6 +1171,7 @@ export const App: React.FC = () => {
                   onOpenRackDrawer={() => setDrawerOpen(true)}
                   onLocateNowPlaying={handleLocateNowPlaying}
                   onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
+                  onOpenTutorial={() => handleOpenTutorial()}
                 />
               </StagePageTransition>
             </div>
@@ -636,6 +1182,7 @@ export const App: React.FC = () => {
                   {tab === "search" && (
                     <SearchRequestPanel
                       snapshot={snapshot}
+                      focusSearchNonce={focusSearchNonce}
                       onOpenPlaylists={() => setTab("playlists")}
                       onNavigateStage={() => setTab("stage")}
                     />
@@ -648,7 +1195,9 @@ export const App: React.FC = () => {
                       onLocateNowPlaying={handleLocateNowPlaying}
                     />
                   )}
-                  {tab === "overlay" && <OverlayStudio snapshot={snapshot} />}
+                  {tab === "overlay" && (
+                    <OverlayStudio snapshot={snapshot} focusRequest={overlayFocusRequest} />
+                  )}
                   {tab === "room" && (
                     <RoomAccountPanel
                       snapshot={snapshot}
@@ -659,6 +1208,9 @@ export const App: React.FC = () => {
                   {tab === "rules" && (
                     <RulesPanel
                       snapshot={snapshot}
+                      hotkeyStatus={hotkeyStatus}
+                      onToggleHotkeyLock={handleToggleHotkeyLock}
+                      focusBankRequest={rulesBankRequest}
                       onCheckUpdate={handleCheckUpdate}
                       checkingUpdate={checkingUpdate}
                     />
@@ -674,6 +1226,7 @@ export const App: React.FC = () => {
             activeTab={tab}
             desktopLyrics={desktopLyrics}
             drawerOpen={drawerOpen}
+            lyricPickerOpenNonce={lyricPickerOpenNonce}
             onNavigateStage={() => setTab("stage")}
             onToggleDesktopLyrics={handleToggleDesktopLyrics}
             onToggleClickThrough={handleToggleClickThrough}
@@ -720,6 +1273,76 @@ export const App: React.FC = () => {
             onCheckUpdate={handleCheckUpdate}
             onLocateNowPlaying={handleLocateNowPlaying}
             onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
+            hotkeyStatus={hotkeyStatus}
+            onToggleHotkeyLock={handleToggleHotkeyLock}
+            onOpenShortcutsSettings={handleOpenShortcutsSettings}
+            onOpenShortcutsHelp={() => setCheatsheetOpen(true)}
+            onOpenTutorial={() => handleOpenTutorial()}
+          />
+
+          {/* Beginner Illustrated & Animated Tutorial Guide */}
+          <BeginnerGuideModal
+            open={tutorialOpen}
+            initialChapterId={tutorialInitialChapter}
+            onClose={() => setTutorialOpen(false)}
+            onExecuteDeepLink={handleTutorialDeepLink}
+          />
+
+          {/* Gentle Non-Intrusive First-Run Welcome Card (only for brand-new users) */}
+          {!tutorialSeen &&
+            !welcomeDismissed &&
+            !tutorialOpen &&
+            (snapshot.rooms?.length ?? 0) === 0 &&
+            (snapshot.history?.length ?? 0) === 0 && (
+              <div className="canto-glass-sheet animate-toast-in fixed bottom-[86px] left-[66px] z-40 w-[320px] max-w-[calc(100vw-88px)] rounded-2xl border border-[var(--canto-accent)]/45 p-4 text-[var(--canto-ink)] shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
+                      <BookOpen className="h-3.5 w-3.5" />
+                    </span>
+                    <div>
+                      <div className="text-xs font-semibold">第一次用歌匣？</div>
+                      <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
+                        3 分钟动图教程，手把手连房间与接画面
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDismissWelcome}
+                    aria-label="忽略新手欢迎提示"
+                    className="rounded-full p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenTutorial("01-connect-room")}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--canto-cta-ink)] shadow-sm transition-transform hover:scale-[1.02]"
+                  >
+                    看动图新手教程 →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissWelcome}
+                    className="rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
+                  >
+                    先自己逛逛
+                  </button>
+                </div>
+              </div>
+            )}
+
+          {/* Instant Shortcut Cheatsheet Overlay (`Ctrl+/`) */}
+          <ShortcutsCheatsheetModal
+            open={cheatsheetOpen}
+            config={snapshot.config}
+            hotkeyStatus={hotkeyStatus}
+            onClose={() => setCheatsheetOpen(false)}
+            onOpenCustomize={handleOpenShortcutsSettings}
+            onToggleHotkeyLock={handleToggleHotkeyLock}
           />
 
           {/* Mobile Wireless Remote Pairing & Device Management Modal */}

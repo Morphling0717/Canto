@@ -16,7 +16,7 @@ use axum::http::{Extensions, StatusCode};
 use axum::response::{IntoResponse, Json};
 use axum::routing::{get, post};
 use axum::Router;
-use firefly_core::config::{AppConfig, AutoPlayMode, PlayOrderMode};
+use firefly_core::config::{AppConfig, AutoPlayMode, CompositePlane, PlayOrderMode};
 use firefly_core::event::EngineEvent;
 use firefly_core::model::{BlacklistKind, FireflyBackupBundle, PlaybackMode};
 use firefly_core::FireflyEngine;
@@ -71,6 +71,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/player/volume", post(api_set_volume))
         .route("/api/player/video_volume", post(api_set_video_volume))
         .route("/api/player/pitch", post(api_set_pitch))
+        .route("/api/stage/lyric_plane", post(api_toggle_stage_lyric_plane))
         .route("/api/player/order_mode", post(api_set_order_mode))
         .route("/api/player/video_toggle", post(api_set_video_enabled))
         .route("/api/player/video_rate", post(api_set_video_rate))
@@ -609,6 +610,34 @@ async fn api_set_video_volume(
         engine.set_video_volume(v);
     }
     StatusCode::NO_CONTENT
+}
+
+#[derive(Debug, Deserialize)]
+struct StageLyricPlaneBody {
+    #[serde(default)]
+    plane: Option<CompositePlane>,
+}
+
+async fn api_toggle_stage_lyric_plane(
+    State(engine): State<Arc<FireflyEngine>>,
+    body: Option<Json<StageLyricPlaneBody>>,
+) -> impl IntoResponse {
+    let target = body.and_then(|Json(b)| b.plane);
+    match engine.toggle_stage_lyric_plane(target) {
+        Ok((effective_plane, overridden)) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "effective_plane": effective_plane,
+                "overridden": overridden,
+            })),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn api_set_pitch(

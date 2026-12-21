@@ -20,6 +20,7 @@ interface BreathingStageSpineProps {
   playlistCount: number;
   stageView: "cinema" | "carousel";
   onToggleStageView: () => void;
+  stageViewShortcut?: string;
 }
 
 const REALMS: Array<{
@@ -51,6 +52,7 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
   playlistCount,
   stageView,
   onToggleStageView,
+  stageViewShortcut,
 }) => {
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -209,8 +211,8 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
           }}
           title={
             stageView === "carousel"
-              ? "切回剧场主景 (Ctrl+B)"
-              : "掀开 3D 声匣弧轨 Canto Carousel (Ctrl+B)"
+              ? `切回剧场主景${stageViewShortcut ? ` (${stageViewShortcut})` : ""}`
+              : `掀开 3D 声匣弧轨 Canto Carousel${stageViewShortcut ? ` (${stageViewShortcut})` : ""}`
           }
           className={`flex h-9 w-full items-center gap-2.5 overflow-hidden rounded-lg border px-2 transition-all ${
             active === "stage" && stageView === "carousel"

@@ -176,6 +176,14 @@ export function applyEngineEvent(
             pitch_capability: ev.data.capability,
           }
         : prev;
+    case "stage_lyric_plane_changed":
+      return prev
+        ? {
+            ...prev,
+            effective_lyric_plane: ev.data.effective_plane,
+            lyric_plane_overridden: ev.data.overridden,
+          }
+        : prev;
     case "stage_output_changed":
       return prev
         ? {

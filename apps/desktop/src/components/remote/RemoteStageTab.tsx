@@ -23,8 +23,21 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { AutoPlayMode, LyricLine, PlayOrderMode, StageSnapshot } from "../../types";
-import { formatTime, getAutoPlayMode, getPriorityBadge, providerBadge } from "../../types";
+import type {
+  AutoPlayMode,
+  CompositePlane,
+  LyricLine,
+  PlayOrderMode,
+  StageSnapshot,
+} from "../../types";
+import {
+  effectiveIncludeEffectLyrics,
+  formatTime,
+  getAutoPlayMode,
+  getPriorityBadge,
+  providerBadge,
+  resolveCompositePlaneAssignments,
+} from "../../types";
 import {
   advanceClockFrame,
   createSyncClockState,
@@ -201,6 +214,14 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   const volReleaseTimerRef = useRef<number | null>(null);
   const videoVolReleaseTimerRef = useRef<number | null>(null);
   const seekReleaseTimerRef = useRef<number | null>(null);
+  const pendingSeekRef = useRef<{
+    trackKey: string | null;
+    targetSecs: number;
+    committedPerfMs: number;
+    wasPlaying: boolean;
+    rate: number;
+    isVideo: boolean;
+  } | null>(null);
   const lastVolSentAtRef = useRef<number>(0);
   const lastVideoVolSentAtRef = useRef<number>(0);
 
@@ -216,6 +237,14 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   // Re-anchor clock when structural snapshot track/status changes — ALWAYS prefer fresher clockFeed
   // for the active track so periodic NTP offset updates or theme/config changes NEVER rewind to 0:00!
   useEffect(() => {
+    if (pendingSeekRef.current && pendingSeekRef.current.trackKey !== activeTrackKey) {
+      pendingSeekRef.current = null;
+      if (seekReleaseTimerRef.current !== null) {
+        window.clearTimeout(seekReleaseTimerRef.current);
+        seekReleaseTimerRef.current = null;
+      }
+      setSeekingPos(null);
+    }
     const latest = clockFeed.getLatest();
     const useFeed = Boolean(latest && latest.trackKey === activeTrackKey);
     const seedPos = useFeed ? latest!.positionSecs : activePosition;
@@ -223,6 +252,28 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
     const seedDur = useFeed && latest!.durationSecs > 0 ? latest!.durationSecs : activeDuration;
     const seedPlaying = useFeed ? latest!.status === "playing" : activePlaying;
     const seedRate = useFeed ? latest!.playbackRate : activeRate;
+    const ps = pendingSeekRef.current;
+    if (ps && ps.trackKey === activeTrackKey) {
+      const elapsedSec = Math.max(0, (performance.now() - ps.committedPerfMs) / 1000);
+      const expected = ps.wasPlaying
+        ? Math.min(seedDur > 0 ? seedDur : ps.targetSecs + elapsedSec, ps.targetSecs + elapsedSec * ps.rate)
+        : ps.targetSecs;
+      const minHoldSec = ps.isVideo ? 0.3 : 0.16;
+      const behindTol = ps.isVideo ? 0.35 : 0.15;
+      const tol = ps.isVideo ? 1.1 : 0.75;
+      if (
+        elapsedSec < minHoldSec ||
+        seedPos + behindTol < ps.targetSecs ||
+        Math.abs(seedPos - expected) > tol
+      ) {
+        return;
+      }
+      pendingSeekRef.current = null;
+      if (seekReleaseTimerRef.current !== null) {
+        window.clearTimeout(seekReleaseTimerRef.current);
+        seekReleaseTimerRef.current = null;
+      }
+    }
     const anchored = ingestClockTick(
       clockRef.current,
       {
@@ -262,6 +313,39 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   // Subscribe to 4Hz clockFeed without triggering root App re-renders
   useEffect(() => {
     const applyTick = (tick: NonNullable<ReturnType<RemoteClockFeed["getLatest"]>>) => {
+      const ps = pendingSeekRef.current;
+      if (ps) {
+        if (tick.trackKey !== ps.trackKey) {
+          pendingSeekRef.current = null;
+          if (seekReleaseTimerRef.current !== null) {
+            window.clearTimeout(seekReleaseTimerRef.current);
+            seekReleaseTimerRef.current = null;
+          }
+        } else {
+          const elapsedSec = Math.max(0, (performance.now() - ps.committedPerfMs) / 1000);
+          const expected = ps.wasPlaying
+            ? Math.min(
+                tick.durationSecs > 0 ? tick.durationSecs : ps.targetSecs + elapsedSec,
+                ps.targetSecs + elapsedSec * ps.rate,
+              )
+            : ps.targetSecs;
+          const minHoldSec = ps.isVideo ? 0.3 : 0.16;
+          const behindTol = ps.isVideo ? 0.35 : 0.15;
+          const tol = ps.isVideo ? 1.1 : 0.75;
+          if (
+            elapsedSec < minHoldSec ||
+            tick.positionSecs + behindTol < ps.targetSecs ||
+            Math.abs(tick.positionSecs - expected) > tol
+          ) {
+            return;
+          }
+          pendingSeekRef.current = null;
+          if (seekReleaseTimerRef.current !== null) {
+            window.clearTimeout(seekReleaseTimerRef.current);
+            seekReleaseTimerRef.current = null;
+          }
+        }
+      }
       const anchored = ingestClockTick(
         clockRef.current,
         {
@@ -611,12 +695,13 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 compact
                 min={0}
                 max={Math.max(1, activeDuration)}
-                step={0.5}
+                step={0.25}
                 value={Math.min(Math.max(0, effectivePos), Math.max(1, activeDuration))}
                 disabled={isExternalActive || !np || activeDuration <= 0}
                 tickCount={13}
                 formatValue={(v) => formatTime(v)}
                 onChange={(v) => {
+                  pendingSeekRef.current = null;
                   if (seekReleaseTimerRef.current !== null) {
                     window.clearTimeout(seekReleaseTimerRef.current);
                     seekReleaseTimerRef.current = null;
@@ -626,16 +711,44 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 onCommit={(target) => {
                   if (!isExternalActive && np) {
                     hapticCommit();
+                    const nowPerf = performance.now();
+                    pendingSeekRef.current = {
+                      trackKey: activeTrackKey,
+                      targetSecs: target,
+                      committedPerfMs: nowPerf,
+                      wasPlaying: activePlaying,
+                      rate: activeRate,
+                      isVideo: isVideoStage,
+                    };
+                    // Optimistically re-anchor local clock to target so the bar glides forward immediately with zero rollback
+                    ingestClockTick(
+                      clockRef.current,
+                      {
+                        trackKey: activeTrackKey,
+                        positionSecs: target,
+                        positionAtMs: Date.now() + clockOffsetRef.current,
+                        durationSecs: activeDuration,
+                        playing: activePlaying,
+                        rate: activeRate,
+                      },
+                      nowPerf,
+                      Date.now() + clockOffsetRef.current,
+                    );
+                    setDisplayPos(target);
+                    setSeekingPos(null);
                     dispatchCmd({ cmd: "seek", secs: target });
-                    setSeekingPos(target);
                     if (seekReleaseTimerRef.current !== null) {
                       window.clearTimeout(seekReleaseTimerRef.current);
                     }
-                    seekReleaseTimerRef.current = window.setTimeout(() => {
-                      setSeekingPos(null);
-                      seekReleaseTimerRef.current = null;
-                    }, 400);
+                    seekReleaseTimerRef.current = window.setTimeout(
+                      () => {
+                        pendingSeekRef.current = null;
+                        seekReleaseTimerRef.current = null;
+                      },
+                      isVideoStage ? 2400 : 1400,
+                    );
                   } else {
+                    pendingSeekRef.current = null;
                     setSeekingPos(null);
                   }
                 }}
@@ -1003,6 +1116,67 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                     </button>
                   </div>
                 )}
+              </section>
+            );
+          })()}
+
+          {/* VTuber 2-Layer Stage Lyric Depth Quick Switch (`皮套后` <-> `皮套前`) */}
+          {(() => {
+            const sp = snapshot.config.spout;
+            const comp = sp?.composite_options;
+            if (!sp?.stage_composite?.enabled || comp?.effect_layer_mode !== "fg_only") {
+              return null;
+            }
+            const hasEffLy = effectiveIncludeEffectLyrics(comp);
+            if (!hasEffLy && !comp.include_lyrics) return null;
+            const planes = resolveCompositePlaneAssignments(comp);
+            const curPlane: CompositePlane =
+              snapshot.effective_lyric_plane ??
+              (hasEffLy ? planes.effect_lyrics : planes.lyrics);
+            const switchPlane = (target: CompositePlane) => {
+              if (target === curPlane) return;
+              hapticCommit();
+              patchSnapshot((prev) => ({ ...prev, effective_lyric_plane: target }));
+              dispatchCmd({ cmd: "toggle_stage_lyric_plane", plane: target });
+            };
+            return (
+              <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 px-3.5 py-2.5 backdrop-blur-xl">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-[var(--canto-ink-primary)]">
+                    舞台歌词层级（皮套夹心）
+                  </span>
+                  <span className="text-[10px] text-[var(--canto-ink-muted)]">
+                    {snapshot.lyric_plane_overridden
+                      ? "本首临时覆盖"
+                      : curPlane === "front"
+                        ? "唱歌置前"
+                        : "放歌置后"}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--canto-surface-2)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => switchPlane("back")}
+                    className={`rounded-lg py-2 text-[12px] font-semibold transition active:scale-95 ${
+                      curPlane === "back"
+                        ? "bg-sky-500/85 text-slate-950 shadow-sm"
+                        : "text-[var(--canto-ink-muted)]"
+                    }`}
+                  >
+                    皮套后（放歌不挡脸）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchPlane("front")}
+                    className={`rounded-lg py-2 text-[12px] font-semibold transition active:scale-95 ${
+                      curPlane === "front"
+                        ? "bg-[var(--canto-accent)] text-[#090b0e] shadow-sm"
+                        : "text-[var(--canto-ink-muted)]"
+                    }`}
+                  >
+                    皮套前（唱歌 PV）
+                  </button>
+                </div>
               </section>
             );
           })()}

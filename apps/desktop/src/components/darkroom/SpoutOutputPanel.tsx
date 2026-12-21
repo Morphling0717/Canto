@@ -25,9 +25,15 @@ import {
 import { fireflyApi, isTauriRuntime } from "../../api/bridge";
 import {
   DEFAULT_SPOUT_FX,
+  effectiveIncludeEffectBg,
+  effectiveIncludeEffectLyrics,
+  resolveCompositePlaneAssignments,
   resolveSpoutConfig,
+  resolveStageBgSenderName,
   type AppConfig,
   type CompositeEffectLayerMode,
+  type CompositePlane,
+  type CompositePlaneAssignments,
   type ExternalSpoutSenderInfo,
   type ObsSourceParam,
   type SpoutAlphaMode,
@@ -44,6 +50,7 @@ import {
   SpoutSceneDiagram,
   type SpoutPresetId,
 } from "./SpoutSceneIllustrations";
+import { summarizeCompositePlanes } from "./StageCompositeEditor";
 
 export interface SpoutOutputPanelProps {
   active: boolean;
@@ -197,7 +204,7 @@ const PLAYSTYLE_PRESETS: {
     id: "vtuber_2layer",
     badge: "VTuber 最省心",
     title: "VTuber 两源夹心",
-    desc: "只需 2 个源：背景+舞台光放皮套后，全包前景与挂件放皮套前",
+    desc: "只需 2 个源（Stage BG + Stage）：每个组件放皮套前或皮套后自由选",
   },
   {
     id: "shoost_sandwich",
@@ -575,16 +582,25 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
     [activeSenders],
   );
 
+  const stageBgSenderName = resolveStageBgSenderName(draft.stage_composite.sender_name);
+  const compositePlaneSummary = useMemo(
+    () =>
+      summarizeCompositePlanes(
+        draft.composite_options,
+        config.overlay.effect?.mode ?? "classic",
+      ),
+    [draft.composite_options, config.overlay.effect?.mode],
+  );
+
   // Source name chips shown in the Shoost/OBS guide so users know the exact names to pick
   const enabledSourceChips = useMemo(() => {
     const chips: string[] = [];
     const compositeUsesBgSender =
       draft.stage_composite.enabled &&
-      draft.composite_options.effect_layer_mode === "fg_only" &&
-      (draft.composite_options.include_effect || draft.composite_options.include_stage_light);
+      draft.composite_options.effect_layer_mode === "fg_only";
     if (draft.stage_composite.enabled) {
       if (compositeUsesBgSender) {
-        chips.push(`${draft.effect.sender_name} BG`);
+        chips.push(stageBgSenderName);
       }
       chips.push(draft.stage_composite.sender_name);
     }
@@ -604,7 +620,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
     if (draft.spectrum.enabled) chips.push(draft.spectrum.sender_name);
     if (draft.video.enabled) chips.push(draft.video.sender_name);
     return chips.length > 0 ? chips : [draft.stage_composite.sender_name];
-  }, [draft]);
+  }, [draft, stageBgSenderName]);
 
   const inspectedMeta = inspectKey
     ? CHANNEL_META.find((m) => m.key === inspectKey) ?? null
@@ -858,9 +874,12 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 {draft.stage_composite.enabled &&
                 draft.composite_options.effect_layer_mode === "fg_only" ? (
                   <ShoostLayerStackBadge
-                    bgLabel={`${draft.effect.sender_name} BG`}
-                    fgTitle="前景 + 挂件"
+                    bgTitle="后景（皮套后）"
+                    bgLabel={stageBgSenderName}
+                    bgSummary={compositePlaneSummary.backText}
+                    fgTitle="前景（皮套前）"
                     fgLabel={draft.stage_composite.sender_name}
+                    fgSummary={compositePlaneSummary.frontText}
                   />
                 ) : (
                   draft.effect.enabled &&
@@ -1064,7 +1083,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       ? channelTelemetryMap.get("effect_fg")
                       : meta.key === "stage_composite" &&
                         draft.composite_options.effect_layer_mode === "fg_only"
-                        ? channelTelemetryMap.get("stage_effect_bg")
+                        ? channelTelemetryMap.get("stage_composite_bg")
                         : undefined;
                   const isLive = Boolean(
                     draft.master_enabled && (telPrimary?.running || telSecondary?.running),
@@ -1075,7 +1094,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       ? `${ch.sender_name} BG / FG`
                       : meta.key === "stage_composite" &&
                         draft.composite_options.effect_layer_mode === "fg_only"
-                        ? `${draft.effect.sender_name} BG + ${ch.sender_name}`
+                        ? `${stageBgSenderName} + ${ch.sender_name}`
                         : ch.sender_name;
 
                   return (
@@ -1289,46 +1308,164 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           </div>
                         </div>
 
-                        <div className="text-xs font-semibold text-[var(--canto-ink)]">
-                          画面里要包含哪些内容
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--canto-ink)]">
+                            {draft.composite_options.effect_layer_mode === "fg_only"
+                              ? "画面组件与前后景分配"
+                              : "画面里要包含哪些内容"}
+                          </span>
+                          {draft.composite_options.effect_layer_mode === "fg_only" && (
+                            <span className="text-[10px] text-[var(--canto-ink-muted)]">
+                              后景={stageBgSenderName} · 前景={draft.stage_composite.sender_name}
+                            </span>
+                          )}
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(
-                            [
-                              ["include_effect", "特效歌词舞台"],
-                              ["include_stage_light", "律动舞台光"],
-                              ["include_lyrics", "轻量歌词"],
-                              ["include_board", "透明点歌板"],
-                              ["include_spectrum", "音频频谱"],
-                              ["include_video", "B 站视频自动浮现"],
-                            ] as const
-                          ).map(([field, label]) => {
-                            const on = Boolean(draft.composite_options[field]);
-                            return (
-                              <button
-                                key={field}
-                                type="button"
-                                onClick={() =>
-                                  void commitConfig({
-                                    ...draftRef.current,
-                                    composite_options: {
-                                      ...draftRef.current.composite_options,
-                                      [field]: !on,
-                                    },
-                                  })
-                                }
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-all ${
-                                  on
-                                    ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
-                                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
-                                }`}
-                              >
-                                {on && <Check className="h-3 w-3 text-[var(--canto-accent)]" />}
-                                <span>{label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                        {(() => {
+                          const comp = draft.composite_options;
+                          const planes = resolveCompositePlaneAssignments(comp);
+                          const wantBg = effectiveIncludeEffectBg(comp);
+                          const wantLy = effectiveIncludeEffectLyrics(comp);
+                          const is2Layer = comp.effect_layer_mode === "fg_only";
+                          const commitCompPatch = (
+                            patch: Partial<SpoutConfig["composite_options"]>,
+                          ) => {
+                            const nextComp = {
+                              ...draftRef.current.composite_options,
+                              ...patch,
+                            };
+                            const nb = effectiveIncludeEffectBg(nextComp);
+                            const nl = effectiveIncludeEffectLyrics(nextComp);
+                            nextComp.include_effect_bg = nb;
+                            nextComp.include_effect_lyrics = nl;
+                            nextComp.include_effect = nb || nl;
+                            void commitConfig({
+                              ...draftRef.current,
+                              composite_options: nextComp,
+                            });
+                          };
+                          const flipPlane = (
+                            k: keyof CompositePlaneAssignments,
+                            val: CompositePlane,
+                          ) => {
+                            commitCompPatch({
+                              plane_assignments: { ...planes, [k]: val },
+                            });
+                          };
+                          const rows: {
+                            key: keyof CompositePlaneAssignments;
+                            label: string;
+                            on: boolean;
+                            toggle: () => void;
+                          }[] = [
+                            {
+                              key: "effect_bg",
+                              label: "特效舞台背景",
+                              on: wantBg,
+                              toggle: () => commitCompPatch({ include_effect_bg: !wantBg }),
+                            },
+                            {
+                              key: "effect_lyrics",
+                              label: "特效 PV 歌词",
+                              on: wantLy,
+                              toggle: () => commitCompPatch({ include_effect_lyrics: !wantLy }),
+                            },
+                            {
+                              key: "stage_light",
+                              label: "律动舞台光",
+                              on: Boolean(comp.include_stage_light),
+                              toggle: () =>
+                                commitCompPatch({
+                                  include_stage_light: !comp.include_stage_light,
+                                }),
+                            },
+                            {
+                              key: "board",
+                              label: "透明点歌板",
+                              on: Boolean(comp.include_board),
+                              toggle: () =>
+                                commitCompPatch({ include_board: !comp.include_board }),
+                            },
+                            {
+                              key: "spectrum",
+                              label: "音频频谱",
+                              on: Boolean(comp.include_spectrum),
+                              toggle: () =>
+                                commitCompPatch({ include_spectrum: !comp.include_spectrum }),
+                            },
+                            {
+                              key: "lyrics",
+                              label: "轻量逐字歌词",
+                              on: Boolean(comp.include_lyrics),
+                              toggle: () =>
+                                commitCompPatch({ include_lyrics: !comp.include_lyrics }),
+                            },
+                            {
+                              key: "video",
+                              label: "B 站视频自动浮现",
+                              on: Boolean(comp.include_video),
+                              toggle: () =>
+                                commitCompPatch({ include_video: !comp.include_video }),
+                            },
+                          ];
+
+                          return (
+                            <div className="space-y-1.5">
+                              {rows.map((row) => (
+                                <div
+                                  key={row.key}
+                                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 transition-colors ${
+                                    row.on
+                                      ? "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)]"
+                                      : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/45 opacity-70"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={row.toggle}
+                                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-medium text-[var(--canto-ink)]"
+                                  >
+                                    <span
+                                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md border ${
+                                        row.on
+                                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
+                                          : "border-[var(--canto-hairline-strong)] text-transparent"
+                                      }`}
+                                    >
+                                      <Check className="h-2.5 w-2.5" />
+                                    </span>
+                                    <span className="truncate">{row.label}</span>
+                                  </button>
+                                  {is2Layer && (
+                                    <div className="inline-flex shrink-0 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10px]">
+                                      {(
+                                        [
+                                          ["back", "后景"],
+                                          ["front", "前景"],
+                                        ] as [CompositePlane, string][]
+                                      ).map(([pVal, pLabel]) => (
+                                        <button
+                                          key={pVal}
+                                          type="button"
+                                          disabled={!row.on}
+                                          onClick={() => flipPlane(row.key, pVal)}
+                                          className={`rounded-md px-2 py-0.5 font-medium transition-all disabled:opacity-35 ${
+                                            row.on && planes[row.key] === pVal
+                                              ? pVal === "back"
+                                                ? "bg-sky-500/85 text-slate-950"
+                                                : "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                                              : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                                          }`}
+                                        >
+                                          {pLabel}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 

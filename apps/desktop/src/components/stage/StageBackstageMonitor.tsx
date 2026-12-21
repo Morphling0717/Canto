@@ -366,6 +366,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
           onTimeUpdate={(e) => {
             if (fadeCtrlRef.current.isFadingOut() || snapshot.status !== "playing") return;
             const v = e.currentTarget;
+            if (v.seeking) return;
             const safeDur =
               Number.isFinite(v.duration) && v.duration > 0 ? v.duration : np.duration_secs;
             const now = performance.now();

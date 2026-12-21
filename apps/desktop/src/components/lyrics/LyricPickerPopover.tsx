@@ -23,6 +23,10 @@ interface LyricPickerPopoverProps {
   /** `"capsule"` renders a compact upward popover button for the bottom transport capsule;
    *  `"inline"` renders an expandable card inside Darkroom `03 逐字歌词`. */
   variant?: "capsule" | "inline";
+  /** Incrementing nonce triggered by the `open_lyric_picker` shortcut. */
+  openRequestNonce?: number;
+  /** Live formatted shortcut hint (e.g. `"Alt+Y"`). */
+  shortcutHint?: string;
 }
 
 function providerLabel(provider?: string | null): string {
@@ -91,8 +95,19 @@ function statusMeta(
 export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
   snapshot,
   variant = "capsule",
+  openRequestNonce = 0,
+  shortcutHint,
 }) => {
   const [open, setOpen] = useState(false);
+  const lastOpenNonceRef = useRef(openRequestNonce);
+  useEffect(() => {
+    if (openRequestNonce !== lastOpenNonceRef.current) {
+      lastOpenNonceRef.current = openRequestNonce;
+      if (openRequestNonce > 0) {
+        setOpen(true);
+      }
+    }
+  }, [openRequestNonce]);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [applyingId, setApplyingId] = useState<string | null>(null);
@@ -534,10 +549,10 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
         onClick={() => setOpen((v) => !v)}
         title={
           activeTarget
-            ? `换歌词 / 本首微调（${badge.label}）`
-            : "播放歌曲时可手动换歌词与微调偏移"
+            ? `换歌词 / 本首微调（${badge.label}${shortcutHint ? ` · ${shortcutHint}` : ""}）`
+            : `播放歌曲时可手动换歌词与微调偏移${shortcutHint ? `（${shortcutHint}）` : ""}`
         }
-        className={`relative flex h-7 items-center gap-1 rounded-full px-2 text-[10.5px] font-medium transition-colors disabled:opacity-30 ${
+        className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[10.5px] font-medium transition-colors disabled:opacity-30 ${
           open
             ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
             : needsAttention

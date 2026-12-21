@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
+import { getActionShortcutLabel } from "../utils/shortcuts";
 import { launchCoverFlight } from "../motion/FlightPortal";
 import { useTrackPointerDrag } from "../motion/useTrackPointerDrag";
 import { derivePosterGradient, deriveSpineAccentColor } from "../theme/stageTheme";
@@ -1520,28 +1521,38 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                   )}
                 </div>
 
-                {/* Locate Currently Playing Track in SongBook (`Alt+L`) */}
-                <button
-                  type="button"
-                  onClick={handleLocateButtonClick}
-                  disabled={!playingLocation}
-                  title={
-                    playingLocation
-                      ? `快速定位到正在播放的歌（${playingLocation.playlistName} · Alt+L）`
-                      : "当前播放的曲目不在曲目册中（快捷键 Alt+L）"
-                  }
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors select-none ${
-                    playingLocation
-                      ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
-                      : "cursor-not-allowed border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)] opacity-55"
-                  }`}
-                >
-                  <Crosshair className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                  <span>定位当前</span>
-                  <span className="canto-mono hidden text-[9.5px] opacity-65 sm:inline">
-                    Alt+L
-                  </span>
-                </button>
+                {/* Locate Currently Playing Track in SongBook */}
+                {(() => {
+                  const locateShortcut = getActionShortcutLabel(
+                    snapshot.config,
+                    "locate_now_playing",
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onClick={handleLocateButtonClick}
+                      disabled={!playingLocation}
+                      title={
+                        playingLocation
+                          ? `快速定位到正在播放的歌（${playingLocation.playlistName}${locateShortcut ? ` · ${locateShortcut}` : ""}）`
+                          : `当前播放的曲目不在曲目册中${locateShortcut ? `（快捷键 ${locateShortcut}）` : ""}`
+                      }
+                      className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors select-none ${
+                        playingLocation
+                          ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
+                          : "cursor-not-allowed border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)] opacity-55"
+                      }`}
+                    >
+                      <Crosshair className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+                      <span>定位当前</span>
+                      {locateShortcut && (
+                        <span className="canto-mono hidden text-[9.5px] opacity-65 sm:inline">
+                          {locateShortcut}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })()}
 
                 {/* Tri-Mode Switcher */}
                 <div className="inline-flex h-9 shrink-0 items-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px] select-none">

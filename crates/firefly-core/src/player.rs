@@ -1170,6 +1170,8 @@ fn audio_thread_loop(
     let mut fading_to_pause = false;
     let mut fade_deadline: Option<Instant> = None;
     let mut last_tick = Instant::now();
+    // Guard against rodio 0.19 returning pre-seek `controls.position` until the next 5ms `periodic_access` tick.
+    let mut pending_seek_guard: Option<(Instant, f64)> = None;
 
     let effective_vol = |base: f32, cfg: LoudnessConfig, analysis: Option<LoudnessAnalysis>| -> f32 {
         let safe_base = if base.is_finite() { base } else { 0.75 };
@@ -1184,6 +1186,8 @@ fn audio_thread_loop(
     loop {
         let poll_timeout = if fading_to_pause {
             Duration::from_millis(15)
+        } else if pending_seek_guard.is_some() {
+            Duration::from_millis(25)
         } else if pending_default_reopen.is_some() {
             Duration::from_millis(50)
         } else {
@@ -1276,6 +1280,7 @@ fn audio_thread_loop(
                 paused = start_paused;
                 fading_to_pause = false;
                 fade_deadline = None;
+                pending_seek_guard = None;
 
                 if let Some(dev_opt) = pending_device {
                     following_system_default = dev_opt
@@ -1606,6 +1611,7 @@ fn audio_thread_loop(
                 paused = false;
                 fading_to_pause = false;
                 fade_deadline = None;
+                pending_seek_guard = None;
                 fade_ctrl.snap(1.0);
                 spectrum_hub.reset_silence();
             }
@@ -1637,13 +1643,76 @@ fn audio_thread_loop(
                 }
             }
             Ok(AudioCommand::Seek(pos)) => {
+                let target_secs = pos.as_secs_f64();
                 if let Some(susp) = suspended_track.as_mut() {
                     susp.resume_pos = pos;
                 }
                 if let Some(s) = sink.as_ref() {
-                    let _ = s.try_seek(pos);
-                    // Force immediate post-seek position emission on next poll iteration
-                    last_tick = Instant::now() - Duration::from_millis(250);
+                    match s.try_seek(pos) {
+                        Ok(()) => {
+                            // rodio 0.19 updates `controls.position` on the NEXT 5ms `periodic_access`
+                            // callback AFTER `try_seek` returns; never read `s.get_pos()` immediately
+                            // in this iteration or we would emit the stale pre-seek timestamp!
+                            pending_seek_guard = Some((Instant::now(), target_secs));
+                            last_tick = Instant::now() - Duration::from_millis(215);
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                %err,
+                                target_secs,
+                                "Native sink try_seek failed; attempting clean reopen at seek target"
+                            );
+                            if let (Some(handle), Some(path)) =
+                                (stream_handle.as_ref(), current_path.clone())
+                            {
+                                let eff_vol = effective_vol(
+                                    current_volume,
+                                    current_loudness_cfg,
+                                    current_analysis,
+                                );
+                                let was_paused = paused || fading_to_pause;
+                                let next_fade = Arc::new(FadeControl::new(if was_paused {
+                                    0.0
+                                } else {
+                                    1.0
+                                }));
+                                let next_pitch = Arc::new(PitchControl::with_config(
+                                    current_pitch_semitones,
+                                    current_preserve_formants,
+                                    PitchConfig::for_live_singing(),
+                                ));
+                                let reopen_res = std::panic::catch_unwind(
+                                    std::panic::AssertUnwindSafe(|| {
+                                        start_sink_on_handle(
+                                            handle,
+                                            &path,
+                                            eff_vol,
+                                            Some(pos),
+                                            was_paused,
+                                            None,
+                                            &spectrum_hub,
+                                            &next_fade,
+                                            &next_pitch,
+                                        )
+                                    }),
+                                )
+                                .unwrap_or_else(|_| Err("定位跳转重开音频流失败".into()));
+                                if let Ok((new_sink, _)) = reopen_res {
+                                    if let Some(old) = sink.take() {
+                                        old.stop();
+                                    }
+                                    sink = Some(new_sink);
+                                    fade_ctrl = next_fade;
+                                    pitch_ctrl = next_pitch;
+                                    paused = was_paused;
+                                    fading_to_pause = false;
+                                    fade_deadline = None;
+                                    pending_seek_guard = Some((Instant::now(), target_secs));
+                                    last_tick = Instant::now() - Duration::from_millis(215);
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -1810,7 +1879,15 @@ fn audio_thread_loop(
                 fade_deadline = None;
                 spectrum_hub.reset_silence();
                 // Report exact resting position after fade-out so resume never lags by fade_ms!
-                if let (Some(pos), Some(tid)) = (final_pos, current_track_id.clone()) {
+                if let (Some(mut pos), Some(tid)) = (final_pos, current_track_id.clone()) {
+                    if let Some((seek_at, target)) = pending_seek_guard {
+                        if seek_at.elapsed() < Duration::from_millis(220)
+                            && (pos - target).abs() > 0.65
+                        {
+                            pos = target;
+                        }
+                        pending_seek_guard = None;
+                    }
                     let _ = event_tx.send(PlayerBackendEvent::Position {
                         track_id: tid,
                         position_secs: pos,
@@ -1828,15 +1905,33 @@ fn audio_thread_loop(
                 paused = false;
                 fading_to_pause = false;
                 fade_deadline = None;
+                pending_seek_guard = None;
                 spectrum_hub.reset_silence();
                 let _ = event_tx.send(PlayerBackendEvent::Finished { track_id: tid });
             } else if !paused && !fading_to_pause && last_tick.elapsed() >= Duration::from_millis(250) {
-                last_tick = Instant::now();
                 let pos = s.get_pos().as_secs_f64();
-                let _ = event_tx.send(PlayerBackendEvent::Position {
-                    track_id: tid,
-                    position_secs: pos,
-                });
+                let suppress_stale_seek = if let Some((seek_at, target)) = pending_seek_guard {
+                    if seek_at.elapsed() < Duration::from_millis(220)
+                        && (pos - target).abs() > 0.65
+                    {
+                        true
+                    } else {
+                        pending_seek_guard = None;
+                        false
+                    }
+                } else {
+                    false
+                };
+                if suppress_stale_seek {
+                    // Re-check soon once rodio's 5ms `periodic_access` refreshes `controls.position`
+                    last_tick = Instant::now() - Duration::from_millis(225);
+                } else {
+                    last_tick = Instant::now();
+                    let _ = event_tx.send(PlayerBackendEvent::Position {
+                        track_id: tid,
+                        position_secs: pos,
+                    });
+                }
             }
         }
     }

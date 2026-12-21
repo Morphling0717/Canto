@@ -2227,3 +2227,209 @@ use std::time::Duration;
         engine.prepare_shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn seek_anti_rollback_guard_blocks_stale_short_and_long_ticks_then_converges() {
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_seek_guard_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new(Some(dir.clone())).expect("init engine");
+        let item = QueueItem::new(
+            MediaInfo {
+                title: "Seek Test".into(),
+                artist: "Singer".into(),
+                artists: vec!["Singer".into()],
+                album: String::new(),
+                cover: Picture::default(),
+                duration_secs: Some(240),
+                media_kind: MediaKind::Audio,
+                meta: MediaMeta::new("local", "local-seek-1"),
+            },
+            LiveUser::host(),
+            PlaybackMode::AudioOnly,
+            RequestPriority::Host,
+            false,
+        );
+        let track_id = item.id.clone();
+        {
+            let mut st = engine.state.write();
+            st.status = PlayerStatus::Playing;
+            st.now_playing = Some(NowPlaying {
+                item,
+                effective_mode: PlaybackMode::AudioOnly,
+                stream_token: None,
+                proxy_url: None,
+                duration_secs: 240.0,
+                position_secs: 30.0,
+                position_at_ms: 0,
+                video_quality_label: None,
+                initial_seek_secs: 0.0,
+                measured_lufs: None,
+                loudness_gain_db: None,
+                lyrics: vec![],
+                lyric_now: None,
+                lyric_trans: None,
+                lyric_roma: None,
+                lyric_match_status: crate::model::LyricMatchStatus::Idle,
+                lyric_matched_provider: None,
+                lyrics_manually_locked: false,
+                track_lyric_offset_ms: 0,
+            });
+        }
+
+        // 1. Short forward nudge (30.0s -> 30.6s): stale 30.0s tick must NOT snap back!
+        engine.seek(30.6);
+        engine.update_playback_position(&track_id, 30.0, None, false);
+        assert!(
+            (engine.snapshot().now_playing.as_ref().unwrap().position_secs - 30.6).abs() < 0.01,
+            "stale 30.0s tick after short 0.6s seek must be dropped"
+        );
+
+        // 2. Large jump (30.6s -> 125.0s): stale 30.8s tick must NOT snap back!
+        engine.seek(125.0);
+        engine.update_playback_position(&track_id, 30.8, None, false);
+        assert!(
+            (engine.snapshot().now_playing.as_ref().unwrap().position_secs - 125.0).abs() < 0.01,
+            "stale 30.8s tick after jump to 125.0s must be dropped"
+        );
+
+        // 3. Genuine post-seek tick (125.15s) MUST be accepted and clear the seek guard!
+        engine.update_playback_position(&track_id, 125.15, None, false);
+        assert!(
+            (engine.snapshot().now_playing.as_ref().unwrap().position_secs - 125.15).abs() < 0.01,
+            "genuine post-seek tick must converge cleanly"
+        );
+
+        // 4. Backward nudge (125.15s -> 124.5s): stale 125.15s tick must NOT snap forward!
+        engine.seek(124.5);
+        engine.update_playback_position(&track_id, 125.15, None, false);
+        assert!(
+            (engine.snapshot().now_playing.as_ref().unwrap().position_secs - 124.5).abs() < 0.01,
+            "stale ahead tick after short backward nudge must be dropped"
+        );
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn stage_lyric_plane_toggle_and_auto_rules_with_ephemeral_override() {
+        use crate::config::{
+            CompositeEffectLayerMode, CompositeLyricAutoPlaneRule, CompositePlane,
+        };
+
+        let dir = std::env::temp_dir().join(format!(
+            "firefly_lyric_plane_test_{}",
+            Uuid::new_v4().simple()
+        ));
+        let engine = FireflyEngine::new(Some(dir.clone())).expect("init engine");
+
+        // 1. Enable 2-layer sandwich in Manual mode -> toggle persists Back <-> Front
+        let mut cfg = engine.snapshot().config;
+        cfg.spout.stage_composite.enabled = true;
+        cfg.spout.composite_options.effect_layer_mode = CompositeEffectLayerMode::FgOnly;
+        cfg.spout.composite_options.lyric_auto_plane_rule = CompositeLyricAutoPlaneRule::Manual;
+        engine.update_config(cfg).expect("save config");
+
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Front);
+        let (p1, ov1) = engine.toggle_stage_lyric_plane(None).expect("toggle manual");
+        assert_eq!(p1, CompositePlane::Back);
+        assert!(!ov1);
+        assert_eq!(
+            engine
+                .snapshot()
+                .config
+                .spout
+                .composite_options
+                .plane_assignments
+                .effect_lyrics,
+            CompositePlane::Back
+        );
+
+        // 2. Switch to `QueueFrontIdleBack`: idle track -> Back, viewer request -> Front
+        let mut cfg2 = engine.snapshot().config;
+        cfg2.spout.composite_options.lyric_auto_plane_rule =
+            CompositeLyricAutoPlaneRule::QueueFrontIdleBack;
+        engine.update_config(cfg2).expect("save auto rule");
+
+        let make_np = |provider: &str, is_idle: bool| NowPlaying {
+            item: QueueItem::new(
+                MediaInfo {
+                    title: "Plane Test".into(),
+                    artist: "Singer".into(),
+                    artists: vec!["Singer".into()],
+                    album: String::new(),
+                    cover: Picture::default(),
+                    duration_secs: Some(180),
+                    media_kind: MediaKind::Audio,
+                    meta: MediaMeta::new(provider, "id-1"),
+                },
+                LiveUser::host(),
+                PlaybackMode::AudioOnly,
+                RequestPriority::Normal,
+                is_idle,
+            ),
+            effective_mode: PlaybackMode::AudioOnly,
+            stream_token: None,
+            proxy_url: None,
+            duration_secs: 180.0,
+            position_secs: 10.0,
+            position_at_ms: 0,
+            video_quality_label: None,
+            initial_seek_secs: 0.0,
+            measured_lufs: None,
+            loudness_gain_db: None,
+            lyrics: vec![],
+            lyric_now: None,
+            lyric_trans: None,
+            lyric_roma: None,
+            lyric_match_status: crate::model::LyricMatchStatus::Idle,
+            lyric_matched_provider: None,
+            lyrics_manually_locked: false,
+            track_lyric_offset_ms: 0,
+        };
+
+        {
+            let mut st = engine.state.write();
+            st.status = PlayerStatus::Playing;
+            st.now_playing = Some(make_np("netease", true));
+        }
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Back);
+        assert!(!engine.snapshot().lyric_plane_overridden);
+
+        // Ephemeral manual override mid-song moves idle track to Front without changing config
+        let (p2, ov2) = engine.toggle_stage_lyric_plane(None).expect("override");
+        assert_eq!(p2, CompositePlane::Front);
+        assert!(ov2);
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Front);
+        assert!(engine.snapshot().lyric_plane_overridden);
+
+        // Stopping clears ephemeral override
+        engine.stop();
+        assert!(!engine.snapshot().lyric_plane_overridden);
+
+        // Viewer request (`is_idle = false`) resolves Front automatically
+        {
+            let mut st = engine.state.write();
+            st.status = PlayerStatus::Playing;
+            st.now_playing = Some(make_np("netease", false));
+        }
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Front);
+
+        // 3. Switch to `SingingSourceFront`: normal netease -> Back, `kugou-instr` -> Front
+        let mut cfg3 = engine.snapshot().config;
+        cfg3.spout.composite_options.lyric_auto_plane_rule =
+            CompositeLyricAutoPlaneRule::SingingSourceFront;
+        engine.update_config(cfg3).expect("save singing rule");
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Back);
+
+        {
+            let mut st = engine.state.write();
+            st.now_playing = Some(make_np("kugou-instr", false));
+        }
+        assert_eq!(engine.snapshot().effective_lyric_plane, CompositePlane::Front);
+
+        engine.prepare_shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
