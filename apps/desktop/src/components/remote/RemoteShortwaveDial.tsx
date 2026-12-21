@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { REQUEST_SOURCE_CHANNELS } from "../request/ShortwaveSourceTuner";
+import { REQUEST_SOURCE_CHANNELS } from "../../data/requestSources";
 import { hapticDetent } from "../../remote/remotePhysics";
 
 interface RemoteShortwaveDialProps {

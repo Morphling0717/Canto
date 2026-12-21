@@ -1,4 +1,4 @@
-import { isTauriRuntime } from "../api/bridge";
+import { isTauriRuntime } from "./runtimeEnv";
 
 /**
  * Rewrite loopback local backend URLs (`http://127.0.0.1:<port>/proxy/...` and

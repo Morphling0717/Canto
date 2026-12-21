@@ -114,6 +114,20 @@ export default defineConfig({
       },
       output: {
         manualChunks(id) {
+          // Keep Vite's tiny dynamic-import preload helper out of vendor-pixi / vendor-three
+          // so lightweight entries (index/remote/desktop-lyrics/overlay) never statically
+          // pull heavy WebGL chunks just to reuse `__vitePreload`.
+          if (id.includes("vite/preload-helper")) {
+            return "vite-preload";
+          }
+          if (id.includes("/src/utils/runtimeEnv") || id.includes("\\src\\utils\\runtimeEnv")) {
+            return "runtime-env";
+          }
+          // Keep Tauri desktop IPC bridge separated from lightweight utilities like coverColor
+          // so remote.html and overlay.html never pull unused desktop bridge code.
+          if (id.includes("/src/api/bridge.") || id.includes("\\src\\api\\bridge.")) {
+            return "desktop-bridge";
+          }
           if (
             id.includes("node_modules/react/") ||
             id.includes("node_modules/react-dom/") ||

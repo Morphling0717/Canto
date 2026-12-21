@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -12,31 +12,69 @@ import {
   X,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "./api/bridge";
-import { MobileRemoteModal } from "./components/MobileRemoteModal";
-import { OverlayStudio, type OverlayFocusRequest } from "./components/OverlayStudio";
-import { PlaylistsPanel, type LocateTrackRequest } from "./components/PlaylistsPanel";
-import { RoomAccountPanel } from "./components/RoomAccountPanel";
-import { RulesPanel, type RulesBankId } from "./components/RulesPanel";
-import { SearchRequestPanel } from "./components/SearchRequestPanel";
-import { BeginnerGuideModal } from "./components/tutorial/BeginnerGuideModal";
-import {
-  TUTORIAL_STORAGE_SEEN_KEY,
-  type TutorialDeepLinkAction,
-} from "./data/tutorialChapters";
-import { EFFECT_VISUALIZER_PRESETS } from "./components/darkroom/darkroomPresets";
+import type { OverlayFocusRequest } from "./components/OverlayStudio";
+import type { LocateTrackRequest } from "./components/PlaylistsPanel";
+import type { RulesBankId } from "./components/RulesPanel";
+import type { TutorialDeepLinkAction } from "./data/tutorialChapters";
 import { BreathingStageSpine } from "./components/shell/BreathingStageSpine";
-import { CommandPalette } from "./components/shell/CommandPalette";
 import { FloatingTransportCapsule } from "./components/shell/FloatingTransportCapsule";
 import { FramelessWindowChrome } from "./components/shell/FramelessWindowChrome";
-import { ShortcutsCheatsheetModal } from "./components/shell/ShortcutsCheatsheetModal";
 import { StageCurtainSplash } from "./components/shell/StageCurtainSplash";
 import { StageUtilityPopover } from "./components/shell/StageUtilityPopover";
-import { BroadcastRackDrawer } from "./components/stage/BroadcastRackDrawer";
 import { LivingBackdropCanvas } from "./components/stage/LivingBackdropCanvas";
 import { StageDashboard } from "./components/StageDashboard";
 import { FlightPortal, launchStageViewMorph } from "./motion/FlightPortal";
 import { StagePageTransition, type NavTab } from "./motion/StagePageTransition";
 import { resolveEffectiveMotionLevel, useUiMotionStore } from "./motion/useUiMotionStore";
+
+const TUTORIAL_STORAGE_SEEN_KEY = "canto.tutorial.v1.seen";
+
+// Lazy-load non-default tabs and modal/drawer overlays so `index.html` initial preload stays lean.
+const OverlayStudio = React.lazy(() =>
+  import("./components/OverlayStudio").then((m) => ({ default: m.OverlayStudio })),
+);
+const PlaylistsPanel = React.lazy(() =>
+  import("./components/PlaylistsPanel").then((m) => ({ default: m.PlaylistsPanel })),
+);
+const RoomAccountPanel = React.lazy(() =>
+  import("./components/RoomAccountPanel").then((m) => ({ default: m.RoomAccountPanel })),
+);
+const RulesPanel = React.lazy(() =>
+  import("./components/RulesPanel").then((m) => ({ default: m.RulesPanel })),
+);
+const SearchRequestPanel = React.lazy(() =>
+  import("./components/SearchRequestPanel").then((m) => ({ default: m.SearchRequestPanel })),
+);
+const MobileRemoteModal = React.lazy(() =>
+  import("./components/MobileRemoteModal").then((m) => ({ default: m.MobileRemoteModal })),
+);
+const BeginnerGuideModal = React.lazy(() =>
+  import("./components/tutorial/BeginnerGuideModal").then((m) => ({
+    default: m.BeginnerGuideModal,
+  })),
+);
+const CommandPalette = React.lazy(() =>
+  import("./components/shell/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const ShortcutsCheatsheetModal = React.lazy(() =>
+  import("./components/shell/ShortcutsCheatsheetModal").then((m) => ({
+    default: m.ShortcutsCheatsheetModal,
+  })),
+);
+const BroadcastRackDrawer = React.lazy(() =>
+  import("./components/stage/BroadcastRackDrawer").then((m) => ({
+    default: m.BroadcastRackDrawer,
+  })),
+);
+
+const LazyTabFallback: React.FC = () => (
+  <div className="flex h-full w-full items-center justify-center">
+    <div className="canto-glass-sheet flex items-center gap-2 rounded-full px-4 py-2 text-xs text-[var(--canto-ink-secondary)]">
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--canto-accent)]" />
+      <span>正在载入控制台...</span>
+    </div>
+  </div>
+);
 import {
   applyStagePaletteToDocument,
   switchThemeWithRipple,
@@ -703,27 +741,35 @@ export const App: React.FC = () => {
         case "effect_next_mode":
         case "effect_prev_mode": {
           const curMode = snap.config.overlay.effect?.mode || "fume";
-          const builtIns = EFFECT_VISUALIZER_PRESETS.map((p) => ({ id: p.id, name: p.name }));
-          const idx = builtIns.findIndex((p) => p.id === curMode);
-          const nextIdx =
-            actionId === "effect_next_mode"
-              ? (idx + 1 + builtIns.length) % builtIns.length
-              : (idx <= 0 ? builtIns.length - 1 : idx - 1);
-          const chosen = builtIns[nextIdx];
-          if (chosen && snap.config.overlay.effect) {
-            fireflyApi
-              .updateConfig({
-                ...snap.config,
-                overlay: {
-                  ...snap.config.overlay,
-                  effect: { ...snap.config.overlay.effect, mode: chosen.id },
-                },
-              })
-              .then(() => {
-                pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
-              })
-              .catch(() => {});
-          }
+          const dir = actionId === "effect_next_mode" ? 1 : -1;
+          void import("./components/darkroom/darkroomPresets")
+            .then(({ EFFECT_VISUALIZER_PRESETS }) => {
+              const latest = snapshotRef.current;
+              if (!latest?.config.overlay.effect) return;
+              const builtIns = EFFECT_VISUALIZER_PRESETS.map((p) => ({ id: p.id, name: p.name }));
+              const idx = builtIns.findIndex((p) => p.id === curMode);
+              const nextIdx =
+                dir > 0
+                  ? (idx + 1 + builtIns.length) % builtIns.length
+                  : idx <= 0
+                  ? builtIns.length - 1
+                  : idx - 1;
+              const chosen = builtIns[nextIdx];
+              if (!chosen) return;
+              fireflyApi
+                .updateConfig({
+                  ...latest.config,
+                  overlay: {
+                    ...latest.config.overlay,
+                    effect: { ...latest.config.overlay.effect, mode: chosen.id },
+                  },
+                })
+                .then(() => {
+                  pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
+                })
+                .catch(() => {});
+            })
+            .catch(() => {});
           return;
         }
         case "toggle_theme": {
@@ -1188,43 +1234,45 @@ export const App: React.FC = () => {
             {tab !== "stage" && (
               <div className="relative h-full w-full overflow-hidden">
                 <StagePageTransition tab={tab}>
-                  {tab === "search" && (
-                    <SearchRequestPanel
-                      snapshot={snapshot}
-                      focusSearchNonce={focusSearchNonce}
-                      onOpenPlaylists={() => setTab("playlists")}
-                      onNavigateStage={() => setTab("stage")}
-                    />
-                  )}
-                  {tab === "playlists" && (
-                    <PlaylistsPanel
-                      snapshot={snapshot}
-                      onOpenRoomAuth={handleOpenRoomAuth}
-                      locateRequest={locateRequest}
-                      onLocateNowPlaying={handleLocateNowPlaying}
-                      onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
-                    />
-                  )}
-                  {tab === "overlay" && (
-                    <OverlayStudio snapshot={snapshot} focusRequest={overlayFocusRequest} />
-                  )}
-                  {tab === "room" && (
-                    <RoomAccountPanel
-                      snapshot={snapshot}
-                      remoteOnlineCount={remoteOnlineCount}
-                      onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
-                    />
-                  )}
-                  {tab === "rules" && (
-                    <RulesPanel
-                      snapshot={snapshot}
-                      hotkeyStatus={hotkeyStatus}
-                      onToggleHotkeyLock={handleToggleHotkeyLock}
-                      focusBankRequest={rulesBankRequest}
-                      onCheckUpdate={handleCheckUpdate}
-                      checkingUpdate={checkingUpdate}
-                    />
-                  )}
+                  <Suspense fallback={<LazyTabFallback />}>
+                    {tab === "search" && (
+                      <SearchRequestPanel
+                        snapshot={snapshot}
+                        focusSearchNonce={focusSearchNonce}
+                        onOpenPlaylists={() => setTab("playlists")}
+                        onNavigateStage={() => setTab("stage")}
+                      />
+                    )}
+                    {tab === "playlists" && (
+                      <PlaylistsPanel
+                        snapshot={snapshot}
+                        onOpenRoomAuth={handleOpenRoomAuth}
+                        locateRequest={locateRequest}
+                        onLocateNowPlaying={handleLocateNowPlaying}
+                        onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
+                      />
+                    )}
+                    {tab === "overlay" && (
+                      <OverlayStudio snapshot={snapshot} focusRequest={overlayFocusRequest} />
+                    )}
+                    {tab === "room" && (
+                      <RoomAccountPanel
+                        snapshot={snapshot}
+                        remoteOnlineCount={remoteOnlineCount}
+                        onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
+                      />
+                    )}
+                    {tab === "rules" && (
+                      <RulesPanel
+                        snapshot={snapshot}
+                        hotkeyStatus={hotkeyStatus}
+                        onToggleHotkeyLock={handleToggleHotkeyLock}
+                        focusBankRequest={rulesBankRequest}
+                        onCheckUpdate={handleCheckUpdate}
+                        checkingUpdate={checkingUpdate}
+                      />
+                    )}
+                  </Suspense>
                 </StagePageTransition>
               </div>
             )}
@@ -1261,42 +1309,54 @@ export const App: React.FC = () => {
           />
 
           {/* Right-Edge Broadcast Teletype & Hardware Patchbay Rack (`2A`, Ctrl+D) */}
-          <BroadcastRackDrawer
-            open={drawerOpen}
-            snapshot={snapshot}
-            onClose={() => setDrawerOpen(false)}
-          />
+          {drawerOpen && (
+            <Suspense fallback={null}>
+              <BroadcastRackDrawer
+                open={drawerOpen}
+                snapshot={snapshot}
+                onClose={() => setDrawerOpen(false)}
+              />
+            </Suspense>
+          )}
 
           {/* M-06: Full-Bleed Bokeh Command Stage (`Ctrl+K`) */}
-          <CommandPalette
-            open={paletteOpen}
-            snapshot={snapshot}
-            desktopLyrics={desktopLyrics}
-            coverPrimaryHex={coverPalette?.primary ?? null}
-            onClose={() => setPaletteOpen(false)}
-            onNavigate={setTab}
-            onToggleStageView={handleToggleStageView}
-            onToggleDesktopLyrics={handleToggleDesktopLyrics}
-            onToggleClickThrough={handleToggleClickThrough}
-            onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
-            onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
-            onCheckUpdate={handleCheckUpdate}
-            onLocateNowPlaying={handleLocateNowPlaying}
-            onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
-            hotkeyStatus={hotkeyStatus}
-            onToggleHotkeyLock={handleToggleHotkeyLock}
-            onOpenShortcutsSettings={handleOpenShortcutsSettings}
-            onOpenShortcutsHelp={() => setCheatsheetOpen(true)}
-            onOpenTutorial={() => handleOpenTutorial()}
-          />
+          {paletteOpen && (
+            <Suspense fallback={null}>
+              <CommandPalette
+                open={paletteOpen}
+                snapshot={snapshot}
+                desktopLyrics={desktopLyrics}
+                coverPrimaryHex={coverPalette?.primary ?? null}
+                onClose={() => setPaletteOpen(false)}
+                onNavigate={setTab}
+                onToggleStageView={handleToggleStageView}
+                onToggleDesktopLyrics={handleToggleDesktopLyrics}
+                onToggleClickThrough={handleToggleClickThrough}
+                onToggleRackDrawer={() => setDrawerOpen((v) => !v)}
+                onOpenMobileRemote={inTauri ? () => setRemoteModalOpen(true) : undefined}
+                onCheckUpdate={handleCheckUpdate}
+                onLocateNowPlaying={handleLocateNowPlaying}
+                onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
+                hotkeyStatus={hotkeyStatus}
+                onToggleHotkeyLock={handleToggleHotkeyLock}
+                onOpenShortcutsSettings={handleOpenShortcutsSettings}
+                onOpenShortcutsHelp={() => setCheatsheetOpen(true)}
+                onOpenTutorial={() => handleOpenTutorial()}
+              />
+            </Suspense>
+          )}
 
           {/* Beginner Illustrated & Animated Tutorial Guide */}
-          <BeginnerGuideModal
-            open={tutorialOpen}
-            initialChapterId={tutorialInitialChapter}
-            onClose={() => setTutorialOpen(false)}
-            onExecuteDeepLink={handleTutorialDeepLink}
-          />
+          {tutorialOpen && (
+            <Suspense fallback={null}>
+              <BeginnerGuideModal
+                open={tutorialOpen}
+                initialChapterId={tutorialInitialChapter}
+                onClose={() => setTutorialOpen(false)}
+                onExecuteDeepLink={handleTutorialDeepLink}
+              />
+            </Suspense>
+          )}
 
           {/* Gentle Non-Intrusive First-Run Welcome Card (only for brand-new users) */}
           {!tutorialSeen &&
@@ -1346,23 +1406,31 @@ export const App: React.FC = () => {
             )}
 
           {/* Instant Shortcut Cheatsheet Overlay (`Ctrl+/`) */}
-          <ShortcutsCheatsheetModal
-            open={cheatsheetOpen}
-            config={snapshot.config}
-            hotkeyStatus={hotkeyStatus}
-            onClose={() => setCheatsheetOpen(false)}
-            onOpenCustomize={handleOpenShortcutsSettings}
-            onToggleHotkeyLock={handleToggleHotkeyLock}
-          />
+          {cheatsheetOpen && (
+            <Suspense fallback={null}>
+              <ShortcutsCheatsheetModal
+                open={cheatsheetOpen}
+                config={snapshot.config}
+                hotkeyStatus={hotkeyStatus}
+                onClose={() => setCheatsheetOpen(false)}
+                onOpenCustomize={handleOpenShortcutsSettings}
+                onToggleHotkeyLock={handleToggleHotkeyLock}
+              />
+            </Suspense>
+          )}
 
           {/* Mobile Wireless Remote Pairing & Device Management Modal */}
-          <MobileRemoteModal
-            open={remoteModalOpen}
-            snapshot={snapshot}
-            onClose={() => setRemoteModalOpen(false)}
-            onOnlineCountChange={setRemoteOnlineCount}
-            onToast={pushLocalToast}
-          />
+          {remoteModalOpen && (
+            <Suspense fallback={null}>
+              <MobileRemoteModal
+                open={remoteModalOpen}
+                snapshot={snapshot}
+                onClose={() => setRemoteModalOpen(false)}
+                onOnlineCountChange={setRemoteOnlineCount}
+                onToast={pushLocalToast}
+              />
+            </Suspense>
+          )}
 
           {/* Floating Frosted Toast Stack (above modals, shifts left when Backstage Pass Drawer is open) */}
           {toasts.length > 0 && (

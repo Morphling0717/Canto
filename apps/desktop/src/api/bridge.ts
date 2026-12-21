@@ -39,9 +39,8 @@ import type {
   UpdateCheckResult,
 } from "../types";
 
-export function isTauriRuntime(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
+export { isTauriRuntime } from "../utils/runtimeEnv";
+import { isTauriRuntime } from "../utils/runtimeEnv";
 
 function httpBase(): string {
   if (typeof window === "undefined") return "http://127.0.0.1:29580";

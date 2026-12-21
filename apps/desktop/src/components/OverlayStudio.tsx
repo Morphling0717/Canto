@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   Check,
@@ -65,8 +65,12 @@ import {
   StageCompositeInspector,
   StageCompositeMonitor,
 } from "./darkroom/StageCompositeEditor";
-import { StageOutputModal, type StageOutputTab } from "./darkroom/StageOutputModal";
+import type { StageOutputTab } from "./darkroom/StageOutputModal";
 import { getActionShortcutLabel } from "../utils/shortcuts";
+
+const StageOutputModal = React.lazy(() =>
+  import("./darkroom/StageOutputModal").then((m) => ({ default: m.StageOutputModal })),
+);
 
 export interface OverlayFocusRequest {
   channel?: DarkroomChannel;
@@ -1562,81 +1566,85 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
         </div>
       </div>
 
-      {/* UNIFIED CANTO STAGE OUTPUT STUDIO (OBS / LIVE + SPOUT2) */}
-      <StageOutputModal
-        tab={outputModalTab}
-        onChangeTab={setOutputModalTab}
-        onClose={() => setOutputModalTab(null)}
-        obsProps={{
-          activeChannel,
-          onSelectChannel: (ch) => setActiveChannel(ch),
-          sourceCards,
-          copiedKey,
-          onCopyUrl: (key, url) => void copyUrl(key, url),
-          separateVideo,
-          lyricsSeparate,
-          urlSourceMode,
-          onToggleSeparateVideo: (v) => updateBoard({ separate_video_source: v }),
-          onChangeLyricsMode: (mode) => updateBoard({ lyrics_mode: mode }),
-          onChangeUrlSourceMode: setUrlSourceMode,
-          obsHost,
-          obsPort,
-          obsPassword,
-          obsHasSavedPw,
-          obsPwCleared,
-          showObsPw,
-          obsStatus,
-          probingObs,
-          selectedScene,
-          injectBoard,
-          injectVideo,
-          injectLyrics,
-          injectSpectrum,
-          injectEffect,
-          injectingObs,
-          refreshingObs,
-          obsActionMsg,
-          onChangeObsHost: setObsHost,
-          onChangeObsPort: setObsPort,
-          onChangeObsPassword: (v) => {
-            setObsPassword(v);
-            setObsPwCleared(false);
-          },
-          onClearObsPw: () => setObsPwCleared(true),
-          onToggleShowObsPw: () => setShowObsPw((v) => !v),
-          onProbeObs: () => void runProbeObs(),
-          onChangeSelectedScene: setSelectedScene,
-          onToggleInject: (key, v) => {
-            if (key === "board") setInjectBoard(v);
-            else if (key === "video") setInjectVideo(v);
-            else if (key === "lyrics") setInjectLyrics(v);
-            else if (key === "spectrum") setInjectSpectrum(v);
-            else setInjectEffect(v);
-          },
-          onInjectObs: () => void handleInjectObs(),
-          onRefreshObs: () => void handleRefreshObs(),
-          config: snapshot.config,
-          onUpdatePlayerCapConfig: handleUpdatePlayerCap,
-        }}
-        spoutProps={{
-          config: snapshot.config,
-          effectCanvasWidth: effW,
-          effectCanvasHeight: effH,
-          status: spoutStatus,
-          onStatusChange: setSpoutStatus,
-          onSwitchVideoAudioToDesktop: async () => {
-            const next: AppConfig = {
-              ...cfgRef.current,
-              video_audio_output: "desktop_preview",
-            };
-            await fireflyApi.updateConfig(next);
-          },
-          onOpenCompositeEditor: () => {
-            setOutputModalTab(null);
-            setActiveChannel("composite");
-          },
-        }}
-      />
+      {/* UNIFIED CANTO STAGE OUTPUT STUDIO (OBS / LIVE + SPOUT2) — mounted only when open */}
+      {outputModalTab !== null && (
+        <Suspense fallback={null}>
+          <StageOutputModal
+            tab={outputModalTab}
+            onChangeTab={setOutputModalTab}
+            onClose={() => setOutputModalTab(null)}
+            obsProps={{
+              activeChannel,
+              onSelectChannel: (ch) => setActiveChannel(ch),
+              sourceCards,
+              copiedKey,
+              onCopyUrl: (key, url) => void copyUrl(key, url),
+              separateVideo,
+              lyricsSeparate,
+              urlSourceMode,
+              onToggleSeparateVideo: (v) => updateBoard({ separate_video_source: v }),
+              onChangeLyricsMode: (mode) => updateBoard({ lyrics_mode: mode }),
+              onChangeUrlSourceMode: setUrlSourceMode,
+              obsHost,
+              obsPort,
+              obsPassword,
+              obsHasSavedPw,
+              obsPwCleared,
+              showObsPw,
+              obsStatus,
+              probingObs,
+              selectedScene,
+              injectBoard,
+              injectVideo,
+              injectLyrics,
+              injectSpectrum,
+              injectEffect,
+              injectingObs,
+              refreshingObs,
+              obsActionMsg,
+              onChangeObsHost: setObsHost,
+              onChangeObsPort: setObsPort,
+              onChangeObsPassword: (v) => {
+                setObsPassword(v);
+                setObsPwCleared(false);
+              },
+              onClearObsPw: () => setObsPwCleared(true),
+              onToggleShowObsPw: () => setShowObsPw((v) => !v),
+              onProbeObs: () => void runProbeObs(),
+              onChangeSelectedScene: setSelectedScene,
+              onToggleInject: (key, v) => {
+                if (key === "board") setInjectBoard(v);
+                else if (key === "video") setInjectVideo(v);
+                else if (key === "lyrics") setInjectLyrics(v);
+                else if (key === "spectrum") setInjectSpectrum(v);
+                else setInjectEffect(v);
+              },
+              onInjectObs: () => void handleInjectObs(),
+              onRefreshObs: () => void handleRefreshObs(),
+              config: snapshot.config,
+              onUpdatePlayerCapConfig: handleUpdatePlayerCap,
+            }}
+            spoutProps={{
+              config: snapshot.config,
+              effectCanvasWidth: effW,
+              effectCanvasHeight: effH,
+              status: spoutStatus,
+              onStatusChange: setSpoutStatus,
+              onSwitchVideoAudioToDesktop: async () => {
+                const next: AppConfig = {
+                  ...cfgRef.current,
+                  video_audio_output: "desktop_preview",
+                };
+                await fireflyApi.updateConfig(next);
+              },
+              onOpenCompositeEditor: () => {
+                setOutputModalTab(null);
+                setActiveChannel("composite");
+              },
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

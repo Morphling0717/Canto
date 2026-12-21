@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef } from "react";
-import { useInterpolatedPosition } from "../LyricStage";
+import { useInterpolatedPosition } from "../../utils/lyricHelpers";
 import type { LyricLine, Lyrics, NowPlaying, PlayerStatus } from "../../types";
 import {
   hexToRgba,

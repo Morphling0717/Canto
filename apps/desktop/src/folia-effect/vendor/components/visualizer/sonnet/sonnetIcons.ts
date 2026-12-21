@@ -1,14 +1,24 @@
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { loadLucideIcons, resolveLucideIcon, resolveLucideIconNames } from '../../../services/lucideIconResolver';
+import {
+    loadLucideIcons,
+    resolveLucideIconNode,
+    resolveLucideIconNames,
+} from '../../../services/lucideIconResolver';
 
 // src/components/visualizer/sonnet/sonnetIcons.ts
-// Validates theme icon names and produces cacheable SVG data URLs for Pixi.
+// Validates theme icon names and produces cacheable SVG data URLs for Pixi
+// without importing `react-dom/server` (saves ~230 KB raw from `vendor-react`).
 const SONNET_FALLBACK_ICON = 'Flower';
 
+const escapeXmlAttr = (value: string): string =>
+    value
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
 /**
- * Loads the theme's icons and returns the usable ones, or the Lucide flower when none is - loaded
- * too, so buildSonnetIconDataUrl can draw every returned name right away.
+ * Loads the theme's icons and returns the usable ones, or the Lucide flower when none is loaded,
+ * so buildSonnetIconDataUrl can draw every returned name right away.
  */
 export const loadSonnetIconNames = async (names: string[] | undefined): Promise<string[]> => {
     await loadLucideIcons(names);
@@ -85,15 +95,28 @@ export const buildSonnetIconDataUrl = (
     strokeWidth: number,
     size: number,
 ) => {
-    const Icon = resolveLucideIcon(name);
-    if (!Icon) return null;
-    const markup = renderToStaticMarkup(React.createElement(Icon, {
-        size,
-        color,
-        strokeWidth,
-        absoluteStrokeWidth: true,
-        fill: 'none',
-        xmlns: 'http://www.w3.org/2000/svg',
-    }));
+    const iconNode = resolveLucideIconNode(name);
+    if (!iconNode || iconNode.length === 0) return null;
+
+    // Matches Lucide's `absoluteStrokeWidth={true}` formula: `Number(strokeWidth) * 24 / Number(size)`
+    const safeSize = Number.isFinite(size) && size > 0 ? size : 24;
+    const safeStroke = Number.isFinite(strokeWidth) && strokeWidth > 0 ? strokeWidth : 2;
+    const computedStroke = (safeStroke * 24) / safeSize;
+
+    const children = iconNode
+        .map(([tag, attrs]) => {
+            const serializedAttrs = Object.entries(attrs ?? {})
+                .filter(([k, v]) => k !== 'key' && v !== undefined && v !== null)
+                .map(([k, v]) => `${k}="${escapeXmlAttr(String(v))}"`)
+                .join(' ');
+            return `<${tag}${serializedAttrs ? ` ${serializedAttrs}` : ''}/>`;
+        })
+        .join('');
+
+    const markup =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${safeSize}" height="${safeSize}" ` +
+        `viewBox="0 0 24 24" fill="none" stroke="${escapeXmlAttr(color)}" ` +
+        `stroke-width="${computedStroke}" stroke-linecap="round" stroke-linejoin="round">` +
+        `${children}</svg>`;
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
 };

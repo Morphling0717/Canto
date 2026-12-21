@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowUpCircle,
@@ -18,8 +18,15 @@ import {
   Volume2,
 } from "lucide-react";
 import { fireflyApi } from "../api/bridge";
-import { PlayerCapCompatCard } from "./PlayerCapCompatCard";
-import { ShortcutsSettingsPanel } from "./settings/ShortcutsSettingsPanel";
+
+const PlayerCapCompatCard = React.lazy(() =>
+  import("./PlayerCapCompatCard").then((m) => ({ default: m.PlayerCapCompatCard })),
+);
+const ShortcutsSettingsPanel = React.lazy(() =>
+  import("./settings/ShortcutsSettingsPanel").then((m) => ({
+    default: m.ShortcutsSettingsPanel,
+  })),
+);
 import {
   DEFAULT_SHENGDIAO_CONFIG,
   getAutoPlayMode,
@@ -2604,17 +2611,21 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       </div>
 
       {/* Standalone PlayerCap v4 Compatible Server */}
-      <PlayerCapCompatCard config={cfg} onUpdateConfig={(next) => patchConfig(next)} />
+      <Suspense fallback={null}>
+        <PlayerCapCompatCard config={cfg} onUpdateConfig={(next) => patchConfig(next)} />
+      </Suspense>
       </>
       )}
 
       {showShortcuts && (
-        <ShortcutsSettingsPanel
-          config={cfg}
-          hotkeyStatus={fallbackHotkeyStatus}
-          onUpdateShortcuts={handleUpdateShortcuts}
-          onToggleHotkeyLock={onToggleHotkeyLock ?? (() => {})}
-        />
+        <Suspense fallback={null}>
+          <ShortcutsSettingsPanel
+            config={cfg}
+            hotkeyStatus={fallbackHotkeyStatus}
+            onUpdateShortcuts={handleUpdateShortcuts}
+            onToggleHotkeyLock={onToggleHotkeyLock ?? (() => {})}
+          />
+        </Suspense>
       )}
       </div>
     </div>

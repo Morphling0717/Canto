@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -40,10 +40,21 @@ import {
   type CoverFlightRequest,
 } from "../components/remote/RemoteFlightOverlay";
 import { RemoteStageTab } from "../components/remote/RemoteStageTab";
-import { RemoteSearchTab } from "../components/remote/RemoteSearchTab";
-import { RemoteArchiveTab } from "../components/remote/RemoteArchiveTab";
-import { RemoteDarkroomTab } from "../components/remote/RemoteDarkroomTab";
-import { RemoteTeleprompterView } from "../components/remote/RemoteTeleprompterView";
+
+const RemoteSearchTab = React.lazy(() =>
+  import("../components/remote/RemoteSearchTab").then((m) => ({ default: m.RemoteSearchTab })),
+);
+const RemoteArchiveTab = React.lazy(() =>
+  import("../components/remote/RemoteArchiveTab").then((m) => ({ default: m.RemoteArchiveTab })),
+);
+const RemoteDarkroomTab = React.lazy(() =>
+  import("../components/remote/RemoteDarkroomTab").then((m) => ({ default: m.RemoteDarkroomTab })),
+);
+const RemoteTeleprompterView = React.lazy(() =>
+  import("../components/remote/RemoteTeleprompterView").then((m) => ({
+    default: m.RemoteTeleprompterView,
+  })),
+);
 
 type RemoteTabId = "stage" | "search" | "archive" | "darkroom";
 type ThemeMode = "nocturne" | "playbill";
@@ -980,14 +991,16 @@ export const MobileRemoteApp: React.FC = () => {
                     : "hidden"
                 }
               >
-                <RemoteSearchTab
-                  snapshot={snapshot}
-                  ecoMode={ecoMode}
-                  remoteFetch={remoteFetch}
-                  refreshSnapshot={refreshSnapshot}
-                  onLaunchFlight={launchCoverFlight}
-                  onToast={pushLocalToast}
-                />
+                <Suspense fallback={null}>
+                  <RemoteSearchTab
+                    snapshot={snapshot}
+                    ecoMode={ecoMode}
+                    remoteFetch={remoteFetch}
+                    refreshSnapshot={refreshSnapshot}
+                    onLaunchFlight={launchCoverFlight}
+                    onToast={pushLocalToast}
+                  />
+                </Suspense>
               </div>
             )}
             {mountedTabs.has("archive") && (
@@ -1002,16 +1015,18 @@ export const MobileRemoteApp: React.FC = () => {
                     : "hidden"
                 }
               >
-                <RemoteArchiveTab
-                  snapshot={snapshot}
-                  ecoMode={ecoMode}
-                  sendCmd={sendCmd}
-                  remoteFetch={remoteFetch}
-                  refreshSnapshot={refreshSnapshot}
-                  patchSnapshot={patchSnapshot}
-                  onLaunchFlight={launchCoverFlight}
-                  onToast={pushLocalToast}
-                />
+                <Suspense fallback={null}>
+                  <RemoteArchiveTab
+                    snapshot={snapshot}
+                    ecoMode={ecoMode}
+                    sendCmd={sendCmd}
+                    remoteFetch={remoteFetch}
+                    refreshSnapshot={refreshSnapshot}
+                    patchSnapshot={patchSnapshot}
+                    onLaunchFlight={launchCoverFlight}
+                    onToast={pushLocalToast}
+                  />
+                </Suspense>
               </div>
             )}
             {mountedTabs.has("darkroom") && (
@@ -1026,17 +1041,19 @@ export const MobileRemoteApp: React.FC = () => {
                     : "hidden"
                 }
               >
-                <RemoteDarkroomTab
-                  snapshot={snapshot}
-                  spectrumFeed={spectrumFeed}
-                  ecoMode={ecoMode}
-                  isActive={activeTab === "darkroom" && !teleprompterOpen}
-                  sendCmd={sendCmd}
-                  remoteFetch={remoteFetch}
-                  refreshSnapshot={refreshSnapshot}
-                  patchSnapshot={patchSnapshot}
-                  onToast={pushLocalToast}
-                />
+                <Suspense fallback={null}>
+                  <RemoteDarkroomTab
+                    snapshot={snapshot}
+                    spectrumFeed={spectrumFeed}
+                    ecoMode={ecoMode}
+                    isActive={activeTab === "darkroom" && !teleprompterOpen}
+                    sendCmd={sendCmd}
+                    remoteFetch={remoteFetch}
+                    refreshSnapshot={refreshSnapshot}
+                    patchSnapshot={patchSnapshot}
+                    onToast={pushLocalToast}
+                  />
+                </Suspense>
               </div>
             )}
           </div>
@@ -1215,20 +1232,22 @@ export const MobileRemoteApp: React.FC = () => {
 
       {/* Fullscreen Wireless Teleprompter Overlay */}
       {teleprompterOpen && snapshot && (
-        <RemoteTeleprompterView
-          snapshot={snapshot}
-          clockFeed={clockFeed}
-          serverClockOffsetMs={serverClockOffsetMs}
-          rttMs={rttMs}
-          wakeLockMode={wakeLockMode}
-          spectrumFeed={spectrumFeed}
-          ecoMode={ecoMode}
-          onToggleWakeLock={() => void toggleWakeLock()}
-          onTriggerSync={triggerSyncBurst}
-          sendCmd={sendCmd}
-          onToast={pushLocalToast}
-          onClose={closeTeleprompter}
-        />
+        <Suspense fallback={null}>
+          <RemoteTeleprompterView
+            snapshot={snapshot}
+            clockFeed={clockFeed}
+            serverClockOffsetMs={serverClockOffsetMs}
+            rttMs={rttMs}
+            wakeLockMode={wakeLockMode}
+            spectrumFeed={spectrumFeed}
+            ecoMode={ecoMode}
+            onToggleWakeLock={() => void toggleWakeLock()}
+            onTriggerSync={triggerSyncBurst}
+            sendCmd={sendCmd}
+            onToast={pushLocalToast}
+            onClose={closeTeleprompter}
+          />
+        </Suspense>
       )}
     </div>
   );

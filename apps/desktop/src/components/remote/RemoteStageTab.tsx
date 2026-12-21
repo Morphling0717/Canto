@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Disc3,
   Film,
@@ -52,8 +52,15 @@ import { hapticCommit, hapticTick } from "../../remote/remotePhysics";
 import { RemotePocketCase } from "./RemotePocketCase";
 import { RemoteVuMeter } from "./RemoteVuMeter";
 import { StudioFader } from "./StudioFader";
-import { RemoteStageQueueSubView } from "./RemoteStageQueueSubView";
-import { RemoteStagePatchbaySubView } from "./RemoteStagePatchbaySubView";
+
+const RemoteStageQueueSubView = React.lazy(() =>
+  import("./RemoteStageQueueSubView").then((m) => ({ default: m.RemoteStageQueueSubView })),
+);
+const RemoteStagePatchbaySubView = React.lazy(() =>
+  import("./RemoteStagePatchbaySubView").then((m) => ({
+    default: m.RemoteStagePatchbaySubView,
+  })),
+);
 
 interface RemoteStageTabProps {
   snapshot: StageSnapshot;
@@ -529,27 +536,31 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
 
       {/* Subview: Queue / Album / History */}
       {subTab === "queue" && (
-        <RemoteStageQueueSubView
-          snapshot={snapshot}
-          ecoMode={ecoMode}
-          remoteFetch={remoteFetch}
-          refreshSnapshot={refreshSnapshot}
-          patchSnapshot={patchSnapshot}
-          onToast={onToast}
-        />
+        <Suspense fallback={null}>
+          <RemoteStageQueueSubView
+            snapshot={snapshot}
+            ecoMode={ecoMode}
+            remoteFetch={remoteFetch}
+            refreshSnapshot={refreshSnapshot}
+            patchSnapshot={patchSnapshot}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
 
       {/* Subview: Teletype / Patchbay */}
       {(subTab === "teletype" || subTab === "patchbay") && (
-        <RemoteStagePatchbaySubView
-          mode={subTab}
-          snapshot={snapshot}
-          ecoMode={ecoMode}
-          sendCmd={sendCmd}
-          remoteFetch={remoteFetch}
-          refreshSnapshot={refreshSnapshot}
-          onToast={onToast}
-        />
+        <Suspense fallback={null}>
+          <RemoteStagePatchbaySubView
+            mode={subTab}
+            snapshot={snapshot}
+            ecoMode={ecoMode}
+            sendCmd={sendCmd}
+            remoteFetch={remoteFetch}
+            refreshSnapshot={refreshSnapshot}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
 
       {/* Subview: Main Soundstage Pocket Vinyl Console */}

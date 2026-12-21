@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isTauriRuntime } from "../api/bridge";
+import { isTauriRuntime } from "./runtimeEnv";
 import { resolveLocalAssetUrl } from "./videoFade";
 
 export interface CoverPalette {

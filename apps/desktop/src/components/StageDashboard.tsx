@@ -1,8 +1,11 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { useStageThemeStore, type StageViewMode } from "../theme/stageTheme";
 import type { StageSnapshot } from "../types";
-import { CantoCarouselView } from "./stage/CantoCarouselView";
 import { CinemaStageView } from "./stage/CinemaStageView";
+
+const CantoCarouselView = React.lazy(() =>
+  import("./stage/CantoCarouselView").then((m) => ({ default: m.CantoCarouselView })),
+);
 
 interface StageDashboardProps {
   snapshot: StageSnapshot;
@@ -36,12 +39,14 @@ export const StageDashboard: React.FC<StageDashboardProps> = ({
 
   if (stageView === "carousel") {
     return (
-      <CantoCarouselView
-        snapshot={snapshot}
-        videoSeekSignal={videoSeekSignal}
-        previewVideoRef={previewVideoRef}
-        onReturnCinema={() => onSelectStageView("cinema")}
-      />
+      <Suspense fallback={null}>
+        <CantoCarouselView
+          snapshot={snapshot}
+          videoSeekSignal={videoSeekSignal}
+          previewVideoRef={previewVideoRef}
+          onReturnCinema={() => onSelectStageView("cinema")}
+        />
+      </Suspense>
     );
   }
 
