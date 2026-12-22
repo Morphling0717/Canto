@@ -23,6 +23,8 @@ import {
   useStageThemeStore,
   type StageViewMode,
 } from "../../theme/stageTheme";
+import { useStageStableSnapshot } from "../../store/stageStore";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 
 interface StageUtilityPopoverProps {
   danmakuCount: number;
@@ -64,6 +66,9 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
   const motionLevel = useUiMotionStore((s) => s.level);
   const setMotionLevel = useUiMotionStore((s) => s.setLevel);
   const effectiveMotion = useUiMotionStore(resolveEffectiveMotionLevel);
+  const cfg = useStageStableSnapshot()?.config;
+  const scStageView = getActionShortcutLabel(cfg, "toggle_stage_view");
+  const scRackDrawer = getActionShortcutLabel(cfg, "toggle_rack_drawer");
 
   useEffect(() => {
     if (!open) return;
@@ -95,7 +100,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={`fixed bottom-4 right-5 z-50 flex flex-col items-end gap-2.5 transition-all duration-250 ease-out select-none ${
+      className={`fixed bottom-3.5 right-3.5 z-50 flex flex-col items-end gap-2.5 transition-all duration-250 ease-out select-none ${
         drawerOpen ? "pointer-events-none translate-x-6 opacity-0" : "opacity-100"
       }`}
     >
@@ -121,7 +126,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
           {/* Visual 2-Card Stage Mode Switcher */}
           <div className="mt-3">
             <div className="canto-mono mb-2 text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-              舞台形态 · STAGE VIEW (CTRL+B)
+              舞台形态 · STAGE VIEW{scStageView ? ` (${scStageView})` : ""}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -354,7 +359,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
         <button
           type="button"
           onClick={onToggleDrawer}
-          title="导播机柜：实时电传弹幕 / 信号注入矩阵 / 已唱磁带卷 / 声卡跳线盘 (Ctrl+D)"
+          title={`导播机柜：实时电传弹幕 / 信号注入矩阵 / 已唱磁带卷 / 声卡跳线盘${scRackDrawer ? ` (${scRackDrawer})` : ""}`}
           className="canto-capsule inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-[11px] font-medium text-[var(--canto-ink)] transition-all hover:scale-[1.04]"
         >
           <Radio className="h-3.5 w-3.5 text-[var(--canto-accent)]" />

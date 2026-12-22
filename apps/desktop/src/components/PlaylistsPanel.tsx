@@ -42,6 +42,7 @@ import { useCoverColors } from "../utils/coverColor";
 import { CoverImage } from "./CoverImage";
 import { ArchiveIntakeModal } from "./archive/ArchiveIntakeModal";
 import { VinylBoxShelf } from "./archive/VinylBoxShelf";
+import { ConfirmActionButton } from "./ui/ConfirmActionButton";
 
 export interface LocateTrackRequest {
   seq: number;
@@ -839,9 +840,9 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     setSelectedId(id);
   };
 
-  const handleImport = async () => {
+  const handleImport = async (): Promise<boolean> => {
     const uri = importUri.trim();
-    if (!uri) return;
+    if (!uri) return false;
     setImporting(true);
     try {
       const target = importTarget === "__new__" ? null : importTarget;
@@ -858,8 +859,10 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       } else if (target) {
         selectPlaylistPending(target);
       }
+      return true;
     } catch (e) {
       showBanner("err", `灌录失败：${String(e)}`);
+      return false;
     } finally {
       setImporting(false);
     }
@@ -894,17 +897,19 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     [showBanner],
   );
 
-  const handleCreatePlaylist = async () => {
+  const handleCreatePlaylist = async (): Promise<boolean> => {
     const name = newPlaylistName.trim();
-    if (!name) return;
+    if (!name) return false;
     setCreating(true);
     try {
       const pl = await fireflyApi.createPlaylist(name);
       setNewPlaylistName("");
       selectPlaylistPending(pl.id);
       showBanner("ok", `已新建黑胶盒匣「${pl.name}」`);
+      return true;
     } catch (e) {
       showBanner("err", `新建失败：${String(e)}`);
+      return false;
     } finally {
       setCreating(false);
     }
@@ -1440,14 +1445,16 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                     </button>
                   )}
                   {playlists.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleDeletePlaylist(selectedPlaylist)}
+                    <ConfirmActionButton
+                      onConfirm={() => handleDeletePlaylist(selectedPlaylist)}
+                      confirmLabel="确认删除"
                       title="删除此黑胶盒匣"
-                      className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/60 hover:text-[var(--canto-on-air)]"
+                      ariaLabel="删除此黑胶盒匣"
+                      className="flex h-8.5 min-w-8.5 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] px-2 text-[11px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/60 hover:text-[var(--canto-on-air)] whitespace-nowrap"
+                      armedClassName="canto-tone-rose border px-2.5 font-semibold"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </ConfirmActionButton>
                   )}
                 </div>
 

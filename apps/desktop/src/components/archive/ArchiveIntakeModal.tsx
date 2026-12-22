@@ -12,9 +12,9 @@ interface ArchiveIntakeModalProps {
   creating: boolean;
   onChangeImportUri: (v: string) => void;
   onChangeImportTarget: (v: string) => void;
-  onImport: () => Promise<void>;
+  onImport: () => Promise<boolean>;
   onChangeNewName: (v: string) => void;
-  onCreate: () => Promise<void>;
+  onCreate: () => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -152,7 +152,9 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 onChange={(e) => onChangeImportUri(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && importUri.trim()) {
-                    void onImport().then(() => onClose());
+                    void onImport().then((ok) => {
+                      if (ok) onClose();
+                    });
                   }
                 }}
                 placeholder="支持网易云/日推、QQ音乐网页与短链、酷狗、酷我、咪咕、B站收藏夹合集或本地目录..."
@@ -171,7 +173,11 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
               <button
                 type="button"
                 disabled={importing || !importUri.trim()}
-                onClick={() => void onImport().then(() => onClose())}
+                onClick={() =>
+                  void onImport().then((ok) => {
+                    if (ok) onClose();
+                  })
+                }
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-5 py-2 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-md hover:opacity-90 disabled:opacity-45"
               >
                 {importing ? (
@@ -195,7 +201,9 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 onChange={(e) => onChangeNewName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && newPlaylistName.trim()) {
-                    void onCreate().then(() => onClose());
+                    void onCreate().then((ok) => {
+                      if (ok) onClose();
+                    });
                   }
                 }}
                 placeholder="例如：深夜吉他垫场 / 燃系开场曲..."
@@ -218,7 +226,11 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
               <button
                 type="button"
                 disabled={creating || !newPlaylistName.trim()}
-                onClick={() => void onCreate().then(() => onClose())}
+                onClick={() =>
+                  void onCreate().then((ok) => {
+                    if (ok) onClose();
+                  })
+                }
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-5 py-2 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-md hover:opacity-90 disabled:opacity-45"
               >
                 {creating ? (

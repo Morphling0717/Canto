@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../api/bridge";
 import { patchDesktopConfig } from "../api/configWriter";
+import { ConfirmActionButton } from "./ui/ConfirmActionButton";
 import type { RemoteDeviceView, RemotePairingInfo, StageSnapshot, ToastNotice } from "../types";
 
 interface MobileRemoteModalProps {
@@ -300,11 +301,13 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="手机无线遥控配对中心"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-[92] flex items-center justify-center bg-black/62 p-4 backdrop-blur-xl select-none"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="canto-glass-sheet canto-deck animate-toast-in flex max-h-[88vh] w-full max-w-[880px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
         {/* Top Editorial Header */}
@@ -686,12 +689,14 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => void handleRevoke(dev)}
+                            <ConfirmActionButton
+                              onConfirm={() => handleRevoke(dev)}
                               disabled={revokingId === dev.id}
+                              confirmLabel="确认踢出"
                               title="踢出并永久吊销此设备"
-                              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--canto-on-air)]/45 px-2.5 py-1 text-[10px] font-medium text-[var(--canto-on-air)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white disabled:opacity-50"
+                              ariaLabel={`踢出并吊销 ${dev.name}`}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--canto-on-air)]/45 px-2.5 py-1 text-[10px] font-medium text-[var(--canto-on-air)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white disabled:opacity-50 whitespace-nowrap"
+                              armedClassName="border-[var(--canto-on-air)] bg-[var(--canto-on-air)] text-white font-semibold"
                             >
                               {revokingId === dev.id ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -699,7 +704,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                                 <Trash2 className="h-3 w-3" />
                               )}
                               踢出
-                            </button>
+                            </ConfirmActionButton>
                           </div>
                         </div>
                       );

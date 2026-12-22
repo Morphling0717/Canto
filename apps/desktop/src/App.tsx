@@ -1890,10 +1890,12 @@ export const App: React.FC = () => {
               role="dialog"
               aria-modal="true"
               className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xl"
-              onClick={() => setUpdateModalOpen(false)}
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) setUpdateModalOpen(false);
+              }}
             >
               <div
-                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 className="canto-glass-sheet animate-toast-in w-full max-w-lg rounded-2xl p-6 text-[var(--canto-ink)]"
               >
                 <div className="flex items-start justify-between gap-3">

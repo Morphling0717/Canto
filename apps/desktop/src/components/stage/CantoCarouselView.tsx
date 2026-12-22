@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { fireflyApi } from "../../api/bridge";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { resolveEffectiveMotionLevel, useUiMotionStore } from "../../motion/useUiMotionStore";
 import { derivePosterGradient, useStageThemeStore } from "../../theme/stageTheme";
 import {
@@ -291,17 +292,19 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
     }
   };
 
+  const scStageView = getActionShortcutLabel(snapshot.config, "toggle_stage_view");
+
   return (
     <div
       onWheel={handleWheel}
-      className="relative flex h-full w-full flex-col justify-between overflow-hidden pl-[54px] pr-6 pb-[84px] pt-12 select-none"
+      className="relative flex h-full w-full flex-col justify-between overflow-y-auto overflow-x-hidden pl-[54px] pr-6 pb-[80px] pt-11 select-none"
     >
       {/* Top-Left Floating Back & Timeline Scope Switcher (above FramelessWindowChrome z-50 drag strip) */}
       <div className="pointer-events-none fixed left-14 top-2.5 z-[55] flex items-center gap-2">
         <button
           type="button"
           onClick={onReturnCinema}
-          title="返回剧场主景 (Ctrl+B / Esc)"
+          title={`返回剧场主景 (${scStageView ? `${scStageView} / ` : ""}Esc)`}
           className="canto-capsule pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

@@ -294,7 +294,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
           <select
             value={importTargetId}
             onChange={(e) => setImportTargetId(e.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 py-1 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+            className="h-10 min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
           >
             <option value="__new__">+ 自动新建盒匣</option>
             {snapshot.saved_playlists.map((pl) => (
@@ -326,7 +326,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
           <select
             value={archiveTargetId}
             onChange={(e) => setArchiveTargetId(e.target.value)}
-            className="min-w-0 flex-1 truncate rounded-lg bg-[var(--canto-surface-2)] px-2 py-1 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+            className="h-10 min-w-0 flex-1 truncate rounded-lg bg-[var(--canto-surface-2)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
           >
             {snapshot.saved_playlists.map((pl) => (
               <option key={pl.id} value={pl.id}>
@@ -366,7 +366,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
             <select
               value={importTargetId}
               onChange={(e) => setImportTargetId(e.target.value)}
-              className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+              className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none"
             >
               <option value="__new__">+ 自动新建盒匣</option>
               {snapshot.saved_playlists.map((pl) => (
@@ -379,7 +379,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
               type="button"
               disabled={importing || !importUri.trim()}
               onClick={() => void doImportPlaylist(importUri, false)}
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
+              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
             >
               {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "开始灌录"}
             </button>

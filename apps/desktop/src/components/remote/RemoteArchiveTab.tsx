@@ -445,19 +445,19 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
             onChange={(e) => setNewName(e.target.value)}
             placeholder="输入新黑胶盒匣名称..."
             maxLength={36}
-            className="h-9 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[12px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
           />
           <button
             type="submit"
             disabled={busyAction === "create" || !newName.trim()}
-            className="h-9 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
+            className="h-10 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
           >
             创建
           </button>
           <button
             type="button"
             onClick={() => setCreatingOpen(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -477,19 +477,19 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void handleCommitRename();
                   }}
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--canto-accent)] bg-[var(--canto-surface-2)] px-2.5 text-[13px] text-[var(--canto-ink-primary)] outline-none"
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-[var(--canto-accent)] bg-[var(--canto-surface-2)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void handleCommitRename()}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
                 >
                   <Check className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setRenaming(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -521,7 +521,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                     setRenaming(true);
                   }}
                   aria-label="重命名盒匣"
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
                 </button>
@@ -532,7 +532,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                         type="button"
                         disabled={busyAction === "delete"}
                         onClick={() => setConfirmDelete(false)}
-                        className="h-8 rounded-xl border border-[var(--canto-hairline)] px-2 text-[11px] text-[var(--canto-ink-secondary)]"
+                        className="h-10 rounded-xl border border-[var(--canto-hairline)] px-2.5 text-[11px] text-[var(--canto-ink-secondary)]"
                       >
                         取消
                       </button>
@@ -540,7 +540,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                         type="button"
                         disabled={busyAction === "delete"}
                         onClick={() => void handleDeletePlaylist()}
-                        className="h-8 rounded-xl bg-rose-500 px-2.5 text-[11px] font-semibold text-white disabled:opacity-50"
+                        className="h-10 rounded-xl bg-rose-500 px-3 text-[11px] font-semibold text-white disabled:opacity-50"
                       >
                         确认删
                       </button>
@@ -550,7 +550,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                       type="button"
                       onClick={() => setConfirmDelete(true)}
                       aria-label="删除盒匣"
-                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400"
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

@@ -316,7 +316,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
           playsInline
           preload="auto"
           muted={!desktopOutputsVideoAudio || snapshot.config.muted}
-          className="aspect-video w-full object-contain"
+          className="aspect-video w-full object-contain [@media(max-height:760px)]:max-h-[164px]"
           onLoadedMetadata={(e) => {
             const v = e.currentTarget;
             v.playbackRate = videoPlaybackRate;

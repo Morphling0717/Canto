@@ -10,6 +10,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { EffectModInfo, FoliumModVisualizerDescriptor } from "../types";
+import { ConfirmActionButton } from "./ui/ConfirmActionButton";
 
 interface EffectModsManagerCardProps {
   mods: EffectModInfo[];
@@ -243,17 +244,19 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                       />
                       启用
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
+                    <ConfirmActionButton
+                      onConfirm={() => {
                         if (pendingApprovalMod?.id === mod.id) setPendingApprovalMod(null);
                         onDeleteMod(mod.id);
                       }}
+                      confirmLabel="确认卸载"
                       title="卸载删除该模组"
-                      className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-1 text-[var(--canto-ink-muted)] hover:border-rose-400/45 hover:text-rose-400"
+                      ariaLabel={`卸载模组 ${mod.name}`}
+                      className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-1 text-[10px] text-[var(--canto-ink-muted)] hover:border-rose-400/45 hover:text-rose-400 whitespace-nowrap"
+                      armedClassName="canto-tone-rose border px-2 py-0.5 font-semibold"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </ConfirmActionButton>
                   </div>
                 </div>
 

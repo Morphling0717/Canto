@@ -12,6 +12,7 @@ import {
   Send,
 } from "lucide-react";
 import { fireflyApi } from "../../api/bridge";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { SPRING_SILK } from "../../motion/springLinear";
 import { resolveEffectiveMotionLevel, useUiMotionStore } from "../../motion/useUiMotionStore";
 import { derivePosterGradient } from "../../theme/stageTheme";
@@ -89,6 +90,18 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   useEffect(() => {
     if (open) loadDevices();
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -196,15 +209,17 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   const autoPlayMode: AutoPlayMode = getAutoPlayMode(snapshot.config.diange);
   const cap = snapshot.capture;
 
+  const scRack = getActionShortcutLabel(snapshot.config, "toggle_rack_drawer");
+
   return (
     <>
-      {/* Click-Outside Dismissal Layer: clicking anywhere outside the rack smoothly retracts it */}
+      {/* Click-Outside Dismissal Layer (z-[38]: below left spine z-40 & transport z-[57] so controls stay clickable!) */}
       <div
         aria-hidden="true"
         onMouseDown={(e) => {
           if (e.button === 0) onClose();
         }}
-        className="fixed inset-0 z-[56] bg-black/[0.08] transition-opacity duration-200"
+        className="fixed inset-0 z-[38] bg-black/[0.08] transition-opacity duration-200"
       />
       <aside
         ref={panelRef}
@@ -251,7 +266,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
         <button
           type="button"
           onClick={onClose}
-          title="收起导播机柜 (Ctrl+D)"
+          title={`收起导播机柜${scRack ? ` (${scRack})` : ""}`}
           style={{
             backgroundColor: "var(--canto-rack-key)",
             borderColor: "var(--canto-rack-key-border)",

@@ -22,6 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../../api/bridge";
+import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { launchCoverFlight } from "../../motion/FlightPortal";
 import {
   derivePosterGradient,
@@ -43,6 +44,7 @@ import { resolveLocalAssetUrl, resolveMediaProxyUrl } from "../../utils/videoFad
 import { CoverImage } from "../CoverImage";
 import { CantoPhysicalCase } from "./CantoPhysicalCase";
 import { StageBackstageMonitor } from "./StageBackstageMonitor";
+import { ConfirmActionButton } from "../ui/ConfirmActionButton";
 
 interface CinemaStageViewProps {
   snapshot: StageSnapshot;
@@ -237,10 +239,13 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
     }
   };
 
+  const scStageView = getActionShortcutLabel(snapshot.config, "toggle_stage_view") || "Ctrl+B";
+  const scLocate = getActionShortcutLabel(snapshot.config, "locate_now_playing");
+
   return (
     <div className="relative flex h-full w-full min-h-0 flex-col overflow-hidden pl-[58px] pr-5 pb-[82px] pt-11 lg:flex-row lg:gap-8 xl:pl-[74px] xl:pr-7">
       {/* LEFT & CENTER: Open Atmospheric Cinema Soundstage */}
-      <div className="flex min-h-0 flex-1 flex-col justify-between">
+      <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto pr-1 [scrollbar-width:thin]">
         {/* Whisper-Clean Cinema-Gate Telemetry Strip */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px]">
@@ -288,7 +293,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                   <button
                     type="button"
                     onClick={onLocateNowPlaying}
-                    title={`点击定位到曲目册「${playingPlaylistLoc.playlistName}」中的这首歌（快捷键 Alt+L）`}
+                    title={`点击定位到曲目册「${playingPlaylistLoc.playlistName}」中的这首歌${scLocate ? `（快捷键 ${scLocate}）` : ""}`}
                     className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[var(--canto-accent)] transition-colors hover:border-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
                   >
                     <Crosshair className="h-2.5 w-2.5" />
@@ -426,7 +431,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                       </h1>
                       <p className="mt-2.5 max-w-md text-[13px] leading-relaxed text-[var(--canto-ink-secondary)]">
                         直播间声场已就绪。点按下方进入 9 源点播、拉起右侧「导播舱」演练弹幕点歌，或按{" "}
-                        <span className="canto-mono text-[var(--canto-accent)]">Ctrl+B</span>{" "}
+                        <span className="canto-mono text-[var(--canto-accent)]">{scStageView}</span>{" "}
                         掀开 3D 声匣弧轨。
                       </p>
                       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -647,20 +652,22 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
             </div>
 
             {stripTab === "queue" && snapshot.queue.length > 0 && (
-              <button
-                type="button"
-                onClick={() => fireflyApi.clearQueue()}
+              <ConfirmActionButton
+                onConfirm={() => fireflyApi.clearQueue()}
+                confirmLabel="确认清空"
                 title="清空待播队列"
-                className="canto-capsule flex h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-muted)] transition-colors hover:text-[var(--canto-on-air)]"
+                ariaLabel="清空待播队列"
+                className="canto-capsule flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:text-[var(--canto-on-air)] whitespace-nowrap"
+                armedClassName="canto-tone-rose border px-2.5 font-semibold"
               >
                 <Trash2 className="h-3 w-3" />
-              </button>
+              </ConfirmActionButton>
             )}
 
             <button
               type="button"
               onClick={onOpenCarousel}
-              title="掀开 3D 声匣弧轨 Canto Carousel (Ctrl+B)"
+              title={`掀开 3D 声匣弧轨 Canto Carousel (${scStageView})`}
               className="canto-capsule inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[10px] font-medium text-[var(--canto-ink)] transition-all hover:scale-[1.04] hover:border-[var(--canto-accent)]"
             >
               <Disc3 className="h-3 w-3 text-[var(--canto-accent)]" />
@@ -687,14 +694,16 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                   : `待播 ${albumQueue.length} 首 · 当前点歌播完后自动顺播`}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => fireflyApi.clearAlbumQueue().catch(() => {})}
+            <ConfirmActionButton
+              onConfirm={() => fireflyApi.clearAlbumQueue().catch(() => {})}
+              confirmLabel="确认清空"
               title="清空背景专辑池"
-              className="shrink-0 rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-1.5 text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-tone-rose-border)] hover:text-[var(--canto-tone-rose-ink)]"
+              ariaLabel="清空背景专辑池"
+              className="shrink-0 rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-1.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-tone-rose-border)] hover:text-[var(--canto-tone-rose-ink)] whitespace-nowrap"
+              armedClassName="canto-tone-rose border px-2.5 py-1 font-semibold"
             >
               <Trash2 className="h-3 w-3" />
-            </button>
+            </ConfirmActionButton>
           </div>
         )}
 

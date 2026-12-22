@@ -263,7 +263,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                 value={customW}
                 onChange={(e) => setCustomW(e.target.value)}
                 placeholder="宽"
-                className="canto-mono h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+                className="canto-mono h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
               />
               <span className="text-[11px] text-[var(--canto-ink-muted)]">×</span>
               <input
@@ -271,12 +271,12 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                 value={customH}
                 onChange={(e) => setCustomH(e.target.value)}
                 placeholder="高"
-                className="canto-mono h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[11px] text-[var(--canto-ink-primary)] outline-none"
+                className="canto-mono h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
               />
               <button
                 type="button"
                 onClick={applyCustomCanvas}
-                className="h-8 shrink-0 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)]"
+                className="h-10 shrink-0 rounded-lg bg-[var(--canto-accent)] px-3 text-[12px] font-semibold text-[var(--canto-text-on-accent)]"
               >
                 应用
               </button>

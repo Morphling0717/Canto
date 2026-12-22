@@ -195,23 +195,23 @@ const MiniTapeStrip: React.FC<MiniTapeStripProps> = React.memo(
           type="button"
           onClick={onTogglePause}
           aria-label={isLoading ? "加载中" : isPlaying ? "暂停" : "播放"}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] transition focus:outline-none active:scale-90"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)] transition focus:outline-none active:scale-90"
         >
           {isLoading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : isPlaying ? (
-            <Pause className="h-3.5 w-3.5 fill-current" />
+            <Pause className="h-4 w-4 fill-current" />
           ) : (
-            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+            <Play className="ml-0.5 h-4 w-4 fill-current" />
           )}
         </button>
         <button
           type="button"
           onClick={onOpenTeleprompter}
           aria-label="展开提词台"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-accent)] transition active:scale-90"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-accent)] transition active:scale-90"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <Maximize2 className="h-4 w-4" />
         </button>
       </div>
     );

@@ -713,11 +713,13 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            onClick={() => setQrSession(null)}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setQrSession(null);
+            }}
             className="fixed inset-0 z-[95] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xl"
           >
             <div
-              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
               className="canto-glass-sheet animate-toast-in relative w-80 rounded-2xl p-6 text-center text-[var(--canto-ink)]"
             >
               <button

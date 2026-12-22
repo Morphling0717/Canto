@@ -121,6 +121,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const theme = useStageThemeStore((s) => s.theme);
   const accentMode = useStageThemeStore((s) => s.accentMode);
@@ -355,12 +356,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: "play-pause",
         group: "演播控制",
-        label: isPlaying ? "暂停当前播放" : "开始 / 恢复播放",
+        label: isPlaying ? "暂停当前播放" : snapshot.now_playing ? "恢复当前播放" : "开始播放下一首",
         englishTag: "toggle play",
         shortcut: sc("play_pause"),
         keywords: "play pause 播放 暂停",
         icon: isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />,
-        run: () => fireflyApi.togglePause(),
+        run: () => (snapshot.now_playing ? fireflyApi.togglePause() : fireflyApi.playNext()),
       },
       {
         id: "skip-next",
@@ -547,6 +548,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    itemRefs.current[selectedIdx]?.scrollIntoView({ block: "nearest" });
+  }, [open, selectedIdx, filtered.length]);
+
+  useEffect(() => {
+    if (!open) return;
     setQuery("");
     const id = window.setTimeout(() => inputRef.current?.focus(), 24);
     return () => window.clearTimeout(id);
@@ -616,7 +622,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="歌匣散景指挥舱"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-[90] flex flex-col items-center justify-center bg-black/52 p-4 backdrop-blur-2xl select-none"
     >
       {/* Floating Bokeh Light Motes */}
@@ -639,19 +647,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
       {/* Floating Quick-Action Capsule Row ABOVE the Command Deck */}
       <div
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="relative z-10 mb-3 flex flex-wrap items-center justify-center gap-2"
       >
         <button
           type="button"
           onClick={() => {
             onClose();
-            fireflyApi.togglePause();
+            if (snapshot.now_playing) {
+              void fireflyApi.togglePause();
+            } else {
+              void fireflyApi.playNext();
+            }
           }}
           className="canto-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          <span>{isPlaying ? "暂停演出" : "恢复播放"}</span>
+          <span>{isPlaying ? "暂停演出" : snapshot.now_playing ? "恢复播放" : "开始播放"}</span>
         </button>
 
         <button
@@ -700,7 +712,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {/* Sculpted Frosted Command Deck with Bottom-Anchored Input */}
       <div
         ref={panelRef}
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="canto-glass-sheet relative z-10 flex w-full max-w-[600px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
         {/* Scrollable Command Ledger */}
@@ -715,6 +727,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                   type="button"
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={() => {

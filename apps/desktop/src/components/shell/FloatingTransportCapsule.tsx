@@ -72,8 +72,12 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   );
   const [volOpen, setVolOpen] = useState(false);
   const [pitchOpen, setPitchOpen] = useState(false);
+  const [volPinned, setVolPinned] = useState(false);
+  const [pitchPinned, setPitchPinned] = useState(false);
   const [hoverFrac, setHoverFrac] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const volWrapRef = useRef<HTMLDivElement | null>(null);
+  const pitchWrapRef = useRef<HTMLDivElement | null>(null);
   const volTimerRef = useRef<number | null>(null);
   const lastVolSendRef = useRef(0);
   const videoVolTimerRef = useRef<number | null>(null);
@@ -105,6 +109,36 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     };
   }, []);
 
+  // Dismiss click/keyboard-pinned volume or pitch micro-mixers on outside click or Escape
+  useEffect(() => {
+    if (!volPinned && !pitchPinned) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (volPinned && volWrapRef.current && target && !volWrapRef.current.contains(target)) {
+        setVolPinned(false);
+        setVolOpen(false);
+      }
+      if (pitchPinned && pitchWrapRef.current && target && !pitchWrapRef.current.contains(target)) {
+        setPitchPinned(false);
+        setPitchOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setVolPinned(false);
+        setPitchPinned(false);
+        setVolOpen(false);
+        setPitchOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [volPinned, pitchPinned]);
+
   const np = snapshot.now_playing;
   const activeSrc = snapshot.capture?.active_source ?? "internal";
   const isExternalActive = activeSrc !== "internal" && Boolean(snapshot.stage_output?.title);
@@ -118,6 +152,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const scPlay = getActionShortcutLabel(snapshot.config, "play_pause");
   const scNext = getActionShortcutLabel(snapshot.config, "next_track");
   const scStop = getActionShortcutLabel(snapshot.config, "stop_playback");
+  const scVolUp = getActionShortcutLabel(snapshot.config, "volume_up");
+  const scVolDown = getActionShortcutLabel(snapshot.config, "volume_down");
   const scPitchDown = getActionShortcutLabel(snapshot.config, "pitch_down");
   const scPitchUp = getActionShortcutLabel(snapshot.config, "pitch_up");
   const scPitchReset = getActionShortcutLabel(snapshot.config, "pitch_reset");
@@ -392,11 +428,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
 
   return (
     <div
-      className={`pointer-events-none fixed bottom-4 z-40 flex -translate-x-1/2 items-center justify-center px-3 select-none transition-[left] duration-300 ease-out ${
-        drawerOpen ? "left-[calc(50%-195px)]" : "left-1/2"
+      className={`pointer-events-none fixed bottom-3.5 z-[57] flex items-center justify-center px-2 select-none transition-[left,right] duration-300 ease-out ${
+        drawerOpen ? "left-[54px] right-[432px]" : "left-[54px] right-[122px]"
       }`}
     >
-      <div className="canto-capsule pointer-events-auto relative flex h-[54px] items-center gap-3 rounded-full pl-2.5 pr-3.5 transition-shadow duration-300">
+      <div className="canto-capsule pointer-events-auto relative flex h-[52px] max-w-full items-center gap-2 rounded-full pl-2 pr-3 transition-shadow duration-300 lg:gap-3 lg:pl-2.5 lg:pr-3.5">
         {/* Mini Spinning Vinyl-Ring Cover -> FLIP Cover Flight to Stage & Off-Stage Dock Target */}
         <button
           ref={coverRef}
@@ -481,7 +517,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
         </div>
 
         {/* Center Track Meta + Integrated Optical Progress Thread */}
-        <div className="flex w-[210px] flex-col justify-center sm:w-[270px] lg:w-[320px]">
+        <div className="flex w-[150px] min-w-[120px] flex-col justify-center sm:w-[190px] lg:w-[250px] xl:w-[310px]">
           <div className="flex items-baseline justify-between gap-2">
             <div className="min-w-0 truncate text-[12px] font-medium text-[var(--canto-ink)]">
               {displayTitle}
@@ -637,17 +673,25 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             )}
           </button>
 
-          {/* Dual-Channel Independent Volume Pill (Music + Bilibili Video) */}
+          {/* Dual-Channel Independent Volume Pill (Music + Bilibili Video, supports Hover + Click + Keyboard) */}
           <div
+            ref={volWrapRef}
             className="relative flex items-center"
             onMouseEnter={() => setVolOpen(true)}
-            onMouseLeave={() => setVolOpen(false)}
+            onMouseLeave={() => {
+              if (!volPinned) setVolOpen(false);
+            }}
           >
             <button
               type="button"
-              onClick={() => fireflyApi.setMuted(!snapshot.config.muted).catch((err) => reportActionError("切换静音", err))}
-              title={`音乐 ${localVol}% · 视频 ${localVideoVol}%（点击静音，悬停分别调节）`}
-              className={`relative flex h-7 items-center gap-1 rounded-full px-1.5 transition-colors ${
+              onClick={() =>
+                fireflyApi
+                  .setMuted(!snapshot.config.muted)
+                  .catch((err) => reportActionError("切换静音", err))
+              }
+              title={`音乐 ${localVol}% · 视频 ${localVideoVol}%（点击静音，点数值展开混音器）`}
+              aria-label={snapshot.config.muted ? "取消静音" : "静音"}
+              className={`relative flex h-7 items-center justify-center rounded-l-full pl-1.5 pr-0.5 transition-colors ${
                 isVideoStage
                   ? "text-[var(--canto-accent)] hover:bg-[var(--canto-surface-hover)]"
                   : "text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
@@ -658,13 +702,36 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               ) : (
                 <Volume2 className="h-3.5 w-3.5" />
               )}
-              <span className="canto-mono text-[9.5px] font-medium opacity-85">
-                {snapshot.config.muted ? "静音" : `${activeChannelVol}%`}
-              </span>
+            </button>
+            <button
+              type="button"
+              aria-expanded={volOpen || volPinned}
+              aria-label="展开双通道独立音量混音器"
+              onClick={() => {
+                setVolPinned((prev) => {
+                  const next = !prev;
+                  setVolOpen(next);
+                  if (next) {
+                    setPitchPinned(false);
+                    setPitchOpen(false);
+                  }
+                  return next;
+                });
+              }}
+              title="点击展开/固定音乐与 B 站视频独立音量滑块"
+              className={`canto-mono flex h-7 items-center rounded-r-full pl-0.5 pr-1.5 text-[9.5px] font-medium opacity-85 transition-colors hover:bg-[var(--canto-surface-hover)] ${
+                volPinned
+                  ? "text-[var(--canto-accent)]"
+                  : isVideoStage
+                  ? "text-[var(--canto-accent)]"
+                  : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+              }`}
+            >
+              {snapshot.config.muted ? "静音" : `${activeChannelVol}%`}
             </button>
 
-            {/* Hover-Bridged Upward Dual-Volume Micro-Mixer */}
-            {volOpen && (
+            {/* Hover / Click-Pinned Upward Dual-Volume Micro-Mixer */}
+            {(volOpen || volPinned) && (
               <div className="absolute bottom-full right-0 z-50 pb-3">
                 <div className="canto-glass-sheet w-[224px] rounded-2xl border border-[var(--canto-hairline-strong)] p-3 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
                   <div className="mb-2 flex items-center justify-between">
@@ -672,7 +739,9 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                       独立音量混音
                     </span>
                     <span className="canto-mono text-[9px] text-[var(--canto-ink-muted)]">
-                      Alt+↑/↓ 随当前通道
+                      {scVolUp || scVolDown
+                        ? `${[scVolUp, scVolDown].filter(Boolean).join(" / ")}`
+                        : "随当前通道"}
                     </span>
                   </div>
 
@@ -758,21 +827,34 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             )}
           </div>
 
-          {/* Ephemeral Real-Time Key Shift Pill (- / Key / +) with Hover Micro-Popover */}
+          {/* Ephemeral Real-Time Key Shift Pill (- / Key / +) with Hover + Click/Keyboard Popover */}
           <div
+            ref={pitchWrapRef}
             className="relative flex items-center"
             onMouseEnter={() => setPitchOpen(true)}
-            onMouseLeave={() => setPitchOpen(false)}
+            onMouseLeave={() => {
+              if (!pitchPinned) setPitchOpen(false);
+            }}
           >
             <div
               title={
                 pitchDisabledReason ||
-                "本首实时升降调（不改变速度，切歌自动归零；Alt+[ 降调 / Alt+] 升调 / Alt+0 原调）"
+                `本首实时升降调（不改变速度，切歌自动归零${
+                  scPitchDown || scPitchUp || scPitchReset
+                    ? `；${[
+                        scPitchDown ? `${scPitchDown} 降调` : "",
+                        scPitchUp ? `${scPitchUp} 升调` : "",
+                        scPitchReset ? `${scPitchReset} 原调` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" / ")}`
+                    : ""
+                }）`
               }
               className={`inline-flex h-7 items-center rounded-full border px-0.5 transition-colors ${
                 !pitchSupported
                   ? "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/40 opacity-45"
-                  : pitchSemitones !== 0
+                  : pitchSemitones !== 0 || pitchPinned
                   ? "border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
                   : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]/70 text-[var(--canto-ink-secondary)]"
               }`}
@@ -788,10 +870,20 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               </button>
               <button
                 type="button"
-                disabled={!pitchSupported || pitchSemitones === 0}
-                onClick={() => fireflyApi.resetPitch().catch((err) => reportActionError("恢复原调", err))}
-                aria-label="恢复原调"
-                className="canto-mono min-w-[30px] px-0.5 text-center text-[10px] font-semibold transition-colors hover:text-[var(--canto-ink)] disabled:cursor-default"
+                aria-expanded={pitchOpen || pitchPinned}
+                aria-label="展开升降调面板"
+                onClick={() => {
+                  setPitchPinned((prev) => {
+                    const next = !prev;
+                    setPitchOpen(next);
+                    if (next) {
+                      setVolPinned(false);
+                      setVolOpen(false);
+                    }
+                    return next;
+                  });
+                }}
+                className="canto-mono min-w-[30px] px-0.5 text-center text-[10px] font-semibold transition-colors hover:text-[var(--canto-ink)]"
               >
                 {pitchLabel}
               </button>
@@ -806,7 +898,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               </button>
             </div>
 
-            {pitchOpen && (
+            {(pitchOpen || pitchPinned) && (
               <div className="absolute bottom-full right-0 z-50 pb-3">
                 <div className="canto-glass-sheet w-[238px] rounded-2xl border border-[var(--canto-hairline-strong)] p-3 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
                   <div className="mb-1.5 flex items-center justify-between gap-2">

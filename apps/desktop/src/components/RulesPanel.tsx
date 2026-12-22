@@ -241,7 +241,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
       const a = document.createElement("a");
       const dateTag = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `FireflyStage-backup-${dateTag}.json`;
+      a.download = `Canto-backup-${dateTag}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1260,7 +1260,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                   。
                 </p>
                 <p className="mt-1 text-[11px] text-[var(--canto-ink-secondary)]">
-                  安全边界与自主权：该配置仅在本机 FireflyStage 点歌规则引擎内生效，绝不修改 B站账号或系统设置，且不支持添加其他任意账号；主播可随时一键移除 UID 8628183，移除后即刻完全失效。
+                  安全边界与自主权：该配置仅在本机 歌匣（Canto）点歌规则引擎内生效，绝不修改 B站账号或系统设置，且不支持添加其他任意账号；主播可随时一键移除 UID 8628183，移除后即刻完全失效。
                 </p>
                 {devPrivEnabled && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] canto-ink-violet">

@@ -90,7 +90,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
   }
 
   return (
-    <div className="canto-glass-sheet relative flex h-full flex-col justify-between overflow-hidden rounded-2xl p-5 sm:p-6 select-none">
+    <div className="canto-glass-sheet relative flex h-full min-h-0 flex-col justify-between overflow-y-auto rounded-2xl p-4 sm:p-5 [@media(max-height:740px)]:p-3.5 select-none">
       {/* Live Dynamic OKLab Cover Ambient Spotlight behind the Turntable */}
       <div
         aria-hidden="true"
@@ -134,7 +134,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
       {/* CENTER HERO: Physical Vinyl Turntable OR 16:9 Cinema Film-Frame (also Drop-to-Play Zone) */}
       <div
         data-platter-drop-zone="play"
-        className={`relative z-10 my-4 flex flex-1 flex-col items-center justify-center rounded-2xl border border-transparent px-2 py-4 transition-all duration-200 ${
+        className={`relative z-10 my-2 flex min-h-0 flex-1 flex-col items-center justify-center rounded-2xl border border-transparent px-2 py-2 transition-all duration-200 lg:my-4 lg:py-4 ${
           dropTarget === "play"
             ? "canto-drop-zone-active border-dashed"
             : draggingMedia
@@ -197,7 +197,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
             {/* Spinning Grooved Vinyl Disc emerging from right of jacket */}
             <div
               aria-hidden="true"
-              className="canto-disc-slide pointer-events-none absolute right-0 top-1/2 h-[176px] w-[176px] rounded-full border border-white/15 bg-[#0e1014] shadow-[0_18px_40px_rgba(0,0,0,0.52)] sm:h-[192px] sm:w-[192px]"
+              className="canto-disc-slide pointer-events-none absolute right-0 top-1/2 h-[142px] w-[142px] rounded-full border border-white/15 bg-[#0e1014] shadow-[0_18px_40px_rgba(0,0,0,0.52)] [@media(min-height:760px)]:h-[176px] [@media(min-height:760px)]:w-[176px] sm:[@media(min-height:820px)]:h-[192px] sm:[@media(min-height:820px)]:w-[192px]"
             >
               <div
                 className="canto-vinyl-spin relative h-full w-full rounded-full"
@@ -235,7 +235,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
             {/* Monumental Square Album Jacket */}
             <div
               ref={coverRef}
-              className="canto-platter-swap relative z-10 h-[188px] w-[188px] overflow-hidden rounded-xl border border-white/20 shadow-[0_24px_54px_rgba(0,0,0,0.46)] sm:h-[206px] sm:w-[206px]"
+              className="canto-platter-swap relative z-10 h-[152px] w-[152px] overflow-hidden rounded-xl border border-white/20 shadow-[0_24px_54px_rgba(0,0,0,0.46)] [@media(min-height:760px)]:h-[188px] [@media(min-height:760px)]:w-[188px] sm:[@media(min-height:820px)]:h-[206px] sm:[@media(min-height:820px)]:w-[206px]"
               style={{ background: derivePosterGradient(media.title + index) }}
             >
               <CoverImage
@@ -265,7 +265,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
         )}
 
         {/* Editorial Track Title & Artist */}
-        <div className="mt-5 w-full max-w-[360px] text-center">
+        <div className="mt-3 w-full max-w-[360px] text-center [@media(min-height:760px)]:mt-5">
           <h2 className="canto-serif line-clamp-2 text-xl font-semibold leading-snug text-[var(--canto-ink)] sm:text-2xl">
             {media.title}
           </h2>
@@ -284,7 +284,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
       </div>
 
       {/* BOTTOM: 3 Sculptural Broadcast Launchers + Direct Drag Targets */}
-      <div className="relative z-10 space-y-2.5 border-t border-[var(--canto-hairline)] pt-4">
+      <div className="relative z-10 shrink-0 space-y-2 border-t border-[var(--canto-hairline)] pt-3 [@media(min-height:760px)]:space-y-2.5 [@media(min-height:760px)]:pt-4">
         {/* Action Feedback Banner */}
         {lastActionNotice && (
           <div className="animate-toast-in flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink)]">

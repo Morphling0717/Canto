@@ -182,7 +182,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
     id: "vtuber_bgm_back_lyrics",
     code: "CMP-04",
     name: "放歌不挡脸壁纸",
-    desc: "平时放歌时特效大字与舞台全退到皮套背后；唱歌时按 Alt+P 秒切到皮套前",
+    desc: "平时放歌时特效大字与舞台全退到皮套背后；唱歌时一键秒切到皮套前",
     badge: "放歌首选",
     accent: "#34d399",
     apply: (cur) => ({

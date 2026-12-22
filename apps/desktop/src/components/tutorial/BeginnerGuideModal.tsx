@@ -158,11 +158,13 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="歌匣新手上手指南"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-[88] flex items-center justify-center bg-black/58 p-3.5 backdrop-blur-xl select-none sm:p-5"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="canto-glass-sheet canto-deck animate-toast-in flex h-[min(89vh,770px)] w-full max-w-[1060px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
         {/* TOP HEADER */}

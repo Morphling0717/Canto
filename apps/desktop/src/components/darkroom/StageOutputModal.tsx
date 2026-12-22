@@ -51,11 +51,13 @@ export const StageOutputModal: React.FC<StageOutputModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="把画面接到直播软件"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-[82] flex items-center justify-center bg-black/58 p-4 backdrop-blur-xl select-none"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         className="canto-glass-sheet canto-deck animate-toast-in flex h-[min(86vh,730px)] w-full max-w-[960px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
         {/* UNIFIED EDITORIAL MASTHEAD */}
