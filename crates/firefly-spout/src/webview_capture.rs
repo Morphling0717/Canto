@@ -2275,6 +2275,27 @@ fn update_sta_watchdog_timer(
     *fast_mode = want_fast;
 }
 
+struct StaComGuard;
+
+impl StaComGuard {
+    fn init() -> std::result::Result<Self, windows::core::HRESULT> {
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if hr.is_err() {
+            Err(hr)
+        } else {
+            Ok(Self)
+        }
+    }
+}
+
+impl Drop for StaComGuard {
+    fn drop(&mut self) {
+        unsafe {
+            CoUninitialize();
+        }
+    }
+}
+
 fn sta_host_main(
     shared_gpu: Arc<SharedGpuPipeline>,
     user_data_dir: PathBuf,
@@ -2284,11 +2305,16 @@ fn sta_host_main(
     surface_count: Arc<AtomicU64>,
 ) {
     let tid = unsafe { GetCurrentThreadId() };
-    let co_init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    if co_init.is_err() {
-        let _ = init_tx.send(Err(anyhow!("CoInitializeEx(STA) failed: {co_init:?}")));
-        return;
-    }
+    // Declared FIRST so Rust's reverse drop order guarantees every WinRT/COM object
+    // (`dq_controller`, `compositor`, `env3`, `surfaces`) is released BEFORE `CoUninitialize`,
+    // even on early return or panic.
+    let _com_guard = match StaComGuard::init() {
+        Ok(g) => g,
+        Err(co_init) => {
+            let _ = init_tx.send(Err(anyhow!("CoInitializeEx(STA) failed: {co_init:?}")));
+            return;
+        }
+    };
 
     let result: Result<(
         DispatcherQueueController,
@@ -2314,14 +2340,13 @@ fn sta_host_main(
         Ok((dq_controller, compositor, env3))
     })();
 
-    let (_dq_controller, compositor, env3) = match result {
+    let (dq_controller, compositor, env3) = match result {
         Ok(tuple) => {
             let _ = init_tx.send(Ok(tid));
             tuple
         }
         Err(err) => {
             let _ = init_tx.send(Err(err));
-            unsafe { CoUninitialize() };
             return;
         }
     };
@@ -2628,7 +2653,33 @@ fn sta_host_main(
         removed.state.lock().shutdown_locked(&shared_gpu, None);
     }
     standby_senders.clear();
-    unsafe { CoUninitialize() };
+    // Explicitly tear down all COM/WinRT objects in reverse dependency order and flush
+    // `DispatcherQueueController::ShutdownQueueAsync` strictly BEFORE `_com_guard` runs
+    // `CoUninitialize()`.
+    drop(surfaces);
+    drop(standby_senders);
+    drop(env3);
+    drop(compositor);
+    if let Ok(shutdown_op) = dq_controller.ShutdownQueueAsync() {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut pump_msg = MSG::default();
+        // WinRT `AsyncStatus::Started == 0`
+        while shutdown_op.Status().is_ok_and(|s| s.0 == 0) && Instant::now() < deadline {
+            if unsafe { PeekMessageW(&mut pump_msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if pump_msg.message != WM_APP_WAKE {
+                    unsafe {
+                        let _ = TranslateMessage(&pump_msg);
+                        DispatchMessageW(&pump_msg);
+                    }
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        drop(shutdown_op);
+    }
+    drop(dq_controller);
+    drop(_com_guard);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3539,6 +3590,28 @@ fn start_wgc_for_visual(
 
 struct OwnedEventHandle(HANDLE);
 
+// Win32 Event kernel handles are safe to signal (`SetEvent`) and wait on across threads;
+// sharing via `Arc<OwnedEventHandle>` guarantees `CloseHandle` cannot run while a late
+// WebView2 COM completion callback still holds a reference.
+unsafe impl Send for OwnedEventHandle {}
+unsafe impl Sync for OwnedEventHandle {}
+
+impl OwnedEventHandle {
+    #[inline]
+    fn raw(&self) -> HANDLE {
+        self.0
+    }
+
+    #[inline]
+    fn signal(&self) {
+        if !self.0.is_invalid() && !self.0.0.is_null() {
+            unsafe {
+                let _ = SetEvent(self.0);
+            }
+        }
+    }
+}
+
 impl Drop for OwnedEventHandle {
     fn drop(&mut self) {
         if !self.0.is_invalid() && !self.0.0.is_null() {
@@ -3628,10 +3701,10 @@ fn create_shared_webview2_environment(
         .chain(std::iter::once(0))
         .collect();
 
-    let event = OwnedEventHandle(unsafe {
+    let event = Arc::new(OwnedEventHandle(unsafe {
         CreateEventW(None, false, false, None).context("CreateEventW(env) failed")?
-    });
-    let event_raw = event.0.0 as usize;
+    }));
+    let event_cb = Arc::clone(&event);
 
     let (tx, rx) = mpsc::channel::<Result<ICoreWebView2Environment>>();
     let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
@@ -3643,9 +3716,7 @@ fn create_shared_webview2_environment(
             Err(anyhow!("WebView2 environment callback returned None"))
         };
         let _ = tx.send(res);
-        unsafe {
-            let _ = SetEvent(HANDLE(event_raw as *mut std::ffi::c_void));
-        }
+        event_cb.signal();
         Ok(())
     }));
 
@@ -3661,7 +3732,7 @@ fn create_shared_webview2_environment(
 
     wait_with_bounded_sta_pump(
         rx,
-        event.0,
+        event.raw(),
         WEBVIEW2_STA_INIT_TIMEOUT,
         alive,
         "WebView2 environment",
@@ -3673,10 +3744,10 @@ fn create_composition_controller(
     hwnd: HWND,
     alive: &AtomicBool,
 ) -> Result<ICoreWebView2CompositionController> {
-    let event = OwnedEventHandle(unsafe {
+    let event = Arc::new(OwnedEventHandle(unsafe {
         CreateEventW(None, false, false, None).context("CreateEventW(controller) failed")?
-    });
-    let event_raw = event.0.0 as usize;
+    }));
+    let event_cb = Arc::clone(&event);
 
     let (tx, rx) = mpsc::channel::<Result<ICoreWebView2CompositionController>>();
     let handler = CreateCoreWebView2CompositionControllerCompletedHandler::create(Box::new(
@@ -3689,9 +3760,7 @@ fn create_composition_controller(
                 Err(anyhow!("CompositionController callback returned None"))
             };
             let _ = tx.send(res);
-            unsafe {
-                let _ = SetEvent(HANDLE(event_raw as *mut std::ffi::c_void));
-            }
+            event_cb.signal();
             Ok(())
         },
     ));
@@ -3703,7 +3772,7 @@ fn create_composition_controller(
 
     wait_with_bounded_sta_pump(
         rx,
-        event.0,
+        event.raw(),
         WEBVIEW2_STA_INIT_TIMEOUT,
         alive,
         "WebView2 composition_controller",
