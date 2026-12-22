@@ -316,6 +316,10 @@ pub struct CaptureHostPlan {
 pub struct ReconcileResult {
     pub first_error: Option<String>,
     pub active_webview_count: usize,
+    /// Surface IDs whose reconciliation succeeded and are genuinely active.
+    pub succeeded_surface_ids: HashSet<String>,
+    /// Standby channel IDs whose reconciliation succeeded and are genuinely active.
+    pub succeeded_standby_ids: HashSet<String>,
 }
 
 /// Map of `(channel_id, sender_name) -> SpoutSender` used for zero-disconnect cross-mode handoffs.
@@ -859,7 +863,9 @@ impl OutputChannelSlot {
                 }
             }
 
-            let top_srv = src_srv.unwrap();
+            let Some(top_srv) = src_srv else {
+                return false;
+            };
             let post_fx = self.post_fx;
             let rtv = sender.shared_rtv().clone();
             let res = shared.fx.render_post_fx_srv_to_rtv(
@@ -2296,6 +2302,31 @@ impl Drop for StaComGuard {
     }
 }
 
+fn shutdown_dispatcher_queue(dq_controller: DispatcherQueueController) {
+    if let Ok(shutdown_op) = dq_controller.ShutdownQueueAsync() {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut pump_msg = MSG::default();
+        // WinRT `AsyncStatus::Started == 0`
+        while shutdown_op.Status().is_ok_and(|s| s.0 == 0) && Instant::now() < deadline {
+            if unsafe { PeekMessageW(&mut pump_msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if pump_msg.message == WM_QUIT {
+                    break;
+                }
+                if pump_msg.message != WM_APP_WAKE {
+                    unsafe {
+                        let _ = TranslateMessage(&pump_msg);
+                        DispatchMessageW(&pump_msg);
+                    }
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        drop(shutdown_op);
+    }
+    drop(dq_controller);
+}
+
 fn sta_host_main(
     shared_gpu: Arc<SharedGpuPipeline>,
     user_data_dir: PathBuf,
@@ -2332,12 +2363,21 @@ fn sta_host_main(
             CreateDispatcherQueueController(dq_opts)
                 .context("CreateDispatcherQueueController failed")?
         };
-        let compositor = Compositor::new().context("WinRT Compositor::new failed")?;
-        let env = create_shared_webview2_environment(&user_data_dir, &alive)?;
-        let env3: ICoreWebView2Environment3 = env
-            .cast()
-            .context("WebView2 runtime does not support ICoreWebView2Environment3 (Composition)")?;
-        Ok((dq_controller, compositor, env3))
+        let init_rest = (|| -> Result<(Compositor, ICoreWebView2Environment3)> {
+            let compositor = Compositor::new().context("WinRT Compositor::new failed")?;
+            let env = create_shared_webview2_environment(&user_data_dir, &alive)?;
+            let env3: ICoreWebView2Environment3 = env.cast().context(
+                "WebView2 runtime does not support ICoreWebView2Environment3 (Composition)",
+            )?;
+            Ok((compositor, env3))
+        })();
+        match init_rest {
+            Ok((compositor, env3)) => Ok((dq_controller, compositor, env3)),
+            Err(err) => {
+                shutdown_dispatcher_queue(dq_controller);
+                Err(err)
+            }
+        }
     })();
 
     let (dq_controller, compositor, env3) = match result {
@@ -2660,25 +2700,7 @@ fn sta_host_main(
     drop(standby_senders);
     drop(env3);
     drop(compositor);
-    if let Ok(shutdown_op) = dq_controller.ShutdownQueueAsync() {
-        let deadline = Instant::now() + Duration::from_millis(250);
-        let mut pump_msg = MSG::default();
-        // WinRT `AsyncStatus::Started == 0`
-        while shutdown_op.Status().is_ok_and(|s| s.0 == 0) && Instant::now() < deadline {
-            if unsafe { PeekMessageW(&mut pump_msg, None, 0, 0, PM_REMOVE) }.as_bool() {
-                if pump_msg.message != WM_APP_WAKE {
-                    unsafe {
-                        let _ = TranslateMessage(&pump_msg);
-                        DispatchMessageW(&pump_msg);
-                    }
-                }
-            } else {
-                std::thread::sleep(Duration::from_millis(2));
-            }
-        }
-        drop(shutdown_op);
-    }
-    drop(dq_controller);
+    shutdown_dispatcher_queue(dq_controller);
     drop(_com_guard);
 }
 
@@ -2783,11 +2805,13 @@ fn handle_reconcile_plan(
     }
 
     let mut first_error: Option<String> = None;
+    let mut succeeded_surface_ids: HashSet<String> = HashSet::new();
+    let mut succeeded_standby_ids: HashSet<String> = HashSet::new();
 
     // 2. Upsert all desired live WebView2 surfaces (standalone + packed atlases)
     for spec in plan.surfaces {
         let sid = spec.surface_id.clone();
-        if let Err(err) = handle_upsert_surface_plan(
+        match handle_upsert_surface_plan(
             surfaces,
             compositor,
             env3,
@@ -2796,9 +2820,14 @@ fn handle_reconcile_plan(
             spec,
             &mut recycled_senders,
         ) {
-            tracing::error!(surface = %sid, %err, "Failed to upsert Spout2 WebView surface");
-            if first_error.is_none() {
-                first_error = Some(format!("{sid}: {err}"));
+            Ok(_) => {
+                succeeded_surface_ids.insert(sid);
+            }
+            Err(err) => {
+                tracing::error!(surface = %sid, %err, "Failed to upsert Spout2 WebView surface");
+                if first_error.is_none() {
+                    first_error = Some(format!("{sid}: {err}"));
+                }
             }
         }
     }
@@ -2808,14 +2837,21 @@ fn handle_reconcile_plan(
         let (w, h) = sanitize_dimensions(spec.width, spec.height);
         if let Some(existing) = standby_senders.get_mut(&spec.channel_id) {
             let mut resized = false;
+            let mut had_err = false;
             if existing.width != w || existing.height != h {
                 if let Err(err) =
                     resize_sender_outside_gpu_lock(&mut existing.sender, shared_gpu, w, h)
                 {
-                    existing.last_error = Some(err.to_string());
+                    let msg = err.to_string();
+                    existing.last_error = Some(msg.clone());
+                    if first_error.is_none() {
+                        first_error = Some(format!("{}: {msg}", spec.channel_id));
+                    }
+                    had_err = true;
                 } else {
                     existing.width = w;
                     existing.height = h;
+                    existing.last_error = None;
                     resized = true;
                 }
             }
@@ -2826,6 +2862,9 @@ fn handle_reconcile_plan(
                 existing.render_calibration_if_enabled(shared_gpu);
             } else if was_test || resized {
                 existing.clear_transparent(shared_gpu);
+            }
+            if !had_err {
+                succeeded_standby_ids.insert(spec.channel_id.clone());
             }
             continue;
         }
@@ -2875,6 +2914,7 @@ fn handle_reconcile_plan(
                 if slot.test_pattern {
                     slot.render_calibration_if_enabled(shared_gpu);
                 }
+                succeeded_standby_ids.insert(spec.channel_id.clone());
                 standby_senders.insert(spec.channel_id, slot);
             }
             Err(err) => {
@@ -2900,6 +2940,8 @@ fn handle_reconcile_plan(
         ReconcileResult {
             first_error,
             active_webview_count: surfaces.len(),
+            succeeded_surface_ids,
+            succeeded_standby_ids,
         },
         exported_senders,
     )
@@ -2937,6 +2979,198 @@ fn acquire_or_create_sender(
     Ok(Some(snd))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StagedSenderOrigin {
+    ExistingLocal,
+    RecycledGlobal,
+    Fresh,
+}
+
+/// Transactional in-place hot-update for a surface's `OutputChannelSlot` list.
+///
+/// Stages EVERY sender for `desired_outputs` before committing any mutation to `outputs`.
+/// If acquiring/creating any output fails (first, middle, or last), all senders borrowed from
+/// `outputs` or `recycled_senders` are restored cleanly and `outputs` keeps its live senders
+/// intact rather than leaving a 0-output zombie WebView2.
+fn update_surface_outputs_transactionally<F>(
+    outputs: &mut Vec<OutputChannelSlot>,
+    shared_gpu: &SharedGpuPipeline,
+    desired_outputs: &[OutputSlotSpec],
+    recycled_senders: &mut HashMap<(String, String), SpoutSender>,
+    mut acquire_sender: F,
+) -> Result<String>
+where
+    F: FnMut(
+        &OutputSlotSpec,
+        &mut HashMap<(String, String), SpoutSender>,
+        &mut HashMap<(String, String), SpoutSender>,
+    ) -> Result<(Option<SpoutSender>, StagedSenderOrigin)>,
+{
+    let mut original_slots = std::mem::take(outputs);
+    let mut local_senders: HashMap<(String, String), SpoutSender> = HashMap::new();
+    let mut original_sender_keys: Vec<(usize, (String, String))> = Vec::new();
+    for (idx, slot) in original_slots.iter_mut().enumerate() {
+        if let Some(snd) = slot.sender.take() {
+            let key = (slot.channel_id.clone(), snd.name().to_string());
+            original_sender_keys.push((idx, key.clone()));
+            local_senders.insert(key, snd);
+        }
+    }
+
+    let mut staged: Vec<(Option<SpoutSender>, StagedSenderOrigin, String)> =
+        Vec::with_capacity(desired_outputs.len());
+
+    for out_spec in desired_outputs {
+        match acquire_sender(out_spec, &mut local_senders, recycled_senders) {
+            Ok((sender, origin)) => {
+                staged.push((sender, origin, out_spec.channel_id.clone()));
+            }
+            Err(err) => {
+                // Rollback: return every staged sender back to its original pool, then restore
+                // every original slot's sender before re-attaching `original_slots` to `outputs`.
+                for (snd_opt, origin, ch_id) in staged.drain(..) {
+                    if let Some(snd) = snd_opt {
+                        let key = (ch_id, snd.name().to_string());
+                        match origin {
+                            StagedSenderOrigin::ExistingLocal => {
+                                local_senders.insert(key, snd);
+                            }
+                            StagedSenderOrigin::RecycledGlobal => {
+                                recycled_senders.insert(key, snd);
+                            }
+                            StagedSenderOrigin::Fresh => {
+                                drop(snd);
+                            }
+                        }
+                    }
+                }
+                for (idx, key) in original_sender_keys {
+                    if let Some(snd) = local_senders.remove(&key) {
+                        let (w, h) = snd.dimensions();
+                        original_slots[idx].width = w;
+                        original_slots[idx].height = h;
+                        original_slots[idx].sender = Some(snd);
+                    }
+                }
+                *outputs = original_slots;
+                return Err(err);
+            }
+        }
+    }
+
+    // Infallible commit phase: all senders acquired cleanly.
+    let mut prev_slots: HashMap<String, OutputChannelSlot> = original_slots
+        .into_iter()
+        .map(|s| (s.channel_id.clone(), s))
+        .collect();
+    let mut first_registered_name = String::new();
+    let mut next_outputs = Vec::with_capacity(desired_outputs.len());
+
+    for (out_spec, (sender, _, _)) in desired_outputs.iter().zip(staged) {
+        let (ow, oh) = sanitize_dimensions(out_spec.width, out_spec.height);
+        if first_registered_name.is_empty() {
+            if let Some(ref s) = sender {
+                first_registered_name = s.name().to_string();
+            }
+        }
+        let slot = match prev_slots.remove(&out_spec.channel_id) {
+            Some(mut old) => {
+                old.crop_x = out_spec.crop_x;
+                old.crop_y = out_spec.crop_y;
+                old.width = ow;
+                old.height = oh;
+                old.target_fps = out_spec.target_fps.clamp(15, 120);
+                old.test_pattern = out_spec.test_pattern;
+                old.idle_low_power = out_spec.idle_low_power;
+                old.post_fx = out_spec.post_fx;
+                old.publish_spout = out_spec.publish_spout;
+                old.underlay_channels = out_spec.underlay_channels.clone();
+                old.stage_light_overlay = out_spec.stage_light_overlay;
+                old.sender = sender;
+                old.last_error = None;
+                old.trim_unused_gpu_targets();
+                old.pacer.reset();
+                old
+            }
+            None => OutputChannelSlot {
+                channel_id: out_spec.channel_id.clone(),
+                crop_x: out_spec.crop_x,
+                crop_y: out_spec.crop_y,
+                width: ow,
+                height: oh,
+                target_fps: out_spec.target_fps.clamp(15, 120),
+                test_pattern: out_spec.test_pattern,
+                idle_low_power: out_spec.idle_low_power,
+                post_fx: out_spec.post_fx,
+                publish_spout: out_spec.publish_spout,
+                underlay_channels: out_spec.underlay_channels.clone(),
+                stage_light_overlay: out_spec.stage_light_overlay,
+                composite_rt: None,
+                stage_light_rt: None,
+                smooth_palette: shared_gpu.read_cover_palette(),
+                bloom_scratch: BloomScratch::default(),
+                sender,
+                pacer: TokenBucketPacer::new(),
+                fps_window_start: Instant::now(),
+                fps_window_frames: 0,
+                current_fps: 0.0,
+                frames_published: 0,
+                start_instant: Instant::now(),
+                last_error: None,
+            },
+        };
+        next_outputs.push(slot);
+    }
+
+    // Move any unconsumed local senders back into `recycled_senders`.
+    for (k, v) in local_senders {
+        recycled_senders.insert(k, v);
+    }
+    *outputs = next_outputs;
+    Ok(first_registered_name)
+}
+
+fn acquire_or_create_sender_tracked(
+    shared_gpu: &SharedGpuPipeline,
+    spec: &OutputSlotSpec,
+    existing_local: &mut HashMap<(String, String), SpoutSender>,
+    recycled_global: &mut HashMap<(String, String), SpoutSender>,
+) -> Result<(Option<SpoutSender>, StagedSenderOrigin)> {
+    if !spec.publish_spout {
+        return Ok((None, StagedSenderOrigin::Fresh));
+    }
+    let (w, h) = sanitize_dimensions(spec.width, spec.height);
+    let key = (spec.channel_id.clone(), spec.sender_name.clone());
+    if let Some(mut snd) = existing_local.remove(&key) {
+        if snd.dimensions() != (w, h) {
+            if let Err(err) = resize_sender_outside_gpu_lock(&mut snd, shared_gpu, w, h) {
+                existing_local.insert(key, snd);
+                return Err(err);
+            }
+        }
+        return Ok((Some(snd), StagedSenderOrigin::ExistingLocal));
+    }
+    if let Some(mut snd) = recycled_global.remove(&key) {
+        if snd.dimensions() != (w, h) {
+            if let Err(err) = resize_sender_outside_gpu_lock(&mut snd, shared_gpu, w, h) {
+                recycled_global.insert(key, snd);
+                return Err(err);
+            }
+        }
+        return Ok((Some(snd), StagedSenderOrigin::RecycledGlobal));
+    }
+    let _g = shared_gpu.lock.lock();
+    let snd = SpoutSender::create(
+        shared_gpu.gpu.device().clone(),
+        shared_gpu.gpu.context().clone(),
+        &spec.sender_name,
+        w,
+        h,
+        spec.framecount_policy,
+    )?;
+    Ok((Some(snd), StagedSenderOrigin::Fresh))
+}
+
 fn handle_upsert_surface_plan(
     surfaces: &mut HashMap<String, LiveSurface>,
     compositor: &Compositor,
@@ -2958,102 +3192,23 @@ fn handle_upsert_surface_plan(
             existing.set_muted_if_changed(spec.muted);
             existing.sync_js_fps_if_changed(desired_js_fps);
 
-            // Re-register underlay dependencies cleanly
-            shared_gpu.unregister_dependent(&existing.state);
-            let mut registered_underlays: HashSet<String> = HashSet::new();
-            for out in &spec.outputs {
-                for u in &out.underlay_channels {
-                    if registered_underlays.insert(u.channel_id.clone()) {
-                        shared_gpu.register_dependent(&u.channel_id, &existing.state);
-                    }
-                }
-            }
-
-            let mut first_registered_name = String::new();
-            let need_poke = {
+            let (first_registered_name, need_poke) = {
                 let mut st = existing.state.lock();
-                // Extract previous senders & bloom/composite resources keyed by channel_id
-                let mut prev_slots: HashMap<String, OutputChannelSlot> = st
-                    .outputs
-                    .drain(..)
-                    .map(|s| (s.channel_id.clone(), s))
-                    .collect();
-                let mut local_senders: HashMap<(String, String), SpoutSender> = HashMap::new();
-                for s in prev_slots.values_mut() {
-                    if let Some(snd) = s.sender.take() {
-                        local_senders.insert((s.channel_id.clone(), snd.name().to_string()), snd);
-                    }
-                }
+                let first_name = update_surface_outputs_transactionally(
+                    &mut st.outputs,
+                    shared_gpu,
+                    &spec.outputs,
+                    recycled_senders,
+                    |out_spec, local_pool, recycled_pool| {
+                        acquire_or_create_sender_tracked(
+                            shared_gpu,
+                            out_spec,
+                            local_pool,
+                            recycled_pool,
+                        )
+                    },
+                )?;
 
-                let mut next_outputs = Vec::with_capacity(spec.outputs.len());
-                for out_spec in &spec.outputs {
-                    let (ow, oh) = sanitize_dimensions(out_spec.width, out_spec.height);
-                    let sender = acquire_or_create_sender(
-                        shared_gpu,
-                        out_spec,
-                        &mut local_senders,
-                        recycled_senders,
-                    )?;
-                    if first_registered_name.is_empty() {
-                        if let Some(ref s) = sender {
-                            first_registered_name = s.name().to_string();
-                        }
-                    }
-                    let prev = prev_slots.remove(&out_spec.channel_id);
-                    let slot = match prev {
-                        Some(mut old) => {
-                            old.crop_x = out_spec.crop_x;
-                            old.crop_y = out_spec.crop_y;
-                            old.width = ow;
-                            old.height = oh;
-                            old.target_fps = out_spec.target_fps.clamp(15, 120);
-                            old.test_pattern = out_spec.test_pattern;
-                            old.idle_low_power = out_spec.idle_low_power;
-                            old.post_fx = out_spec.post_fx;
-                            old.publish_spout = out_spec.publish_spout;
-                            old.underlay_channels = out_spec.underlay_channels.clone();
-                            old.stage_light_overlay = out_spec.stage_light_overlay;
-                            old.sender = sender;
-                            old.trim_unused_gpu_targets();
-                            old.pacer.reset();
-                            old
-                        }
-                        None => OutputChannelSlot {
-                            channel_id: out_spec.channel_id.clone(),
-                            crop_x: out_spec.crop_x,
-                            crop_y: out_spec.crop_y,
-                            width: ow,
-                            height: oh,
-                            target_fps: out_spec.target_fps.clamp(15, 120),
-                            test_pattern: out_spec.test_pattern,
-                            idle_low_power: out_spec.idle_low_power,
-                            post_fx: out_spec.post_fx,
-                            publish_spout: out_spec.publish_spout,
-                            underlay_channels: out_spec.underlay_channels.clone(),
-                            stage_light_overlay: out_spec.stage_light_overlay,
-                            composite_rt: None,
-                            stage_light_rt: None,
-                            smooth_palette: shared_gpu.read_cover_palette(),
-                            bloom_scratch: BloomScratch::default(),
-                            sender,
-                            pacer: TokenBucketPacer::new(),
-                            fps_window_start: Instant::now(),
-                            fps_window_frames: 0,
-                            current_fps: 0.0,
-                            frames_published: 0,
-                            start_instant: Instant::now(),
-                            last_error: None,
-                        },
-                    };
-                    next_outputs.push(slot);
-                }
-
-                // Move any unconsumed local senders back into `recycled_senders`
-                for (k, v) in local_senders {
-                    recycled_senders.insert(k, v);
-                }
-
-                st.outputs = next_outputs;
                 // Immediately alias existing `owned_capture_rt` onto any newly wired underlay slot
                 // so cross-plane hot-swaps (e.g. teleporting Effect Lyrics Back <-> Front) composite
                 // Frame 0 instantaneously without waiting for the next WGC capture tick.
@@ -3064,8 +3219,22 @@ fn handle_upsert_surface_plan(
                         }
                     }
                 }
-                st.republish_slots(shared_gpu, None)
+                let poke = st.republish_slots(shared_gpu, None);
+                (first_name, poke)
             };
+
+            // Only re-wire underlay dependencies AFTER transactional output commit succeeded, so
+            // failed updates never disturb existing live underlay routing.
+            shared_gpu.unregister_dependent(&existing.state);
+            let mut registered_underlays: HashSet<String> = HashSet::new();
+            for out in &spec.outputs {
+                for u in &out.underlay_channels {
+                    if registered_underlays.insert(u.channel_id.clone()) {
+                        shared_gpu.register_dependent(&u.channel_id, &existing.state);
+                    }
+                }
+            }
+
             if need_poke {
                 existing.poke_repaint();
             }
@@ -3422,14 +3591,25 @@ fn handle_upsert_surface_plan(
     }
 
     // Setup succeeded — transfer ownership out of RAII guard into `LiveSurface`
-    let hwnd = guard.hwnd.take().unwrap();
-    let comp_controller = guard.comp_controller.take().unwrap();
-    let controller = guard.controller.take().unwrap();
+    let hwnd = guard
+        .hwnd
+        .take()
+        .context("SurfaceSetupGuard missing host HWND after setup")?;
+    let comp_controller = guard
+        .comp_controller
+        .take()
+        .context("SurfaceSetupGuard missing CompositionController after setup")?;
+    let controller = guard
+        .controller
+        .take()
+        .context("SurfaceSetupGuard missing WebView2 Controller after setup")?;
     let _ = guard.nav_completed.take();
     let _ = guard.process_failed.take();
     let _ = guard.state.take();
-    let (capture_item, frame_pool, session, frame_arrived_token, closed_token) =
-        guard.wgc.take().unwrap();
+    let (capture_item, frame_pool, session, frame_arrived_token, closed_token) = guard
+        .wgc
+        .take()
+        .context("SurfaceSetupGuard missing WGC session tuple after setup")?;
 
     surfaces.insert(
         spec.surface_id,
@@ -4168,5 +4348,164 @@ mod phase2a_tests {
             t1.elapsed() < Duration::from_millis(200),
             "bounded pump must abort promptly when alive=false"
         );
+    }
+
+    #[test]
+    fn arc_owned_event_handle_stays_valid_for_late_callback_after_waiter_timeout() {
+        let ev = Arc::new(OwnedEventHandle(unsafe {
+            CreateEventW(None, false, false, None).unwrap()
+        }));
+        let late_cb = Arc::clone(&ev);
+        let alive = AtomicBool::new(true);
+        let (_tx, rx) = mpsc::channel::<u32>();
+
+        // Waiter times out and drops its own Arc clone while callback still owns one.
+        let res = wait_with_bounded_sta_pump(
+            rx,
+            ev.raw(),
+            Duration::from_millis(25),
+            &alive,
+            "late_callback_test",
+        );
+        assert!(res.is_err());
+        drop(ev);
+
+        // Late callback signaling on another thread must remain valid without closing/reusing handle.
+        let jh = std::thread::spawn(move || {
+            late_cb.signal();
+        });
+        jh.join().expect("late callback thread must not fault");
+    }
+
+    #[test]
+    fn transactional_output_update_preserves_live_senders_on_first_middle_last_failure_and_recovers()
+    {
+        let shared = SharedGpuPipeline::new(None).expect("D3D11 GPU context required");
+        let pid = std::process::id();
+        let name_a = format!("CantoTestTxA_{pid}");
+        let name_b = format!("CantoTestTxB_{pid}");
+        let name_c = format!("CantoTestTxC_{pid}");
+
+        let make_sender = |name: &str| {
+            let _g = shared.lock.lock();
+            SpoutSender::create(
+                shared.gpu.device().clone(),
+                shared.gpu.context().clone(),
+                name,
+                128,
+                128,
+                FrameCountPolicy::FromRegistry,
+            )
+            .expect("create SpoutSender")
+        };
+        let make_slot = |ch: &str, snd: SpoutSender| OutputChannelSlot {
+            channel_id: ch.to_string(),
+            crop_x: 0,
+            crop_y: 0,
+            width: 128,
+            height: 128,
+            target_fps: 60,
+            test_pattern: false,
+            idle_low_power: false,
+            post_fx: PostFxParams::default(),
+            publish_spout: true,
+            underlay_channels: Vec::new(),
+            stage_light_overlay: None,
+            composite_rt: None,
+            stage_light_rt: None,
+            smooth_palette: [[1.0; 3]; 3],
+            bloom_scratch: BloomScratch::default(),
+            sender: Some(snd),
+            pacer: TokenBucketPacer::new(),
+            fps_window_start: Instant::now(),
+            fps_window_frames: 0,
+            current_fps: 0.0,
+            frames_published: 0,
+            start_instant: Instant::now(),
+            last_error: None,
+        };
+        let make_spec = |ch: &str, name: &str| OutputSlotSpec {
+            channel_id: ch.to_string(),
+            sender_name: name.to_string(),
+            crop_x: 0,
+            crop_y: 0,
+            width: 128,
+            height: 128,
+            target_fps: 60,
+            test_pattern: false,
+            idle_low_power: false,
+            post_fx: PostFxParams::default(),
+            framecount_policy: FrameCountPolicy::FromRegistry,
+            publish_spout: true,
+            underlay_channels: Vec::new(),
+            stage_light_overlay: None,
+        };
+
+        let mut outputs = vec![
+            make_slot("ch_a", make_sender(&name_a)),
+            make_slot("ch_b", make_sender(&name_b)),
+        ];
+        let mut recycled: HashMap<(String, String), SpoutSender> = HashMap::new();
+        recycled.insert(("ch_c".to_string(), name_c.clone()), make_sender(&name_c));
+
+        let desired = vec![
+            make_spec("ch_a", &name_a),
+            make_spec("ch_b", &name_b),
+            make_spec("ch_c", &name_c),
+        ];
+
+        // Inject failures on first (0), middle (1), and last (2) slots in turn.
+        for fail_idx in [0usize, 1, 2] {
+            let mut call_idx = 0usize;
+            let err = update_surface_outputs_transactionally(
+                &mut outputs,
+                &shared,
+                &desired,
+                &mut recycled,
+                |out_spec, local_pool, recycled_pool| {
+                    let cur = call_idx;
+                    call_idx += 1;
+                    if cur == fail_idx {
+                        bail!("simulated sender failure at slot {fail_idx}");
+                    }
+                    acquire_or_create_sender_tracked(&shared, out_spec, local_pool, recycled_pool)
+                },
+            );
+            assert!(err.is_err(), "slot {fail_idx} failure must return Err");
+            // Original 2 live outputs MUST remain completely intact and still registered in Spout!
+            assert_eq!(outputs.len(), 2);
+            assert_eq!(outputs[0].channel_id, "ch_a");
+            assert_eq!(
+                outputs[0].sender.as_ref().map(|s| s.name()),
+                Some(name_a.as_str())
+            );
+            assert_eq!(outputs[1].channel_id, "ch_b");
+            assert_eq!(
+                outputs[1].sender.as_ref().map(|s| s.name()),
+                Some(name_b.as_str())
+            );
+            assert!(has_shared_info(&name_a));
+            assert!(has_shared_info(&name_b));
+            // Borrowed recycled sender must also be restored back to `recycled`.
+            assert!(recycled.contains_key(&("ch_c".to_string(), name_c.clone())));
+        }
+
+        // Subsequent healthy hot-update must succeed and commit all 3 outputs cleanly!
+        let first_name = update_surface_outputs_transactionally(
+            &mut outputs,
+            &shared,
+            &desired,
+            &mut recycled,
+            |out_spec, local_pool, recycled_pool| {
+                acquire_or_create_sender_tracked(&shared, out_spec, local_pool, recycled_pool)
+            },
+        )
+        .expect("subsequent healthy hot-update after rollbacks must succeed");
+        assert_eq!(first_name, name_a);
+        assert_eq!(outputs.len(), 3);
+        assert!(recycled.is_empty());
+        assert!(has_shared_info(&name_a));
+        assert!(has_shared_info(&name_b));
+        assert!(has_shared_info(&name_c));
     }
 }

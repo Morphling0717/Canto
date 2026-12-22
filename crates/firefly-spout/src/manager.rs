@@ -1911,6 +1911,29 @@ mod imp {
         )
     }
 
+    pub(super) fn filter_succeeded_reconcile_maps(
+        surfaces_map: HashMap<String, SurfacePlanSpec>,
+        standby_map: HashMap<String, StandbySenderSpec>,
+        res: &crate::webview_capture::ReconcileResult,
+    ) -> (
+        HashMap<String, SurfacePlanSpec>,
+        HashMap<String, StandbySenderSpec>,
+    ) {
+        let active_surfaces = surfaces_map
+            .into_iter()
+            .filter(|(id, _)| res.succeeded_surface_ids.contains(id))
+            .collect();
+        let active_standby = standby_map
+            .into_iter()
+            .filter(|(id, _)| res.succeeded_standby_ids.contains(id))
+            .collect();
+        (active_surfaces, active_standby)
+    }
+
+    pub(super) fn recovery_error_is_clear(last_error: Option<&str>) -> bool {
+        last_error.is_none()
+    }
+
     fn reconcile_runtime_for_desired(
         rt: &mut ActiveSpoutRuntime,
         desired: &DesiredSpoutState,
@@ -2078,13 +2101,20 @@ mod imp {
                 export_for_light,
             ) {
                 Ok((res, exported)) => {
-                    rt.active_surfaces = surfaces_map;
-                    rt.active_standby = standby_map;
+                    // Only record surfaces/standby channels that genuinely reconciled without error.
+                    // Any failed surface is excluded so subsequent reconciles never falsely evaluate
+                    // `topology_identical == true` and skip rebuilding it.
+                    let (active_surfaces, active_standby) =
+                        filter_succeeded_reconcile_maps(surfaces_map, standby_map, &res);
+                    rt.active_surfaces = active_surfaces;
+                    rt.active_standby = active_standby;
                     *last_error = res.first_error;
                     handoff_from_host = exported;
                 }
                 Err(err) => {
                     tracing::error!(%err, "Spout2 reconcile_plan failed");
+                    rt.active_surfaces.clear();
+                    rt.active_standby.clear();
                     *last_error = Some(err.to_string());
                 }
             }
@@ -2688,7 +2718,9 @@ mod imp {
                         }
                         Err(err) => {
                             if replies.len() == 1 {
-                                let _ = replies.pop().unwrap().send(Err(err));
+                                if let Some(reply) = replies.pop() {
+                                    let _ = reply.send(Err(err));
+                                }
                             } else {
                                 let msg = err.to_string();
                                 for reply in replies {
@@ -2766,7 +2798,7 @@ mod imp {
                         &mut last_error,
                         &mut last_telemetry_at,
                     ) {
-                        Ok(_) => {
+                        Ok(snap) if recovery_error_is_clear(snap.last_error.as_deref()) => {
                             recovery_failures = 0;
                             let count = recovery_count.fetch_add(1, Ordering::SeqCst) + 1;
                             tracing::info!(
@@ -2774,6 +2806,22 @@ mod imp {
                                 recovery_count = count,
                                 "Spout2 full generational Device-Lost recovery succeeded"
                             );
+                        }
+                        Ok(snap) => {
+                            let err_msg = snap
+                                .last_error
+                                .unwrap_or_else(|| "Spout2 partial reconcile failure".to_string());
+                            recovery_failures = recovery_failures.saturating_add(1);
+                            let delay_ms =
+                                backoff_ms[((recovery_failures - 1) as usize).min(2)];
+                            tracing::warn!(
+                                err = %err_msg,
+                                recovery_failures,
+                                retry_ms = delay_ms,
+                                "Spout2 generational recovery partially failed; scheduling exponential backoff retry"
+                            );
+                            recovery_retry_at =
+                                Some(Instant::now() + Duration::from_millis(delay_ms));
                         }
                         Err(err) => {
                             recovery_failures = recovery_failures.saturating_add(1);
@@ -3844,5 +3892,78 @@ mod tests {
 
         mgr.shutdown();
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    #[test]
+    fn partial_reconcile_failure_excludes_failed_surfaces_and_signals_recovery_retry() {
+        use std::collections::{HashMap, HashSet};
+        use crate::manager::imp;
+        use crate::webview_capture::{
+            OffscreenHostMode, ReconcileResult, StandbySenderSpec, SurfacePlanSpec,
+        };
+        use crate::PostFxParams;
+
+        let make_surface = |id: &str| SurfacePlanSpec {
+            surface_id: id.to_string(),
+            base_url: "http://127.0.0.1:29580/overlay.html".to_string(),
+            initial_url: "http://127.0.0.1:29580/overlay.html".to_string(),
+            atlas_json: None,
+            width: 128,
+            height: 128,
+            muted: true,
+            host_mode: OffscreenHostMode::DwmCloaked,
+            outputs: Vec::new(),
+        };
+        let make_standby = |id: &str| StandbySenderSpec {
+            channel_id: id.to_string(),
+            sender_name: format!("CantoTest_{id}"),
+            width: 128,
+            height: 128,
+            test_pattern: false,
+            post_fx: PostFxParams::default(),
+            framecount_policy: crate::types::FrameCountPolicy::FromRegistry,
+        };
+
+        let mut desired_surfaces = HashMap::new();
+        desired_surfaces.insert("surf_ok".to_string(), make_surface("surf_ok"));
+        desired_surfaces.insert("surf_failed".to_string(), make_surface("surf_failed"));
+
+        let mut desired_standby = HashMap::new();
+        desired_standby.insert("sb_ok".to_string(), make_standby("sb_ok"));
+        desired_standby.insert("sb_failed".to_string(), make_standby("sb_failed"));
+
+        let mut res = ReconcileResult {
+            first_error: Some("surf_failed: simulated error".into()),
+            active_webview_count: 1,
+            succeeded_surface_ids: HashSet::from(["surf_ok".to_string()]),
+            succeeded_standby_ids: HashSet::from(["sb_ok".to_string()]),
+        };
+
+        let (active_surfaces, active_standby) = imp::filter_succeeded_reconcile_maps(
+            desired_surfaces.clone(),
+            desired_standby.clone(),
+            &res,
+        );
+        assert_eq!(active_surfaces.len(), 1);
+        assert!(active_surfaces.contains_key("surf_ok"));
+        assert!(!active_surfaces.contains_key("surf_failed"));
+        assert_eq!(active_standby.len(), 1);
+        assert!(active_standby.contains_key("sb_ok"));
+        assert!(!active_standby.contains_key("sb_failed"));
+
+        assert!(
+            !imp::recovery_error_is_clear(res.first_error.as_deref()),
+            "Partial reconcile failure MUST NOT be treated as DeviceRecoveryRetry success"
+        );
+
+        // Once retry succeeds for all surfaces and standbys, full topology is recorded.
+        res.succeeded_surface_ids.insert("surf_failed".to_string());
+        res.succeeded_standby_ids.insert("sb_failed".to_string());
+        res.first_error = None;
+        let (active_surfaces_ok, active_standby_ok) =
+            imp::filter_succeeded_reconcile_maps(desired_surfaces, desired_standby, &res);
+        assert_eq!(active_surfaces_ok.len(), 2);
+        assert_eq!(active_standby_ok.len(), 2);
+        assert!(imp::recovery_error_is_clear(res.first_error.as_deref()));
     }
 }
