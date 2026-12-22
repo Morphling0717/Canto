@@ -20,6 +20,38 @@
 
 ---
 
+## v1.5.0（2026-12-22）— 长期稳定锚点版：Spout2 协调器与内存/COM 安全、前端首屏减重 66%、双主题打磨与 Windows 回归防火墙
+
+`v1.4.1` 先止住了高确定性的死锁和兼容坑，但这版是专门留给未来迭代的**长期锚点版本**——在不堆新花哨功能的前提下，把 Wave 2 剩下的深水区改造和一轮逐行源码体检挖出的底层安全/自愈缺陷彻底焊死，再补齐真正跑 Windows 原生测试与前端单测的 CI 防火墙，保证以后往上加功能不会悄悄把底子弄烂。
+
+### 1. Spout2 协调器化、Device-Lost 整代自愈与 6 项原生内存/COM 安全收口
+- **彻底告别多线程互抢锁**：把 `SpoutManager` 改造成单线程 `SpoutCoordinator` 邮箱协调模型 + 轻量快照缓存；外部读状态不阻塞协调器，配置变更按版本号合并去重，高频改动不再和旧任务打架。
+- **显卡掉驱动 / 休眠唤醒整代自愈**：给 GPU 管线引入单调递增 `generation` 代际号，驱动重置、休眠恢复或 WebView2 进程崩溃时整代清理并按 `1s → 2s → 5s` 指数退避重建，旧代迟到的 WGC 回调直接丢弃。顺手把纯 GPU 舞台光从粗粒度 `sleep` 升级为 Windows 高精度 Waitable Timer，突破 32 FPS 抖动上限，跨模式切换精确移交 DX11 `shareHandle` 不闪断。
+- **堵住 5 个原生内存/COM/恢复硬伤 + 消除切屏误黑屏**：
+  - `sta_host_main` 引入声明在最顶部的 `StaComGuard`，强制所有 COM/WinRT 对象（`surfaces`、`env3`、`compositor`）及 `DispatcherQueueController::ShutdownQueueAsync()` 严格在 `CoUninitialize()` 之前逆序释放；
+  - WebView2 异步初始化事件句柄从栈上裸指针改为 `Arc<OwnedEventHandle>`，超时或提前退出时绝不再对已关闭内核句柄 `SetEvent`；
+  - `SpoutSharedMemory::create()` / `open_read_only()` 改用多段 `VirtualQuery` 循环逐页校验完整 `[base, end)` 范围、`AllocationBase`、`MEM_COMMIT`、`MEM_MAPPED` 与页保护，杜绝外部小尺寸同名映射引发越界崩溃；
+  - 局部通道创建失败时不再误把失败面写进 `rt.active_surfaces`，也不再让 `DeviceRecoveryRetry` 误判恢复成功；原地热更新改为先组装全部新槽位再原子提交，任意一路失败完整归还原有活源；
+  - `WM_DISPLAYCHANGE` 不再无条件拆毁全部 Spout2 会话（以前全屏游戏 Alt+Tab 或切 HDR 会白黑屏 1~3 秒），改由 STA 循环做轻量健康探针，只有显卡或 WGC 真失效时才触发重建。
+
+### 2. SQLite 单写队列、崩溃 MiniDump 与桌面原生收口
+- **持久化防抖合并 & 10,000 轮零泄漏门禁**：SQLite 统一收口到单写线程（WAL + `SYNCHRONOUS=NORMAL`）合并写入；新增 `stress_10k_hygiene_gate` 在 Windows 上实测 10,000 轮高频事件/队列/配置写入的真实 OS 句柄、线程与工作集内存（0.55s 跑完，Handles `74 → 68`，Threads `7 → 5`，内存增量 `+0.31 MiB`）。
+- **独立备用栈 SEH MiniDump**：启动时预加载 `dbghelp.dll`，把崩溃转储放进独立备用栈线程，连栈溢出和堆损坏都能保底写出 `.dmp` 与崩溃摘要。
+- **热键与退出链最后一公里**：热键回调改用 `FireflyEngine::mutate_config` 原子读改写，彻底消灭按热键切特效把刚调的音量冲回旧值的 RMW 竞态；默认一键包提词窗热键从会撞 QQ 的 `Ctrl+Alt+T` 改到 `Ctrl+Alt+K` / `Ctrl+Alt+Shift+K`（不动老用户已改键位），区分「应用内重复绑定」和「外部软件占用」，补充 UIPI 权限提示；`RecvError::Lagged` 同步把权威状态重推给 Spout2 与热键；`SmtcController::shutdown()` 纳入有序关闭链，更新安装与管理员重启均先 `await spawn_blocking` 释放全量原生子系统再退出；更新器修掉 `beta.10 < beta.2` 字典序错判，并在下载客户端每一跳重定向强制复检域名白名单。
+- **一键导出本地脱敏诊断包**：在「06 规则 → 系统引擎」新增脱敏诊断包（ZIP）导出，配置走显式白名单结构体、日志/崩溃文本用正则剥离 Cookie/Token/Bearer/URL 参数与用户名路径、绝不打包原始 `.dmp`、仅保存在本地并自动在资源管理器中选中。
+
+### 3. 前端首屏减重 66.6%、零回流播控、防白屏隔离与双主题打磨
+- **打包体积硬瘦身**：`index.html` 初始静态 JS 从 `1,490.3 KB` 压到 `518.0 KB`（`-65%`+），移除 `react-dom/server` 泄漏，`desktop-lyrics.html` 拆出极简 `desktopLyricsBridge.ts` + 独立 `tauri-api` chunk 从 `347.8 KB` 降到 `332.6 KB`，媒体文件泄漏严格为 `0`。
+- **高频路径零无效渲染**：拆分 `stageStore` 稳定切片，纯 4Hz 进度与弹幕爆发不再拖累无关页重渲染；底部进度条改用直写 DOM `playbackClockFeed`、提词台改用 `transform` 零回流布局、闲置时彻底停掉后台 rAF 并统一复用频谱连接池。
+- **全入口 Error Boundary & 显式报错**：主控台根级与分 Tab 各自隔离错误（单页崩不拖垮播控队列）；OBS / Spout2 透明源采用有界退避 Error Boundary（最多自动重试 3 次 `2s→5s→15s`、存活 10s 清零、耗尽后保持纯透明绝不把报错框推上直播间，切歌/换皮肤自动再试）；用户主动点击/配置保存失败统一进 Toast 不再静默吞错。
+- **双主题（Nocturne / Playbill）与小屏体验收口**：梳理语义 Token 对比度（同时隔离 OBS 深色监视器表面防止被开灯纸面色污染），修完 `1024×680` 布局拥挤、高危按钮改为内联两步确认、弹窗防拖选误关、手机 PWA 软键盘视口与 40px+ 触控热区，以及大文件模块化拆分（`commands/` 8 模块、`RulesPanel` 与 `OverlayStudio` 瘦身）。
+
+### 4. 补齐真正的锚点回归防火墙（CI + 前端单测）
+- **新增 `.github/workflows/ci.yml`（Windows + Ubuntu 双轨）**：以前 CI 只在 Ubuntu 上跑非 Windows crate，Windows 专属代码和 OS 句柄泄漏测试在远端完全盲测；现在 `push: main` 与 PR 自动在 `windows-latest` 实跑全工作区 `clippy -D warnings`、`firefly-spout` 30 项原生/WARP D3D11 测试、`firefly-stage-desktop` 10 项热键/SEH/诊断脱敏测试、Windows 10,000 轮句柄/内存门禁、前端 6 组 17 项核心状态机单元测试（零新增 npm 依赖）、打包隔离与体积门禁以及四处版本号一致性校验。
+- **发版流水线去硬编码**：`release.yml` 接入 `--frozen-lockfile`、`scripts/verify-version-parity.mjs`、`scripts/verify-bundle-budgets.mjs` 与 `scripts/extract-release-notes.mjs`（直接从本开发日志提取发版正文）。
+
+---
+
 ## v1.4.1（2026-12-21）— 第一波基底止血：消死锁、防假死、反作弊热键兼容与 Spout2/UI 硬伤修复
 
 `v1.4.0` 发完之后停下来做了四路全仓代码深潜体检，挖出一批平时偶发但一旦撞上就卡死直播的底层隐患。这次按“低风险确定性止血 + 中风险原生兼容修复”两段独立提交验证后先发 `v1.4.1`，高风险的 Spout2 协调器与前端切片重构留给下一波 `v1.5.0`。

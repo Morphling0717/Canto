@@ -163,7 +163,7 @@
 | `Alt + [` / `Alt + ]` / `Alt + 0` | 当前歌曲实时降 1 调 / 升 1 调 / 恢复原调（切歌自动归零） |
 | `M` | 静音 / 取消静音 |
 | `Alt + P` | 虚拟主播一键瞬移舞台歌词在「皮套前 / 皮套后」切换 |
-| `Alt + L` / `Alt + Shift + L` | 开关桌面提词窗 / 锁定鼠标穿透防误触 |
+| `Alt + T` / `Alt + Shift + T` | 开关桌面提词窗 / 锁定鼠标穿透防误触（全局热键包默认 `Ctrl+Alt+K` / `Ctrl+Alt+Shift+K`，避让 QQ 占用） |
 | `Alt + G` | 一键跳到「03 曲目册」并定位高亮正在播放的闲时歌曲 |
 | `Alt + V` | 浏览器续播当前 B 站视频（自动暂停歌匣防回音） |
 | `Ctrl + /` | 呼出快捷键速查表 |
@@ -238,8 +238,11 @@ Windows 的 D3D11 共享纹理不能跨显卡直接读取——歌匣和接收�
 
 想看源码架构、踩坑记录，或者自己编译打包，可以直接翻这两份文档：
 
-- [开发日志（DEVLOG）](./docs/DEVLOG.md)：从立项到 `v1.4.1` 的真实开发脉络、架构取舍和踩过的坑
+- [开发日志（DEVLOG）](./docs/DEVLOG.md)：从立项到 `v1.5.0` 稳定锚点版的真实开发脉络、架构取舍和踩过的坑
 - [交接与维护手册（HANDOFF）](./docs/HANDOFF.md)：代码目录导航、构建门禁和调试说明
+
+> [!TIP]
+> 遇到疑难杂症（尤其是 Spout2 显卡/热键冲突/声卡问题）可在软件内 **「06 规则 → 系统引擎 → 一键导出脱敏诊断包 (ZIP)」** 生成本地脱敏诊断包（采用白名单字段导出，不含 Cookie、Token、密码、原始内存转储或用户名路径），核查无误后随 Issue 附上即可大幅提速排障。
 
 <details>
 <summary><strong>展开查看项目结构与本地构建命令（Rust + Tauri v2 + React）</strong></summary>
@@ -261,10 +264,16 @@ Canto/
     └── desktop/                # Tauri v2 桌面壳 + React 19 / Tailwind v4（主控台 / OBS / 提词窗 / 特效 / 手机遥控）
 ```
 
-**跑 Rust 单元测试：**
+**跑全量本地门禁（Rust + Windows 原生/Spout2 + 前端核心单测 + 体积门禁）：**
 
 ```bash
-cargo test --workspace --exclude firefly-stage-desktop
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm --dir apps/desktop test
+pnpm --dir apps/desktop build
+node scripts/verify-effect-bundle-isolation.mjs
+node scripts/verify-bundle-budgets.mjs
+node scripts/verify-version-parity.mjs
 ```
 
 **本地开发与打包（需已安装 Rust、Node.js 和 pnpm）：**
