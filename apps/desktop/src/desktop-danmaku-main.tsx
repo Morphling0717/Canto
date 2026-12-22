@@ -274,7 +274,10 @@ const DesktopDanmakuApp: React.FC = () => {
                   <button
                     type="button"
                     onClick={() =>
-                      desktopDanmakuApi.setDesktopDanmakuClickThrough(true).catch(() => {})
+                      desktopDanmakuApi
+                        .setDesktopDanmakuClickThrough(true)
+                        .then((st) => setWinState(st))
+                        .catch(() => {})
                     }
                     title="开启鼠标穿透锁定（按 Alt+Shift+J 或右键系统托盘可随时解锁）"
                     className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/35"
@@ -285,7 +288,12 @@ const DesktopDanmakuApp: React.FC = () => {
                 {inTauri && (
                   <button
                     type="button"
-                    onClick={() => desktopDanmakuApi.toggleDesktopDanmaku().catch(() => {})}
+                    onClick={() =>
+                      desktopDanmakuApi
+                        .toggleDesktopDanmaku()
+                        .then((st) => setWinState(st))
+                        .catch(() => {})
+                    }
                     title="隐藏悬浮弹幕窗（隐藏时自动断开连接不占资源）"
                     className="rounded p-1 text-white/65 hover:bg-rose-500/30 hover:text-rose-200"
                   >

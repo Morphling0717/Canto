@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for FireflyStage desktop main and floating lyrics windows",
-  "windows": ["main", "desktop-lyrics"],
+  "description": "Default capability for FireflyStage desktop main, floating lyrics, and floating danmaku windows",
+  "windows": ["main", "desktop-lyrics", "desktop-danmaku"],
   "permissions": [
     "core:default",
     "core:event:default",
