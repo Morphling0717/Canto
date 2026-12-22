@@ -2,20 +2,24 @@ name: Build & Release Canto (歌匣)
 
 on:
   push:
-    branches: ["main"]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 jobs:
   rust-tests:
+    name: Ubuntu Cross-Platform Core Check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Verify version parity (including Git tag)
+        run: node scripts/verify-version-parity.mjs
       - name: Install Linux audio dev libs
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - name: Run Rust Clippy lints
@@ -24,9 +28,9 @@ jobs:
         run: cargo test -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-pitch -p firefly-core -p firefly-server
 
   build-windows:
+    name: Windows Gates, Installer Build & Dual Mirror Release
     runs-on: windows-latest
     needs: rust-tests
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
     steps:
@@ -40,22 +44,43 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install frontend dependencies & build
+      - name: Verify version parity (Cargo.toml, package.json, tauri.conf.json, Git tag)
+        run: node scripts/verify-version-parity.mjs
+      - name: Install frontend dependencies (frozen lockfile), test & build
         working-directory: apps/desktop
         run: |
-          pnpm install
+          pnpm install --frozen-lockfile
+          pnpm test
           pnpm build
-      - name: Verify effect bundle isolation
-        run: node scripts/verify-effect-bundle-isolation.mjs
-      - name: Detect pre-release (beta) version
+      - name: Verify effect bundle isolation & bundle budgets
+        run: |
+          node scripts/verify-effect-bundle-isolation.mjs
+          node scripts/verify-bundle-budgets.mjs
+      - name: Run Windows workspace Clippy & native gates
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test -p firefly-spout --lib -- --nocapture
+          cargo test -p firefly-stage-desktop --lib -- --nocapture
+          cargo test -p firefly-core --test stress_10k_hygiene_gate -- --nocapture
+      - name: Detect pre-release version & extract release notes from docs/DEVLOG.md
         id: ver
         shell: pwsh
         run: |
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
           $isPre = if ($version -match '-') { 'true' } else { 'false' }
+          "version=$version" >> $env:GITHUB_OUTPUT
           "is_pre=$isPre" >> $env:GITHUB_OUTPUT
-          Write-Host "version=$version is_pre=$isPre"
+          node scripts/extract-release-notes.mjs --version $version --out target/release/release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $notesBody = Get-Content target/release/release-notes.md -Raw -Encoding UTF8
+          $eof = "CANTO_RELEASE_NOTES_$([guid]::NewGuid().ToString('N'))"
+          "release_body<<$eof" >> $env:GITHUB_OUTPUT
+          $notesBody >> $env:GITHUB_OUTPUT
+          $eof >> $env:GITHUB_OUTPUT
+          Write-Host "version=$version is_pre=$isPre notes_chars=$($notesBody.Length)"
       - name: Build Tauri v2 Windows installer (.exe / .msi)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -67,41 +92,7 @@ jobs:
           args: ${{ steps.ver.outputs.is_pre == 'true' && '--bundles nsis' || '' }}
           tagName: v__VERSION__
           releaseName: "歌匣 · Canto v__VERSION__"
-          releaseBody: |
-            ## 歌匣 · Canto v__VERSION__
-
-            **歌匣 · Canto** 是一款面向 B 站主播、唱见与虚拟主播打造的**剧场式直播自动点歌、点专辑、点视频与文字 PV 舞台工作台**，安装包小巧，无需额外安装运行环境，双击即可开播。
-
-            > [!TIP]
-            > - **直接下载安装**：下方提供 `Canto___VERSION___x64-setup.exe` 与简体中文 `.msi` 两种 64 位安装包，任选其一即可。
-            > - **无损升级**：已安装旧版本的主播可直接在软件右上角点击「检查更新」或运行安装包覆盖升级，你的歌单、点歌规则、黑名单、OBS/Spout2 排版与平台登录状态均 **100% 完整保留**。
-
-            ### 本次 __VERSION__ 稳定与兼容补丁亮点
-
-            本版本为 `v1.4.0` 后的高确定性稳定性与原生兼容止血更新，集中修复了长时开播、游戏防误触、Spout2 显存输出与界面细节上的多处底层隐患：
-
-            - **更稳的开播内核（消除多处死锁、卡死与配置偶发回滚）**
-              - 修复曲库认证并发、关闭软件退出时与热键线程偶发卡死的底层锁竞争，退出更快更干脆；
-              - 修复实时升降调遇到异常音频损坏包时可能卡死播放的极端边界；
-              - 修复拖动音量时顺手改静音、房间或歌单自动轮播开关偶发被旧配置覆盖的问题；
-              - `mpv` 外部播放后端异常退出时不再永久卡在“加载中”，会自动尝试恢复或无感切回内置音频内核继续播歌；
-              - 加固 B 站直连弹幕、OpenBLive 心跳重连与本地音频代理超时，网络偶发抖动时断线自愈更稳。
-            - **打游戏防误触 & 快捷键全面兼容反作弊与多屏桌面**
-              - 瓦罗兰特、原神等开启反作弊的游戏，以及管理员权限运行的 OBS / Shoost，现在都能正常被窗口选择器识别并命中避让/免锁名单；
-              - 彻底修复开启「自动隐藏任务栏」或在副屏最大化浏览器/聊天软件时被误判成全屏游戏的问题；
-              - 修复在游戏内按快捷键手动解锁后 1.5 秒又自动回锁、以及快捷键切换第三方特效模组失效的问题。
-            - **Spout2 画面直连更干净、更省显存、不卡 2 FPS**
-              - 根治刚启动时偶发画面卡在 2 FPS、切源或重启后 Spout 源名偶发多出 `_1` 后缀的问题；
-              - 修复「律动舞台光」拉低不透明度时画面反常发白过曝，以及预乘模式 Bloom 发光亮度偏暗偏色的问题；
-              - 关掉 Bloom、鼓点色散或舞台光后立即释放对应临时显存；本地服务绑定就绪后立刻拉起 Spout2，启动更快。
-            - **桌面提词窗、托盘唤醒与界面细节修复**
-              - 隐藏桌面悬浮提词窗后立即断开频谱连接并停止后台渲染动画，零后台空转；拔掉副屏后再次打开提词窗会自动回到主屏居中，不再飞出屏幕外；
-              - 最小化到托盘后双击桌面图标能可靠唤醒并切回前台；更新安装与管理员重启按顺序干净关闭所有原生子系统；
-              - 修复开灯模式下新手教程播放器底色破损、教程视频全屏放大被弹窗裁切、双击标题栏最大化自相抵消以及部分状态提示底色/边框丢失的问题。
-
-            ---
-
-            本项目基于 **GNU AGPL-3.0** 开源；18 套内置文字 PV 特效字幕移植并适配自开源项目 [Folia](https://github.com/chthollyphile/folia-major)。遇到任何问题欢迎前往 [Issues](https://github.com/Morphling0717/Canto/issues) 反馈！
+          releaseBody: ${{ steps.ver.outputs.release_body }}
           releaseDraft: false
           prerelease: ${{ steps.ver.outputs.is_pre == 'true' }}
 
@@ -143,7 +134,7 @@ jobs:
           MIA_SSH_HOST: ${{ secrets.MIA_SSH_HOST }}
         run: |
           if (-not $env:FIREFLY_UPDATE_PRIVATE_KEY -or -not $env:MIA_SSH_KEY -or -not $env:MIA_SSH_HOST) {
-            Write-Host 'China mirror secrets not configured; skipping firefly.uliuli.cn publish.'
+            Write-Host '::warning::China mirror secrets (FIREFLY_UPDATE_PRIVATE_KEY / MIA_SSH_KEY / MIA_SSH_HOST) not configured; skipping firefly.uliuli.cn publish for stable release.'
             exit 0
           }
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
@@ -159,9 +150,11 @@ jobs:
           $expectedSha = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
           $releaseUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/$fileName"
 
-          $ghBody = gh release view $tag --json body -q .body 2>$null
-          if (-not $ghBody) { $ghBody = "歌匣 · Canto v$version" }
-          [IO.File]::WriteAllText((Join-Path (Get-Location) $notesFile), $ghBody, [Text.UTF8Encoding]::new($false))
+          if (-not (Test-Path $notesFile)) {
+            $ghBody = gh release view $tag --json body -q .body 2>$null
+            if (-not $ghBody) { $ghBody = "歌匣 · Canto v$version" }
+            [IO.File]::WriteAllText((Join-Path (Get-Location) $notesFile), $ghBody, [Text.UTF8Encoding]::new($false))
+          }
 
           $genArgs = @(
             'scripts/generate-update-manifest.mjs',

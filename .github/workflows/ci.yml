@@ -1,0 +1,76 @@
+name: CI (Windows Native + Ubuntu Core + Frontend Gates)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ubuntu-core:
+    name: Ubuntu Cross-Platform Core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify version parity
+        run: node scripts/verify-version-parity.mjs
+      - name: Install Linux audio dev libs
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: Run cross-platform Rust Clippy lints
+        run: cargo clippy -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-pitch -p firefly-core -p firefly-server --all-targets -- -D warnings
+      - name: Run cross-platform core crate tests
+        run: cargo test -p firefly-audiocap -p firefly-capture -p firefly-miaosic -p firefly-liveroom -p firefly-pitch -p firefly-core -p firefly-server
+
+  windows-ci:
+    name: Windows Native, Spout2 & Frontend Gates
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Verify version parity
+        run: node scripts/verify-version-parity.mjs
+      - name: Install frontend dependencies (frozen lockfile)
+        working-directory: apps/desktop
+        run: pnpm install --frozen-lockfile
+      - name: Run frontend core state-machine unit tests
+        working-directory: apps/desktop
+        run: pnpm test
+      - name: Typecheck & build frontend bundles
+        working-directory: apps/desktop
+        run: pnpm build
+      - name: Verify effect bundle isolation
+        run: node scripts/verify-effect-bundle-isolation.mjs
+      - name: Verify bundle size budgets & zero media leaks
+        run: node scripts/verify-bundle-budgets.mjs
+      - name: Run full Windows workspace Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Windows Spout2 native & WARP D3D11 tests
+        run: cargo test -p firefly-spout --lib -- --nocapture
+      - name: Run Windows Desktop native tests (hotkeys, SEH MiniDump, diagnostics redaction)
+        run: cargo test -p firefly-stage-desktop --lib -- --nocapture
+      - name: Run Windows 10,000-cycle OS handle/thread/memory hygiene gate
+        run: cargo test -p firefly-core --test stress_10k_hygiene_gate -- --nocapture
+      - name: Run remaining workspace Rust tests on Windows
+        run: cargo test --workspace --exclude firefly-spout --exclude firefly-stage-desktop

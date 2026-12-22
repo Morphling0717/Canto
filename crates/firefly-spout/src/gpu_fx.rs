@@ -1172,13 +1172,14 @@ pub fn enumerate_gpu_adapters() -> Result<Vec<GpuAdapterInfo>> {
     Ok(adapters)
 }
 
-fn adapter_to_info(
+fn adapter_to_info_impl(
     adapter: &IDXGIAdapter1,
     is_first: bool,
     seen_luids: &mut Vec<u64>,
+    allow_software: bool,
 ) -> Option<GpuAdapterInfo> {
     let desc = unsafe { adapter.GetDesc1().ok()? };
-    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+    if !allow_software && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
         return None;
     }
     let (luid, luid_hex) =
@@ -1208,6 +1209,14 @@ fn adapter_to_info(
     })
 }
 
+fn adapter_to_info(
+    adapter: &IDXGIAdapter1,
+    is_first: bool,
+    seen_luids: &mut Vec<u64>,
+) -> Option<GpuAdapterInfo> {
+    adapter_to_info_impl(adapter, is_first, seen_luids, false)
+}
+
 fn find_adapter_by_luid(preferred_luid: Option<u64>) -> Result<(IDXGIAdapter1, GpuAdapterInfo)> {
     let factory1: IDXGIFactory1 =
         unsafe { CreateDXGIFactory1().context("CreateDXGIFactory1 failed")? };
@@ -1235,6 +1244,21 @@ fn find_adapter_by_luid(preferred_luid: Option<u64>) -> Result<(IDXGIAdapter1, G
             candidates.push((adapter, info));
         }
         idx += 1;
+    }
+
+    #[cfg(test)]
+    if candidates.is_empty() {
+        // Headless Windows CI VMs (e.g. GitHub Actions `windows-latest`) expose only Microsoft
+        // Basic Render Driver (WARP, vendor 0x1414). Allow software adapter fallback strictly in
+        // test builds so full D3D11/HLSL/Spout protocol tests execute on CI without hardware GPUs.
+        let mut sw_idx = 0u32;
+        while let Ok(adapter) = unsafe { factory1.EnumAdapters1(sw_idx) } {
+            if let Some(info) = adapter_to_info_impl(&adapter, candidates.is_empty(), &mut seen, true)
+            {
+                candidates.push((adapter, info));
+            }
+            sw_idx += 1;
+        }
     }
 
     if candidates.is_empty() {
