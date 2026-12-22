@@ -668,6 +668,14 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
             </span>
           )}
         </div>
+        {inTauri &&
+          hotkeyStatus.supported &&
+          hotkeyStatus.global_enabled &&
+          hotkeyStatus.is_elevated === false && (
+            <div className="mt-2 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-3 py-1.5 text-[11px] text-[var(--canto-ink-muted)]">
+              当前为普通用户权限运行：受 Windows UIPI 隔离限制，当管理员权限的游戏或 OBS 处于前台焦点时系统热键可能不会响应；如遇此场景可在「系统引擎 → 管理员重启」提权（单键冲突仍以各项右侧红点错误码为准）。
+            </div>
+          )}
 
         {/* 3-Layer Anti-Mistouch Switches */}
         <div className="mt-3 grid gap-2.5 md:grid-cols-3">

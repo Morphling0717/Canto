@@ -252,6 +252,26 @@ impl FireflyEngine {
         self.state.read().config.clone()
     }
 
+    /// Atomically mutate the authoritative in-memory `AppConfig` under the state write lock
+    /// (preventing stale-snapshot RMW overwrites from async hotkeys/tasks) and persist via the
+    /// sequence-checked SQLite single-writer queue.
+    pub fn mutate_config<F>(&self, mutate: F) -> Result<AppConfig>
+    where
+        F: FnOnce(&mut AppConfig),
+    {
+        let (seq, updated_cfg) = {
+            let mut st = self.state.write();
+            mutate(&mut st.config);
+            st.config.sanitize();
+            let seq = self.storage.bump_config_save_seq();
+            (seq, st.config.clone())
+        };
+        let _ = self.storage.save_config_if_seq(seq, &updated_cfg)?;
+        self.events
+            .publish(EngineEvent::ConfigUpdated(updated_cfg.clone()));
+        Ok(updated_cfg)
+    }
+
     pub fn update_config(&self, mut new_cfg: AppConfig) -> Result<()> {
         new_cfg.sanitize();
         let (

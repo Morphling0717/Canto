@@ -199,6 +199,31 @@ fn parse_semver_tuple(raw: &str) -> Option<(u64, u64, u64, bool, String)> {
     Some((major, minor, patch, has_pre, pre.unwrap_or_default()))
 }
 
+/// Compare two SemVer 2.0.0 dot-separated prerelease strings (`beta.10 > beta.2`, numeric < lexical).
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut ia = a.split('.');
+    let mut ib = b.split('.');
+    loop {
+        match (ia.next(), ib.next()) {
+            (Some(pa), Some(pb)) => {
+                let ord = match (pa.parse::<u64>(), pb.parse::<u64>()) {
+                    (Ok(na), Ok(nb)) => na.cmp(&nb),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    (Err(_), Err(_)) => pa.cmp(pb),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+        }
+    }
+}
+
 /// Returns true when `latest` is strictly newer than `current`.
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
     match (parse_semver_tuple(current), parse_semver_tuple(latest)) {
@@ -212,7 +237,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
                 // Stable release is newer than same-version prerelease
                 c_pre && !l_pre
             } else {
-                l_pre && l_pre_str > c_pre_str
+                l_pre && compare_prerelease(&l_pre_str, &c_pre_str) == std::cmp::Ordering::Greater
             }
         }
         _ => false,
@@ -476,6 +501,33 @@ fn build_http_client(current_version: &str, timeout: Duration) -> Result<reqwest
         .user_agent(format!("Canto/{current_version}"))
         .build()
         .map_err(|e| format!("初始化网络客户端失败: {e}"))
+}
+
+/// Build an installer download HTTP client that enforces `is_safe_download_url` on EVERY
+/// redirect hop so an open redirect on an allowlisted host can never bounce downloads to an
+/// untrusted domain or downgrade HTTPS -> HTTP.
+fn build_download_http_client(
+    current_version: &str,
+    timeout: Duration,
+    allow_loopback: bool,
+) -> Result<reqwest::Client, String> {
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("下载重定向次数过多");
+        }
+        let target = attempt.url().as_str().to_string();
+        if !is_safe_download_url(&target, allow_loopback) {
+            return attempt.error(format!("已拦截跳转至非可信下载源: {target}"));
+        }
+        attempt.follow()
+    });
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(8))
+        .redirect(policy)
+        .user_agent(format!("Canto/{current_version}"))
+        .build()
+        .map_err(|e| format!("初始化安全下载客户端失败: {e}"))
 }
 
 async fn fetch_mirror_manifest(
@@ -1059,7 +1111,11 @@ impl UpdateManager {
 
         on_change(self.current_result());
 
-        let client = match build_http_client(&self.cfg.current_version, Duration::from_secs(600)) {
+        let client = match build_download_http_client(
+            &self.cfg.current_version,
+            Duration::from_secs(600),
+            self.cfg.allow_loopback,
+        ) {
             Ok(c) => c,
             Err(msg) => {
                 let res = self.fail_download(&msg, false);
@@ -1791,5 +1847,30 @@ mod tests {
         assert!(tmp.join("FireflyStage_0.9.1_x64-setup.exe").is_file());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn semver_prerelease_compares_numeric_identifiers_and_redirect_policy_blocks_untrusted_hops() {
+        assert!(is_newer_version("1.5.0-beta.2", "1.5.0-beta.10"));
+        assert!(!is_newer_version("1.5.0-beta.10", "1.5.0-beta.2"));
+        assert!(is_newer_version("1.5.0-alpha.9", "1.5.0-beta.1"));
+        assert!(is_newer_version("1.5.0-rc.1", "1.5.0"));
+        assert!(!is_newer_version("1.5.0", "1.5.0-rc.1"));
+
+        // Ensure custom download redirect client builds cleanly and allows trusted hosts while
+        // rejecting untrusted redirect destinations.
+        assert!(build_download_http_client("1.5.0", Duration::from_secs(10), false).is_ok());
+        assert!(is_safe_download_url(
+            "https://firefly.uliuli.cn/updates/Canto_1.5.0_x64-setup.exe",
+            false
+        ));
+        assert!(!is_safe_download_url(
+            "https://evil.example.com/Canto_1.5.0_x64-setup.exe",
+            false
+        ));
+        assert!(!is_safe_download_url(
+            "http://firefly.uliuli.cn/updates/Canto_1.5.0_x64-setup.exe",
+            false
+        ));
     }
 }

@@ -483,9 +483,78 @@ pub fn run() {
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                             tracing::warn!(
                                 skipped,
-                                "Tauri event forwarder lagged; pushing fresh Snapshot to resync main UI"
+                                "Tauri event forwarder lagged; resyncing UI, Spout2, and Hotkeys from fresh Snapshot"
                             );
-                            let fresh = EngineEvent::Snapshot(ev_engine.snapshot());
+                            let snap = ev_engine.snapshot();
+                            let map_plane = |p: firefly_core::config::CompositePlane| match p {
+                                firefly_core::config::CompositePlane::Back => {
+                                    firefly_spout::CompositePlane::Back
+                                }
+                                firefly_core::config::CompositePlane::Front => {
+                                    firefly_spout::CompositePlane::Front
+                                }
+                            };
+                            if let Some(ref np) = snap.now_playing {
+                                ev_spout.set_track_palette_seed(&format!(
+                                    "{}|{}",
+                                    np.item.media.title, np.item.media.artist
+                                ));
+                            } else if let Some(ref view) = snap.stage_output {
+                                if !view.title.is_empty() {
+                                    ev_spout.set_track_palette_seed(&format!(
+                                        "{}|{}",
+                                        view.title, view.artist
+                                    ));
+                                }
+                            }
+                            ev_spout.set_effect_mode(&snap.config.overlay.effect.mode);
+                            ev_spout.set_effect_transparent(snap.config.overlay.effect.transparent);
+                            ev_spout
+                                .set_effective_lyric_plane(map_plane(snap.effective_lyric_plane));
+                            let ext_playing = snap
+                                .stage_output
+                                .as_ref()
+                                .is_some_and(|v| v.status == PlayerStatus::Playing);
+                            ev_spout.notify_playback_active(
+                                snap.status == PlayerStatus::Playing || ext_playing,
+                            );
+                            sync_video_standby(
+                                &ev_spout,
+                                &ev_last_video_needed,
+                                snapshot_needs_spout_video(&snap),
+                            );
+                            let next_spout_ver = {
+                                let mut guard = ev_last_spout.lock();
+                                if *guard != snap.config.spout {
+                                    *guard = snap.config.spout.clone();
+                                    Some(
+                                        ev_spout_seq
+                                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                                            + 1,
+                                    )
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(ver) = next_spout_ver {
+                                ev_spout.enqueue_config_versioned(
+                                    ver,
+                                    to_spout_runtime_config(&snap.config.spout),
+                                );
+                            }
+                            let shortcuts_changed = {
+                                let mut guard = ev_last_shortcuts.lock();
+                                if *guard != snap.config.shortcuts {
+                                    *guard = snap.config.shortcuts.clone();
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if shortcuts_changed {
+                                ev_hotkeys.apply_config(snap.config.shortcuts.clone());
+                            }
+                            let fresh = EngineEvent::Snapshot(snap);
                             let _ = app_handle.emit_to("main", "firefly://event", &fresh);
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,

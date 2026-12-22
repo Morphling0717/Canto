@@ -70,10 +70,13 @@ pub fn current_desktop_lyrics_status(
 }
 
 /// Ordered, idempotent shutdown of all native desktop subsystems:
-/// `hotkeys` -> `spout` -> `desktop-lyrics` window -> `engine` -> runtime session files.
+/// `hotkeys` -> `spout` -> `smtc` -> `remote_hub` -> `desktop-lyrics` window -> `engine` -> runtime session files.
 pub fn shutdown_desktop_subsystems(app: &tauri::AppHandle, state: &AppState) {
     state.hotkeys.shutdown();
     state.spout.shutdown();
+    if let Some(smtc) = app.try_state::<Arc<crate::smtc::SmtcController>>() {
+        smtc.shutdown();
+    }
     state.remote_hub.shutdown();
     if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
         let _ = w.destroy();

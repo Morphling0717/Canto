@@ -54,8 +54,10 @@ pub struct SmtcController {
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
-impl Drop for SmtcController {
-    fn drop(&mut self) {
+impl SmtcController {
+    /// Idempotently stop the OS media-controls worker thread and release WinRT SMTC handles
+    /// strictly before the host HWND is destroyed during desktop shutdown/update/relaunch.
+    pub fn shutdown(&self) {
         {
             let mut w = self.pending.0.lock();
             w.shutdown = true;
@@ -64,6 +66,12 @@ impl Drop for SmtcController {
         if let Some(handle) = self.worker.lock().take() {
             let _ = handle.join();
         }
+    }
+}
+
+impl Drop for SmtcController {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 

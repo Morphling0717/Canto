@@ -317,7 +317,7 @@ export const SHORTCUT_CATALOG: ShortcutActionDef[] = [
     desc: "一键呼出或隐藏独立 4 行主播悬浮提词窗",
     keywords: "teleprompter desktop lyrics 提词器 桌面歌词 浮窗",
     defaultApp: "Alt+T",
-    liveGlobalPack: "Ctrl+Alt+T",
+    liveGlobalPack: "Ctrl+Alt+K",
     backendDirect: true,
   },
   {
@@ -327,7 +327,7 @@ export const SHORTCUT_CATALOG: ShortcutActionDef[] = [
     desc: "切换桌面提词器鼠标穿透状态，打游戏不误点、需移动时一键解锁",
     keywords: "teleprompter lock clickthrough 提词器 锁定 穿透 防误触",
     defaultApp: "Alt+Shift+T",
-    liveGlobalPack: "Ctrl+Alt+Shift+T",
+    liveGlobalPack: "Ctrl+Alt+Shift+K",
     backendDirect: true,
   },
   {

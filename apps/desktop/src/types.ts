@@ -1194,6 +1194,7 @@ export interface GlobalHotkeyEntryStatus {
 
 export interface GlobalHotkeyStatusSnapshot {
   supported: boolean;
+  is_elevated?: boolean;
   global_enabled: boolean;
   suspended: boolean;
   manual_locked: boolean;

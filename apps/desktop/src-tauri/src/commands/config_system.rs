@@ -122,7 +122,14 @@ pub async fn install_downloaded_update(
             return Err("启动安装程序失败或已取消管理员授权弹窗".into());
         }
 
-        shutdown_desktop_subsystems(&app, &state);
+        let app_for_shutdown = app.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            use tauri::Manager;
+            if let Some(st) = app_for_shutdown.try_state::<AppState>() {
+                shutdown_desktop_subsystems(&app_for_shutdown, &st);
+            }
+        })
+        .await;
         app.exit(0);
         Ok(())
     }
@@ -256,7 +263,14 @@ pub async fn restart_as_admin(
             *state.single_instance.lock() = crate::single_instance::reacquire_mutex_only();
             return Err("未获得管理员权限或用户取消了 UAC 提权弹窗".into());
         }
-        shutdown_desktop_subsystems(&app, &state);
+        let app_for_shutdown = app.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            use tauri::Manager;
+            if let Some(st) = app_for_shutdown.try_state::<AppState>() {
+                shutdown_desktop_subsystems(&app_for_shutdown, &st);
+            }
+        })
+        .await;
         app.exit(0);
         Ok(())
     }
