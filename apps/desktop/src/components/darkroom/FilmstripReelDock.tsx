@@ -11,6 +11,7 @@ import {
   type DarkroomChannel,
 } from "./darkroomPresets";
 import { COMPOSITE_LAYOUT_TEMPLATES } from "./StageCompositeEditor";
+import { DANMAKU_SKINS } from "../danmaku/danmakuSkins";
 
 export type EffectEngineFilter = "all" | "dom" | "canvas" | "pixi" | "webgl3d" | "mods";
 
@@ -101,6 +102,16 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
         accent: tpl.accent,
       }));
     }
+    if (activeChannel === "danmaku") {
+      return DANMAKU_SKINS.map((sk) => ({
+        id: sk.id,
+        code: sk.code,
+        name: sk.name,
+        desc: sk.desc,
+        badge: sk.badge,
+        accent: sk.accent,
+      }));
+    }
 
     // CH-05 Effect PV: 18 built-ins + third-party Folium mods
     const builtIns: ReelFrameItem[] =
@@ -182,6 +193,8 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       ? "WAVE REEL // 真 FFT 声纹波形"
       : activeChannel === "composite"
       ? "COMPOSITE TEMPLATES // 6 套一键全包舞台布局模板"
+      : activeChannel === "danmaku"
+      ? "DANMAKU SKINS // 5 套歌匣原创透明弹幕皮肤"
       : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;
 
   return (

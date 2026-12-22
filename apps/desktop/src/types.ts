@@ -1293,6 +1293,7 @@ export interface CompositePlaneAssignments {
   lyrics: CompositePlane;
   spectrum: CompositePlane;
   video: CompositePlane;
+  danmaku: CompositePlane;
 }
 
 export const DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS: CompositePlaneAssignments = {
@@ -1303,6 +1304,7 @@ export const DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS: CompositePlaneAssignments = {
   lyrics: "front",
   spectrum: "front",
   video: "front",
+  danmaku: "front",
 };
 
 export interface CompositeWidgetPlacement {
@@ -1318,6 +1320,7 @@ export interface CompositeLayoutSet {
   lyrics: CompositeWidgetPlacement;
   spectrum: CompositeWidgetPlacement;
   video: CompositeWidgetPlacement;
+  danmaku: CompositeWidgetPlacement;
   video_fullscreen: boolean;
 }
 
@@ -1334,6 +1337,7 @@ export interface SpoutCompositeConfig {
   include_board: boolean;
   include_spectrum: boolean;
   include_video: boolean;
+  include_danmaku?: boolean;
   clamp_to_safe_bounds?: boolean;
   board_corner: SpoutBoardCorner | string;
   board_scale: number;
@@ -1365,6 +1369,7 @@ export function resolveCompositePlaneAssignments(
     lyrics: pick(raw?.lyrics, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.lyrics),
     spectrum: pick(raw?.spectrum, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.spectrum),
     video: pick(raw?.video, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.video),
+    danmaku: pick(raw?.danmaku, DEFAULT_COMPOSITE_PLANE_ASSIGNMENTS.danmaku),
   };
 }
 
@@ -1412,6 +1417,7 @@ export interface SpoutConfig {
   spectrum: SpoutChannelConfig;
   effect: SpoutChannelConfig;
   stage_light: SpoutChannelConfig;
+  danmaku: SpoutChannelConfig;
 }
 
 export interface SpoutGpuAdapterInfo {
@@ -1483,6 +1489,7 @@ export const DEFAULT_LANDSCAPE_COMPOSITE_LAYOUT: CompositeLayoutSet = {
   lyrics: { x: 0.5, y: 0.78, scale: 1.0, opacity: 1.0, z_index: 25 },
   spectrum: { x: 0.22, y: 0.9, scale: 0.72, opacity: 1.0, z_index: 30 },
   video: { x: 0.5, y: 0.5, scale: 1.0, opacity: 1.0, z_index: 10 },
+  danmaku: { x: 0.15, y: 0.5, scale: 0.9, opacity: 1.0, z_index: 35 },
   video_fullscreen: true,
 };
 
@@ -1491,6 +1498,7 @@ export const DEFAULT_PORTRAIT_COMPOSITE_LAYOUT: CompositeLayoutSet = {
   lyrics: { x: 0.5, y: 0.76, scale: 0.92, opacity: 1.0, z_index: 25 },
   spectrum: { x: 0.5, y: 0.88, scale: 0.78, opacity: 1.0, z_index: 30 },
   video: { x: 0.5, y: 0.46, scale: 0.92, opacity: 1.0, z_index: 10 },
+  danmaku: { x: 0.5, y: 0.56, scale: 0.88, opacity: 1.0, z_index: 35 },
   video_fullscreen: false,
 };
 
@@ -1500,6 +1508,7 @@ export function cloneCompositeLayout(src: CompositeLayoutSet): CompositeLayoutSe
     lyrics: { ...src.lyrics },
     spectrum: { ...src.spectrum },
     video: { ...src.video },
+    danmaku: { ...(src.danmaku ?? DEFAULT_LANDSCAPE_COMPOSITE_LAYOUT.danmaku!) },
     video_fullscreen: Boolean(src.video_fullscreen),
   };
 }
@@ -1564,6 +1573,7 @@ export function resolveCompositeLayout(
       lyrics: mergeP(raw?.lyrics, fallback.lyrics, false),
       spectrum: mergeP(raw?.spectrum, fallback.spectrum, false),
       video: mergeP(raw?.video, fallback.video, true),
+      danmaku: mergeP(raw?.danmaku, fallback.danmaku!, false),
       video_fullscreen: raw?.video_fullscreen ?? fallback.video_fullscreen,
     },
   };
@@ -1636,6 +1646,7 @@ export const DEFAULT_SPOUT_COMPOSITE: SpoutCompositeConfig = {
   include_board: true,
   include_spectrum: true,
   include_video: true,
+  include_danmaku: false,
   clamp_to_safe_bounds: true,
   board_corner: "top_right",
   board_scale: 0.85,
@@ -1676,6 +1687,7 @@ export const DEFAULT_SPOUT_CONFIG: SpoutConfig = {
   spectrum: makeDefaultSpoutChannel("Canto - Spectrum", 1920, 360, false),
   effect: makeDefaultSpoutChannel("Canto - Effect", 1920, 1080, false),
   stage_light: makeDefaultSpoutChannel("Canto - Stage Light", 1280, 720, false),
+  danmaku: makeDefaultSpoutChannel("Canto - Danmaku", 480, 720, false),
 };
 
 export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConfig {
@@ -1705,6 +1717,7 @@ export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConf
     plane_assignments: resolveCompositePlaneAssignments(rawComp),
     lyric_auto_plane_rule: mergedRule,
     include_stage_light: Boolean(rawComp?.include_stage_light ?? false),
+    include_danmaku: Boolean(rawComp?.include_danmaku ?? false),
     allow_lyrics_with_effect: Boolean(rawComp?.allow_lyrics_with_effect ?? false),
     clamp_to_safe_bounds: rawComp?.clamp_to_safe_bounds !== false,
     landscape_layout: resolveCompositeLayout(rawComp, 1920, 1080).layout,
@@ -1721,6 +1734,7 @@ export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConf
     spectrum: mergeCh(DEFAULT_SPOUT_CONFIG.spectrum, raw?.spectrum),
     effect: mergeCh(DEFAULT_SPOUT_CONFIG.effect, raw?.effect),
     stage_light: mergeCh(DEFAULT_SPOUT_CONFIG.stage_light, raw?.stage_light),
+    danmaku: mergeCh(DEFAULT_SPOUT_CONFIG.danmaku!, raw?.danmaku),
   };
 }
 
@@ -1826,6 +1840,12 @@ export interface DanmakuAssistantConfig {
   window_width: number;
   window_height: number;
   click_through: boolean;
+  overlay_width?: number;
+  overlay_height?: number;
+  overlay_opacity?: number;
+  overlay_max_items?: number;
+  show_sc_ticker?: boolean;
+  spout_static_stickers?: boolean;
 }
 
 export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
@@ -1853,7 +1873,31 @@ export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
   window_width: 380,
   window_height: 620,
   click_through: false,
+  overlay_width: 480,
+  overlay_height: 720,
+  overlay_opacity: 0.78,
+  overlay_max_items: 24,
+  show_sc_ticker: true,
+  spout_static_stickers: true,
 };
+
+export function resolveDanmakuConfig(
+  raw?: Partial<DanmakuAssistantConfig> | null,
+): Required<Omit<DanmakuAssistantConfig, "window_x" | "window_y">> & {
+  window_x?: number | null;
+  window_y?: number | null;
+} {
+  return {
+    ...DEFAULT_DANMAKU_CONFIG,
+    ...(raw ?? {}),
+    overlay_width: raw?.overlay_width ?? DEFAULT_DANMAKU_CONFIG.overlay_width!,
+    overlay_height: raw?.overlay_height ?? DEFAULT_DANMAKU_CONFIG.overlay_height!,
+    overlay_opacity: raw?.overlay_opacity ?? DEFAULT_DANMAKU_CONFIG.overlay_opacity!,
+    overlay_max_items: raw?.overlay_max_items ?? DEFAULT_DANMAKU_CONFIG.overlay_max_items!,
+    show_sc_ticker: raw?.show_sc_ticker ?? true,
+    spout_static_stickers: raw?.spout_static_stickers ?? true,
+  };
+}
 
 export type CurrencyStatus = "paid" | "free" | "unknown" | "unsupported";
 export type PriceConfidence = "verified" | "estimated" | "unknown";

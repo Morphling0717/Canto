@@ -4,7 +4,14 @@ import type {
   QueueItem,
 } from "../../types";
 
-export type DarkroomChannel = "board" | "video" | "lyrics" | "spectrum" | "effect" | "composite";
+export type DarkroomChannel =
+  | "board"
+  | "video"
+  | "lyrics"
+  | "spectrum"
+  | "effect"
+  | "composite"
+  | "danmaku";
 export type DarkroomBackdrop = "checker" | "dark" | "light" | "stage";
 
 export function resolveLocalizedSettingText(

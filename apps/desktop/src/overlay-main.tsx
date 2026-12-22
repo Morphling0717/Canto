@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { ObsOverlayView, type ObsWidgetMode } from "./components/ObsOverlayView";
 import { StageCompositeView } from "./components/StageCompositeView";
+import { DanmakuOverlayWidget } from "./components/danmaku/DanmakuOverlayWidget";
 import { applyEngineEvent } from "./utils/engineEvents";
 import { SpoutWidgetFillContext, StageViewportContext } from "./utils/stageViewport";
 import {
@@ -16,11 +17,11 @@ import {
 } from "./types";
 import "./index.css";
 
-type OverlaySurfaceWidget = ObsWidgetMode | "composite" | "spout_atlas";
+type OverlaySurfaceWidget = ObsWidgetMode | "composite" | "danmaku" | "spout_atlas";
 
 interface SpoutAtlasTileSpec {
   id: string;
-  widget: "composite" | "board" | "lyrics" | "spectrum" | "video";
+  widget: "composite" | "board" | "lyrics" | "spectrum" | "video" | "danmaku";
   x: number;
   y: number;
   w: number;
@@ -65,6 +66,7 @@ function parseOverlayParams(): {
     w === "video" ||
     w === "lyrics" ||
     w === "spectrum" ||
+    w === "danmaku" ||
     w === "all" ||
     w === "composite" ||
     w === "spout_atlas"
@@ -424,13 +426,25 @@ const ObsOverlayApp: React.FC = () => {
       : "justify-center";
 
   const renderSingleWidget = (
-    wMode: ObsWidgetMode | "composite",
+    wMode: ObsWidgetMode | "composite" | "danmaku",
     sParam: ObsSourceParam,
     tileHudOnly: boolean,
     tileNoVideo: boolean,
     tileDemo: boolean,
     tilePlane: "all" | "back" | "front" = "all",
   ) => {
+    if (wMode === "danmaku") {
+      return (
+        <DanmakuOverlayWidget
+          serverPort={snapshot.config.server_port}
+          config={snapshot.config.danmaku}
+          isSpout={isSpout}
+          demoWhenIdle={tileDemo}
+          fillParent={true}
+        />
+      );
+    }
+
     const { effectiveStatus, effectiveNowPlaying, effectiveRate } = resolveWidgetRouting(
       snapshot,
       wMode,
@@ -448,6 +462,7 @@ const ObsOverlayApp: React.FC = () => {
           queue={snapshot.queue}
           overlay={snapshot.config.overlay}
           composite={snapshot.config.spout?.composite_options}
+          danmaku={snapshot.config.danmaku}
           diange={snapshot.config.diange}
           qiege={snapshot.config.qiege}
           volume={snapshot.config.video_volume ?? snapshot.config.volume}
@@ -462,6 +477,7 @@ const ObsOverlayApp: React.FC = () => {
           planeFilter={tilePlane}
           effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
           disableVideo={tileNoVideo}
+          isSpout={isSpout}
           demoWhenIdle={tileDemo}
           audioEnabled={allowVideoAudio}
           onVideoProgress={
@@ -566,6 +582,7 @@ const ObsOverlayApp: React.FC = () => {
     snapshot.config.overlay.lyrics?.theme ?? "",
     snapshot.config.overlay.effect?.mode ?? "",
     snapshot.config.overlay.video?.theme ?? "",
+    snapshot.config.danmaku?.skin ?? "",
     snapshot.effective_lyric_plane ?? "",
   ].join("|");
 

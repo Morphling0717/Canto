@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Layers,
   Layout,
+  MessageSquareText,
   Monitor,
   Move,
   Music2,
@@ -39,6 +40,7 @@ import {
   type CompositePlane,
   type CompositePlaneAssignments,
   type CompositeWidgetPlacement,
+  type DanmakuAssistantConfig,
   type DiangeConfig,
   type EffectWidgetConfig,
   type NowPlaying,
@@ -122,6 +124,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.84, scale: 0.96, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.23, y: 0.91, scale: 0.68, opacity: 0.92, z_index: 25 },
         video: { x: 0.22, y: 0.3, scale: 0.68, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.14, y: 0.54, scale: 0.85, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
       portrait_layout: {
@@ -129,6 +132,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.8, scale: 0.92, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.5, y: 0.93, scale: 0.86, opacity: 0.92, z_index: 25 },
         video: { x: 0.5, y: 0.34, scale: 0.78, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.5, y: 0.56, scale: 0.86, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
     }),
@@ -154,6 +158,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         spectrum: "back",
         video: "back",
         lyrics: "front",
+        danmaku: "front",
       },
       include_stage_light: true,
       include_board: true,
@@ -167,6 +172,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.84, scale: 0.96, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.5, y: 0.92, scale: 0.86, opacity: 0.92, z_index: 25 },
         video: { x: 0.22, y: 0.3, scale: 0.72, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.14, y: 0.54, scale: 0.85, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
       portrait_layout: {
@@ -174,6 +180,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.8, scale: 0.92, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.5, y: 0.93, scale: 0.86, opacity: 0.92, z_index: 25 },
         video: { x: 0.5, y: 0.34, scale: 0.78, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.5, y: 0.56, scale: 0.86, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
     }),
@@ -199,6 +206,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         spectrum: "back",
         video: "back",
         lyrics: "back",
+        danmaku: "front",
       },
       include_stage_light: true,
       include_board: true,
@@ -212,6 +220,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.84, scale: 0.96, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.5, y: 0.92, scale: 0.86, opacity: 0.92, z_index: 25 },
         video: { x: 0.22, y: 0.3, scale: 0.7, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.14, y: 0.54, scale: 0.85, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
       portrait_layout: cloneCompositeLayout(DEFAULT_PORTRAIT_COMPOSITE_LAYOUT),
@@ -242,6 +251,7 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
         lyrics: { x: 0.5, y: 0.78, scale: 1.06, opacity: 1.0, z_index: 30 },
         spectrum: { x: 0.5, y: 0.92, scale: 0.84, opacity: 0.92, z_index: 25 },
         video: { x: 0.5, y: 0.46, scale: 0.9, opacity: 1.0, z_index: 10 },
+        danmaku: { x: 0.85, y: 0.48, scale: 0.88, opacity: 1.0, z_index: 35 },
         video_fullscreen: false,
       },
       portrait_layout: cloneCompositeLayout(DEFAULT_PORTRAIT_COMPOSITE_LAYOUT),
@@ -330,6 +340,7 @@ export function summarizeCompositePlanes(
   if (comp.include_board) push(planes.board, "点歌板");
   if (comp.include_spectrum) push(planes.spectrum, "频谱");
   if (showLwLyrics) push(lwLyPlane, "逐字歌词");
+  if (comp.include_danmaku) push(planes.danmaku, "弹幕姬");
 
   return {
     backItems: back,
@@ -344,6 +355,7 @@ const WIDGET_LABELS: Record<CompositeWidgetId, { label: string; color: string }>
   lyrics: { label: "逐字歌词", color: "#34d399" },
   spectrum: { label: "音频频谱", color: "#e879f9" },
   video: { label: "B 站视频", color: "#38bdf8" },
+  danmaku: { label: "弹幕姬", color: "#fb923c" },
 };
 
 const COMPOSITE_ASPECT_PRESETS = [
@@ -470,6 +482,7 @@ export interface StageCompositeMonitorProps {
   spoutConfig: SpoutConfig;
   overlay: OverlayConfig;
   effectCfg: EffectWidgetConfig;
+  danmaku?: Partial<DanmakuAssistantConfig> | null;
   stageSource: ObsSourceParam;
   status: PlayerStatus;
   nowPlaying: NowPlaying | null;
@@ -499,6 +512,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
   spoutConfig,
   overlay,
   effectCfg,
+  danmaku,
   stageSource,
   status,
   nowPlaying,
@@ -688,11 +702,13 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
         if (!e.altKey) {
           const snapTargetsX = [0.5, 0.05, 0.95];
           const snapTargetsY = [0.5, 0.05, 0.95];
-          for (const key of ["board", "lyrics", "spectrum", "video"] as CompositeWidgetId[]) {
+          for (const key of ["board", "lyrics", "spectrum", "video", "danmaku"] as CompositeWidgetId[]) {
             if (key === activeDrag.widgetId) continue;
             if (!ctx.boxes[key]) continue;
-            snapTargetsX.push(ctx.layout[key].x);
-            snapTargetsY.push(ctx.layout[key].y);
+            const p = ctx.layout[key];
+            if (!p) continue;
+            snapTargetsX.push(p.x);
+            snapTargetsY.push(p.y);
           }
           const thresh = 0.012;
           for (const tx of snapTargetsX) {
@@ -779,7 +795,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
       e.preventDefault();
       pulseSpoutEditing();
       const step = e.shiftKey ? 0.002 : 0.01;
-      const cur = layout[selectedWidget];
+      const cur = layout[selectedWidget] ?? { x: 0.15, y: 0.5, scale: 0.9, opacity: 1.0, z_index: 35 };
       const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
       const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
       onChangePlacement(
@@ -816,13 +832,13 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
 
   // Sort hitboxes by depth plane (Back < Front) then z-index ascending so top widgets win pointer clicks
   const orderedWidgets = useMemo(() => {
-    const ids = (["video", "spectrum", "lyrics", "board"] as CompositeWidgetId[]).filter(
+    const ids = (["video", "spectrum", "lyrics", "board", "danmaku"] as CompositeWidgetId[]).filter(
       (id) => Boolean(boxes[id]),
     );
     return ids.sort((a, b) => {
       const pa = isFgOnly && widgetPlaneOf(a) === "front" ? 1000 : 0;
       const pb = isFgOnly && widgetPlaneOf(b) === "front" ? 1000 : 0;
-      return pa + layout[a].z_index - (pb + layout[b].z_index);
+      return pa + (layout[a]?.z_index ?? 35) - (pb + (layout[b]?.z_index ?? 35));
     });
   }, [boxes, layout, isFgOnly, widgetPlaneOf]);
 
@@ -904,6 +920,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
                 queue={queue}
                 overlay={overlay}
                 composite={comp}
+                danmaku={danmaku}
                 diange={diange}
                 qiege={qiege}
                 volume={0}
@@ -936,6 +953,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
               queue={queue}
               overlay={overlay}
               composite={comp}
+              danmaku={danmaku}
               diange={diange}
               qiege={qiege}
               volume={0}
@@ -1283,7 +1301,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
   };
 
   const activeWidget: CompositeWidgetId = selectedWidget ?? "board";
-  const activePlacement = layout[activeWidget];
+  const activePlacement =
+    layout[activeWidget] ?? { x: 0.15, y: 0.5, scale: 0.9, opacity: 1.0, z_index: 35 };
   const isFgOnly = comp.effect_layer_mode === "fg_only";
   const autoRule: CompositeLyricAutoPlaneRule = comp.lyric_auto_plane_rule ?? "manual";
   const useAutoRule = autoRule !== "manual";
@@ -1483,6 +1502,16 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                   enabled: Boolean(comp.include_video),
                   plane: planes.video,
                   onToggle: () => updateComposite({ include_video: !comp.include_video }, true),
+                  mutedReason: null,
+                },
+                {
+                  key: "danmaku" as const,
+                  label: "实时弹幕姬",
+                  hint: "5 套透明皮肤弹幕流",
+                  icon: MessageSquareText,
+                  enabled: Boolean(comp.include_danmaku),
+                  plane: planes.danmaku,
+                  onToggle: () => updateComposite({ include_danmaku: !comp.include_danmaku }, true),
                   mutedReason: null,
                 },
               ]
@@ -1805,8 +1834,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           </div>
 
           {/* Quick Widget Selector Pills */}
-          <div className="grid grid-cols-4 gap-1">
-            {(["board", "lyrics", "spectrum", "video"] as CompositeWidgetId[]).map((id) => {
+          <div className="grid grid-cols-5 gap-1">
+            {(["board", "lyrics", "spectrum", "video", "danmaku"] as CompositeWidgetId[]).map((id) => {
               const selected = activeWidget === id;
               return (
                 <button

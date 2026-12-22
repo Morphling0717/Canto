@@ -10,6 +10,7 @@ import {
   Loader2,
   LogOut,
   Maximize2,
+  MessageSquareText,
   Moon,
   Pause,
   Play,
@@ -50,18 +51,21 @@ const RemoteArchiveTab = React.lazy(() =>
 const RemoteDarkroomTab = React.lazy(() =>
   import("../components/remote/RemoteDarkroomTab").then((m) => ({ default: m.RemoteDarkroomTab })),
 );
+const RemoteDanmakuTab = React.lazy(() =>
+  import("../components/remote/RemoteDanmakuTab").then((m) => ({ default: m.RemoteDanmakuTab })),
+);
 const RemoteTeleprompterView = React.lazy(() =>
   import("../components/remote/RemoteTeleprompterView").then((m) => ({
     default: m.RemoteTeleprompterView,
   })),
 );
 
-type RemoteTabId = "stage" | "search" | "archive" | "darkroom";
+type RemoteTabId = "stage" | "search" | "archive" | "danmaku" | "darkroom";
 type ThemeMode = "nocturne" | "playbill";
 
 const THEME_STORAGE_KEY = "canto_remote_theme_v1";
 const ECO_STORAGE_KEY = "canto_remote_eco_mode_v1";
-const TAB_ORDER: RemoteTabId[] = ["stage", "search", "archive", "darkroom"];
+const TAB_ORDER: RemoteTabId[] = ["stage", "search", "archive", "danmaku", "darkroom"];
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -1029,6 +1033,28 @@ export const MobileRemoteApp: React.FC = () => {
                 </Suspense>
               </div>
             )}
+            {mountedTabs.has("danmaku") && (
+              <div
+                className={
+                  activeTab === "danmaku"
+                    ? ecoMode
+                      ? ""
+                      : tabDirection > 0
+                        ? "canto-tab-enter-right"
+                        : "canto-tab-enter-left"
+                    : "hidden"
+                }
+              >
+                <Suspense fallback={null}>
+                  <RemoteDanmakuTab
+                    snapshot={snapshot}
+                    isActive={activeTab === "danmaku" && !teleprompterOpen}
+                    remoteFetch={remoteFetch}
+                    onToast={pushLocalToast}
+                  />
+                </Suspense>
+              </div>
+            )}
             {mountedTabs.has("darkroom") && (
               <div
                 className={
@@ -1087,12 +1113,12 @@ export const MobileRemoteApp: React.FC = () => {
             />
           )}
 
-          {/* Floating Frosted Glass 4-Tab Instrument Dock with Elastic Brass Pill Indicator */}
-          <nav className="pointer-events-auto relative grid w-full max-w-xl grid-cols-4 rounded-[24px] border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface-1)]/88 p-1.5 shadow-[0_18px_46px_rgba(0,0,0,0.40)] backdrop-blur-2xl">
+          {/* Floating Frosted Glass 5-Tab Instrument Dock with Elastic Brass Pill Indicator */}
+          <nav className="pointer-events-auto relative grid w-full max-w-xl grid-cols-5 rounded-[24px] border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface-1)]/88 p-1.5 shadow-[0_18px_46px_rgba(0,0,0,0.40)] backdrop-blur-2xl">
             {/* Elastic Sliding Brass Indicator Pill */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/4)] rounded-[18px] border border-[var(--canto-accent)]/35 bg-[var(--canto-accent)]/14 shadow-inner"
+              className="pointer-events-none absolute bottom-1.5 left-1.5 top-1.5 w-[calc((100%-0.75rem)/5)] rounded-[18px] border border-[var(--canto-accent)]/35 bg-[var(--canto-accent)]/14 shadow-inner"
               style={{
                 transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
                 transition: ecoMode
@@ -1111,7 +1137,8 @@ export const MobileRemoteApp: React.FC = () => {
                 },
                 { id: "search", label: "02 点播", icon: <Search className="h-4.5 w-4.5" /> },
                 { id: "archive", label: "03 曲目册", icon: <Library className="h-4.5 w-4.5" /> },
-                { id: "darkroom", label: "04 放映室", icon: <SlidersHorizontal className="h-4.5 w-4.5" /> },
+                { id: "danmaku", label: "04 弹幕", icon: <MessageSquareText className="h-4.5 w-4.5" /> },
+                { id: "darkroom", label: "05 放映室", icon: <SlidersHorizontal className="h-4.5 w-4.5" /> },
               ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
             ).map((tab) => {
               const active = activeTab === tab.id;

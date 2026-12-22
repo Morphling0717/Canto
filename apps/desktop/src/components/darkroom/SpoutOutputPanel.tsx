@@ -13,6 +13,7 @@ import {
   Layers,
   Layout,
   Loader2,
+  MessageSquareText,
   Music2,
   Power,
   RefreshCw,
@@ -70,7 +71,8 @@ type SpoutChannelKey =
   | "lyrics"
   | "spectrum"
   | "effect"
-  | "stage_light";
+  | "stage_light"
+  | "danmaku";
 
 type GuideAppId = "shoost" | "vts" | "obs";
 type InspectorTabId = "content" | "fx";
@@ -109,6 +111,12 @@ const WIDGET_RESOLUTION_PRESETS: Partial<
     { label: "推荐 · 超清音频频谱 (1920×360)", w: 1920, h: 360 },
     { label: "2K 超清频谱条 (2560×480)", w: 2560, h: 480 },
     { label: "标准紧凑频谱条 (1280×256)", w: 1280, h: 256 },
+  ],
+  danmaku: [
+    { label: "推荐 · 标准竖版弹幕栏 (480×720)", w: 480, h: 720 },
+    { label: "紧凑游戏侧栏 (420×640)", w: 420, h: 640 },
+    { label: "高屏长条弹幕 (540×960)", w: 540, h: 960 },
+    { label: "2K 高清宽栏 (640×840)", w: 640, h: 840 },
   ],
 };
 
@@ -185,6 +193,16 @@ const CHANNEL_META: {
     icon: Film,
     supportsRoute: false,
     supportsDemo: false,
+  },
+  {
+    key: "danmaku",
+    title: "实时弹幕姬",
+    subtitle: "5 套透明皮肤 + 礼物/SC/盲盒/上舰，与 HUD 合批零额外进程",
+    dot: "#fb923c",
+    icon: MessageSquareText,
+    supportsRoute: false,
+    supportsDemo: true,
+    lightweightTag: "零新增进程",
   },
 ];
 
@@ -521,6 +539,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
       spectrum: patchCh(cur.spectrum),
       effect: patchCh(cur.effect),
       stage_light: patchCh(cur.stage_light),
+      danmaku: patchCh(cur.danmaku),
     };
     void commitConfig(next);
     const label =
@@ -556,6 +575,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
       spectrum: { ...cur.spectrum, fx: { ...copy } },
       effect: { ...cur.effect, fx: { ...copy } },
       stage_light: { ...cur.stage_light, fx: { ...copy } },
+      danmaku: { ...cur.danmaku, fx: { ...copy } },
     };
     void commitConfig(next);
     setNotice({ tone: "ok", text: "已把这套画面光效应用到全部通道" });
@@ -619,6 +639,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
     if (draft.lyrics.enabled) chips.push(draft.lyrics.sender_name);
     if (draft.spectrum.enabled) chips.push(draft.spectrum.sender_name);
     if (draft.video.enabled) chips.push(draft.video.sender_name);
+    if (draft.danmaku.enabled) chips.push(draft.danmaku.sender_name);
     return chips.length > 0 ? chips : [draft.stage_composite.sender_name];
   }, [draft, stageBgSenderName]);
 
@@ -1405,6 +1426,13 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                               on: Boolean(comp.include_video),
                               toggle: () =>
                                 commitCompPatch({ include_video: !comp.include_video }),
+                            },
+                            {
+                              key: "danmaku",
+                              label: "实时弹幕姬",
+                              on: Boolean(comp.include_danmaku),
+                              toggle: () =>
+                                commitCompPatch({ include_danmaku: !comp.include_danmaku }),
                             },
                           ];
 

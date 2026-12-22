@@ -14,6 +14,8 @@ import {
 import {
   DEFAULT_LYRICS_WIDGET,
   type AppConfig,
+  type DanmakuAssistantConfig,
+  type DanmakuEnterMode,
   type EffectModInfo,
   type EffectWidgetConfig,
   type FoliumModVisualizerDescriptor,
@@ -28,6 +30,8 @@ import { EffectModsManagerCard } from "../EffectModsManagerCard";
 import { LyricPickerPopover } from "../lyrics/LyricPickerPopover";
 import { PlayerCapCompatCard } from "../PlayerCapCompatCard";
 import { CantoFontPicker } from "./CantoFontPicker";
+import { DANMAKU_SKINS } from "../danmaku/danmakuSkins";
+import { fireflyApi, isTauriRuntime } from "../../api/bridge";
 import {
   ACCENT_PRESETS,
   BOARD_THEMES,
@@ -53,6 +57,7 @@ interface GradingConsoleDeckProps {
   lyricsCfg: LyricsWidgetConfig;
   spectrumCfg: SpectrumWidgetConfig;
   effectCfg: EffectWidgetConfig;
+  danmakuCfg: DanmakuAssistantConfig;
   effectiveLyricOffsetMs: number;
   obsStatus: ObsProbeStatus | null;
   systemFonts: string[];
@@ -63,6 +68,7 @@ interface GradingConsoleDeckProps {
   onUpdateLyrics: (patch: Partial<LyricsWidgetConfig>) => void;
   onUpdateSpectrum: (patch: Partial<SpectrumWidgetConfig>) => void;
   onUpdateEffect: (patch: Partial<EffectWidgetConfig>) => void;
+  onUpdateDanmaku: (patch: Partial<DanmakuAssistantConfig>, immediate?: boolean) => void;
   onUpdateEffectModeTuning: (mode: string, patch: Record<string, unknown>) => void;
   onChangeLyricOffsetMs: (ms: number) => void;
   // Mods & PlayerCap
@@ -230,6 +236,12 @@ const CHANNEL_META: Record<
     note: "自由拖拽组件与 VTuber 双层夹心",
     dot: "#2dd4bf",
   },
+  danmaku: {
+    code: "CH-07",
+    title: "弹幕姬调色台",
+    note: "5 套原创透明皮肤 · 同步 OBS 源、Spout2 零新增进程合批与全包舞台",
+    dot: "#fb923c",
+  },
 };
 
 /**
@@ -247,6 +259,7 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
   lyricsCfg,
   spectrumCfg,
   effectCfg,
+  danmakuCfg,
   effectiveLyricOffsetMs,
   obsStatus,
   systemFonts,
@@ -257,6 +270,7 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
   onUpdateLyrics,
   onUpdateSpectrum,
   onUpdateEffect,
+  onUpdateDanmaku,
   onUpdateEffectModeTuning,
   onChangeLyricOffsetMs,
   effectMods,
@@ -325,7 +339,7 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
             </div>
           </div>
 
-          {activeChannel !== "board" && (
+          {activeChannel !== "board" && activeChannel !== "danmaku" && (
             <button
               type="button"
               onClick={handleSyncBoardAccent}
@@ -2264,6 +2278,310 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
               config={config}
               onUpdateConfig={onUpdatePlayerCapConfig}
             />
+          </>
+        )}
+
+        {/* ══════════════════ CH-07 DANMAKU ASSISTANT ══════════════════ */}
+        {activeChannel === "danmaku" && bank === "layout" && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={() => fireflyApi.toggleDesktopDanmaku().catch(() => {})}
+                  className="flex-1 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-3 py-2 text-[11px] font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
+                >
+                  弹出 / 隐藏桌面悬浮弹幕窗 (Alt+J)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => fireflyApi.injectMockChatEvent("burst").catch(() => {})}
+                className="flex-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3 py-2 text-[11px] font-semibold text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
+              >
+                发送 12 条实况演练信号
+              </button>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
+              <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
+                OBS / Spout2 画布尺寸预设
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { label: "标准 480×720", w: 480, h: 720 },
+                    { label: "紧凑 420×640", w: 420, h: 640 },
+                    { label: "长条 540×960", w: 540, h: 960 },
+                  ] as const
+                ).map((p) => {
+                  const active =
+                    (danmakuCfg.overlay_width ?? 480) === p.w &&
+                    (danmakuCfg.overlay_height ?? 720) === p.h;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() =>
+                        onUpdateDanmaku({ overlay_width: p.w, overlay_height: p.h }, true)
+                      }
+                      className={`rounded-lg border px-2 py-1.5 text-[10px] font-medium transition-all ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] text-[var(--canto-ink)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <ConsoleSlider
+                label="画面宽度"
+                valueText={`${danmakuCfg.overlay_width ?? 480}px`}
+                min={280}
+                max={960}
+                step={20}
+                value={danmakuCfg.overlay_width ?? 480}
+                onChange={(v) => onUpdateDanmaku({ overlay_width: v })}
+              />
+              <ConsoleSlider
+                label="画面高度"
+                valueText={`${danmakuCfg.overlay_height ?? 720}px`}
+                min={320}
+                max={1280}
+                step={20}
+                value={danmakuCfg.overlay_height ?? 720}
+                onChange={(v) => onUpdateDanmaku({ overlay_height: v })}
+              />
+            </div>
+
+            <ConsoleSlider
+              label="同屏最大渲染条数（高频防卡）"
+              valueText={`${danmakuCfg.overlay_max_items ?? 24} 条`}
+              min={8}
+              max={60}
+              step={2}
+              value={danmakuCfg.overlay_max_items ?? 24}
+              onChange={(v) => onUpdateDanmaku({ overlay_max_items: v })}
+            />
+
+            <div className="space-y-1.5">
+              <ConsoleToggle
+                label="顶部常驻醒目留言 (SC) 倒计时条"
+                checked={danmakuCfg.show_sc_ticker !== false}
+                onChange={(v) => onUpdateDanmaku({ show_sc_ticker: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示付费礼物与盲盒盈亏"
+                checked={danmakuCfg.show_gifts}
+                onChange={(v) => onUpdateDanmaku({ show_gifts: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示免费礼物（辣条 / 银瓜子）"
+                checked={danmakuCfg.show_free_gifts}
+                onChange={(v) => onUpdateDanmaku({ show_free_gifts: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示醒目留言 (SuperChat)"
+                checked={danmakuCfg.show_super_chat}
+                onChange={(v) => onUpdateDanmaku({ show_super_chat: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示大航海（舰长 / 提督 / 总督）"
+                checked={danmakuCfg.show_guard}
+                onChange={(v) => onUpdateDanmaku({ show_guard: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示电池红包与开奖状态"
+                checked={danmakuCfg.show_red_pocket}
+                onChange={(v) => onUpdateDanmaku({ show_red_pocket: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示点赞提醒"
+                checked={danmakuCfg.show_like}
+                onChange={(v) => onUpdateDanmaku({ show_like: v }, true)}
+              />
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
+              <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
+                进房欢迎条显示策略
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ["off", "关闭"],
+                    ["ticker", "底部滚条"],
+                    ["guard_only", "仅大航海"],
+                    ["all", "全部入流"],
+                  ] as [DanmakuEnterMode, string][]
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => onUpdateDanmaku({ enter_mode: m }, true)}
+                    className={`rounded-lg py-1.5 text-[10px] font-medium transition-all ${
+                      danmakuCfg.enter_mode === m
+                        ? "bg-[var(--canto-cta-bg)] font-semibold text-[var(--canto-cta-ink)]"
+                        : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {activeChannel === "danmaku" && bank === "color" && (
+          <>
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
+                选择原创透明皮肤（亦可按底部胶片或 [ / ] 键试片）
+              </div>
+              <div className="space-y-1.5">
+                {DANMAKU_SKINS.map((sk) => {
+                  const active = danmakuCfg.skin === sk.id;
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => onUpdateDanmaku({ skin: sk.id }, true)}
+                      className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
+                        active
+                          ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-hairline-strong)]"
+                      }`}
+                    >
+                      <span
+                        className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: sk.accent }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
+                            {sk.name}
+                          </span>
+                          <span className="rounded-full bg-[var(--canto-bg-elevated)] px-1.5 py-px text-[9px] text-[var(--canto-ink-muted)]">
+                            {sk.badge}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] leading-snug text-[var(--canto-ink-muted)]">
+                          {sk.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <ConsoleSlider
+              label="OBS / Spout2 卡片底板不透明度"
+              valueText={`${Math.round((danmakuCfg.overlay_opacity ?? 0.78) * 100)}%`}
+              min={0}
+              max={1}
+              step={0.04}
+              value={danmakuCfg.overlay_opacity ?? 0.78}
+              onChange={(v) => onUpdateDanmaku({ overlay_opacity: v })}
+            />
+
+            <ConsoleSlider
+              label="桌面悬浮弹幕窗默认不透明度"
+              valueText={`${Math.round(danmakuCfg.desktop_opacity * 100)}%`}
+              min={0.18}
+              max={0.96}
+              step={0.04}
+              value={danmakuCfg.desktop_opacity}
+              onChange={(v) => onUpdateDanmaku({ desktop_opacity: v })}
+            />
+
+            <ConsoleToggle
+              label="Spout2 模式静态贴纸防抖（推荐开启）"
+              desc="把 B 站动态大表情定格为清晰首帧，避免高刷 WGC 采集抖动"
+              checked={danmakuCfg.spout_static_stickers !== false}
+              onChange={(v) => onUpdateDanmaku({ spout_static_stickers: v }, true)}
+            />
+          </>
+        )}
+
+        {activeChannel === "danmaku" && bank === "type" && (
+          <>
+            <ConsoleSlider
+              label="弹幕字号缩放"
+              valueText={`${danmakuCfg.font_scale.toFixed(2)}x`}
+              min={0.75}
+              max={1.6}
+              step={0.05}
+              value={danmakuCfg.font_scale}
+              onChange={(v) => onUpdateDanmaku({ font_scale: v })}
+            />
+
+            <div className="space-y-1.5">
+              <ConsoleToggle
+                label="显示观众头像"
+                desc="经由本机小图缓存桶代理，不占专辑封面内存"
+                checked={danmakuCfg.show_avatar}
+                onChange={(v) => onUpdateDanmaku({ show_avatar: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示粉丝勋章与牌子等级"
+                checked={danmakuCfg.show_medal}
+                onChange={(v) => onUpdateDanmaku({ show_medal: v }, true)}
+              />
+              <ConsoleToggle
+                label="显示消息时间戳"
+                checked={danmakuCfg.show_timestamp}
+                onChange={(v) => onUpdateDanmaku({ show_timestamp: v }, true)}
+              />
+              <ConsoleToggle
+                label="自动隐藏抽奖 / 红包自动口令弹幕"
+                desc="过滤天选时刻、电池红包自动发出的刷屏口令"
+                checked={danmakuCfg.hide_lottery_danmaku}
+                onChange={(v) => onUpdateDanmaku({ hide_lottery_danmaku: v }, true)}
+              />
+              <ConsoleToggle
+                label="在弹幕姬中隐藏点歌/切歌指令"
+                desc="仅在弹幕流隐藏，不影响正常点歌功能"
+                checked={danmakuCfg.hide_song_commands}
+                onChange={(v) => onUpdateDanmaku({ hide_song_commands: v }, true)}
+              />
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
+              <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
+                付费礼物最低展示门槛
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {(
+                  [
+                    [0, "全部"],
+                    [1000, "¥1+"],
+                    [5000, "¥5+"],
+                    [10000, "¥10+"],
+                    [30000, "¥30+"],
+                  ] as const
+                ).map(([milli, label]) => (
+                  <button
+                    key={milli}
+                    type="button"
+                    onClick={() => onUpdateDanmaku({ min_gift_milli_cny: milli }, true)}
+                    className={`rounded-lg py-1.5 font-mono text-[10px] font-semibold transition-all ${
+                      danmakuCfg.min_gift_milli_cny === milli
+                        ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                        : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </>
         )}
       </div>

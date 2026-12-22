@@ -6,6 +6,7 @@ import {
   cloneCompositeLayout,
   REDACTED_OBS_PASSWORD,
   resolveCompositeLayout,
+  resolveDanmakuConfig,
   resolveEffectWidget,
   resolveLyricsWidget,
   resolveSpectrumWidget,
@@ -13,6 +14,7 @@ import {
   resolveVideoWidget,
   type AppConfig,
   type CompositeWidgetPlacement,
+  type DanmakuAssistantConfig,
   type EffectModInfo,
   type EffectWidgetConfig,
   type FoliumModVisualizerDescriptor,
@@ -92,6 +94,7 @@ export function useOverlayStudioState({
   );
   const [injectSpectrum, setInjectSpectrum] = useState(true);
   const [injectEffect, setInjectEffect] = useState(false);
+  const [injectDanmaku, setInjectDanmaku] = useState(false);
   const [injectingObs, setInjectingObs] = useState(false);
   const [refreshingObs, setRefreshingObs] = useState(false);
   const [obsActionMsg, setObsActionMsg] = useState<{
@@ -114,6 +117,11 @@ export function useOverlayStudioState({
   const [spoutDraft, setSpoutDraft] = useState<SpoutConfig | null>(null);
   const pendingSpoutRef = useRef<SpoutConfig | null>(null);
   const spoutTimerRef = useRef<number | null>(null);
+
+  // CH-07 Danmaku Assistant skin & layout draft state
+  const [danmakuDraft, setDanmakuDraft] = useState<DanmakuAssistantConfig | null>(null);
+  const pendingDanmakuRef = useRef<DanmakuAssistantConfig | null>(null);
+  const danmakuTimerRef = useRef<number | null>(null);
 
   const cfgRef = useRef<AppConfig>(snapshot.config);
   cfgRef.current = snapshot.config;
@@ -139,6 +147,12 @@ export function useOverlayStudioState({
     }
   }, [snapshot.config.spout]);
 
+  useEffect(() => {
+    if (danmakuTimerRef.current === null) {
+      setDanmakuDraft(null);
+    }
+  }, [snapshot.config.danmaku]);
+
   const flushPendingOverlay = async () => {
     const flushedLyricOffset =
       "lyric_offset_ms" in sliderTimersRef.current
@@ -159,9 +173,15 @@ export function useOverlayStudioState({
       window.clearTimeout(spoutTimerRef.current);
       spoutTimerRef.current = null;
     }
+    if (danmakuTimerRef.current !== null) {
+      window.clearTimeout(danmakuTimerRef.current);
+      danmakuTimerRef.current = null;
+    }
     const flushedSpout = pendingSpoutRef.current;
     pendingSpoutRef.current = null;
-    if (pendingOverlayRef.current || flushedSpout) {
+    const flushedDanmaku = pendingDanmakuRef.current;
+    pendingDanmakuRef.current = null;
+    if (pendingOverlayRef.current || flushedSpout || flushedDanmaku) {
       const toSave = pendingOverlayRef.current;
       pendingOverlayRef.current = null;
       await patchDesktopConfig(
@@ -169,6 +189,7 @@ export function useOverlayStudioState({
           ...(flushedLyricOffset !== undefined ? { lyric_offset_ms: flushedLyricOffset } : {}),
           ...(toSave ? { overlay: toSave } : {}),
           ...(flushedSpout ? { spout: flushedSpout } : {}),
+          ...(flushedDanmaku ? { danmaku: flushedDanmaku } : {}),
         },
         { debounceMs: 0 },
         cfgRef.current,
@@ -267,6 +288,7 @@ export function useOverlayStudioState({
     if (injectLyrics) widgets.push("lyrics");
     if (injectSpectrum) widgets.push("spectrum");
     if (injectEffect) widgets.push("effect");
+    if (injectDanmaku) widgets.push("danmaku");
     if (widgets.length === 0) {
       setObsActionMsg({ tone: "err", text: "请至少勾选一个要添加的 OBS 源" });
       return;
@@ -342,6 +364,10 @@ export function useOverlayStudioState({
     () => spoutDraft ?? resolveSpoutConfig(snapshot.config.spout),
     [spoutDraft, snapshot.config.spout],
   );
+  const danmakuCfg = useMemo(
+    () => resolveDanmakuConfig(danmakuDraft ?? snapshot.config.danmaku),
+    [danmakuDraft, snapshot.config.danmaku],
+  );
   const videoCfg = resolveVideoWidget(overlay);
   const lyricsCfg = resolveLyricsWidget(overlay);
   const spectrumCfg = resolveSpectrumWidget(overlay);
@@ -385,7 +411,7 @@ export function useOverlayStudioState({
     const layoutKey = isPortrait ? "portrait_layout" : "landscape_layout";
     const nextLayout = cloneCompositeLayout(layout);
     const merged: CompositeWidgetPlacement = {
-      ...nextLayout[widgetId],
+      ...(nextLayout[widgetId] ?? { x: 0.15, y: 0.5, scale: 0.9, opacity: 1.0, z_index: 35 }),
       ...patch,
     };
     if (widgetId === "video") {
@@ -426,6 +452,7 @@ export function useOverlayStudioState({
   const videoUrl = `${baseUrl}?widget=video`;
   const lyricsUrl = `${baseUrl}?widget=lyrics${sourceSuffix}`;
   const spectrumUrl = `${baseUrl}?widget=spectrum${sourceSuffix}`;
+  const danmakuUrl = `${baseUrl}?widget=danmaku`;
   const compositeUrl = `${baseUrl}?widget=composite${sourceSuffix}`;
   const compositeBackUrl = `${baseUrl}?widget=composite&plane=back${sourceSuffix}`;
   const compositeFrontUrl = `${baseUrl}?widget=composite&plane=front${sourceSuffix}`;
@@ -534,6 +561,32 @@ export function useOverlayStudioState({
         );
       }
     }, 90);
+  };
+
+  const updateDanmaku = (patch: Partial<DanmakuAssistantConfig>, immediate = false) => {
+    const base = resolveDanmakuConfig(pendingDanmakuRef.current ?? cfgRef.current.danmaku);
+    const next: DanmakuAssistantConfig = { ...base, ...patch };
+    setDanmakuDraft(next);
+    pendingDanmakuRef.current = next;
+    if (danmakuTimerRef.current !== null) {
+      window.clearTimeout(danmakuTimerRef.current);
+      danmakuTimerRef.current = null;
+    }
+    const flush = () => {
+      danmakuTimerRef.current = null;
+      const toSave = pendingDanmakuRef.current;
+      pendingDanmakuRef.current = null;
+      if (toSave) {
+        patchDesktopConfig({ danmaku: toSave }, { debounceMs: 0 }, cfgRef.current).catch((err) =>
+          reportActionError("保存弹幕姬配置", err),
+        );
+      }
+    };
+    if (immediate) {
+      flush();
+    } else {
+      danmakuTimerRef.current = window.setTimeout(flush, 90);
+    }
   };
 
   const updateBoard = (patch: Partial<OverlayConfig>) => {
@@ -800,6 +853,15 @@ export function useOverlayStudioState({
             ]
           : undefined,
       },
+      {
+        key: "danmaku",
+        code: "CH-07",
+        title: "实时弹幕姬",
+        sizeHint: `${danmakuCfg.overlay_width} × ${danmakuCfg.overlay_height}`,
+        desc: "5 套歌匣原创透明弹幕皮肤，支持礼物/盲盒/SC/大航海/红包，可同步 Spout2 零新增进程合批",
+        url: danmakuUrl,
+        accent: "#fb923c",
+      },
     ];
   }, [
     overlay.card_width,
@@ -826,6 +888,9 @@ export function useOverlayStudioState({
     isComposite2Layer,
     spoutCfg.stage_composite.width,
     spoutCfg.stage_composite.height,
+    danmakuUrl,
+    danmakuCfg.overlay_width,
+    danmakuCfg.overlay_height,
   ]);
 
   const activeSourceCard = sourceCards.find((s) => s.key === activeChannel) ?? sourceCards[0];
@@ -841,7 +906,9 @@ export function useOverlayStudioState({
             ? spectrumCfg.style || "mirror"
             : activeChannel === "composite"
               ? detectCompositeTemplateId(spoutCfg)
-              : effectCfg.mode;
+              : activeChannel === "danmaku"
+                ? danmakuCfg.skin
+                : effectCfg.mode;
 
   const handleSelectReelPreset = (id: string) => {
     if (activeChannel === "board") {
@@ -854,6 +921,8 @@ export function useOverlayStudioState({
       updateLyrics({ effect_style: id });
     } else if (activeChannel === "spectrum") {
       updateSpectrum({ style: id });
+    } else if (activeChannel === "danmaku") {
+      updateDanmaku({ skin: id }, true);
     } else if (activeChannel === "composite") {
       const tpl = COMPOSITE_LAYOUT_TEMPLATES.find((t) => t.id === id);
       if (tpl) {
@@ -902,6 +971,7 @@ export function useOverlayStudioState({
     // Draft & resolved channel configs
     overlay,
     spoutCfg,
+    danmakuCfg,
     videoCfg,
     lyricsCfg,
     spectrumCfg,
@@ -930,6 +1000,7 @@ export function useOverlayStudioState({
     commitSpoutConfig,
     handleCompositePlacementChange,
     updateBoard,
+    updateDanmaku,
     updateVideo,
     updateLyrics,
     updateSpectrum,
@@ -983,6 +1054,8 @@ export function useOverlayStudioState({
     setInjectSpectrum,
     injectEffect,
     setInjectEffect,
+    injectDanmaku,
+    setInjectDanmaku,
     injectingObs,
     refreshingObs,
     obsActionMsg,

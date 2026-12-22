@@ -8,6 +8,7 @@ import {
   Layers,
   Layout,
   Maximize2,
+  MessageSquareText,
   Minimize2,
   Music2,
   Radio,
@@ -22,6 +23,7 @@ import {
   type StageSnapshot,
 } from "../types";
 import { ObsOverlayView, type ObsWidgetMode } from "./ObsOverlayView";
+import { DanmakuOverlayWidget } from "./danmaku/DanmakuOverlayWidget";
 import type { CompositeWidgetId } from "./StageCompositeView";
 import {
   DEMO_AUDIO_NOW_PLAYING,
@@ -68,6 +70,7 @@ const CHANNEL_TABS: {
   { id: "spectrum", code: "04", label: "音频频谱", dot: "#e879f9", icon: Activity },
   { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185", icon: Sparkles },
   { id: "composite", code: "06", label: "全包舞台", dot: "#2dd4bf", icon: Layers },
+  { id: "danmaku", code: "07", label: "弹幕姬", dot: "#fb923c", icon: MessageSquareText },
 ];
 
 const BACKDROP_MODES: { id: DarkroomBackdrop; label: string }[] = [
@@ -215,7 +218,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   const previewStatus: PlayerStatus =
     (useDemoData && !routedLiveNp) || needVideoDemoFallback ? "playing" : routedLiveStatus;
   const effectivePreviewWidget: ObsWidgetMode =
-    activeChannel === "effect" || activeChannel === "composite"
+    activeChannel === "effect" || activeChannel === "composite" || activeChannel === "danmaku"
       ? "lyrics"
       : activeChannel === "board" && !studio.separateVideo
         ? "all"
@@ -529,6 +532,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     spoutConfig={studio.spoutCfg}
                     overlay={studio.overlay}
                     effectCfg={studio.effectCfg}
+                    danmaku={studio.danmakuCfg}
                     stageSource={studio.urlSourceMode}
                     status={previewStatus}
                     nowPlaying={previewNowPlaying}
@@ -599,30 +603,41 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                           : undefined
                       }
                     >
-                      <ObsOverlayView
-                        widget={effectivePreviewWidget}
-                        stageSource={studio.urlSourceMode}
-                        status={previewStatus}
-                        nowPlaying={previewNowPlaying}
-                        queue={previewQueue}
-                        overlay={studio.overlay}
-                        diange={snapshot.config.diange}
-                        qiege={snapshot.config.qiege}
-                        volume={snapshot.config.video_volume ?? snapshot.config.volume}
-                        muted={true}
-                        pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
-                        pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
-                        videoPlaybackRate={routedLiveRate}
-                        lyricOffsetMs={studio.effectiveLyricOffsetMs}
-                        serverPort={snapshot.config.server_port}
-                        demoClockLoop={
-                          useDemoData &&
-                          ((activeChannel === "lyrics" && !routedLiveNp) ||
-                            (activeChannel === "spectrum" && routedLiveStatus !== "playing"))
-                        }
-                        isLiveObs={false}
-                        audioEnabled={false}
-                      />
+                      {activeChannel === "danmaku" ? (
+                        <div className="rounded-xl border border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
+                          <DanmakuOverlayWidget
+                            serverPort={snapshot.config.server_port}
+                            config={studio.danmakuCfg}
+                            forceDemoOnly={useDemoData}
+                            demoWhenIdle={useDemoData}
+                          />
+                        </div>
+                      ) : (
+                        <ObsOverlayView
+                          widget={effectivePreviewWidget}
+                          stageSource={studio.urlSourceMode}
+                          status={previewStatus}
+                          nowPlaying={previewNowPlaying}
+                          queue={previewQueue}
+                          overlay={studio.overlay}
+                          diange={snapshot.config.diange}
+                          qiege={snapshot.config.qiege}
+                          volume={snapshot.config.video_volume ?? snapshot.config.volume}
+                          muted={true}
+                          pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
+                          pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
+                          videoPlaybackRate={routedLiveRate}
+                          lyricOffsetMs={studio.effectiveLyricOffsetMs}
+                          serverPort={snapshot.config.server_port}
+                          demoClockLoop={
+                            useDemoData &&
+                            ((activeChannel === "lyrics" && !routedLiveNp) ||
+                              (activeChannel === "spectrum" && routedLiveStatus !== "playing"))
+                          }
+                          isLiveObs={false}
+                          audioEnabled={false}
+                        />
+                      )}
                     </div>
                   </div>
                 )}
@@ -676,6 +691,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   lyricsCfg={studio.lyricsCfg}
                   spectrumCfg={studio.spectrumCfg}
                   effectCfg={studio.effectCfg}
+                  danmakuCfg={studio.danmakuCfg}
                   effectiveLyricOffsetMs={studio.effectiveLyricOffsetMs}
                   obsStatus={studio.obsStatus}
                   systemFonts={studio.systemFonts}
@@ -686,6 +702,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   onUpdateLyrics={studio.updateLyrics}
                   onUpdateSpectrum={studio.updateSpectrum}
                   onUpdateEffect={studio.updateEffect}
+                  onUpdateDanmaku={studio.updateDanmaku}
                   onUpdateEffectModeTuning={studio.updateEffectModeTuning}
                   onChangeLyricOffsetMs={(v) =>
                     studio.scheduleSlider("lyric_offset_ms", v, (_latest, val) => {
@@ -744,6 +761,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
               injectLyrics: studio.injectLyrics,
               injectSpectrum: studio.injectSpectrum,
               injectEffect: studio.injectEffect,
+              injectDanmaku: studio.injectDanmaku,
               injectingObs: studio.injectingObs,
               refreshingObs: studio.refreshingObs,
               obsActionMsg: studio.obsActionMsg,
@@ -762,6 +780,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                 else if (key === "video") studio.setInjectVideo(v);
                 else if (key === "lyrics") studio.setInjectLyrics(v);
                 else if (key === "spectrum") studio.setInjectSpectrum(v);
+                else if (key === "danmaku") studio.setInjectDanmaku(v);
                 else studio.setInjectEffect(v);
               },
               onInjectObs: () => void studio.handleInjectObs(),

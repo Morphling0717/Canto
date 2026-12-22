@@ -1079,6 +1079,7 @@ export function installTutorialDemoBridge(): void {
         lyrics: "front",
         spectrum: "front",
         video: "front",
+        danmaku: "front",
       };
     } else if (preset === "stage_simple") {
       sc.stage_composite.enabled = true;

@@ -57,6 +57,7 @@ export interface ObsOutputPanelProps {
   injectLyrics: boolean;
   injectSpectrum: boolean;
   injectEffect: boolean;
+  injectDanmaku: boolean;
   injectingObs: boolean;
   refreshingObs: boolean;
   obsActionMsg: { tone: "ok" | "err" | "info"; text: string } | null;
@@ -81,6 +82,7 @@ const INJECT_ITEMS: { key: DarkroomChannel; label: string; hint: string }[] = [
   { key: "video", label: "点播视频", hint: "点 B 站视频出画面" },
   { key: "lyrics", label: "逐字歌词", hint: "轻量卡拉 OK" },
   { key: "spectrum", label: "音频频谱", hint: "实时声波律动" },
+  { key: "danmaku", label: "弹幕姬", hint: "5 套透明皮肤" },
 ];
 
 /**
@@ -113,6 +115,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
   injectLyrics,
   injectSpectrum,
   injectEffect,
+  injectDanmaku,
   injectingObs,
   refreshingObs,
   obsActionMsg,
@@ -143,6 +146,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
     spectrum: injectSpectrum,
     effect: injectEffect,
     composite: false,
+    danmaku: injectDanmaku,
   };
 
   const selectedCount = Object.values(injectChecked).filter(Boolean).length;

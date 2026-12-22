@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Film } from "lucide-react";
 import { ObsOverlayView } from "./ObsOverlayView";
+import { DanmakuOverlayWidget } from "./danmaku/DanmakuOverlayWidget";
 import {
   StageCompositeChildContext,
   StageRenderScaleContext,
@@ -14,6 +15,7 @@ import {
   resolveCompositePlaneAssignments,
   type CompositePlane,
   type CompositeWidgetPlacement,
+  type DanmakuAssistantConfig,
   type DiangeConfig,
   type NowPlaying,
   type ObsSourceParam,
@@ -24,7 +26,7 @@ import {
   type SpoutCompositeConfig,
 } from "../types";
 
-export type CompositeWidgetId = "board" | "lyrics" | "spectrum" | "video";
+export type CompositeWidgetId = "board" | "lyrics" | "spectrum" | "video" | "danmaku";
 
 export interface CompositeMeasuredBox {
   left: number;
@@ -43,6 +45,7 @@ export interface StageCompositeViewProps {
   queue: QueueItem[];
   overlay: OverlayConfig;
   composite?: Partial<SpoutCompositeConfig> | null;
+  danmaku?: Partial<DanmakuAssistantConfig> | null;
   diange?: DiangeConfig;
   qiege?: QiegeConfig;
   volume: number;
@@ -61,6 +64,7 @@ export interface StageCompositeViewProps {
   effectiveLyricPlane?: CompositePlane | null;
   /** When true (`&no_video=1`), skip duplicate `<video>` decode because standalone `Canto - Video` is composited directly in D3D11. */
   disableVideo?: boolean;
+  isSpout?: boolean;
   demoWhenIdle?: boolean;
   audioEnabled?: boolean;
   /** Darkroom visual editor: show a crisp 16:9 placeholder for Video when no BV video is active */
@@ -281,6 +285,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   queue,
   overlay,
   composite,
+  danmaku,
   diange,
   qiege,
   volume,
@@ -295,6 +300,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   planeFilter = "all",
   effectiveLyricPlane = null,
   disableVideo = false,
+  isSpout = false,
   demoWhenIdle = false,
   audioEnabled = false,
   editorShowVideoPlaceholder = false,
@@ -353,6 +359,7 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
     (!hudOnly || allowLyricsWithEffect);
   const showSpectrum = cfg.include_spectrum && matchesPlane(planes.spectrum);
   const showBoard = cfg.include_board && matchesPlane(planes.board);
+  const showDanmaku = Boolean(cfg.include_danmaku) && matchesPlane(planes.danmaku);
 
   const isIdle = status === "idle" && !nowPlaying;
   const demoLoop = demoWhenIdle && isIdle;
@@ -551,6 +558,28 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
             demoClockLoop={demoLoop}
             isLiveObs={true}
             audioEnabled={false}
+          />
+        </CompositeFreeSlot>
+      )}
+
+      {/* Layer 5: Danmaku Assistant Live Stream (Front or Back plane assignable!) */}
+      {showDanmaku && layout.danmaku && (
+        <CompositeFreeSlot
+          id="danmaku"
+          placement={layout.danmaku}
+          viewportW={viewport.w}
+          viewportH={viewport.h}
+          resScale={resScale}
+          clampToSafeBounds={clampToSafeBounds}
+          onReportBox={onReportWidgetBox}
+        >
+          <DanmakuOverlayWidget
+            serverPort={serverPort}
+            config={danmaku}
+            width={Math.min(460, danmaku?.overlay_width ?? 420)}
+            height={Math.min(640, danmaku?.overlay_height ?? 560)}
+            isSpout={isSpout}
+            demoWhenIdle={demoWhenIdle || editorShowVideoPlaceholder}
           />
         </CompositeFreeSlot>
       )}
