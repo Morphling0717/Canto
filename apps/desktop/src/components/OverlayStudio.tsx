@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Check,
@@ -14,59 +14,30 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { fireflyApi, isTauriRuntime } from "../api/bridge";
-import { flushDesktopConfig, patchDesktopConfig } from "../api/configWriter";
+import { fireflyApi } from "../api/bridge";
 import {
-  cloneCompositeLayout,
-  REDACTED_OBS_PASSWORD,
-  resolveCompositeLayout,
-  resolveEffectWidget,
-  resolveLyricsWidget,
-  resolveSpectrumWidget,
-  resolveSpoutConfig,
-  resolveVideoWidget,
   stageOutputToNowPlaying,
-  type AppConfig,
-  type CompositeWidgetPlacement,
-  type EffectModInfo,
-  type EffectWidgetConfig,
-  type FoliumModVisualizerDescriptor,
-  type LyricsWidgetConfig,
   type NowPlaying,
-  type ObsProbeStatus,
-  type ObsSourceParam,
-  type OverlayConfig,
   type PlayerStatus,
-  type SpectrumWidgetConfig,
-  type SpoutConfig,
-  type SpoutStatusSnapshot,
   type StageSnapshot,
-  type VideoWidgetConfig,
 } from "../types";
 import { ObsOverlayView, type ObsWidgetMode } from "./ObsOverlayView";
 import type { CompositeWidgetId } from "./StageCompositeView";
 import {
-  BOARD_THEMES,
   DEMO_AUDIO_NOW_PLAYING,
   DEMO_QUEUE,
   DEMO_VIDEO_NOW_PLAYING,
-  VIDEO_THEMES,
   type DarkroomBackdrop,
   type DarkroomChannel,
 } from "./darkroom/darkroomPresets";
-import {
-  FilmstripReelDock,
-  type EffectEngineFilter,
-} from "./darkroom/FilmstripReelDock";
+import { FilmstripReelDock } from "./darkroom/FilmstripReelDock";
 import { GradingConsoleDeck } from "./darkroom/GradingConsoleDeck";
-import type { PatchbaySourceCard } from "./darkroom/ObsOutputPanel";
 import {
-  COMPOSITE_LAYOUT_TEMPLATES,
-  detectCompositeTemplateId,
   StageCompositeInspector,
   StageCompositeMonitor,
 } from "./darkroom/StageCompositeEditor";
 import type { StageOutputTab } from "./darkroom/StageOutputModal";
+import { useOverlayStudioState } from "./darkroom/useOverlayStudioState";
 import { getActionShortcutLabel } from "../utils/shortcuts";
 
 const StageOutputModal = React.lazy(() =>
@@ -122,10 +93,10 @@ function formatAspectTag(w: number, h: number): string {
 /**
  * 『04 放映室 · 暗房放映机与 35mm 调色控制台』
  * - Single-viewport zero-page-scroll broadcast screening studio
- * - Top unified 5-channel switcher rail + quick active URL copy + OBS Patchbay drawer trigger + Cinema Expand
+ * - Top unified 6-channel switcher rail + quick active URL copy + OBS/Spout2 modal triggers + Cinema Expand
  * - Left Calibrated Reference Monitor (data-obs-monitor daylight shield, 4-surface backdrop, 1:1 WYSIWYG)
  * - Bottom 35mm Contact-Sheet Filmstrip Reel (18 visualizers + Folium mods / live theme & LUT auditioning)
- * - Right Braun 3-Bank Grading Console (Layout / Color / Type / Mods)
+ * - Right Braun 3-Bank Grading Console (Layout / Color / Type / Mods) or Composite Inspector
  */
 export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   snapshot,
@@ -150,71 +121,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
       setOutputModalTab(focusRequest.outputModal);
     }
   }, [focusRequest]);
-  const [spoutStatus, setSpoutStatus] = useState<SpoutStatusSnapshot | null>(null);
-  const [urlSourceMode, setUrlSourceMode] = useState<ObsSourceParam>("auto");
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Fonts & Effect Mods
-  const [systemFonts, setSystemFonts] = useState<string[]>([]);
-  const [loadingFonts, setLoadingFonts] = useState(false);
-  const [effectGroupFilter, setEffectGroupFilter] = useState<EffectEngineFilter>("all");
-  const effectIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [effectMods, setEffectMods] = useState<EffectModInfo[]>([]);
-  const [modVisualizers, setModVisualizers] = useState<FoliumModVisualizerDescriptor[]>([]);
-  const [modRuntimeErrors, setModRuntimeErrors] = useState<Record<string, string>>({});
-  const [importingMod, setImportingMod] = useState(false);
-  const [modActionMsg, setModActionMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(
-    null,
-  );
-
-  // OBS WebSocket v5 detection & batch injection
-  const obsHasSavedPw = snapshot.config.obs_ws?.password === REDACTED_OBS_PASSWORD;
-  const [obsHost, setObsHost] = useState(snapshot.config.obs_ws?.host || "127.0.0.1");
-  const [obsPort, setObsPort] = useState(String(snapshot.config.obs_ws?.port || 4455));
-  const [obsPassword, setObsPassword] = useState(
-    obsHasSavedPw ? "" : snapshot.config.obs_ws?.password || "",
-  );
-  const [obsPwCleared, setObsPwCleared] = useState(false);
-  const [showObsPw, setShowObsPw] = useState(false);
-  const [obsStatus, setObsStatus] = useState<ObsProbeStatus | null>(null);
-  const [probingObs, setProbingObs] = useState(false);
-  const [selectedScene, setSelectedScene] = useState<string>("");
-  const [injectBoard, setInjectBoard] = useState(true);
-  const [injectVideo, setInjectVideo] = useState(true);
-  const [injectLyrics, setInjectLyrics] = useState(
-    snapshot.config.overlay.lyrics_mode === "separate",
-  );
-  const [injectSpectrum, setInjectSpectrum] = useState(true);
-  const [injectEffect, setInjectEffect] = useState(false);
-  const [injectingObs, setInjectingObs] = useState(false);
-  const [refreshingObs, setRefreshingObs] = useState(false);
-  const [obsActionMsg, setObsActionMsg] = useState<{
-    tone: "ok" | "err" | "info";
-    text: string;
-  } | null>(null);
-
-  // Debounced slider & overlay draft state
-  const [sliderDrafts, setSliderDrafts] = useState<Record<string, number>>({});
-  const sliderDraftsRef = useRef<Record<string, number>>({});
-  sliderDraftsRef.current = sliderDrafts;
-  const sliderTimersRef = useRef<Record<string, number>>({});
-  const sliderPendingRef = useRef<Record<string, () => void>>({});
-  const copyTimerRef = useRef<number | null>(null);
-  const [overlayDraft, setOverlayDraft] = useState<OverlayConfig | null>(null);
-  const pendingOverlayRef = useRef<OverlayConfig | null>(null);
-  const overlayTimerRef = useRef<number | null>(null);
-
-  // CH-06 Visual Stage Composite Editor draft & selection state
-  const [spoutDraft, setSpoutDraft] = useState<SpoutConfig | null>(null);
-  const pendingSpoutRef = useRef<SpoutConfig | null>(null);
-  const spoutTimerRef = useRef<number | null>(null);
+  // CH-06 visual selection & guide overlays
   const [selectedCompositeWidget, setSelectedCompositeWidget] = useState<CompositeWidgetId | null>(
     "board",
   );
   const [showCompositeAvatar, setShowCompositeAvatar] = useState(true);
   const [showCompositeVideoPlaceholder, setShowCompositeVideoPlaceholder] = useState(true);
 
-  // Real-time Monitor Viewport Measurements (Width & Height for exact zero-clip fit!)
+  // Real-time Monitor Viewport Measurements (Width & Height for exact zero-clip fit)
   const previewHostRef = useRef<HTMLDivElement | null>(null);
   const previewInnerRef = useRef<HTMLDivElement | null>(null);
   const [previewHostSize, setPreviewHostSize] = useState<{ w: number; h: number }>({
@@ -225,18 +140,6 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
     w: 0,
     h: 0,
   });
-
-  const cfgRef = useRef<AppConfig>(snapshot.config);
-  cfgRef.current = snapshot.config;
-
-  // Fetch initial Spout2 status once on desktop mount & keep synced when `config.spout` changes
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    fireflyApi
-      .getSpoutStatus()
-      .then(setSpoutStatus)
-      .catch(() => {});
-  }, [snapshot.config.spout?.master_enabled]);
 
   useEffect(() => {
     const host = previewHostRef.current;
@@ -266,705 +169,12 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
     return () => ro.disconnect();
   }, [activeChannel, cinemaExpanded]);
 
-  useEffect(() => {
-    if (overlayTimerRef.current === null) {
-      setOverlayDraft(null);
-    }
-  }, [snapshot.config.overlay]);
-
-  useEffect(() => {
-    if (spoutTimerRef.current === null) {
-      setSpoutDraft(null);
-    }
-  }, [snapshot.config.spout]);
-
-  const flushPendingOverlay = async () => {
-    const flushedLyricOffset =
-      "lyric_offset_ms" in sliderTimersRef.current
-        ? sliderDraftsRef.current.lyric_offset_ms
-        : undefined;
-    Object.entries(sliderTimersRef.current).forEach(([k, id]) => {
-      window.clearTimeout(id);
-      delete sliderTimersRef.current[k];
-      const fn = sliderPendingRef.current[k];
-      delete sliderPendingRef.current[k];
-      if (fn) fn();
-    });
-    if (overlayTimerRef.current !== null) {
-      window.clearTimeout(overlayTimerRef.current);
-      overlayTimerRef.current = null;
-    }
-    if (spoutTimerRef.current !== null) {
-      window.clearTimeout(spoutTimerRef.current);
-      spoutTimerRef.current = null;
-    }
-    const flushedSpout = pendingSpoutRef.current;
-    pendingSpoutRef.current = null;
-    if (pendingOverlayRef.current || flushedSpout) {
-      const toSave = pendingOverlayRef.current;
-      pendingOverlayRef.current = null;
-      await patchDesktopConfig(
-        {
-          ...(flushedLyricOffset !== undefined ? { lyric_offset_ms: flushedLyricOffset } : {}),
-          ...(toSave ? { overlay: toSave } : {}),
-          ...(flushedSpout ? { spout: flushedSpout } : {}),
-        },
-        { debounceMs: 0 },
-        cfgRef.current,
-      ).catch(() => {});
-    } else {
-      await flushDesktopConfig().catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-      void flushPendingOverlay();
-    };
-  }, []);
-
-  const scheduleSlider = (
-    key: string,
-    val: number,
-    commit: (latest: AppConfig, v: number) => void,
-  ) => {
-    setSliderDrafts((prev) => ({ ...prev, [key]: val }));
-    if (sliderTimersRef.current[key]) {
-      window.clearTimeout(sliderTimersRef.current[key]);
-    }
-    const runCommit = () => {
-      delete sliderTimersRef.current[key];
-      delete sliderPendingRef.current[key];
-      commit(cfgRef.current, val);
-    };
-    sliderPendingRef.current[key] = runCommit;
-    sliderTimersRef.current[key] = window.setTimeout(() => {
-      runCommit();
-      setSliderDrafts((prev) => {
-        if (!(key in prev)) return prev;
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    }, 100);
-  };
-
-  const parseObsPort = (raw: string): number => {
-    const n = Math.round(Number(raw));
-    return Number.isFinite(n) && n >= 1 && n <= 65535 ? n : 4455;
-  };
-
-  const resolveEffectiveObsPw = (overridePw?: string): string | undefined => {
-    if (overridePw !== undefined) return overridePw;
-    if (obsPwCleared) return "";
-    if (obsPassword === "" && obsHasSavedPw) return undefined;
-    return obsPassword;
-  };
-
-  const loadSystemFonts = async () => {
-    setLoadingFonts(true);
-    try {
-      const list = await fireflyApi.listSystemFonts();
-      setSystemFonts(list);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingFonts(false);
-    }
-  };
-
-  const runProbeObs = async (override?: { host?: string; port?: number; password?: string }) => {
-    setProbingObs(true);
-    try {
-      const parsedPort = parseObsPort(obsPort);
-      const st = await fireflyApi.probeObs(
-        override?.host ?? obsHost,
-        override?.port ?? parsedPort,
-        resolveEffectiveObsPw(override?.password),
-      );
-      setObsStatus(st);
-      if (st.current_scene && (!selectedScene || !st.scenes.includes(selectedScene))) {
-        setSelectedScene(st.current_scene);
-      } else if (st.scenes.length > 0 && !selectedScene) {
-        setSelectedScene(st.scenes[0]);
-      }
-    } catch (e) {
-      setObsActionMsg({ tone: "err", text: `检测 OBS 失败：${String(e)}` });
-    } finally {
-      setProbingObs(false);
-    }
-  };
-
-  const handleInjectObs = async () => {
-    const widgets: string[] = [];
-    if (injectBoard) widgets.push("board");
-    if (injectVideo) widgets.push("video");
-    if (injectLyrics) widgets.push("lyrics");
-    if (injectSpectrum) widgets.push("spectrum");
-    if (injectEffect) widgets.push("effect");
-    if (widgets.length === 0) {
-      setObsActionMsg({ tone: "err", text: "请至少勾选一个要添加的 OBS 源" });
-      return;
-    }
-    setInjectingObs(true);
-    setObsActionMsg(null);
-    try {
-      await flushPendingOverlay();
-      const parsedPort = parseObsPort(obsPort);
-      const res = await fireflyApi.injectObsSources(
-        selectedScene || null,
-        widgets,
-        obsHost,
-        parsedPort,
-        resolveEffectiveObsPw(),
-        urlSourceMode,
-      );
-      setObsActionMsg({ tone: "ok", text: res.message });
-      await runProbeObs();
-    } catch (e) {
-      setObsActionMsg({ tone: "err", text: `自动添加失败：${String(e)}` });
-    } finally {
-      setInjectingObs(false);
-    }
-  };
-
-  const handleRefreshObs = async () => {
-    setRefreshingObs(true);
-    setObsActionMsg(null);
-    try {
-      const parsedPort = parseObsPort(obsPort);
-      const list = await fireflyApi.refreshObsSources(obsHost, parsedPort, resolveEffectiveObsPw());
-      setObsActionMsg(
-        list.length > 0
-          ? { tone: "ok", text: `已远程刷新 ${list.length} 个 OBS 源缓存：${list.join("、")}` }
-          : { tone: "info", text: "OBS 中暂未找到歌匣浏览器源，可先点击「一键添加到 OBS」" },
-      );
-    } catch (e) {
-      setObsActionMsg({ tone: "err", text: `刷新缓存失败：${String(e)}` });
-    } finally {
-      setRefreshingObs(false);
-    }
-  };
-
-  useEffect(() => {
-    setObsHost(snapshot.config.obs_ws?.host || "127.0.0.1");
-    setObsPort(String(snapshot.config.obs_ws?.port || 4455));
-    const pw = snapshot.config.obs_ws?.password || "";
-    setObsPassword(pw === REDACTED_OBS_PASSWORD ? "" : pw);
-    setObsPwCleared(false);
-  }, [
-    snapshot.config.obs_ws?.host,
-    snapshot.config.obs_ws?.port,
-    snapshot.config.obs_ws?.password,
-  ]);
-
-  useEffect(() => {
-    setInjectLyrics(snapshot.config.overlay.lyrics_mode === "separate");
-  }, [snapshot.config.overlay.lyrics_mode]);
-
-  useEffect(() => {
-    void loadSystemFonts();
-    const initialPw = snapshot.config.obs_ws?.password || "";
-    void runProbeObs({
-      host: snapshot.config.obs_ws?.host || "127.0.0.1",
-      port: snapshot.config.obs_ws?.port || 4455,
-      password: initialPw === REDACTED_OBS_PASSWORD ? undefined : initialPw,
-    });
-  }, []);
-
-  const overlay = overlayDraft ?? snapshot.config.overlay;
-  const spoutCfg = useMemo(
-    () => spoutDraft ?? resolveSpoutConfig(snapshot.config.spout),
-    [spoutDraft, snapshot.config.spout],
-  );
-  const videoCfg = resolveVideoWidget(overlay);
-  const lyricsCfg = resolveLyricsWidget(overlay);
-  const spectrumCfg = resolveSpectrumWidget(overlay);
-  const effectCfg = useMemo(() => resolveEffectWidget(overlay), [overlay]);
-  const effectiveLyricOffsetMs =
-    sliderDrafts.lyric_offset_ms ?? snapshot.config.lyric_offset_ms ?? 0;
-
-  const commitSpoutConfig = (nextSpout: SpoutConfig, immediate = false) => {
-    setSpoutDraft(nextSpout);
-    pendingSpoutRef.current = nextSpout;
-    if (spoutTimerRef.current !== null) {
-      window.clearTimeout(spoutTimerRef.current);
-      spoutTimerRef.current = null;
-    }
-    const flush = () => {
-      spoutTimerRef.current = null;
-      const toSave = pendingSpoutRef.current;
-      pendingSpoutRef.current = null;
-      if (toSave) {
-        patchDesktopConfig({ spout: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
-      }
-    };
-    if (immediate) {
-      flush();
-    } else {
-      spoutTimerRef.current = window.setTimeout(flush, 65);
-    }
-  };
-
-  const handleCompositePlacementChange = (
-    widgetId: CompositeWidgetId,
-    patch: Partial<CompositeWidgetPlacement>,
-    finalCommit = false,
-  ) => {
-    const baseSpout = pendingSpoutRef.current ?? resolveSpoutConfig(cfgRef.current.spout);
-    const cw = baseSpout.stage_composite.width || 1920;
-    const ch = baseSpout.stage_composite.height || 1080;
-    const { layout, isPortrait } = resolveCompositeLayout(baseSpout.composite_options, cw, ch);
-    const layoutKey = isPortrait ? "portrait_layout" : "landscape_layout";
-    const nextLayout = cloneCompositeLayout(layout);
-    const merged: CompositeWidgetPlacement = {
-      ...nextLayout[widgetId],
-      ...patch,
-    };
-    if (widgetId === "video") {
-      merged.z_index = Math.max(0, Math.min(10, Math.round(merged.z_index)));
-    } else {
-      merged.z_index = Math.max(20, Math.min(100, Math.round(merged.z_index)));
-    }
-    nextLayout[widgetId] = merged;
-    commitSpoutConfig(
-      {
-        ...baseSpout,
-        composite_options: {
-          ...baseSpout.composite_options,
-          [layoutKey]: nextLayout,
-        },
-      },
-      finalCommit,
-    );
-  };
-
-  useEffect(() => {
-    if (effectGroupFilter === "mods" && modVisualizers.length === 0) {
-      setEffectGroupFilter("all");
-    }
-  }, [effectGroupFilter, modVisualizers.length]);
-
-  const serverOrigin =
-    !isTauriRuntime() &&
-    typeof window !== "undefined" &&
-    /^https?:$/i.test(window.location.protocol) &&
-    window.location.port !== "1420"
-      ? window.location.origin
-      : `http://127.0.0.1:${snapshot.config.server_port}`;
-  const baseUrl = `${serverOrigin}/overlay.html`;
-  const sourceSuffix = urlSourceMode === "auto" ? "" : `&source=${urlSourceMode}`;
-  const combinedUrl = urlSourceMode === "auto" ? baseUrl : `${baseUrl}?source=${urlSourceMode}`;
-  const boardUrl = `${baseUrl}?widget=board${sourceSuffix}`;
-  const videoUrl = `${baseUrl}?widget=video`;
-  const lyricsUrl = `${baseUrl}?widget=lyrics${sourceSuffix}`;
-  const spectrumUrl = `${baseUrl}?widget=spectrum${sourceSuffix}`;
-  const compositeUrl = `${baseUrl}?widget=composite${sourceSuffix}`;
-  const compositeBackUrl = `${baseUrl}?widget=composite&plane=back${sourceSuffix}`;
-  const compositeFrontUrl = `${baseUrl}?widget=composite&plane=front${sourceSuffix}`;
-  const isComposite2Layer = spoutCfg.composite_options.effect_layer_mode === "fg_only";
-  const effectUrl =
-    urlSourceMode === "auto"
-      ? `${serverOrigin}/effect.html`
-      : `${serverOrigin}/effect.html?source=${urlSourceMode}`;
-  const effectPreviewBase =
-    typeof window !== "undefined" && window.location.port === "1420"
-      ? `${window.location.origin}/effect.html`
-      : `${serverOrigin}/effect.html`;
-  const effectPreviewUrl = `${effectPreviewBase}?preview=1&source=${urlSourceMode}`;
-
-  // Exact real-time fit scale for true-resolution Effect iframe inside the Calibrated Monitor
-  const effW = Math.max(360, Math.min(5120, Math.round(effectCfg.width || 1920)));
-  const effH = Math.max(360, Math.min(3840, Math.round(effectCfg.height || 1080)));
-  const effAvailW = Math.max(240, previewHostSize.w - 36);
-  const effAvailH = Math.max(200, previewHostSize.h - 36);
-  const effectFitScale = Math.max(0.08, Math.min(effAvailW / effW, effAvailH / effH, 1));
-
-  // Push live draft EffectWidgetConfig into isolated preview iframe with 0ms latency
-  useEffect(() => {
-    if (activeChannel !== "effect") return;
-    const postConfig = () => {
-      try {
-        effectIframeRef.current?.contentWindow?.postMessage(
-          {
-            type: "firefly-effect-preview-config",
-            config: effectCfg,
-            useDemo: useDemoData,
-            lyricOffsetMs: effectiveLyricOffsetMs,
-            previewVisualScale: effectFitScale,
-          },
-          "*",
-        );
-      } catch {
-        // ignore transient iframe load state
-      }
-    };
-    postConfig();
-    const onIframeMessage = (evt: MessageEvent) => {
-      const msg = evt.data as {
-        type?: string;
-        descriptors?: FoliumModVisualizerDescriptor[];
-        errors?: Record<string, string>;
-      } | null;
-      if (!msg) return;
-      if (msg.type === "firefly-effect-preview-ready") {
-        postConfig();
-        try {
-          effectIframeRef.current?.contentWindow?.postMessage(
-            { type: "firefly-effect-mods-sync" },
-            "*",
-          );
-        } catch {
-          // ignore
-        }
-      } else if (msg.type === "firefly-effect-mods-registered") {
-        if (Array.isArray(msg.descriptors)) setModVisualizers(msg.descriptors);
-        if (msg.errors && typeof msg.errors === "object") setModRuntimeErrors(msg.errors);
-      }
-    };
-    window.addEventListener("message", onIframeMessage);
-    return () => window.removeEventListener("message", onIframeMessage);
-  }, [activeChannel, effectCfg, useDemoData, effectiveLyricOffsetMs, effectFitScale]);
-
-  const loadEffectMods = async (alsoSyncIframe = false) => {
-    try {
-      const list = await fireflyApi.listEffectMods();
-      setEffectMods(list);
-      if (alsoSyncIframe) {
-        try {
-          effectIframeRef.current?.contentWindow?.postMessage(
-            { type: "firefly-effect-mods-sync" },
-            "*",
-          );
-        } catch {
-          // ignore
-        }
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    if (activeChannel === "effect") {
-      void loadEffectMods(false);
-    }
-  }, [activeChannel]);
-
-  const commitOverlayDebounced = (nextOverlay: OverlayConfig) => {
-    setOverlayDraft(nextOverlay);
-    pendingOverlayRef.current = nextOverlay;
-    if (overlayTimerRef.current !== null) {
-      window.clearTimeout(overlayTimerRef.current);
-    }
-    overlayTimerRef.current = window.setTimeout(() => {
-      overlayTimerRef.current = null;
-      const toSave = pendingOverlayRef.current;
-      pendingOverlayRef.current = null;
-      if (toSave) {
-        patchDesktopConfig({ overlay: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
-      }
-    }, 90);
-  };
-
-  const updateBoard = (patch: Partial<OverlayConfig>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    commitOverlayDebounced({ ...baseOverlay, ...patch });
-  };
-
-  const updateVideo = (patch: Partial<VideoWidgetConfig>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    const curVideo = resolveVideoWidget(baseOverlay);
-    commitOverlayDebounced({ ...baseOverlay, video: { ...curVideo, ...patch } });
-  };
-
-  const updateLyrics = (patch: Partial<LyricsWidgetConfig>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    const nextLyrics = { ...resolveLyricsWidget(baseOverlay), ...patch };
-    commitOverlayDebounced({
-      ...baseOverlay,
-      lyrics_width: nextLyrics.width,
-      lyrics: nextLyrics,
-    });
-  };
-
-  const updateSpectrum = (patch: Partial<SpectrumWidgetConfig>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    const curSpectrum = resolveSpectrumWidget(baseOverlay);
-    commitOverlayDebounced({ ...baseOverlay, spectrum: { ...curSpectrum, ...patch } });
-  };
-
-  const updateEffect = (patch: Partial<EffectWidgetConfig>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    const curEffect = resolveEffectWidget(baseOverlay);
-    commitOverlayDebounced({ ...baseOverlay, effect: { ...curEffect, ...patch } });
-  };
-
-  const updateEffectModeTuning = (mode: string, patch: Record<string, unknown>) => {
-    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
-    const curEffect = resolveEffectWidget(baseOverlay);
-    const prevAll = curEffect.mode_tunings ?? {};
-    const prevMode =
-      prevAll[mode] && typeof prevAll[mode] === "object"
-        ? (prevAll[mode] as Record<string, unknown>)
-        : {};
-    commitOverlayDebounced({
-      ...baseOverlay,
-      effect: {
-        ...curEffect,
-        mode_tunings: { ...prevAll, [mode]: { ...prevMode, ...patch } },
-      },
-    });
-  };
-
-  const handleImportEffectMod = async (file: File) => {
-    setImportingMod(true);
-    setModActionMsg(null);
-    try {
-      const info = await fireflyApi.importEffectModZip(file);
-      setModActionMsg({
-        tone: "ok",
-        text: info.enabled
-          ? `已重新导入模组「${info.name}」v${info.version}（内容未变，保持启用）`
-          : info.needs_reapproval
-          ? `已更新模组「${info.name}」v${info.version}，检测到内容变化已自动停用，请在列表中核对后重新启用`
-          : `已导入模组「${info.name}」v${info.version}（${info.file_count} 个文件，默认停用），请在列表中确认信任后启用`,
-      });
-      await loadEffectMods(true);
-    } catch (e) {
-      setModActionMsg({ tone: "err", text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setImportingMod(false);
-    }
-  };
-
-  const handleToggleEffectMod = async (
-    id: string,
-    enabled: boolean,
-    expectedSha256?: string | null,
-  ) => {
-    setModActionMsg(null);
-    try {
-      const info = await fireflyApi.toggleEffectMod(id, enabled, expectedSha256);
-      if (!enabled && effectCfg.mode.startsWith(`mod:${id}:`)) {
-        updateEffect({ mode: "fume" });
-      }
-      setModActionMsg({
-        tone: "ok",
-        text: enabled ? `已信任并启用模组「${info.name}」` : `已停用模组「${info.name}」`,
-      });
-      await loadEffectMods(true);
-    } catch (e) {
-      setModActionMsg({ tone: "err", text: e instanceof Error ? e.message : String(e) });
-    }
-  };
-
-  const handleDeleteEffectMod = async (id: string) => {
-    setModActionMsg(null);
-    try {
-      await fireflyApi.deleteEffectMod(id);
-      if (effectCfg.mode.startsWith(`mod:${id}:`)) {
-        updateEffect({ mode: "fume" });
-      }
-      setModActionMsg({ tone: "ok", text: `已卸载删除模组 ${id}` });
-      await loadEffectMods(true);
-    } catch (e) {
-      setModActionMsg({ tone: "err", text: e instanceof Error ? e.message : String(e) });
-    }
-  };
-
-  const copyUrl = async (key: string, url: string) => {
-    let ok = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(url);
-        ok = true;
-      }
-    } catch {
-      // Fallback below
-    }
-    if (!ok) {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = url;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        ta.style.left = "-9999px";
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        ok = false;
-      }
-    }
-    if (ok) {
-      setCopiedKey(key);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedKey(null);
-      }, 1800);
-    }
-  };
-
-  const separateVideo = overlay.separate_video_source !== false;
-  const lyricsSeparate = overlay.lyrics_mode === "separate";
-
-  const sourceCards: PatchbaySourceCard[] = useMemo(() => {
-    const eff = lyricsCfg.effect_style || "morpho_stage";
-    const isVert = eff === "vertical_scroll";
-    let lw: number;
-    let lh: number;
-    if (isVert) {
-      lw = Math.round(Math.max(300, Math.min(680, 420 * Math.max(0.5, lyricsCfg.scale))));
-      lh = Math.round(
-        Math.max(
-          420,
-          Math.min(
-            960,
-            560 *
-              Math.max(0.75, Math.min(1.8, lyricsCfg.font_scale)) *
-              Math.max(0.5, Math.min(2.0, lyricsCfg.scale)),
-          ),
-        ),
-      );
-    } else {
-      lw =
-        Math.round(Math.max(420, Math.min(1600, lyricsCfg.width * Math.max(0.5, lyricsCfg.scale)))) +
-        40;
-      let baseLh =
-        eff === "depth_cascade"
-          ? 340
-          : eff === "morpho_stage" ||
-              eff === "morpho_drift" ||
-              eff === "waveform_horizon" ||
-              eff === "ktv_duet"
-            ? lyricsCfg.show_prev_next
-              ? 300
-              : 260
-            : eff === "kinetic_slant" || eff === "vinyl_marquee" || eff === "editorial_split"
-              ? 260
-              : lyricsCfg.show_prev_next
-                ? 240
-                : 190;
-      const subScale = Math.max(0.55, Math.min(1.35, lyricsCfg.sub_font_scale ?? 0.85));
-      if (lyricsCfg.show_translation) baseLh += Math.round(44 * subScale);
-      if (lyricsCfg.show_roma || lyricsCfg.show_furigana) baseLh += Math.round(42 * subScale);
-      const lhScale = Math.max(0.85, Math.min(1.45, (lyricsCfg.line_height ?? 1.45) / 1.45));
-      lh = Math.round(
-        Math.max(
-          240,
-          Math.min(
-            820,
-            baseLh *
-              lhScale *
-              Math.max(0.7, Math.min(2.0, lyricsCfg.font_scale)) *
-              Math.max(0.5, Math.min(2.0, lyricsCfg.scale)),
-          ),
-        ),
-      );
-    }
-    return [
-      {
-        key: "board",
-        code: "CH-01",
-        title: "透明点歌板",
-        sizeHint: `${Math.round((overlay.card_width ?? 540) * (overlay.scale || 1) + 40)} × 700`,
-        desc: "显示当前歌名、待播队列与弹幕点歌提示",
-        url: separateVideo ? boardUrl : combinedUrl,
-        accent: "#f5b95f",
-      },
-      {
-        key: "video",
-        code: "CH-02",
-        title: "B 站视频画面",
-        sizeHint: videoCfg.fill_canvas
-          ? "1280 × 720"
-          : `${Math.round(videoCfg.width * videoCfg.scale + 40)} × 720`,
-        desc: "观众点视频时自动切出画面，建议在 OBS 勾选「通过 OBS 控制音频」",
-        url: videoUrl,
-        accent: "#38bdf8",
-      },
-      {
-        key: "lyrics",
-        code: "CH-03",
-        title: "逐字歌词",
-        sizeHint: `${lw} × ${lh}`,
-        desc: "10 套舞台排版 × 8 种独立逐字动效 × 10 套底板皮肤，支持真频谱联动",
-        url: lyricsUrl,
-        accent: "#34d399",
-      },
-      {
-        key: "spectrum",
-        code: "CH-04",
-        title: "音频频谱",
-        sizeHint: `${Math.round(spectrumCfg.width * spectrumCfg.scale + 32)} × ${Math.round(spectrumCfg.height * spectrumCfg.scale + 32)}`,
-        desc: "随歌声实时跳动的透明声波条",
-        url: spectrumUrl,
-        accent: "#e879f9",
-      },
-      {
-        key: "effect",
-        code: "CH-05",
-        title: "特效歌词字幕",
-        sizeHint: `${effW} × ${effH}`,
-        desc: "18 套文字 PV 动效，在 OBS 里勾选「自定义帧率 60」效果最顺滑",
-        url: effectUrl,
-        accent: "#fb7185",
-      },
-      {
-        key: "composite",
-        code: "CH-06",
-        title: isComposite2Layer ? "全包舞台（双层夹心）" : "全包舞台",
-        sizeHint: `${spoutCfg.stage_composite.width || 1920} × ${spoutCfg.stage_composite.height || 1080}`,
-        desc: isComposite2Layer
-          ? "分后景（皮套后）与前景（皮套前）两路浏览器源；如需特效 PV 动效请使用 Spout2 或搭配 05 特效源"
-          : "自由拖拽点歌板、逐字歌词、频谱与 B 站视频；支持 VTuber 双层夹心",
-        url: isComposite2Layer ? compositeFrontUrl : compositeUrl,
-        accent: "#2dd4bf",
-        extraUrls: isComposite2Layer
-          ? [
-              { key: "composite_back", label: "后景（皮套后）", url: compositeBackUrl },
-              { key: "composite_front", label: "前景（皮套前）", url: compositeFrontUrl },
-            ]
-          : undefined,
-      },
-    ];
-  }, [
-    overlay.card_width,
-    overlay.scale,
-    separateVideo,
-    boardUrl,
-    combinedUrl,
-    videoCfg.fill_canvas,
-    videoCfg.width,
-    videoCfg.scale,
-    videoUrl,
-    lyricsCfg,
-    lyricsUrl,
-    spectrumCfg.width,
-    spectrumCfg.height,
-    spectrumCfg.scale,
-    spectrumUrl,
-    effW,
-    effH,
-    effectUrl,
-    compositeUrl,
-    compositeBackUrl,
-    compositeFrontUrl,
-    isComposite2Layer,
-    spoutCfg.stage_composite.width,
-    spoutCfg.stage_composite.height,
-  ]);
-
-  const activeSourceCard =
-    sourceCards.find((s) => s.key === activeChannel) ?? sourceCards[0];
+  const studio = useOverlayStudioState({
+    snapshot,
+    activeChannel,
+    useDemoData,
+    previewHostSize,
+  });
 
   // Follow exact same stage routing as live `overlay-main.tsx` for 1:1 WYSIWYG
   let routedLiveNp: NowPlaying | null = snapshot.now_playing ?? null;
@@ -973,7 +183,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
     routedLiveNp?.effective_mode === "video_stage" ? snapshot.config.video_playback_rate ?? 1 : 1;
 
   if (activeChannel !== "video") {
-    if (urlSourceMode === "wesing") {
+    if (studio.urlSourceMode === "wesing") {
       if (snapshot.wesing_output) {
         routedLiveNp = stageOutputToNowPlaying(snapshot.wesing_output);
         routedLiveStatus = snapshot.wesing_output.status;
@@ -982,7 +192,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
         routedLiveNp = null;
         routedLiveStatus = "idle";
       }
-    } else if (urlSourceMode === "auto" && snapshot.stage_output) {
+    } else if (studio.urlSourceMode === "auto" && snapshot.stage_output) {
       const isExt = snapshot.stage_output.source !== "internal";
       const allowExt =
         activeChannel === "lyrics" ||
@@ -1007,12 +217,12 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   const effectivePreviewWidget: ObsWidgetMode =
     activeChannel === "effect" || activeChannel === "composite"
       ? "lyrics"
-      : activeChannel === "board" && !separateVideo
-      ? "all"
-      : activeChannel;
+      : activeChannel === "board" && !studio.separateVideo
+        ? "all"
+        : activeChannel;
 
-  // Non-effect monitor auto-fit (scales smoothly by BOTH width & height so nothing clips!)
-  const isFluidVideo = effectivePreviewWidget === "video" && videoCfg.fill_canvas;
+  // Non-effect monitor auto-fit (scales smoothly by BOTH width & height so nothing clips)
+  const isFluidVideo = effectivePreviewWidget === "video" && studio.videoCfg.fill_canvas;
   const nonEffectAvailW = Math.max(120, previewHostSize.w - 36);
   const nonEffectAvailH = Math.max(120, previewHostSize.h - 36);
   const nonEffectFitScale =
@@ -1031,55 +241,6 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
         )
       : 1;
 
-  // Active preset ID for the bottom 35mm Filmstrip Reel
-  const activeReelPresetId =
-    activeChannel === "board"
-      ? overlay.theme
-      : activeChannel === "video"
-      ? videoCfg.theme
-      : activeChannel === "lyrics"
-      ? lyricsCfg.effect_style || "morpho_stage"
-      : activeChannel === "spectrum"
-      ? spectrumCfg.style || "mirror"
-      : activeChannel === "composite"
-      ? detectCompositeTemplateId(spoutCfg)
-      : effectCfg.mode;
-
-  const handleSelectReelPreset = (id: string) => {
-    if (activeChannel === "board") {
-      const hit = BOARD_THEMES.find((t) => t.id === id);
-      updateBoard({ theme: id, ...(hit ? { accent_color: hit.accent } : {}) });
-    } else if (activeChannel === "video") {
-      const hit = VIDEO_THEMES.find((t) => t.id === id);
-      updateVideo({ theme: id, ...(hit ? { accent_color: hit.accent } : {}) });
-    } else if (activeChannel === "lyrics") {
-      updateLyrics({ effect_style: id });
-    } else if (activeChannel === "spectrum") {
-      updateSpectrum({ style: id });
-    } else if (activeChannel === "composite") {
-      const tpl = COMPOSITE_LAYOUT_TEMPLATES.find((t) => t.id === id);
-      if (tpl) {
-        const base = pendingSpoutRef.current ?? resolveSpoutConfig(cfgRef.current.spout);
-        commitSpoutConfig(
-          {
-            ...base,
-            stage_composite: tpl.canvasSize
-              ? {
-                  ...base.stage_composite,
-                  width: tpl.canvasSize.width,
-                  height: tpl.canvasSize.height,
-                }
-              : base.stage_composite,
-            composite_options: tpl.apply(base.composite_options),
-          },
-          true,
-        );
-      }
-    } else {
-      updateEffect({ mode: id });
-    }
-  };
-
   const backdropStyle: React.CSSProperties | undefined =
     backdrop === "stage"
       ? {
@@ -1092,29 +253,16 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
     backdrop === "light"
       ? "preview-backdrop-light"
       : backdrop === "dark"
-      ? "preview-backdrop-dark"
-      : backdrop === "stage"
-      ? ""
-      : "checkerboard-bg";
-
-  const handleUpdatePlayerCap = (next: AppConfig) => {
-    void flushPendingOverlay()
-      .then(() =>
-        patchDesktopConfig(
-          { playercap_compat: next.playercap_compat },
-          { debounceMs: 0 },
-          cfgRef.current,
-        ),
-      )
-      .catch(() => {});
-  };
+        ? "preview-backdrop-dark"
+        : backdrop === "stage"
+          ? ""
+          : "checkerboard-bg";
 
   return (
     <div className="canto-deck relative flex h-full w-full flex-col overflow-hidden pl-[64px] pr-5 pt-11 pb-[86px] sm:pl-[74px] sm:pr-7">
       <div className="mx-auto flex h-full w-full max-w-[1520px] flex-col gap-3">
-        {/* TOP UNIFIED BROADCAST FILM-CHANNEL RAIL (Single Source of Truth) */}
+        {/* TOP UNIFIED BROADCAST FILM-CHANNEL RAIL */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 select-none">
-          {/* Left: 5 Precision Broadcast Channel Keys */}
           <div className="flex flex-wrap items-center gap-1.5">
             {CHANNEL_TABS.map((ch) => {
               const Icon = ch.icon;
@@ -1145,7 +293,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                           : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-muted)]"
                       }`}
                     >
-                      {18 + modVisualizers.length}
+                      {18 + studio.modVisualizers.length}
                     </span>
                   )}
                 </button>
@@ -1153,57 +301,63 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             })}
           </div>
 
-          {/* Right: Active URL Quick-Copy + Signal Switch + OBS Patchbay Trigger + Cinema Expand */}
+          {/* Right: Active URL Quick-Copy + Signal Switch + Output Modals + Cinema Expand */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {activeChannel === "composite" && isComposite2Layer ? (
+            {activeChannel === "composite" && studio.isComposite2Layer ? (
               <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => void copyUrl("composite_back", compositeBackUrl)}
-                  title={`复制 OBS 后景（皮套后）链接：${compositeBackUrl}`}
+                  onClick={() => void studio.copyUrl("composite_back", studio.compositeBackUrl)}
+                  title={`复制 OBS 后景（皮套后）链接：${studio.compositeBackUrl}`}
                   className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
-                  {copiedKey === "composite_back" ? (
+                  {studio.copiedKey === "composite_back" ? (
                     <Check className="h-3 w-3 text-emerald-400" />
                   ) : (
                     <Copy className="h-3 w-3 text-sky-400" />
                   )}
-                  <span>{copiedKey === "composite_back" ? "已复制后景" : "复制后景"}</span>
+                  <span>{studio.copiedKey === "composite_back" ? "已复制后景" : "复制后景"}</span>
                 </button>
                 <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
                 <button
                   type="button"
-                  onClick={() => void copyUrl("composite_front", compositeFrontUrl)}
-                  title={`复制 OBS 前景（皮套前）链接：${compositeFrontUrl}`}
+                  onClick={() => void studio.copyUrl("composite_front", studio.compositeFrontUrl)}
+                  title={`复制 OBS 前景（皮套前）链接：${studio.compositeFrontUrl}`}
                   className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
-                  {copiedKey === "composite_front" ? (
+                  {studio.copiedKey === "composite_front" ? (
                     <Check className="h-3 w-3 text-emerald-400" />
                   ) : (
                     <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
                   )}
-                  <span>{copiedKey === "composite_front" ? "已复制前景" : "复制前景"}</span>
+                  <span>{studio.copiedKey === "composite_front" ? "已复制前景" : "复制前景"}</span>
                 </button>
               </div>
             ) : (
               <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => void copyUrl(activeSourceCard.key, activeSourceCard.url)}
-                  title={`一键复制当前频道 OBS 地址：${activeSourceCard.url}`}
+                  onClick={() =>
+                    void studio.copyUrl(studio.activeSourceCard.key, studio.activeSourceCard.url)
+                  }
+                  title={`一键复制当前频道 OBS 地址：${studio.activeSourceCard.url}`}
                   className="inline-flex h-full items-center gap-1.5 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
-                  {copiedKey === activeSourceCard.key ? (
+                  {studio.copiedKey === studio.activeSourceCard.key ? (
                     <Check className="h-3 w-3 text-emerald-400" />
                   ) : (
                     <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
                   )}
-                  <span>{copiedKey === activeSourceCard.key ? "已复制链接" : "复制本源"}</span>
+                  <span>
+                    {studio.copiedKey === studio.activeSourceCard.key ? "已复制链接" : "复制本源"}
+                  </span>
                 </button>
                 <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
                 <button
                   type="button"
-                  onClick={() => fireflyApi.openExternalUrl(activeSourceCard.url).catch(() => {})}
+                  onClick={() =>
+                    fireflyApi.openExternalUrl(studio.activeSourceCard.url).catch(() => {})
+                  }
                   title="在系统浏览器打开当前 OBS 源预览"
                   className="flex h-full items-center justify-center rounded-full px-2 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 >
@@ -1224,7 +378,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  useDemoData ? "bg-[var(--canto-accent)]" : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                  useDemoData
+                    ? "bg-[var(--canto-accent)]"
+                    : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
                 }`}
               />
               <span>{useDemoData ? "演示样片" : "实况信号"}</span>
@@ -1238,15 +394,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  spoutStatus?.running
+                  studio.spoutStatus?.running
                     ? "animate-pulse bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]"
                     : "bg-[var(--canto-hairline-strong)]"
                 }`}
               />
               <Zap className="h-3 w-3 text-[var(--canto-accent)]" />
               <span>
-                {spoutStatus?.running
-                  ? `直连中 · ${spoutStatus.active_sender_count}路`
+                {studio.spoutStatus?.running
+                  ? `直连中 · ${studio.spoutStatus.active_sender_count}路`
                   : "画面直连"}
               </span>
             </button>
@@ -1259,17 +415,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  obsStatus?.ws_authenticated
+                  studio.obsStatus?.ws_authenticated
                     ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.65)]"
-                    : obsStatus?.obs_running
-                    ? "bg-[var(--canto-accent)]"
-                    : "bg-[var(--canto-hairline-strong)]"
+                    : studio.obsStatus?.obs_running
+                      ? "bg-[var(--canto-accent)]"
+                      : "bg-[var(--canto-hairline-strong)]"
                 }`}
               />
               <Radio className="h-3 w-3 text-[var(--canto-accent)]" />
-              <span>
-                {obsStatus?.ws_authenticated ? "OBS 已连接" : "接到 OBS"}
-              </span>
+              <span>{studio.obsStatus?.ws_authenticated ? "OBS 已连接" : "接到 OBS"}</span>
             </button>
 
             <button
@@ -1292,7 +446,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
           </div>
         </header>
 
-        {/* MAIN DARKROOM SPLIT STAGE (Zero Outer Scroll) */}
+        {/* MAIN DARKROOM SPLIT STAGE */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
           {/* LEFT WING: CALIBRATED BROADCAST REFERENCE MONITOR + BOTTOM 35MM FILMSTRIP */}
           <div
@@ -1300,9 +454,8 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
               cinemaExpanded ? "lg:col-span-12" : "lg:col-span-7 xl:col-span-8"
             }`}
           >
-            {/* Calibrated Broadcast Reference Monitor (Outer bezel follows Daylight; inner viewport strictly shielded) */}
             <section className="canto-glass-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
-              {/* Monitor Bezel Telemetry Top Strip (Dual-Lighting Native) */}
+              {/* Monitor Bezel Telemetry Top Strip */}
               <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2 text-[11px] text-[var(--canto-ink-secondary)] select-none">
                 <div className="canto-mono flex min-w-0 items-center gap-2 text-[10px] tracking-[0.12em]">
                   <span
@@ -1313,21 +466,22 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     }`}
                   />
                   <span className="shrink-0 font-semibold text-[var(--canto-ink)]">
-                    {activeSourceCard.code} · {CHANNEL_TABS.find((c) => c.id === activeChannel)?.label}
+                    {studio.activeSourceCard.code} ·{" "}
+                    {CHANNEL_TABS.find((c) => c.id === activeChannel)?.label}
                   </span>
                   <span className="hidden opacity-35 sm:inline">·</span>
                   <span className="hidden truncate text-[var(--canto-ink-muted)] sm:inline">
                     {activeChannel === "effect"
-                      ? `${formatAspectTag(effW, effH)} · ${effW}×${effH} @60fps · ${Math.round(effectFitScale * 100)}%`
+                      ? `${formatAspectTag(studio.effW, studio.effH)} · ${studio.effW}×${studio.effH} @60fps · ${Math.round(studio.effectFitScale * 100)}%`
                       : activeChannel === "composite"
-                      ? `${formatAspectTag(spoutCfg.stage_composite.width || 1920, spoutCfg.stage_composite.height || 1080)} · ${spoutCfg.stage_composite.width || 1920}×${spoutCfg.stage_composite.height || 1080} · 拖拽排版`
-                      : nonEffectFitScale < 0.999
-                      ? `1:1 实时监视 · ${Math.round(nonEffectFitScale * 100)}%`
-                      : "1:1 真实像素监视"}
+                        ? `${formatAspectTag(studio.spoutCfg.stage_composite.width || 1920, studio.spoutCfg.stage_composite.height || 1080)} · ${studio.spoutCfg.stage_composite.width || 1920}×${studio.spoutCfg.stage_composite.height || 1080} · 拖拽排版`
+                        : nonEffectFitScale < 0.999
+                          ? `1:1 实时监视 · ${Math.round(nonEffectFitScale * 100)}%`
+                          : "1:1 真实像素监视"}
                   </span>
                 </div>
 
-                {/* Universal 4-Surface Backdrop Switcher (Works on ALL 5 OBS Sources!) */}
+                {/* Universal 4-Surface Backdrop Switcher */}
                 <div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10px]">
                   {BACKDROP_MODES.map((m) => (
                     <button
@@ -1346,14 +500,13 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                 </div>
               </div>
 
-              {/* Monitor Screening Glass Viewport (Strictly Shielded from Daylight Theme) */}
+              {/* Monitor Screening Glass Viewport */}
               <div
                 ref={previewHostRef}
                 data-obs-monitor="true"
                 style={backdropStyle}
                 className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4 ${backdropClass}`}
               >
-                {/* Cinema Viewfinder Corner Reticle Brackets */}
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute left-3 top-3 h-3 w-3 border-l border-t border-white/25"
@@ -1372,12 +525,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                 />
 
                 {activeChannel === "composite" ? (
-                  /* CH-06 Interactive Visual Free-Drag Composite Editor */
                   <StageCompositeMonitor
-                    spoutConfig={spoutCfg}
-                    overlay={overlay}
-                    effectCfg={effectCfg}
-                    stageSource={urlSourceMode}
+                    spoutConfig={studio.spoutCfg}
+                    overlay={studio.overlay}
+                    effectCfg={studio.effectCfg}
+                    stageSource={studio.urlSourceMode}
                     status={previewStatus}
                     nowPlaying={previewNowPlaying}
                     videoNowPlaying={snapshot.now_playing ?? null}
@@ -1385,43 +537,41 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     queue={previewQueue}
                     diange={snapshot.config.diange}
                     qiege={snapshot.config.qiege}
-                    lyricOffsetMs={effectiveLyricOffsetMs}
+                    lyricOffsetMs={studio.effectiveLyricOffsetMs}
                     serverPort={snapshot.config.server_port}
                     useDemoData={useDemoData}
-                    effectPreviewBase={effectPreviewBase}
+                    effectPreviewBase={studio.effectPreviewBase}
                     hostSize={previewHostSize}
                     selectedWidget={selectedCompositeWidget}
                     onSelectWidget={setSelectedCompositeWidget}
                     showAvatarSilhouette={showCompositeAvatar}
                     showVideoPlaceholder={showCompositeVideoPlaceholder}
                     effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
-                    onChangePlacement={handleCompositePlacementChange}
+                    onChangePlacement={studio.handleCompositePlacementChange}
                   />
                 ) : activeChannel === "effect" ? (
-                  /* 1:1 True-Resolution Sandboxed /effect.html Stage */
                   <div
                     className="relative overflow-hidden rounded-xl border border-white/20 shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                     style={{
-                      width: `${Math.max(120, Math.round(effW * effectFitScale))}px`,
-                      height: `${Math.max(120, Math.round(effH * effectFitScale))}px`,
+                      width: `${Math.max(120, Math.round(studio.effW * studio.effectFitScale))}px`,
+                      height: `${Math.max(120, Math.round(studio.effH * studio.effectFitScale))}px`,
                     }}
                   >
                     <iframe
-                      ref={effectIframeRef}
-                      src={effectPreviewUrl}
+                      ref={studio.effectIframeRef}
+                      src={studio.effectPreviewUrl}
                       title="歌匣特效字幕源实时预览"
                       className="border-0 bg-transparent"
                       style={{
-                        width: `${effW}px`,
-                        height: `${effH}px`,
-                        transform: `scale(${effectFitScale})`,
+                        width: `${studio.effW}px`,
+                        height: `${studio.effH}px`,
+                        transform: `scale(${studio.effectFitScale})`,
                         transformOrigin: "top left",
                       }}
                       allow="autoplay"
                     />
                   </div>
                 ) : (
-                  /* Live ObsOverlayView for CH-01..04 */
                   <div
                     className={isFluidVideo ? "w-full max-w-[780px]" : undefined}
                     style={
@@ -1451,11 +601,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     >
                       <ObsOverlayView
                         widget={effectivePreviewWidget}
-                        stageSource={urlSourceMode}
+                        stageSource={studio.urlSourceMode}
                         status={previewStatus}
                         nowPlaying={previewNowPlaying}
                         queue={previewQueue}
-                        overlay={overlay}
+                        overlay={studio.overlay}
                         diange={snapshot.config.diange}
                         qiege={snapshot.config.qiege}
                         volume={snapshot.config.video_volume ?? snapshot.config.volume}
@@ -1463,7 +613,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                         pauseFadeEnabled={snapshot.config.pause_fade_enabled !== false}
                         pauseFadeMs={snapshot.config.pause_fade_ms ?? 450}
                         videoPlaybackRate={routedLiveRate}
-                        lyricOffsetMs={effectiveLyricOffsetMs}
+                        lyricOffsetMs={studio.effectiveLyricOffsetMs}
                         serverPort={snapshot.config.server_port}
                         demoClockLoop={
                           useDemoData &&
@@ -1482,22 +632,22 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             {/* BOTTOM 35MM CONTACT-SHEET FILMSTRIP REEL DOCK */}
             <FilmstripReelDock
               activeChannel={activeChannel}
-              activePresetId={activeReelPresetId}
-              effectGroupFilter={effectGroupFilter}
-              modVisualizers={modVisualizers}
-              onChangeEffectGroupFilter={setEffectGroupFilter}
-              onSelectPreset={handleSelectReelPreset}
+              activePresetId={studio.activeReelPresetId}
+              effectGroupFilter={studio.effectGroupFilter}
+              modVisualizers={studio.modVisualizers}
+              onChangeEffectGroupFilter={studio.setEffectGroupFilter}
+              onSelectPreset={studio.handleSelectReelPreset}
             />
           </div>
 
-          {/* RIGHT WING: BRAUN 3-BANK GRADING CONSOLE OR COMPOSITE INSPECTOR (Hidden when Cinema Expanded) */}
+          {/* RIGHT WING: GRADING CONSOLE OR COMPOSITE INSPECTOR */}
           {!cinemaExpanded && (
             <div className="min-h-0 lg:col-span-5 xl:col-span-4">
               {activeChannel === "composite" ? (
                 <StageCompositeInspector
-                  spoutConfig={spoutCfg}
-                  effectMode={effectCfg.mode}
-                  effectTransparent={Boolean(effectCfg.transparent)}
+                  spoutConfig={studio.spoutCfg}
+                  effectMode={studio.effectCfg.mode}
+                  effectTransparent={Boolean(studio.effectCfg.transparent)}
                   effectiveLyricPlane={snapshot.effective_lyric_plane ?? null}
                   lyricPlaneOverridden={Boolean(snapshot.lyric_plane_overridden)}
                   selectedWidget={selectedCompositeWidget}
@@ -1506,7 +656,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   onToggleAvatarSilhouette={setShowCompositeAvatar}
                   showVideoPlaceholder={showCompositeVideoPlaceholder}
                   onToggleVideoPlaceholder={setShowCompositeVideoPlaceholder}
-                  onUpdateSpout={commitSpoutConfig}
+                  onUpdateSpout={studio.commitSpoutConfig}
                   planeShortcut={getActionShortcutLabel(
                     snapshot.config,
                     "toggle_stage_lyric_plane",
@@ -1521,39 +671,39 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   activeChannel={activeChannel}
                   snapshot={snapshot}
                   config={snapshot.config}
-                  overlay={overlay}
-                  videoCfg={videoCfg}
-                  lyricsCfg={lyricsCfg}
-                  spectrumCfg={spectrumCfg}
-                  effectCfg={effectCfg}
-                  effectiveLyricOffsetMs={effectiveLyricOffsetMs}
-                  obsStatus={obsStatus}
-                  systemFonts={systemFonts}
-                  loadingFonts={loadingFonts}
-                  onRefreshFonts={() => void loadSystemFonts()}
-                  onUpdateBoard={updateBoard}
-                  onUpdateVideo={updateVideo}
-                  onUpdateLyrics={updateLyrics}
-                  onUpdateSpectrum={updateSpectrum}
-                  onUpdateEffect={updateEffect}
-                  onUpdateEffectModeTuning={updateEffectModeTuning}
+                  overlay={studio.overlay}
+                  videoCfg={studio.videoCfg}
+                  lyricsCfg={studio.lyricsCfg}
+                  spectrumCfg={studio.spectrumCfg}
+                  effectCfg={studio.effectCfg}
+                  effectiveLyricOffsetMs={studio.effectiveLyricOffsetMs}
+                  obsStatus={studio.obsStatus}
+                  systemFonts={studio.systemFonts}
+                  loadingFonts={studio.loadingFonts}
+                  onRefreshFonts={() => void studio.loadSystemFonts()}
+                  onUpdateBoard={studio.updateBoard}
+                  onUpdateVideo={studio.updateVideo}
+                  onUpdateLyrics={studio.updateLyrics}
+                  onUpdateSpectrum={studio.updateSpectrum}
+                  onUpdateEffect={studio.updateEffect}
+                  onUpdateEffectModeTuning={studio.updateEffectModeTuning}
                   onChangeLyricOffsetMs={(v) =>
-                    scheduleSlider("lyric_offset_ms", v, (_latest, val) => {
+                    studio.scheduleSlider("lyric_offset_ms", v, (_latest, val) => {
                       fireflyApi.setLyricOffsetMs(val).catch(() => {});
                     })
                   }
-                  effectMods={effectMods}
-                  modVisualizers={modVisualizers}
-                  modRuntimeErrors={modRuntimeErrors}
-                  importingMod={importingMod}
-                  modActionMsg={modActionMsg}
-                  onImportEffectMod={(file) => void handleImportEffectMod(file)}
+                  effectMods={studio.effectMods}
+                  modVisualizers={studio.modVisualizers}
+                  modRuntimeErrors={studio.modRuntimeErrors}
+                  importingMod={studio.importingMod}
+                  modActionMsg={studio.modActionMsg}
+                  onImportEffectMod={(file) => void studio.handleImportEffectMod(file)}
                   onToggleEffectMod={(id, enabled, expectedSha256) =>
-                    void handleToggleEffectMod(id, enabled, expectedSha256)
+                    void studio.handleToggleEffectMod(id, enabled, expectedSha256)
                   }
-                  onDeleteEffectMod={(id) => void handleDeleteEffectMod(id)}
-                  onRefreshMods={() => void loadEffectMods(true)}
-                  onUpdatePlayerCapConfig={handleUpdatePlayerCap}
+                  onDeleteEffectMod={(id) => void studio.handleDeleteEffectMod(id)}
+                  onRefreshMods={() => void studio.loadEffectMods(true)}
+                  onUpdatePlayerCapConfig={studio.handleUpdatePlayerCap}
                 />
               )}
             </div>
@@ -1571,67 +721,61 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             obsProps={{
               activeChannel,
               onSelectChannel: (ch) => setActiveChannel(ch),
-              sourceCards,
-              copiedKey,
-              onCopyUrl: (key, url) => void copyUrl(key, url),
-              separateVideo,
-              lyricsSeparate,
-              urlSourceMode,
-              onToggleSeparateVideo: (v) => updateBoard({ separate_video_source: v }),
-              onChangeLyricsMode: (mode) => updateBoard({ lyrics_mode: mode }),
-              onChangeUrlSourceMode: setUrlSourceMode,
-              obsHost,
-              obsPort,
-              obsPassword,
-              obsHasSavedPw,
-              obsPwCleared,
-              showObsPw,
-              obsStatus,
-              probingObs,
-              selectedScene,
-              injectBoard,
-              injectVideo,
-              injectLyrics,
-              injectSpectrum,
-              injectEffect,
-              injectingObs,
-              refreshingObs,
-              obsActionMsg,
-              onChangeObsHost: setObsHost,
-              onChangeObsPort: setObsPort,
+              sourceCards: studio.sourceCards,
+              copiedKey: studio.copiedKey,
+              onCopyUrl: (key, url) => void studio.copyUrl(key, url),
+              separateVideo: studio.separateVideo,
+              lyricsSeparate: studio.lyricsSeparate,
+              urlSourceMode: studio.urlSourceMode,
+              onToggleSeparateVideo: (v) => studio.updateBoard({ separate_video_source: v }),
+              onChangeLyricsMode: (mode) => studio.updateBoard({ lyrics_mode: mode }),
+              onChangeUrlSourceMode: studio.setUrlSourceMode,
+              obsHost: studio.obsHost,
+              obsPort: studio.obsPort,
+              obsPassword: studio.obsPassword,
+              obsHasSavedPw: studio.obsHasSavedPw,
+              obsPwCleared: studio.obsPwCleared,
+              showObsPw: studio.showObsPw,
+              obsStatus: studio.obsStatus,
+              probingObs: studio.probingObs,
+              selectedScene: studio.selectedScene,
+              injectBoard: studio.injectBoard,
+              injectVideo: studio.injectVideo,
+              injectLyrics: studio.injectLyrics,
+              injectSpectrum: studio.injectSpectrum,
+              injectEffect: studio.injectEffect,
+              injectingObs: studio.injectingObs,
+              refreshingObs: studio.refreshingObs,
+              obsActionMsg: studio.obsActionMsg,
+              onChangeObsHost: studio.setObsHost,
+              onChangeObsPort: studio.setObsPort,
               onChangeObsPassword: (v) => {
-                setObsPassword(v);
-                setObsPwCleared(false);
+                studio.setObsPassword(v);
+                studio.setObsPwCleared(false);
               },
-              onClearObsPw: () => setObsPwCleared(true),
-              onToggleShowObsPw: () => setShowObsPw((v) => !v),
-              onProbeObs: () => void runProbeObs(),
-              onChangeSelectedScene: setSelectedScene,
+              onClearObsPw: () => studio.setObsPwCleared(true),
+              onToggleShowObsPw: () => studio.setShowObsPw((v) => !v),
+              onProbeObs: () => void studio.runProbeObs(),
+              onChangeSelectedScene: studio.setSelectedScene,
               onToggleInject: (key, v) => {
-                if (key === "board") setInjectBoard(v);
-                else if (key === "video") setInjectVideo(v);
-                else if (key === "lyrics") setInjectLyrics(v);
-                else if (key === "spectrum") setInjectSpectrum(v);
-                else setInjectEffect(v);
+                if (key === "board") studio.setInjectBoard(v);
+                else if (key === "video") studio.setInjectVideo(v);
+                else if (key === "lyrics") studio.setInjectLyrics(v);
+                else if (key === "spectrum") studio.setInjectSpectrum(v);
+                else studio.setInjectEffect(v);
               },
-              onInjectObs: () => void handleInjectObs(),
-              onRefreshObs: () => void handleRefreshObs(),
+              onInjectObs: () => void studio.handleInjectObs(),
+              onRefreshObs: () => void studio.handleRefreshObs(),
               config: snapshot.config,
-              onUpdatePlayerCapConfig: handleUpdatePlayerCap,
+              onUpdatePlayerCapConfig: studio.handleUpdatePlayerCap,
             }}
             spoutProps={{
               config: snapshot.config,
-              effectCanvasWidth: effW,
-              effectCanvasHeight: effH,
-              status: spoutStatus,
-              onStatusChange: setSpoutStatus,
-              onSwitchVideoAudioToDesktop: async () => {
-                await patchDesktopConfig(
-                  { video_audio_output: "desktop_preview" },
-                  { debounceMs: 0 },
-                  cfgRef.current,
-                );
-              },
+              effectCanvasWidth: studio.effW,
+              effectCanvasHeight: studio.effH,
+              status: studio.spoutStatus,
+              onStatusChange: studio.setSpoutStatus,
+              onSwitchVideoAudioToDesktop: studio.handleSwitchVideoAudioToDesktop,
               onOpenCompositeEditor: () => {
                 setOutputModalTab(null);
                 setActiveChannel("composite");
