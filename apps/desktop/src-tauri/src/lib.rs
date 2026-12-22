@@ -6,8 +6,10 @@ mod single_instance;
 mod smtc;
 
 use commands::{
-    current_desktop_lyrics_status, set_desktop_lyrics_click_through_state,
-    to_spout_runtime_config, toggle_desktop_lyrics_window, AppState, DESKTOP_LYRICS_LABEL,
+    current_desktop_danmaku_status, current_desktop_lyrics_status,
+    set_desktop_danmaku_click_through_state, set_desktop_lyrics_click_through_state,
+    to_spout_runtime_config, toggle_desktop_danmaku_window, toggle_desktop_lyrics_window,
+    AppState, DESKTOP_DANMAKU_LABEL, DESKTOP_DANMAKU_STATE_EVENT, DESKTOP_LYRICS_LABEL,
     DESKTOP_LYRICS_STATE_EVENT,
 };
 use firefly_core::event::EngineEvent;
@@ -236,6 +238,8 @@ pub fn run() {
 
             let desktop_lyrics_click_through = Arc::new(AtomicBool::new(false));
             let desktop_lyrics_lock = Arc::new(parking_lot::Mutex::new(()));
+            let desktop_danmaku_click_through = Arc::new(AtomicBool::new(false));
+            let desktop_danmaku_lock = Arc::new(parking_lot::Mutex::new(()));
 
             // Create native system tray items early so `GlobalHotkeyManager` can live-sync the
             // hotkey-lock menu text whenever manual lock or fullscreen auto-avoidance changes.
@@ -251,6 +255,20 @@ pub fn run() {
                 app,
                 "unlock_desktop_lyrics",
                 "解锁提词窗鼠标穿透",
+                true,
+                None::<&str>,
+            )?;
+            let danmaku_i = MenuItem::with_id(
+                app,
+                "toggle_desktop_danmaku",
+                "显示 / 隐藏桌面弹幕窗",
+                true,
+                None::<&str>,
+            )?;
+            let unlock_danmaku_i = MenuItem::with_id(
+                app,
+                "unlock_desktop_danmaku",
+                "解锁弹幕窗鼠标穿透",
                 true,
                 None::<&str>,
             )?;
@@ -271,6 +289,8 @@ pub fn run() {
                     &lock_hotkeys_i,
                     &lyrics_i,
                     &unlock_lyrics_i,
+                    &danmaku_i,
+                    &unlock_danmaku_i,
                     &pause_i,
                     &next_i,
                     &quit_i,
@@ -285,6 +305,8 @@ pub fn run() {
                     spout: Arc::clone(&spout),
                     desktop_lyrics_click_through: Arc::clone(&desktop_lyrics_click_through),
                     desktop_lyrics_lock: Arc::clone(&desktop_lyrics_lock),
+                    desktop_danmaku_click_through: Arc::clone(&desktop_danmaku_click_through),
+                    desktop_danmaku_lock: Arc::clone(&desktop_danmaku_lock),
                     tray_lock_item: Some(lock_hotkeys_i),
                 },
             );
@@ -568,6 +590,8 @@ pub fn run() {
             let tray_hotkeys = Arc::clone(&hotkeys);
             let tray_click_through = Arc::clone(&desktop_lyrics_click_through);
             let tray_lyrics_lock = Arc::clone(&desktop_lyrics_lock);
+            let tray_danmaku_click_through = Arc::clone(&desktop_danmaku_click_through);
+            let tray_danmaku_lock = Arc::clone(&desktop_danmaku_lock);
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&tray_menu)
                 .tooltip("歌匣 · Canto — 左键还原窗口 / 右键快捷控制")
@@ -626,6 +650,32 @@ pub fn run() {
                             }
                         });
                     }
+                    "toggle_desktop_danmaku" => {
+                        let app_handle = app.clone();
+                        let ct = Arc::clone(&tray_danmaku_click_through);
+                        let lock = Arc::clone(&tray_danmaku_lock);
+                        std::thread::spawn(move || {
+                            if let Err(err) = toggle_desktop_danmaku_window(&app_handle, &ct, &lock)
+                            {
+                                tracing::warn!(%err, "Tray toggle desktop-danmaku failed");
+                            }
+                        });
+                    }
+                    "unlock_desktop_danmaku" => {
+                        let app_handle = app.clone();
+                        let ct = Arc::clone(&tray_danmaku_click_through);
+                        let lock = Arc::clone(&tray_danmaku_lock);
+                        std::thread::spawn(move || {
+                            if let Err(err) = set_desktop_danmaku_click_through_state(
+                                &app_handle,
+                                &ct,
+                                &lock,
+                                false,
+                            ) {
+                                tracing::warn!(%err, "Tray unlock desktop-danmaku failed");
+                            }
+                        });
+                    }
                     "toggle_pause" => {
                         let snap = tray_engine.snapshot();
                         let is_manual = snap.config.diange.effective_auto_play_mode()
@@ -651,6 +701,9 @@ pub fn run() {
                         if let Some(state) = app.try_state::<AppState>() {
                             commands::shutdown_desktop_subsystems(app, &state);
                         } else {
+                            if let Some(w) = app.get_webview_window(DESKTOP_DANMAKU_LABEL) {
+                                let _ = w.destroy();
+                            }
                             if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
                                 let _ = w.destroy();
                             }
@@ -692,6 +745,8 @@ pub fn run() {
                 remote_hub,
                 desktop_lyrics_click_through,
                 desktop_lyrics_lock,
+                desktop_danmaku_click_through,
+                desktop_danmaku_lock,
                 single_instance: parking_lot::Mutex::new(taken_guard),
             });
             Ok(())
@@ -707,6 +762,16 @@ pub fn run() {
                         &state.desktop_lyrics_click_through,
                     );
                     let _ = window.app_handle().emit(DESKTOP_LYRICS_STATE_EVENT, status);
+                    return;
+                }
+                if window.label() == DESKTOP_DANMAKU_LABEL {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let status = current_desktop_danmaku_status(
+                        window.app_handle(),
+                        &state.desktop_danmaku_click_through,
+                    );
+                    let _ = window.app_handle().emit(DESKTOP_DANMAKU_STATE_EVENT, status);
                     return;
                 }
                 if state.engine.snapshot().config.close_to_tray {
@@ -798,6 +863,11 @@ pub fn run() {
             commands::toggle_desktop_lyrics,
             commands::set_desktop_lyrics_click_through,
             commands::get_desktop_lyrics_state,
+            commands::toggle_desktop_danmaku,
+            commands::set_desktop_danmaku_click_through,
+            commands::get_desktop_danmaku_state,
+            commands::clear_chat_feed,
+            commands::inject_mock_chat_event,
             commands::restart_as_admin,
             commands::get_playercap_status,
             commands::list_effect_mods,
@@ -833,8 +903,13 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     commands::shutdown_desktop_subsystems(app_handle, &state);
-                } else if let Some(w) = app_handle.get_webview_window(DESKTOP_LYRICS_LABEL) {
-                    let _ = w.destroy();
+                } else {
+                    if let Some(w) = app_handle.get_webview_window(DESKTOP_DANMAKU_LABEL) {
+                        let _ = w.destroy();
+                    }
+                    if let Some(w) = app_handle.get_webview_window(DESKTOP_LYRICS_LABEL) {
+                        let _ = w.destroy();
+                    }
                 }
             }
         });

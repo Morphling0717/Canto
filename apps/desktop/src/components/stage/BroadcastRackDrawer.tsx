@@ -2,28 +2,38 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   ChevronRight,
+  ExternalLink,
   Eye,
   EyeOff,
   Hand,
   Headphones,
+  Lock,
   Plus,
   RefreshCw,
   RotateCcw,
   Send,
+  Trash2,
+  Unlock,
 } from "lucide-react";
 import { fireflyApi } from "../../api/bridge";
+import { patchDesktopConfig } from "../../api/configWriter";
 import { getActionShortcutLabel } from "../../utils/shortcuts";
 import { SPRING_SILK } from "../../motion/springLinear";
 import { resolveEffectiveMotionLevel, useUiMotionStore } from "../../motion/useUiMotionStore";
 import { derivePosterGradient } from "../../theme/stageTheme";
 import {
+  DEFAULT_DANMAKU_CONFIG,
   getAutoPlayMode,
-  getGuardBadge,
   type AudioDeviceInfo,
   type AutoPlayMode,
+  type DesktopDanmakuStatus,
   type StageSnapshot,
 } from "../../types";
 import { CoverImage } from "../CoverImage";
+import { useChatFeedStream } from "../danmaku/chatFeedStore";
+import { SuperChatTickerBar } from "../danmaku/SuperChatTickerBar";
+import { DanmakuFeedList, type DanmakuFilterTab } from "../danmaku/DanmakuFeedList";
+import { formatMilliCny } from "../danmaku/formatMoney";
 
 type RackChannelId = "teletype" | "injector" | "reel" | "patchbay";
 
@@ -31,6 +41,10 @@ interface BroadcastRackDrawerProps {
   open: boolean;
   snapshot: StageSnapshot;
   onClose: () => void;
+  desktopDanmaku?: DesktopDanmakuStatus;
+  inTauri?: boolean;
+  onToggleDesktopDanmaku?: () => void;
+  onToggleDanmakuClickThrough?: () => void;
 }
 
 const MATRIX_KEYS = [
@@ -44,28 +58,40 @@ const MATRIX_KEYS = [
   { code: "K8", label: "优先度 舰长", cmd: "优先度 舰长" },
 ];
 
-function formatClock(ms: number): string {
-  try {
-    const d = new Date(ms);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-  } catch {
-    return "--:--:--";
-  }
-}
+const CHAT_DRILL_KEYS: Array<{ kind: string; code: string; label: string }> = [
+  { kind: "danmaku", code: "D1", label: "普通弹幕" },
+  { kind: "emots", code: "D2", label: "带表情" },
+  { kind: "sticker", code: "D3", label: "大贴纸" },
+  { kind: "reply", code: "D4", label: "@回复" },
+  { kind: "gift_gold", code: "G1", label: "付费礼物" },
+  { kind: "gift_silver", code: "G2", label: "免费银瓜子" },
+  { kind: "blind_box", code: "G3", label: "盲盒盈亏" },
+  { kind: "combo", code: "G4", label: "连击校准" },
+  { kind: "super_chat", code: "S1", label: "SC 倒计时" },
+  { kind: "guard", code: "S2", label: "上舰融合" },
+  { kind: "red_pocket", code: "S3", label: "电池红包" },
+  { kind: "burst", code: "S4", label: "突发 12 连" },
+];
 
 /**
  * Original Invention ③ —『导播电传与硬件跳线舱 · Broadcast Teletype & Hardware Patchbay』(Ctrl+D):
  * - Inspired by Swiss Nagra field recorders & Braun/Teenage-Engineering precision studio hardware
  * - Left-edge vertical 4-key mechanical switch bank with glowing micro LED indicators
- * - Top recessed OLED telemetry slit + Cinema sprocket-hole live danmaku teletype feed
+ * - Top recessed OLED telemetry slit + Live `/ws/chat` Danmaku Assistant Feed
  * - Adapts seamlessly: dark anodized titanium in Nocturne, brushed silver aluminum in Daylight
  */
 export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   open,
   snapshot,
   onClose,
+  desktopDanmaku,
+  inTauri = false,
+  onToggleDesktopDanmaku,
+  onToggleDanmakuClickThrough,
 }) => {
   const [channel, setChannel] = useState<RackChannelId>("teletype");
+  const [chatFilter, setChatFilter] = useState<DanmakuFilterTab>("all");
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [mockUser, setMockUser] = useState("歌匣测试观众");
   const [mockRole, setMockRole] = useState<
     "normal" | "medal" | "captain" | "admiral" | "governor" | "admin" | "anchor" | "developer" | "sc"
@@ -74,6 +100,11 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   const [mockText, setMockText] = useState("点歌 夜曲");
   const [audioDevices, setAudioDevices] = useState<AudioDeviceInfo[]>([]);
   const [newPlName, setNewPlName] = useState("");
+
+  const { state: chatFeed, wsStatus: chatWsStatus } = useChatFeedStream(
+    open && channel === "teletype",
+    snapshot.config.server_port,
+  );
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const motionLevel = useUiMotionStore(resolveEffectiveMotionLevel);
@@ -132,8 +163,8 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
       id: "teletype",
       num: "01",
       short: "弹幕",
-      oledName: "LIVE TELETYPE // 实时弹幕电传",
-      readout: `${String(snapshot.recent_danmaku.length).padStart(2, "0")} MSG`,
+      oledName: "DANMAKU ASSISTANT // 实时弹幕姬",
+      readout: `${String(chatFeed.items.length || snapshot.recent_danmaku.length).padStart(2, "0")} MSG`,
     },
     {
       id: "injector",
@@ -309,90 +340,167 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
         </div>
 
         {/* ACTIVE RACK CHANNEL BODY */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          {/* CH-01: LIVE SPROCKET-HOLE TELETYPE DANMAKU FEED */}
+        <div
+          className={`min-h-0 flex-1 px-3 pb-3 ${
+            channel === "teletype" ? "flex flex-col overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
+          {/* CH-01: LIVE `/ws/chat` DANMAKU ASSISTANT FEED */}
           {channel === "teletype" && (
-            <div className="flex min-h-full gap-2">
-              {/* Film / Teletype Sprocket-Hole Margin Strip */}
-              <div className="canto-sprocket-rail w-3 shrink-0 opacity-65" aria-hidden="true" />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)]">
+              {/* Top Floating Window & Filter Control Bar */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[var(--canto-hairline)] px-2 py-1.5">
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: "all", label: "全部" },
+                      { id: "chat", label: "纯弹幕" },
+                      { id: "paid", label: "礼金/SC" },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setChatFilter(f.id)}
+                      className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        chatFilter === f.id
+                          ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                          : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
 
-              <div className="min-w-0 flex-1 space-y-1.5">
-                {snapshot.recent_danmaku.length === 0 ? (
-                  <div className="flex h-64 flex-col items-center justify-center rounded-lg border border-dashed border-[var(--canto-hairline-strong)] px-5 text-center">
-                    <div className="canto-mono text-[10px] tracking-[0.22em] text-[var(--canto-accent)]">
-                      STANDBY // NO SIGNAL
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
-                      连接直播间后，观众的「点歌」「点视频」「切歌」与 SC 将以实时电传信号打印于此。
-                    </p>
+                <div className="flex items-center gap-1">
+                  {inTauri && onToggleDesktopDanmaku && (
                     <button
                       type="button"
-                      onClick={() => setChannel("injector")}
-                      className="mt-4 rounded-md border border-[var(--canto-accent)]/70 bg-[var(--canto-accent-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
+                      onClick={onToggleDesktopDanmaku}
+                      title="拉出或隐藏独立透明悬浮弹幕窗（Alt+J）"
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        desktopDanmaku?.visible
+                          ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                          : "border border-[var(--canto-accent)]/70 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
+                      }`}
                     >
-                      切至 CH-02 注入模拟弹幕 →
+                      <ExternalLink className="h-3 w-3" />
+                      {desktopDanmaku?.visible ? "悬浮窗已开" : "拉出悬浮窗"}
                     </button>
-                  </div>
-                ) : (
-                  [...snapshot.recent_danmaku].reverse().map((dm, idx) => {
-                    const isDev = (snapshot.config.privileged_uids ?? []).includes(dm.user.uid);
-                    const gb = getGuardBadge(dm.user.guard_level);
-                    const isSc = dm.sc_price_cny != null && dm.sc_price_cny > 0;
-                    return (
-                      <div
-                        key={`${dm.timestamp_ms}-${idx}`}
-                        className={`relative rounded-md border px-2.5 py-2 text-[11px] transition-colors ${
-                          isSc
-                            ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] shadow-[inset_3px_0_0_var(--canto-accent)]"
-                            : "border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)]"
-                        }`}
-                      >
-                        <div className="mb-0.5 flex items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {isSc && (
-                              <span className="canto-mono rounded bg-[var(--canto-accent)] px-1.5 py-0.2 text-[9px] font-bold text-[var(--canto-text-on-accent)]">
-                                SC ¥{dm.sc_price_cny}
-                              </span>
-                            )}
-                            {isDev && (
-                              <span className="canto-mono rounded border border-[var(--canto-accent)] px-1 text-[9px] font-semibold text-[var(--canto-accent)]">
-                                DEV
-                              </span>
-                            )}
-                            {dm.user.is_anchor && (
-                              <span className="canto-mono rounded bg-[var(--canto-cta-bg)] px-1 text-[9px] font-semibold text-[var(--canto-cta-ink)]">
-                                主播
-                              </span>
-                            )}
-                            {gb && (
-                              <span className="canto-mono rounded border border-[var(--canto-hairline-strong)] px-1 text-[9px] text-[var(--canto-ink-secondary)]">
-                                {gb.label}
-                              </span>
-                            )}
-                            {!dm.user.is_anchor && dm.user.is_admin && (
-                              <span className="canto-mono rounded border border-[var(--canto-hairline-strong)] px-1 text-[9px] text-[var(--canto-ink-secondary)]">
-                                房管
-                              </span>
-                            )}
-                            {dm.user.medal && (
-                              <span className="canto-mono rounded border border-[var(--canto-hairline)] px-1 text-[9px] text-[var(--canto-ink-muted)]">
-                                {dm.user.medal.name} {dm.user.medal.level}
-                              </span>
-                            )}
-                            <span className="font-semibold text-[var(--canto-ink-secondary)]">
-                              {dm.user.name}
-                            </span>
-                          </div>
-                          <span className="canto-mono shrink-0 text-[9px] text-[var(--canto-ink-muted)]">
-                            {formatClock(dm.timestamp_ms)}
-                          </span>
-                        </div>
-                        <div className="leading-relaxed text-[var(--canto-ink)]">{dm.text}</div>
-                      </div>
-                    );
-                  })
-                )}
+                  )}
+                  {inTauri && desktopDanmaku?.visible && onToggleDanmakuClickThrough && (
+                    <button
+                      type="button"
+                      onClick={onToggleDanmakuClickThrough}
+                      title={
+                        desktopDanmaku.click_through
+                          ? "解锁弹幕窗鼠标穿透（Alt+Shift+J）"
+                          : "锁定弹幕窗鼠标穿透（打游戏不误点）"
+                      }
+                      className={`rounded p-1 transition-colors ${
+                        desktopDanmaku.click_through
+                          ? "bg-amber-500/25 text-amber-300"
+                          : "text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
+                      }`}
+                    >
+                      {desktopDanmaku.click_through ? (
+                        <Lock className="h-3 w-3" />
+                      ) : (
+                        <Unlock className="h-3 w-3" />
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fireflyApi.clearChatFeed().catch(() => {})}
+                    title="清空当前弹幕显示（不重置本场统计）"
+                    className="rounded p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
+
+              {/* Compact Audience Spend Telemetry Strip */}
+              <div className="flex shrink-0 items-center justify-between border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-2.5 py-1 font-mono text-[10px] text-[var(--canto-ink-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      chatWsStatus === "connected" ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                  />
+                  弹幕 {chatFeed.sessionStats.danmaku_count}
+                  {chatFeed.roomState.online_rank_count != null && (
+                    <span>· 在线 {chatFeed.roomState.online_rank_count}</span>
+                  )}
+                </span>
+                <span className="flex items-center gap-2">
+                  {chatFeed.sessionStats.confirmed_spend_milli_cny > 0 && (
+                    <span
+                      className="font-semibold text-[var(--canto-accent)]"
+                      title="已核验观众侧支出（非主播分成后实际收益）"
+                    >
+                      实付 {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
+                    </span>
+                  )}
+                  {chatFeed.sessionStats.estimated_spend_milli_cny > 0 && (
+                    <span
+                      className="text-sky-400"
+                      title="估算观众侧金额（与已核验实付严格分离）"
+                    >
+                      约 {formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              {copyNotice && (
+                <div className="shrink-0 bg-emerald-500/15 px-2.5 py-1 text-[10px] text-emerald-300">
+                  {copyNotice}
+                </div>
+              )}
+
+              {/* Pinned Active SuperChat Countdown Bar */}
+              <SuperChatTickerBar
+                activeSuperChats={chatFeed.activeSuperChats}
+                serverPort={snapshot.config.server_port}
+                compact
+              />
+
+              {/* Live Scrollable Danmaku Feed */}
+              <DanmakuFeedList
+                items={chatFeed.items}
+                latestTicker={chatFeed.latestTicker}
+                serverPort={snapshot.config.server_port}
+                filter={chatFilter}
+                showAvatar={chatFeed.config.show_avatar}
+                showMedal={chatFeed.config.show_medal}
+                showTimestamp={chatFeed.config.show_timestamp}
+                fontScale={0.92}
+                variant="rack"
+                emptyHint="连接直播间后，实时弹幕、表情贴纸、礼物盲盒、SC 与上舰会在此零延迟滚动；也可切至 CH-02 一键演练"
+                onCopyText={(txt) => {
+                  navigator.clipboard?.writeText(txt).catch(() => {});
+                  setCopyNotice("已复制弹幕内容到剪贴板");
+                  window.setTimeout(() => setCopyNotice(null), 1800);
+                }}
+                onBlockUid={(uid, name) => {
+                  void patchDesktopConfig((cfg) => {
+                    const prev = cfg.danmaku ?? DEFAULT_DANMAKU_CONFIG;
+                    if (prev.blocked_uids.includes(uid)) return cfg;
+                    return {
+                      ...cfg,
+                      danmaku: {
+                        ...prev,
+                        blocked_uids: [...prev.blocked_uids, uid],
+                      },
+                    };
+                  });
+                  setCopyNotice(`已屏蔽 ${name} (UID ${uid})`);
+                  window.setTimeout(() => setCopyNotice(null), 2200);
+                }}
+              />
             </div>
           )}
 
@@ -494,6 +602,43 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                   >
                     <Send className="h-3 w-3" /> 发射
                   </button>
+                </div>
+              </div>
+
+              {/* Danmaku Assistant Rich Event Drill Matrix */}
+              <div className="space-y-1.5 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-3">
+                <div className="flex items-center justify-between">
+                  <span className="canto-mono text-[9px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
+                    DANMAKU SIMULATOR · 弹幕姬富事件演练
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChannel("teletype")}
+                    className="text-[10px] font-medium text-[var(--canto-accent)] hover:underline"
+                  >
+                    查看 CH-01 →
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CHAT_DRILL_KEYS.map((k) => (
+                    <button
+                      key={k.kind}
+                      type="button"
+                      onClick={() => void fireflyApi.injectMockChatEvent(k.kind)}
+                      style={{
+                        backgroundColor: "var(--canto-rack-key)",
+                        borderColor: "var(--canto-rack-key-border)",
+                      }}
+                      className="group flex flex-col items-start justify-between rounded-md border px-2 py-1.5 text-left transition-all hover:border-[var(--canto-accent)] active:translate-y-0.5"
+                    >
+                      <span className="canto-mono text-[8px] font-bold text-[var(--canto-ink-muted)] group-hover:text-[var(--canto-accent)]">
+                        {k.code}
+                      </span>
+                      <span className="mt-0.5 truncate text-[10px] font-medium text-[var(--canto-ink)]">
+                        {k.label}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

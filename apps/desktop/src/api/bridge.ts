@@ -7,6 +7,7 @@ import type {
   BlacklistEntry,
   BlacklistKind,
   CompositePlane,
+  DesktopDanmakuStatus,
   DesktopLyricsStatus,
   DiagnosticsExportResult,
   EffectModInfo,
@@ -828,6 +829,63 @@ export const fireflyApi = {
       disposed = true;
       if (unlisten) unlisten();
     };
+  },
+
+  async toggleDesktopDanmaku(): Promise<DesktopDanmakuStatus> {
+    if (isTauriRuntime()) return invoke<DesktopDanmakuStatus>("toggle_desktop_danmaku");
+    return { visible: false, click_through: false };
+  },
+
+  async setDesktopDanmakuClickThrough(ignore: boolean): Promise<DesktopDanmakuStatus> {
+    if (isTauriRuntime()) {
+      return invoke<DesktopDanmakuStatus>("set_desktop_danmaku_click_through", { ignore });
+    }
+    return { visible: false, click_through: false };
+  },
+
+  async getDesktopDanmakuState(): Promise<DesktopDanmakuStatus> {
+    if (isTauriRuntime()) return invoke<DesktopDanmakuStatus>("get_desktop_danmaku_state");
+    return { visible: false, click_through: false };
+  },
+
+  subscribeDesktopDanmakuState(onChange: (st: DesktopDanmakuStatus) => void): () => void {
+    if (!isTauriRuntime()) return () => {};
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    listen<DesktopDanmakuStatus>("firefly://desktop-danmaku-state", (e) => {
+      if (!disposed) onChange(e.payload);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  },
+
+  async clearChatFeed(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("clear_chat_feed");
+      return;
+    }
+    await apiJson<void>("/api/chat/clear", { method: "POST" });
+  },
+
+  async injectMockChatEvent(kind: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("inject_mock_chat_event", { kind });
+      return;
+    }
+    await apiJson<void>("/api/chat/mock", {
+      method: "POST",
+      body: JSON.stringify({ kind }),
+    });
   },
 
   async restartAsAdmin(): Promise<void> {

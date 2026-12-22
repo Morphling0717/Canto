@@ -109,6 +109,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         overlay: resolve(__dirname, "overlay.html"),
         desktopLyrics: resolve(__dirname, "desktop-lyrics.html"),
+        desktopDanmaku: resolve(__dirname, "desktop-danmaku.html"),
         effect: resolve(__dirname, "effect.html"),
         remote: resolve(__dirname, "remote.html"),
       },

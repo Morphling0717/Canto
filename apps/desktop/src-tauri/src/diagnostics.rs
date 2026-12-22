@@ -11,7 +11,9 @@
 
 use crate::hotkeys::GlobalHotkeyStatusSnapshot;
 use anyhow::{Context, Result};
+use firefly_core::chat_feed::ChatFeedDiagnosticsSnapshot;
 use firefly_core::config::AppConfig;
+use firefly_liveroom::LiveRoomDiagnosticsSnapshot;
 use firefly_spout::SpoutStatusSnapshot;
 use regex::Regex;
 use serde::Serialize;
@@ -71,6 +73,9 @@ pub struct SanitizedConfigSummary {
     pub saved_room_profile_count: usize,
     pub local_music_dir_count: usize,
     pub obs_ws_configured: bool,
+    pub danmaku_enabled: bool,
+    pub danmaku_skin: String,
+    pub danmaku_enter_mode: String,
 }
 
 impl SanitizedConfigSummary {
@@ -134,6 +139,9 @@ impl SanitizedConfigSummary {
             saved_room_profile_count: cfg.saved_rooms.len(),
             local_music_dir_count: cfg.local_music_dirs.len(),
             obs_ws_configured: !cfg.obs_ws.host.trim().is_empty() && cfg.obs_ws.port > 0,
+            danmaku_enabled: cfg.danmaku.enabled,
+            danmaku_skin: cfg.danmaku.skin.clone(),
+            danmaku_enter_mode: format!("{:?}", cfg.danmaku.enter_mode),
         }
     }
 }
@@ -157,6 +165,8 @@ struct DiagnosticsSummary {
     hotkey_status: GlobalHotkeyStatusSnapshot,
     queue_len: usize,
     saved_playlists_count: usize,
+    liveroom_diagnostics: LiveRoomDiagnosticsSnapshot,
+    chat_feed_diagnostics: ChatFeedDiagnosticsSnapshot,
     crash_dumps_present: Vec<CrashDumpMeta>,
 }
 
@@ -269,6 +279,8 @@ pub struct DiagnosticsBuildInput<'a> {
     pub hotkey_status: GlobalHotkeyStatusSnapshot,
     pub queue_len: usize,
     pub saved_playlists_count: usize,
+    pub liveroom_diagnostics: LiveRoomDiagnosticsSnapshot,
+    pub chat_feed_diagnostics: ChatFeedDiagnosticsSnapshot,
 }
 
 /// Build a redacted local diagnostics ZIP under `<data_dir>/diagnostics/`.
@@ -335,6 +347,8 @@ pub fn build_diagnostics_zip(input: DiagnosticsBuildInput<'_>) -> Result<Diagnos
         hotkey_status: hotkey_sanitized,
         queue_len: input.queue_len,
         saved_playlists_count: input.saved_playlists_count,
+        liveroom_diagnostics: input.liveroom_diagnostics,
+        chat_feed_diagnostics: input.chat_feed_diagnostics,
         crash_dumps_present,
     };
 
@@ -529,6 +543,26 @@ mod tests {
             hotkey_status,
             queue_len: 3,
             saved_playlists_count: 2,
+            liveroom_diagnostics: LiveRoomDiagnosticsSnapshot {
+                rx_packets: 120,
+                parsed_events: 118,
+                unknown_cmd_total: 2,
+                ..Default::default()
+            },
+            chat_feed_diagnostics: ChatFeedDiagnosticsSnapshot {
+                room_generation: 1,
+                current_seq: 42,
+                active_items_len: 10,
+                active_sc_len: 1,
+                active_combos_len: 0,
+                active_red_pockets_len: 0,
+                guard_reconcile_len: 0,
+                ws_subscriber_count: 1,
+                total_ingested: 42,
+                total_dropped_filtered: 0,
+                ws_slow_client_disconnects: 0,
+                ws_lagged_resyncs: 0,
+            },
         })
         .expect("build_diagnostics_zip should succeed");
 

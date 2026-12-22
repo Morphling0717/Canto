@@ -37,6 +37,8 @@ export type ShortcutActionId =
   | "toggle_stage_lyric_plane"
   | "toggle_desktop_lyrics"
   | "toggle_desktop_lyrics_lock"
+  | "toggle_desktop_danmaku"
+  | "toggle_desktop_danmaku_lock"
   | "open_lyric_picker"
   | "lyric_offset_earlier"
   | "lyric_offset_later"
@@ -328,6 +330,24 @@ export const SHORTCUT_CATALOG: ShortcutActionDef[] = [
     keywords: "teleprompter lock clickthrough 提词器 锁定 穿透 防误触",
     defaultApp: "Alt+Shift+T",
     liveGlobalPack: "Ctrl+Alt+Shift+K",
+    backendDirect: true,
+  },
+  {
+    id: "toggle_desktop_danmaku",
+    category: "navigation",
+    label: "显示 / 隐藏桌面弹幕姬",
+    desc: "一键呼出或隐藏独立透明悬浮弹幕窗（隐藏时自动断开连接不占资源）",
+    keywords: "danmaku chat floating window 弹幕姬 悬浮窗 弹幕",
+    defaultApp: "Alt+J",
+    backendDirect: true,
+  },
+  {
+    id: "toggle_desktop_danmaku_lock",
+    category: "navigation",
+    label: "锁定 / 解锁弹幕窗防误触",
+    desc: "切换桌面悬浮弹幕窗鼠标穿透状态，打游戏不误点、右键托盘随时解锁",
+    keywords: "danmaku lock clickthrough 弹幕窗 锁定 穿透 防误触",
+    defaultApp: "Alt+Shift+J",
     backendDirect: true,
   },
   {

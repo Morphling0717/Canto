@@ -109,6 +109,7 @@ import {
   getAutoPlayMode,
   locateNowPlayingInPlaylists,
   type AutoPlayMode,
+  type DesktopDanmakuStatus,
   type DesktopLyricsStatus,
   type EngineEvent,
   type GlobalHotkeyStatusSnapshot,
@@ -423,15 +424,37 @@ const StageUtilitySlot = React.memo(
 );
 StageUtilitySlot.displayName = "StageUtilitySlot";
 
-const BroadcastRackDrawerSlot = React.memo(({ onClose }: { onClose: () => void }) => {
-  const snap = useStageSnapshot();
-  if (!snap) return null;
-  return (
-    <Suspense fallback={null}>
-      <BroadcastRackDrawer open snapshot={snap} onClose={onClose} />
-    </Suspense>
-  );
-});
+const BroadcastRackDrawerSlot = React.memo(
+  ({
+    onClose,
+    desktopDanmaku,
+    inTauri,
+    onToggleDesktopDanmaku,
+    onToggleDanmakuClickThrough,
+  }: {
+    onClose: () => void;
+    desktopDanmaku: DesktopDanmakuStatus;
+    inTauri: boolean;
+    onToggleDesktopDanmaku: () => void;
+    onToggleDanmakuClickThrough: () => void;
+  }) => {
+    const snap = useStageSnapshot();
+    if (!snap) return null;
+    return (
+      <Suspense fallback={null}>
+        <BroadcastRackDrawer
+          open
+          snapshot={snap}
+          onClose={onClose}
+          desktopDanmaku={desktopDanmaku}
+          inTauri={inTauri}
+          onToggleDesktopDanmaku={onToggleDesktopDanmaku}
+          onToggleDanmakuClickThrough={onToggleDanmakuClickThrough}
+        />
+      </Suspense>
+    );
+  },
+);
 BroadcastRackDrawerSlot.displayName = "BroadcastRackDrawerSlot";
 
 const CommandPaletteSlot = React.memo(
@@ -627,6 +650,10 @@ export const App: React.FC = () => {
     visible: false,
     click_through: false,
   });
+  const [desktopDanmaku, setDesktopDanmaku] = useState<DesktopDanmakuStatus>({
+    visible: false,
+    click_through: false,
+  });
   const [hotkeyStatus, setHotkeyStatus] = useState<GlobalHotkeyStatusSnapshot>(
     DEFAULT_HOTKEY_STATUS,
   );
@@ -656,6 +683,8 @@ export const App: React.FC = () => {
   drawerOpenRef.current = drawerOpen;
   const desktopLyricsRef = useRef(desktopLyrics);
   desktopLyricsRef.current = desktopLyrics;
+  const desktopDanmakuRef = useRef(desktopDanmaku);
+  desktopDanmakuRef.current = desktopDanmaku;
   const hotkeyStatusRef = useRef(hotkeyStatus);
   hotkeyStatusRef.current = hotkeyStatus;
   const lastLockHintToastRef = useRef(0);
@@ -781,6 +810,16 @@ export const App: React.FC = () => {
       .then(setDesktopLyrics)
       .catch(() => {});
     return fireflyApi.subscribeDesktopLyricsState(setDesktopLyrics);
+  }, [inTauri]);
+
+  // Subscribe to independent Desktop Floating Danmaku window state in Tauri
+  useEffect(() => {
+    if (!inTauri) return;
+    fireflyApi
+      .getDesktopDanmakuState()
+      .then(setDesktopDanmaku)
+      .catch(() => {});
+    return fireflyApi.subscribeDesktopDanmakuState(setDesktopDanmaku);
   }, [inTauri]);
 
   // Subscribe to Windows native OS Global Hotkeys status & lock state
@@ -962,6 +1001,20 @@ export const App: React.FC = () => {
       .setDesktopLyricsClickThrough(!desktopLyricsRef.current.click_through)
       .then(setDesktopLyrics)
       .catch((err) => reportActionError("切换提词器穿透锁", err));
+  }, []);
+
+  const handleToggleDesktopDanmaku = useCallback(() => {
+    fireflyApi
+      .toggleDesktopDanmaku()
+      .then(setDesktopDanmaku)
+      .catch((err) => reportActionError("切换桌面弹幕姬", err));
+  }, []);
+
+  const handleToggleDanmakuClickThrough = useCallback(() => {
+    fireflyApi
+      .setDesktopDanmakuClickThrough(!desktopDanmakuRef.current.click_through)
+      .then(setDesktopDanmaku)
+      .catch((err) => reportActionError("切换弹幕窗穿透锁", err));
   }, []);
 
   const syncLocalVideoPreviewSeek = useCallback((targetSecs: number) => {
@@ -1157,6 +1210,12 @@ export const App: React.FC = () => {
           return;
         case "toggle_desktop_lyrics_lock":
           if (inTauri) handleToggleClickThrough();
+          return;
+        case "toggle_desktop_danmaku":
+          if (inTauri) handleToggleDesktopDanmaku();
+          return;
+        case "toggle_desktop_danmaku_lock":
+          if (inTauri) handleToggleDanmakuClickThrough();
           return;
         case "open_lyric_picker":
           setLyricPickerOpenNonce((n) => n + 1);
@@ -1774,7 +1833,15 @@ export const App: React.FC = () => {
           />
 
           {/* Right-Edge Broadcast Teletype & Hardware Patchbay Rack (`2A`, Ctrl+D) */}
-          {drawerOpen && <BroadcastRackDrawerSlot onClose={handleCloseRackDrawer} />}
+          {drawerOpen && (
+        <BroadcastRackDrawerSlot
+          onClose={handleCloseRackDrawer}
+          desktopDanmaku={desktopDanmaku}
+          inTauri={inTauri}
+          onToggleDesktopDanmaku={handleToggleDesktopDanmaku}
+          onToggleDanmakuClickThrough={handleToggleDanmakuClickThrough}
+        />
+      )}
 
           {/* M-06: Full-Bleed Bokeh Command Stage (`Ctrl+K`) */}
           {paletteOpen && (

@@ -1,6 +1,8 @@
 use super::{
-    current_desktop_lyrics_status, set_desktop_lyrics_click_through_state,
-    toggle_desktop_lyrics_window, AppState, DesktopLyricsStatus,
+    current_desktop_danmaku_status, current_desktop_lyrics_status,
+    set_desktop_danmaku_click_through_state, set_desktop_lyrics_click_through_state,
+    toggle_desktop_danmaku_window, toggle_desktop_lyrics_window, AppState, DesktopDanmakuStatus,
+    DesktopLyricsStatus,
 };
 use firefly_core::config::{AutoPlayMode, PlayOrderMode};
 use firefly_core::model::StageSnapshot;
@@ -313,4 +315,49 @@ pub fn get_desktop_lyrics_state(
     state: State<'_, AppState>,
 ) -> DesktopLyricsStatus {
     current_desktop_lyrics_status(&app, &state.desktop_lyrics_click_through)
+}
+
+#[tauri::command]
+pub async fn toggle_desktop_danmaku(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DesktopDanmakuStatus, String> {
+    let ct = Arc::clone(&state.desktop_danmaku_click_through);
+    let lock = Arc::clone(&state.desktop_danmaku_lock);
+    tauri::async_runtime::spawn_blocking(move || toggle_desktop_danmaku_window(&app, &ct, &lock))
+        .await
+        .map_err(|e| format!("切换桌面弹幕窗任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn set_desktop_danmaku_click_through(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    ignore: bool,
+) -> Result<DesktopDanmakuStatus, String> {
+    let ct = Arc::clone(&state.desktop_danmaku_click_through);
+    let lock = Arc::clone(&state.desktop_danmaku_lock);
+    tauri::async_runtime::spawn_blocking(move || {
+        set_desktop_danmaku_click_through_state(&app, &ct, &lock, ignore)
+    })
+    .await
+    .map_err(|e| format!("设置弹幕窗鼠标穿透任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub fn get_desktop_danmaku_state(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> DesktopDanmakuStatus {
+    current_desktop_danmaku_status(&app, &state.desktop_danmaku_click_through)
+}
+
+#[tauri::command]
+pub fn clear_chat_feed(state: State<'_, AppState>) {
+    state.engine.chat_feed.clear_display();
+}
+
+#[tauri::command]
+pub fn inject_mock_chat_event(state: State<'_, AppState>, kind: String) {
+    state.engine.chat_feed.inject_mock_kind(&kind);
 }

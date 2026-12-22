@@ -309,6 +309,9 @@ export interface LiveUser {
   is_admin: boolean;
   guard_level: number;
   medal?: FanMedal | null;
+  avatar_url?: string | null;
+  wealth_level?: number;
+  name_color?: string | null;
 }
 
 export interface DanmakuMessage {
@@ -1267,6 +1270,7 @@ export interface AppConfig {
   playercap_compat?: PlayerCapCompatConfig;
   spout?: SpoutConfig;
   shortcuts?: ShortcutsConfig;
+  danmaku?: DanmakuAssistantConfig;
   textinfo: TextInfoConfig;
 }
 
@@ -1788,6 +1792,285 @@ export interface DesktopLyricsStatus {
   visible: boolean;
   click_through: boolean;
 }
+
+export interface DesktopDanmakuStatus {
+  visible: boolean;
+  click_through: boolean;
+}
+
+export type DanmakuEnterMode = "off" | "ticker" | "guard_only" | "all";
+export type DanmakuSkinId = "theater" | "bubble" | "minimal" | "vtuber_pastel" | "compact_ticker";
+
+export interface DanmakuAssistantConfig {
+  enabled: boolean;
+  skin: DanmakuSkinId | string;
+  desktop_opacity: number;
+  font_scale: number;
+  show_avatar: boolean;
+  show_medal: boolean;
+  show_timestamp: boolean;
+  show_gifts: boolean;
+  show_free_gifts: boolean;
+  show_super_chat: boolean;
+  show_guard: boolean;
+  show_red_pocket: boolean;
+  show_like: boolean;
+  enter_mode: DanmakuEnterMode;
+  hide_lottery_danmaku: boolean;
+  hide_song_commands: boolean;
+  min_gift_milli_cny: number;
+  blocked_uids: string[];
+  blocked_keywords: string[];
+  window_x?: number | null;
+  window_y?: number | null;
+  window_width: number;
+  window_height: number;
+  click_through: boolean;
+}
+
+export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
+  enabled: true,
+  skin: "theater",
+  desktop_opacity: 0.88,
+  font_scale: 1.0,
+  show_avatar: true,
+  show_medal: true,
+  show_timestamp: true,
+  show_gifts: true,
+  show_free_gifts: true,
+  show_super_chat: true,
+  show_guard: true,
+  show_red_pocket: true,
+  show_like: false,
+  enter_mode: "ticker",
+  hide_lottery_danmaku: true,
+  hide_song_commands: false,
+  min_gift_milli_cny: 0,
+  blocked_uids: [],
+  blocked_keywords: [],
+  window_x: null,
+  window_y: null,
+  window_width: 380,
+  window_height: 620,
+  click_through: false,
+};
+
+export type CurrencyStatus = "paid" | "free" | "unknown" | "unsupported";
+export type PriceConfidence = "verified" | "estimated" | "unknown";
+
+export interface MonetarySummary {
+  confirmed_spend_milli_cny?: number | null;
+  estimated_spend_milli_cny?: number | null;
+  listed_value_milli_cny?: number | null;
+  free_coin: number;
+  currency_status: CurrencyStatus;
+  confidence: PriceConfidence;
+}
+
+export interface BlindGiftInfo {
+  config_id: number;
+  original_gift_id: number;
+  original_gift_name: string;
+  gift_action: string;
+  cost_milli_cny?: number | null;
+  unboxed_value_milli_cny?: number | null;
+  net_profit_milli_cny?: number | null;
+}
+
+export interface DanmakuEmot {
+  token: string;
+  url: string;
+  width?: number;
+  height?: number;
+  is_dynamic?: boolean;
+}
+
+export type RedPocketPhase = "new" | "start";
+export type InteractAction = "enter" | "follow" | "share" | "special_follow" | "mutual_follow";
+
+interface ChatFeedItemBase {
+  id: string;
+  seq: number;
+  room_id: number;
+  timestamp_ms: number;
+  user?: LiveUser | null;
+}
+
+export type ChatFeedItem =
+  | (ChatFeedItemBase & {
+      kind: "danmaku";
+      text: string;
+      emots?: DanmakuEmot[];
+      sticker?: DanmakuEmot | null;
+      reply_uname?: string | null;
+      reply_uname_color?: string | null;
+      color?: number | null;
+      is_lottery_danmaku?: boolean;
+      msg_id?: string | null;
+    })
+  | (ChatFeedItemBase & {
+      kind: "gift";
+      gift_id: number;
+      gift_name: string;
+      action: string;
+      num: number;
+      gift_icon?: string | null;
+      batch_combo_id?: string | null;
+      money: MonetarySummary;
+      blind_gift?: BlindGiftInfo | null;
+      is_combo_settled?: boolean;
+    })
+  | (ChatFeedItemBase & {
+      kind: "super_chat";
+      sc_id: number;
+      message: string;
+      price_cny: number;
+      duration_secs: number;
+      start_time_ms: number;
+      end_time_ms: number;
+      bg_color?: string | null;
+      bg_bottom_color?: string | null;
+      bg_price_color?: string | null;
+      money: MonetarySummary;
+    })
+  | (ChatFeedItemBase & {
+      kind: "guard";
+      guard_level: number;
+      gift_name: string;
+      num: number;
+      unit: string;
+      toast_msg?: string | null;
+      is_toast_authoritative: boolean;
+      order_id?: string | null;
+      money: MonetarySummary;
+    })
+  | (ChatFeedItemBase & {
+      kind: "red_pocket";
+      lot_id: number;
+      phase: RedPocketPhase;
+      gift_name: string;
+      num: number;
+      duration_secs: number;
+      money: MonetarySummary;
+    })
+  | (ChatFeedItemBase & {
+      kind: "interact";
+      action: InteractAction;
+    })
+  | (ChatFeedItemBase & {
+      kind: "entry_effect";
+      copy_writing: string;
+      privilege_type: number;
+    })
+  | (ChatFeedItemBase & {
+      kind: "like";
+      like_text: string;
+    })
+  | (ChatFeedItemBase & {
+      kind: "system_notice";
+      level: string;
+      message: string;
+    });
+
+export interface ActiveSuperChat {
+  sc_id: number;
+  item_id: string;
+  room_id: number;
+  user: LiveUser;
+  message: string;
+  price_cny: number;
+  duration_secs: number;
+  start_time_ms: number;
+  end_time_ms: number;
+  bg_color?: string | null;
+  bg_bottom_color?: string | null;
+  bg_price_color?: string | null;
+  money: MonetarySummary;
+}
+
+export interface ChatSessionStats {
+  danmaku_count: number;
+  paid_gift_count: number;
+  free_gift_count: number;
+  unknown_currency_gift_count: number;
+  super_chat_count: number;
+  guard_count: number;
+  red_pocket_count: number;
+  enter_count: number;
+  like_click_count: number;
+  confirmed_spend_milli_cny: number;
+  estimated_spend_milli_cny: number;
+  blind_box_net_profit_milli_cny: number;
+  free_coin_total: number;
+}
+
+export interface ChatRoomRuntimeState {
+  room_id?: number | null;
+  is_live?: boolean | null;
+  title?: string | null;
+  area_name?: string | null;
+  online_rank_count?: number | null;
+  watched_count?: number | null;
+  watched_text?: string | null;
+  like_total?: number | null;
+}
+
+export type ChatFeedEvent =
+  | {
+      type: "snapshot";
+      room_generation: number;
+      seq: number;
+      items: ChatFeedItem[];
+      active_super_chats: ActiveSuperChat[];
+      latest_ticker?: ChatFeedItem | null;
+      room_state: ChatRoomRuntimeState;
+      session_stats: ChatSessionStats;
+      config: DanmakuAssistantConfig;
+    }
+  | {
+      type: "append";
+      room_generation: number;
+      seq: number;
+      item: ChatFeedItem;
+      session_stats: ChatSessionStats;
+    }
+  | {
+      type: "upsert";
+      room_generation: number;
+      seq: number;
+      item: ChatFeedItem;
+      session_stats: ChatSessionStats;
+    }
+  | {
+      type: "ticker";
+      room_generation: number;
+      seq: number;
+      item: ChatFeedItem;
+    }
+  | {
+      type: "delete_sc";
+      room_generation: number;
+      seq: number;
+      sc_ids: number[];
+    }
+  | {
+      type: "stats_updated";
+      room_generation: number;
+      seq: number;
+      room_state: ChatRoomRuntimeState;
+      session_stats: ChatSessionStats;
+    }
+  | {
+      type: "config_updated";
+      room_generation: number;
+      seq: number;
+      config: DanmakuAssistantConfig;
+    }
+  | {
+      type: "cleared";
+      room_generation: number;
+      seq: number;
+    };
 
 export interface NetworkInterfaceInfo {
   name: string;

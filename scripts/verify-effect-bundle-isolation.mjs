@@ -55,7 +55,7 @@ function collectStaticJsClosure(initialRelAssets) {
 }
 
 let failed = false;
-for (const page of ["index.html", "overlay.html", "desktop-lyrics.html", "remote.html"]) {
+for (const page of ["index.html", "overlay.html", "desktop-lyrics.html", "desktop-danmaku.html", "remote.html"]) {
   const htmlPath = path.join(distDir, page);
   if (!fs.existsSync(htmlPath)) {
     console.error(`[isolation] missing built page: ${page}`);

@@ -106,6 +106,7 @@ if (!vendorReactFile) {
 const budgets = [
   { page: "index.html", maxRawKb: 550, forbidChunks: [/StageComposite/i, /LyricStage/i, /OverlayStudio/i] },
   { page: "desktop-lyrics.html", maxRawKb: 350, forbidChunks: [/LyricStage/i, /StageComposite/i] },
+  { page: "desktop-danmaku.html", maxRawKb: 350, forbidChunks: [/LyricStage/i, /StageComposite/i, /OverlayStudio/i] },
   { page: "remote.html", maxRawKb: 380, forbidChunks: [/ShortwaveSourceTuner/i, /LyricStage/i] },
 ];
 

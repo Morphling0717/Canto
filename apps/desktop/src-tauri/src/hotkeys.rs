@@ -11,6 +11,7 @@
 //! retain ghost hotkeys for a previously registered `(hwnd, id)` pair.
 
 use crate::commands::{
+    toggle_desktop_danmaku_click_through_state, toggle_desktop_danmaku_window,
     toggle_desktop_lyrics_click_through_state, toggle_desktop_lyrics_window,
 };
 use firefly_core::config::{
@@ -251,6 +252,8 @@ pub struct HotkeyRuntimeDeps {
     pub spout: Arc<firefly_spout::SpoutManager>,
     pub desktop_lyrics_click_through: Arc<AtomicBool>,
     pub desktop_lyrics_lock: Arc<Mutex<()>>,
+    pub desktop_danmaku_click_through: Arc<AtomicBool>,
+    pub desktop_danmaku_lock: Arc<Mutex<()>>,
     pub tray_lock_item: Option<tauri::menu::MenuItem<tauri::Wry>>,
 }
 
@@ -312,6 +315,8 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
     let spout = Arc::clone(&deps.spout);
     let ct = Arc::clone(&deps.desktop_lyrics_click_through);
     let lyrics_lock = Arc::clone(&deps.desktop_lyrics_lock);
+    let dm_ct = Arc::clone(&deps.desktop_danmaku_click_through);
+    let dm_lock = Arc::clone(&deps.desktop_danmaku_lock);
     let action = action_id.to_string();
 
     tauri::async_runtime::spawn(async move {
@@ -456,6 +461,20 @@ fn dispatch_triggered_action(action_id: &str, deps: &HotkeyRuntimeDeps) {
                 let h = app.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = toggle_desktop_lyrics_click_through_state(&h, &ct, &lyrics_lock);
+                })
+                .await;
+            }
+            "toggle_desktop_danmaku" => {
+                let h = app.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = toggle_desktop_danmaku_window(&h, &dm_ct, &dm_lock);
+                })
+                .await;
+            }
+            "toggle_desktop_danmaku_lock" => {
+                let h = app.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = toggle_desktop_danmaku_click_through_state(&h, &dm_ct, &dm_lock);
                 })
                 .await;
             }

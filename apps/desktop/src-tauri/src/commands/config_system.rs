@@ -224,6 +224,8 @@ pub async fn export_diagnostics_bundle(
             .collect();
         let spout_status = spout.status();
         let hotkey_status = hotkeys.status();
+        let liveroom_diagnostics = eng.liveroom_diagnostics();
+        let chat_feed_diagnostics = eng.chat_feed.diagnostics_snapshot();
         let data_dir = eng.data_dir();
         let logs_dir = eng.logs_dir();
         let res = crate::diagnostics::build_diagnostics_zip(
@@ -237,6 +239,8 @@ pub async fn export_diagnostics_bundle(
                 hotkey_status,
                 queue_len: snap.queue.len(),
                 saved_playlists_count: snap.saved_playlists.len(),
+                liveroom_diagnostics,
+                chat_feed_diagnostics,
             },
         )
         .map_err(|e| format!("导出脱敏诊断包失败: {e}"))?;
