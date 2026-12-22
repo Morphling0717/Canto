@@ -867,6 +867,7 @@ pub fn run() {
             commands::set_desktop_danmaku_click_through,
             commands::get_desktop_danmaku_state,
             commands::clear_chat_feed,
+            commands::reset_chat_stats,
             commands::inject_mock_chat_event,
             commands::restart_as_admin,
             commands::get_playercap_status,

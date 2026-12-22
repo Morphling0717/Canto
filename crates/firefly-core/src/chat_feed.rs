@@ -625,6 +625,23 @@ impl LiveChatFeed {
         let _ = self.tx.send(ev);
     }
 
+    /// Reset ONLY the in-memory session aggregate counters (never persists viewer details to disk,
+    /// preserves visible feed & active SC timers, and broadcasts `StatsUpdated` immediately).
+    pub fn reset_session_stats(&self) {
+        let ev = {
+            let mut inner = self.inner.write();
+            inner.session_stats = ChatSessionStats::default();
+            let seq = inner.next_seq();
+            ChatFeedEvent::StatsUpdated {
+                room_generation: inner.room_generation,
+                seq,
+                room_state: Box::new(inner.room_state.clone()),
+                session_stats: inner.session_stats.clone(),
+            }
+        };
+        let _ = self.tx.send(ev);
+    }
+
     /// T10: Called whenever the primary live room switches (e.g. room A -> room B).
     /// Increments `room_generation`, wipes ALL room-scoped buffers/maps/stats, and broadcasts
     /// a clean new `Snapshot` so zero room A items/SCs/combos/stats leak into room B!
@@ -2567,6 +2584,158 @@ mod tests {
                 session_stats.danmaku_count, 10_000,
                 "300-item display eviction must NEVER lose session stats!"
             );
+        }
+    }
+
+    #[test]
+    fn phase3_filter_rules_and_session_stats_reset_keep_accounting_accurate() {
+        let cfg = DanmakuAssistantConfig {
+            hide_lottery_danmaku: true,
+            hide_song_commands: true,
+            min_gift_milli_cny: 5_000, // ¥5.00 display floor
+            blocked_keywords: vec!["广告词".into()],
+            blocked_uids: vec!["999001".into()],
+            ..Default::default()
+        };
+        let feed = LiveChatFeed::new(cfg);
+
+        let normal = test_user("100001", "正常观众");
+        let blocked = test_user("999001", "黑名单用户");
+        let now_ms = chrono::Utc::now().timestamp_millis();
+
+        // 1. Blocked UID danmaku -> filtered from display
+        feed.ingest_event(
+            &LiveRoomEvent::Danmaku(DanmakuMessage {
+                room_id: 1001,
+                text: "你好".into(),
+                user: blocked,
+                timestamp_ms: now_ms,
+                msg_id: Some("f-uid".into()),
+                ..DanmakuMessage::default()
+            }),
+            false,
+        );
+        // 2. Blocked keyword -> filtered
+        feed.ingest_event(
+            &LiveRoomEvent::Danmaku(DanmakuMessage {
+                room_id: 1001,
+                text: "快看广告词福利".into(),
+                user: normal.clone(),
+                timestamp_ms: now_ms + 1,
+                msg_id: Some("f-kw".into()),
+                ..DanmakuMessage::default()
+            }),
+            false,
+        );
+        // 3. Lottery danmaku -> filtered
+        feed.ingest_event(
+            &LiveRoomEvent::Danmaku(DanmakuMessage {
+                room_id: 1001,
+                text: "老板大气".into(),
+                user: normal.clone(),
+                timestamp_ms: now_ms + 2,
+                is_lottery_danmaku: true,
+                msg_id: Some("f-lot".into()),
+                ..DanmakuMessage::default()
+            }),
+            false,
+        );
+        // 4. Song command -> filtered
+        feed.ingest_event(
+            &LiveRoomEvent::Danmaku(DanmakuMessage {
+                room_id: 1001,
+                text: "点歌 夜曲".into(),
+                user: normal.clone(),
+                timestamp_ms: now_ms + 3,
+                msg_id: Some("f-cmd".into()),
+                ..DanmakuMessage::default()
+            }),
+            true,
+        );
+        // 5. Normal visible danmaku -> shown
+        feed.ingest_event(
+            &LiveRoomEvent::Danmaku(DanmakuMessage {
+                room_id: 1001,
+                text: "唱得好好听".into(),
+                user: normal.clone(),
+                timestamp_ms: now_ms + 4,
+                msg_id: Some("f-ok".into()),
+                ..DanmakuMessage::default()
+            }),
+            false,
+        );
+        // 6. Paid gift ¥1.00 (< ¥5 threshold) -> hidden from display, STILL counted in confirmed_spend!
+        let (small_money, _) = assess_gift_money(&RawGiftMoneyInput {
+            coin_type: Some("gold"),
+            num: 1,
+            unit_price_gold: 1_000,
+            total_coin: 1_000,
+            ..Default::default()
+        });
+        feed.ingest_event(
+            &LiveRoomEvent::Gift(GiftEvent {
+                room_id: 1001,
+                user: normal.clone(),
+                gift_id: 31036,
+                gift_name: "小花花".into(),
+                action: "投喂".into(),
+                num: 1,
+                total_coin: 1_000,
+                is_paid: true,
+                timestamp_ms: now_ms + 5,
+                event_id: Some("g-small".into()),
+                money: small_money,
+                ..GiftEvent::default()
+            }),
+            false,
+        );
+        // 7. Paid gift ¥10.00 (>= ¥5 threshold) -> shown AND counted!
+        let (big_money, _) = assess_gift_money(&RawGiftMoneyInput {
+            coin_type: Some("gold"),
+            num: 1,
+            unit_price_gold: 10_000,
+            total_coin: 10_000,
+            ..Default::default()
+        });
+        feed.ingest_event(
+            &LiveRoomEvent::Gift(GiftEvent {
+                room_id: 1001,
+                user: normal,
+                gift_id: 31039,
+                gift_name: "花束".into(),
+                action: "投喂".into(),
+                num: 1,
+                total_coin: 10_000,
+                is_paid: true,
+                timestamp_ms: now_ms + 6,
+                event_id: Some("g-big".into()),
+                money: big_money,
+                ..GiftEvent::default()
+            }),
+            false,
+        );
+
+        if let ChatFeedEvent::Snapshot { items, session_stats, .. } = feed.snapshot_event() {
+            assert_eq!(items.len(), 2, "only normal danmaku + >=¥5 gift should be displayed");
+            assert_eq!(session_stats.danmaku_count, 5);
+            assert_eq!(session_stats.paid_gift_count, 2);
+            assert_eq!(session_stats.confirmed_spend_milli_cny, 11_000);
+        } else {
+            panic!("expected Snapshot");
+        }
+
+        // clear_display keeps session_stats intact; reset_session_stats zeroes stats independently
+        feed.clear_display();
+        if let ChatFeedEvent::Snapshot { items, session_stats, .. } = feed.snapshot_event() {
+            assert!(items.is_empty());
+            assert_eq!(session_stats.confirmed_spend_milli_cny, 11_000);
+        }
+
+        feed.inject_mock_kind("danmaku");
+        feed.reset_session_stats();
+        if let ChatFeedEvent::Snapshot { items, session_stats, .. } = feed.snapshot_event() {
+            assert_eq!(items.len(), 1, "reset_session_stats must preserve visible feed");
+            assert_eq!(session_stats, ChatSessionStats::default());
         }
     }
 }

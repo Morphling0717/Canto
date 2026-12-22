@@ -2628,6 +2628,22 @@ fn default_danmaku_overlay_max_items() -> u32 {
     24
 }
 
+fn default_danmaku_tts_rate() -> f32 {
+    1.05
+}
+
+fn default_danmaku_tts_volume() -> f32 {
+    0.85
+}
+
+fn default_danmaku_tts_min_gift_milli_cny() -> u64 {
+    1_000
+}
+
+fn default_danmaku_tts_max_chars() -> u16 {
+    60
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DanmakuAssistantConfig {
     #[serde(default = "default_true")]
@@ -2702,6 +2718,39 @@ pub struct DanmakuAssistantConfig {
     /// Freeze animated WebP/APNG stickers to crisp static frames in Spout2 mode to avoid WGC jitter
     #[serde(default = "default_true")]
     pub spout_static_stickers: bool,
+    /// Enable offline local-only Windows speechSynthesis TTS queue (default `false`)
+    #[serde(default)]
+    pub tts_enabled: bool,
+    /// Preferred local offline voice URI (empty = auto-pick local Chinese offline voice)
+    #[serde(default)]
+    pub tts_voice_uri: String,
+    /// Speech rate (`0.6..=1.8`, default `1.05`)
+    #[serde(default = "default_danmaku_tts_rate")]
+    pub tts_rate: f32,
+    /// Speech volume (`0.0..=1.0`, default `0.85`)
+    #[serde(default = "default_danmaku_tts_volume")]
+    pub tts_volume: f32,
+    /// Speak normal chat danmaku (priority 1)
+    #[serde(default = "default_true")]
+    pub tts_read_danmaku: bool,
+    /// Speak SuperChat (priority 3 — jumps ahead of normal chat)
+    #[serde(default = "default_true")]
+    pub tts_read_super_chat: bool,
+    /// Speak Guard purchases (priority 3 — jumps ahead of normal chat)
+    #[serde(default = "default_true")]
+    pub tts_read_guard: bool,
+    /// Speak paid gifts & blind boxes meeting `tts_min_gift_milli_cny` (priority 2)
+    #[serde(default = "default_true")]
+    pub tts_read_gifts: bool,
+    /// Minimum paid gift spend in milli-CNY to speak aloud (`0` = all paid gifts; default `1000` = ¥1)
+    #[serde(default = "default_danmaku_tts_min_gift_milli_cny")]
+    pub tts_min_gift_milli_cny: u64,
+    /// Prefix spoken chat lines with viewer nickname
+    #[serde(default = "default_true")]
+    pub tts_read_username: bool,
+    /// Maximum spoken characters per utterance (`15..=140`, default `60`)
+    #[serde(default = "default_danmaku_tts_max_chars")]
+    pub tts_max_chars: u16,
 }
 
 impl Default for DanmakuAssistantConfig {
@@ -2737,6 +2786,17 @@ impl Default for DanmakuAssistantConfig {
             overlay_max_items: default_danmaku_overlay_max_items(),
             show_sc_ticker: true,
             spout_static_stickers: true,
+            tts_enabled: false,
+            tts_voice_uri: String::new(),
+            tts_rate: default_danmaku_tts_rate(),
+            tts_volume: default_danmaku_tts_volume(),
+            tts_read_danmaku: true,
+            tts_read_super_chat: true,
+            tts_read_guard: true,
+            tts_read_gifts: true,
+            tts_min_gift_milli_cny: default_danmaku_tts_min_gift_milli_cny(),
+            tts_read_username: true,
+            tts_max_chars: default_danmaku_tts_max_chars(),
         }
     }
 }
@@ -2770,6 +2830,19 @@ impl DanmakuAssistantConfig {
         };
         self.overlay_max_items = self.overlay_max_items.clamp(6, 80);
         self.min_gift_milli_cny = self.min_gift_milli_cny.min(100_000_000);
+        self.tts_voice_uri = self.tts_voice_uri.trim().chars().take(256).collect();
+        self.tts_rate = if self.tts_rate.is_finite() {
+            (self.tts_rate.clamp(0.6, 1.8) * 100.0).round() / 100.0
+        } else {
+            default_danmaku_tts_rate()
+        };
+        self.tts_volume = if self.tts_volume.is_finite() {
+            (self.tts_volume.clamp(0.0, 1.0) * 100.0).round() / 100.0
+        } else {
+            default_danmaku_tts_volume()
+        };
+        self.tts_min_gift_milli_cny = self.tts_min_gift_milli_cny.min(100_000_000);
+        self.tts_max_chars = self.tts_max_chars.clamp(15, 140);
 
         let clean_list = |list: &mut Vec<String>| {
             let mut seen = std::collections::HashSet::new();
@@ -3952,6 +4025,9 @@ mod effect_config_tests {
         assert_eq!(parsed.danmaku.overlay_width, 480);
         assert_eq!(parsed.danmaku.overlay_height, 720);
         assert!(parsed.danmaku.spout_static_stickers);
+        assert!(!parsed.danmaku.tts_enabled);
+        assert_eq!(parsed.danmaku.tts_min_gift_milli_cny, 1_000);
+        assert_eq!(parsed.danmaku.tts_max_chars, 60);
         assert!(!parsed.spout.danmaku.enabled);
         assert_eq!(parsed.spout.danmaku.sender_name, "Canto - Danmaku");
         assert!(!parsed.spout.composite_options.include_danmaku);
@@ -3969,6 +4045,9 @@ mod effect_config_tests {
         parsed.danmaku.overlay_height = 9999;
         parsed.danmaku.overlay_opacity = -3.0;
         parsed.danmaku.overlay_max_items = 999;
+        parsed.danmaku.tts_rate = f32::INFINITY;
+        parsed.danmaku.tts_volume = 3.5;
+        parsed.danmaku.tts_max_chars = 5;
         parsed.danmaku.blocked_uids = vec![" 123 ".into(), "123".into(), "".into(), "456".into()];
         parsed.sanitize();
 
@@ -3981,6 +4060,9 @@ mod effect_config_tests {
         assert_eq!(parsed.danmaku.overlay_height, 1920);
         assert!((parsed.danmaku.overlay_opacity - 0.0).abs() < 1e-4);
         assert_eq!(parsed.danmaku.overlay_max_items, 80);
+        assert!((parsed.danmaku.tts_rate - 1.05).abs() < 1e-4);
+        assert!((parsed.danmaku.tts_volume - 1.0).abs() < 1e-4);
+        assert_eq!(parsed.danmaku.tts_max_chars, 15);
         assert_eq!(parsed.danmaku.blocked_uids, vec!["123", "456"]);
     }
 }

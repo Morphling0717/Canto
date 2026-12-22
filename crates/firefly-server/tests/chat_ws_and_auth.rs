@@ -57,9 +57,15 @@ async fn t12_chat_control_endpoints_require_tier1_token_and_t13_ws_chat_enforces
         .await
         .unwrap();
     assert_eq!(r2.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let r2b = client
+        .post(format!("{base}/api/chat/reset_stats"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r2b.status(), reqwest::StatusCode::UNAUTHORIZED);
     assert_eq!(engine.chat_feed.diagnostics_snapshot().active_items_len, 0);
 
-    // T12: With valid session token -> 204 No Content and populates / clears feed
+    // T12: With valid session token -> 204 No Content and populates / clears / resets feed
     let r3 = client
         .post(format!("{base}/api/chat/mock"))
         .header(CONTROL_TOKEN_HEADER, auth.control_token())
@@ -78,6 +84,18 @@ async fn t12_chat_control_endpoints_require_tier1_token_and_t13_ws_chat_enforces
         .unwrap();
     assert_eq!(r4.status(), reqwest::StatusCode::NO_CONTENT);
     assert_eq!(engine.chat_feed.diagnostics_snapshot().active_items_len, 0);
+
+    let r4b = client
+        .post(format!("{base}/api/chat/reset_stats"))
+        .header(CONTROL_TOKEN_HEADER, auth.control_token())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r4b.status(), reqwest::StatusCode::NO_CONTENT);
+    if let ChatFeedEvent::Snapshot { session_stats, .. } = engine.chat_feed.snapshot_event() {
+        assert_eq!(session_stats.confirmed_spend_milli_cny, 0);
+        assert_eq!(session_stats.paid_gift_count, 0);
+    }
 
     // T13: Cross-site Origin on /ws/chat handshake MUST be rejected with 403 Forbidden
     let ws_url = format!("ws://{addr}/ws/chat");

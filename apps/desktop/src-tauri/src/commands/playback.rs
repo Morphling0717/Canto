@@ -358,6 +358,11 @@ pub fn clear_chat_feed(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+pub fn reset_chat_stats(state: State<'_, AppState>) {
+    state.engine.chat_feed.reset_session_stats();
+}
+
+#[tauri::command]
 pub fn inject_mock_chat_event(state: State<'_, AppState>, kind: String) {
     state.engine.chat_feed.inject_mock_kind(&kind);
 }

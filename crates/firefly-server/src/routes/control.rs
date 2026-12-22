@@ -93,6 +93,7 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/remote/diag", post(api_remote_diag))
         .route("/api/desktop_lyrics/toggle", post(api_toggle_desktop_lyrics))
         .route("/api/chat/clear", post(api_chat_clear))
+        .route("/api/chat/reset_stats", post(api_chat_reset_stats))
         .route("/api/chat/mock", post(api_chat_mock))
 }
 
@@ -931,6 +932,11 @@ fn default_chat_mock_kind() -> String {
 
 async fn api_chat_clear(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
     engine.chat_feed.clear_display();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_chat_reset_stats(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.chat_feed.reset_session_stats();
     StatusCode::NO_CONTENT
 }
 
