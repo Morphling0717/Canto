@@ -14,7 +14,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { fireflyApi, isTauriRuntime } from "./api/bridge";
+import { desktopLyricsApi } from "./api/desktopLyricsBridge";
+import { isTauriRuntime } from "./utils/runtimeEnv";
 import { applyEngineEvent } from "./utils/engineEvents";
 import { useCoverColors } from "./utils/coverColor";
 import { TeleprompterFxCanvas } from "./components/teleprompter/TeleprompterFxCanvas";
@@ -71,7 +72,7 @@ class TeleprompterErrorBoundary extends React.Component<
             {this.state.error}
           </div>
           <button
-            onClick={() => fireflyApi.toggleDesktopLyrics().catch(() => {})}
+            onClick={() => desktopLyricsApi.toggleDesktopLyrics().catch(() => {})}
             className="mt-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-white hover:bg-white/20"
           >
             关闭提词台
@@ -208,7 +209,7 @@ const DesktopLyricsApp: React.FC = () => {
 
     const loadInitial = async () => {
       try {
-        const snap = await fireflyApi.getSnapshot();
+        const snap = await desktopLyricsApi.getSnapshot();
         if (alive) {
           if (!hasWsSnapshotRef.current) {
             setSnapshot(snap);
@@ -247,14 +248,14 @@ const DesktopLyricsApp: React.FC = () => {
     };
 
     loadInitial();
-    fireflyApi
+    desktopLyricsApi
       .getDesktopLyricsState()
       .then((st) => {
         if (alive) setWinState(st);
       })
       .catch(() => {});
 
-    const unsubWin = fireflyApi.subscribeDesktopLyricsState((st) => {
+    const unsubWin = desktopLyricsApi.subscribeDesktopLyricsState((st) => {
       setWinState(st);
     });
 
@@ -361,7 +362,7 @@ const DesktopLyricsApp: React.FC = () => {
     setSnapshot((prev) =>
       prev ? { ...prev, config: { ...prev.config, lyric_offset_ms: next } } : prev,
     );
-    fireflyApi.setLyricOffsetMs(next).catch(() => {});
+    desktopLyricsApi.setLyricOffsetMs(next).catch(() => {});
   };
 
   const obsLyricsCfg = useMemo(
@@ -664,7 +665,7 @@ const DesktopLyricsApp: React.FC = () => {
             <button
               type="button"
               disabled={!pitchSupported || pitchSemitones <= -6}
-              onClick={() => fireflyApi.adjustPitch(-1).catch(() => {})}
+              onClick={() => desktopLyricsApi.adjustPitch(-1).catch(() => {})}
               className="rounded-full px-1 py-0.5 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
               title="降半音"
             >
@@ -673,7 +674,7 @@ const DesktopLyricsApp: React.FC = () => {
             <button
               type="button"
               disabled={!pitchSupported || pitchSemitones === 0}
-              onClick={() => fireflyApi.resetPitch().catch(() => {})}
+              onClick={() => desktopLyricsApi.resetPitch().catch(() => {})}
               className="canto-mono px-1 py-0.5 text-[10px] font-semibold"
               style={{ color: pitchSemitones !== 0 ? palette.primary : undefined }}
               title="恢复原调 (0 Key)"
@@ -687,7 +688,7 @@ const DesktopLyricsApp: React.FC = () => {
             <button
               type="button"
               disabled={!pitchSupported || pitchSemitones >= 6}
-              onClick={() => fireflyApi.adjustPitch(1).catch(() => {})}
+              onClick={() => desktopLyricsApi.adjustPitch(1).catch(() => {})}
               className="rounded-full px-1 py-0.5 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
               title="升半音"
             >
@@ -738,7 +739,7 @@ const DesktopLyricsApp: React.FC = () => {
           <button
             onClick={() => {
               setTuningOpen(false);
-              fireflyApi.setDesktopLyricsClickThrough(true).catch(() => {});
+              desktopLyricsApi.setDesktopLyricsClickThrough(true).catch(() => {});
             }}
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-semibold transition-colors"
             style={{
@@ -752,7 +753,7 @@ const DesktopLyricsApp: React.FC = () => {
           </button>
 
           <button
-            onClick={() => fireflyApi.toggleDesktopLyrics().catch(() => {})}
+            onClick={() => desktopLyricsApi.toggleDesktopLyrics().catch(() => {})}
             className="rounded-full p-1 text-slate-400 hover:bg-rose-500/25 hover:text-rose-200"
             title="隐藏桌面提词台"
           >

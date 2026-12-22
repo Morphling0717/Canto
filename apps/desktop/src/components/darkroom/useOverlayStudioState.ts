@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fireflyApi, isTauriRuntime } from "../../api/bridge";
 import { flushDesktopConfig, patchDesktopConfig } from "../../api/configWriter";
+import { reportActionError } from "../../utils/actionErrors";
 import {
   cloneCompositeLayout,
   REDACTED_OBS_PASSWORD,
@@ -171,9 +172,9 @@ export function useOverlayStudioState({
         },
         { debounceMs: 0 },
         cfgRef.current,
-      ).catch(() => {});
+      ).catch((err) => reportActionError("保存舞台配置", err));
     } else {
-      await flushDesktopConfig().catch(() => {});
+      await flushDesktopConfig().catch((err) => reportActionError("保存舞台配置", err));
     }
   };
 
@@ -360,7 +361,9 @@ export function useOverlayStudioState({
       const toSave = pendingSpoutRef.current;
       pendingSpoutRef.current = null;
       if (toSave) {
-        patchDesktopConfig({ spout: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
+        patchDesktopConfig({ spout: toSave }, { debounceMs: 0 }, cfgRef.current).catch((err) =>
+          reportActionError("保存 Spout2 舞台配置", err),
+        );
       }
     };
     if (immediate) {
@@ -526,7 +529,9 @@ export function useOverlayStudioState({
       const toSave = pendingOverlayRef.current;
       pendingOverlayRef.current = null;
       if (toSave) {
-        patchDesktopConfig({ overlay: toSave }, { debounceMs: 0 }, cfgRef.current).catch(() => {});
+        patchDesktopConfig({ overlay: toSave }, { debounceMs: 0 }, cfgRef.current).catch((err) =>
+          reportActionError("保存舞台样式配置", err),
+        );
       }
     }, 90);
   };

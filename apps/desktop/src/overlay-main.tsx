@@ -137,6 +137,106 @@ function resolveWidgetRouting(
   return { effectiveStatus, effectiveNowPlaying, effectiveRate };
 }
 
+const OVERLAY_RETRY_BACKOFF_MS = [2000, 5000, 15000] as const;
+const OVERLAY_HEALTHY_RESET_MS = 10_000;
+
+interface OverlayBoundaryProps {
+  children: React.ReactNode;
+  /** Track / skin / layout signature; changing this gives a fresh recovery attempt. */
+  recoveryKey: string;
+}
+
+interface OverlayBoundaryState {
+  hasError: boolean;
+  retryCount: number;
+}
+
+/**
+ * Bounded auto-recovering Error Boundary for OBS / Spout2 transparent browser sources.
+ * Never renders an error box onto a live broadcast stream: stays transparent while backing
+ * off (`2s -> 5s -> 15s`, max 3 automatic retries), resets count after 10s of healthy render,
+ * and allows a fresh attempt whenever `recoveryKey` changes (e.g. next track or skin switch).
+ */
+class OverlayBoundedErrorBoundary extends React.Component<
+  OverlayBoundaryProps,
+  OverlayBoundaryState
+> {
+  private retryTimer: number | null = null;
+  private healthyTimer: number | null = null;
+
+  constructor(props: OverlayBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, retryCount: 0 };
+  }
+
+  static getDerivedStateFromError(): Partial<OverlayBoundaryState> {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err: unknown, info: React.ErrorInfo): void {
+    console.error("[Canto OverlayErrorBoundary] Render exception isolated:", err, info);
+    this.clearTimers();
+    const attempt = this.state.retryCount;
+    if (attempt < OVERLAY_RETRY_BACKOFF_MS.length) {
+      const delayMs = OVERLAY_RETRY_BACKOFF_MS[attempt];
+      this.retryTimer = window.setTimeout(() => {
+        this.retryTimer = null;
+        this.setState((prev) => ({
+          hasError: false,
+          retryCount: prev.retryCount + 1,
+        }));
+      }, delayMs);
+    } else {
+      console.error(
+        "[Canto OverlayErrorBoundary] Automatic retry budget exhausted; holding transparent until track/skin/layout changes.",
+      );
+    }
+  }
+
+  componentDidUpdate(prevProps: OverlayBoundaryProps, prevState: OverlayBoundaryState): void {
+    if (prevProps.recoveryKey !== this.props.recoveryKey) {
+      if (this.state.hasError || this.state.retryCount > 0) {
+        this.clearTimers();
+        this.setState({ hasError: false, retryCount: 0 });
+      }
+      return;
+    }
+    if (prevState.hasError && !this.state.hasError && this.state.retryCount > 0) {
+      this.clearHealthyTimer();
+      this.healthyTimer = window.setTimeout(() => {
+        this.healthyTimer = null;
+        this.setState((prev) => (prev.hasError ? prev : { ...prev, retryCount: 0 }));
+      }, OVERLAY_HEALTHY_RESET_MS);
+    }
+  }
+
+  componentWillUnmount(): void {
+    this.clearTimers();
+  }
+
+  private clearHealthyTimer(): void {
+    if (this.healthyTimer !== null) {
+      window.clearTimeout(this.healthyTimer);
+      this.healthyTimer = null;
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.clearHealthyTimer();
+  }
+
+  render(): React.ReactNode {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
 const ObsOverlayApp: React.FC = () => {
   const {
     widgetMode,
@@ -458,6 +558,17 @@ const ObsOverlayApp: React.FC = () => {
     );
   };
 
+  const recoveryKey = [
+    widgetMode,
+    snapshot.now_playing?.item.id ?? "idle",
+    snapshot.stage_output?.title ?? "",
+    snapshot.config.overlay.theme,
+    snapshot.config.overlay.lyrics?.theme ?? "",
+    snapshot.config.overlay.effect?.mode ?? "",
+    snapshot.config.overlay.video?.theme ?? "",
+    snapshot.effective_lyric_plane ?? "",
+  ].join("|");
+
   if (widgetMode === "spout_atlas") {
     return (
       <div
@@ -486,14 +597,16 @@ const ObsOverlayApp: React.FC = () => {
               <StageViewportContext.Provider
                 value={atlasViewportMap.get(tile.id) ?? { w: tile.w, h: tile.h }}
               >
-                {renderSingleWidget(
-                  tile.widget,
-                  tileSource,
-                  Boolean(tile.hud_only),
-                  Boolean(tile.no_video),
-                  Boolean(tile.demo),
-                  tilePlane,
-                )}
+                <OverlayBoundedErrorBoundary recoveryKey={`${tile.id}|${recoveryKey}`}>
+                  {renderSingleWidget(
+                    tile.widget,
+                    tileSource,
+                    Boolean(tile.hud_only),
+                    Boolean(tile.no_video),
+                    Boolean(tile.demo),
+                    tilePlane,
+                  )}
+                </OverlayBoundedErrorBoundary>
               </StageViewportContext.Provider>
             </div>
           );
@@ -502,11 +615,17 @@ const ObsOverlayApp: React.FC = () => {
     );
   }
 
-  return renderSingleWidget(widgetMode, sourceParam, hudOnly, noVideo, demoWhenIdle, planeParam);
+  return (
+    <OverlayBoundedErrorBoundary recoveryKey={recoveryKey}>
+      {renderSingleWidget(widgetMode, sourceParam, hudOnly, noVideo, demoWhenIdle, planeParam)}
+    </OverlayBoundedErrorBoundary>
+  );
 };
 
 ReactDOM.createRoot(document.getElementById("overlay-root")!).render(
   <React.StrictMode>
-    <ObsOverlayApp />
+    <OverlayBoundedErrorBoundary recoveryKey="overlay-root">
+      <ObsOverlayApp />
+    </OverlayBoundedErrorBoundary>
   </React.StrictMode>,
 );

@@ -123,8 +123,11 @@ export default defineConfig({
           if (id.includes("/src/utils/runtimeEnv") || id.includes("\\src\\utils\\runtimeEnv")) {
             return "runtime-env";
           }
+          if (id.includes("node_modules/@tauri-apps/api/")) {
+            return "tauri-api";
+          }
           // Keep Tauri desktop IPC bridge separated from lightweight utilities like coverColor
-          // so remote.html and overlay.html never pull unused desktop bridge code.
+          // so remote.html, overlay.html, and desktop-lyrics.html never pull unused desktop bridge code.
           if (id.includes("/src/api/bridge.") || id.includes("\\src\\api\\bridge.")) {
             return "desktop-bridge";
           }

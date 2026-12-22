@@ -27,6 +27,7 @@ import type { LocateTrackRequest } from "./components/PlaylistsPanel";
 import type { RulesBankId } from "./components/RulesPanel";
 import type { TutorialDeepLinkAction } from "./data/tutorialChapters";
 import { BreathingStageSpine } from "./components/shell/BreathingStageSpine";
+import { AppErrorBoundary } from "./components/shell/ErrorBoundaries";
 import { FloatingTransportCapsule } from "./components/shell/FloatingTransportCapsule";
 import { FramelessWindowChrome } from "./components/shell/FramelessWindowChrome";
 import { StageCurtainSplash } from "./components/shell/StageCurtainSplash";
@@ -1040,20 +1041,20 @@ export const App: React.FC = () => {
           return;
         case "play_pause":
           if (snap.now_playing && snap.status !== "error") {
-            fireflyApi.togglePause().catch(() => {});
+            fireflyApi.togglePause().catch((err) => reportActionError("切换播放/暂停", err));
           } else if (getAutoPlayMode(snap.config.diange) !== "manual_all") {
-            fireflyApi.playNext().catch(() => {});
+            fireflyApi.playNext().catch((err) => reportActionError("播放下一首", err));
           }
           return;
         case "next_track":
-          fireflyApi.playNext().catch(() => {});
+          fireflyApi.playNext().catch((err) => reportActionError("切换下一首", err));
           return;
         case "stop_playback":
-          fireflyApi.stopPlayback().catch(() => {});
+          fireflyApi.stopPlayback().catch((err) => reportActionError("停止播放", err));
           return;
         case "restart_track": {
           if (!snap.now_playing) return;
-          fireflyApi.seekPlayback(0).catch(() => {});
+          fireflyApi.seekPlayback(0).catch((err) => reportActionError("从头重播", err));
           syncLocalVideoPreviewSeek(0);
           pushLocalToast("info", "已从头重播本首", snap.now_playing.item.media.title);
           return;
@@ -1069,7 +1070,7 @@ export const App: React.FC = () => {
               : np.position_secs || 0;
           const delta = actionId === "seek_forward" ? 5 : -5;
           const target = dur > 0 ? Math.max(0, Math.min(dur, cur + delta)) : Math.max(0, cur + delta);
-          fireflyApi.seekPlayback(target).catch(() => {});
+          fireflyApi.seekPlayback(target).catch((err) => reportActionError("调整播放进度", err));
           syncLocalVideoPreviewSeek(target);
           return;
         }
@@ -1077,7 +1078,9 @@ export const App: React.FC = () => {
           const order: PlayOrderMode[] = ["sequential", "shuffle", "repeat_one"];
           const curIdx = Math.max(0, order.indexOf(snap.config.play_order_mode));
           const next = order[(curIdx + 1) % order.length];
-          fireflyApi.setPlayOrderMode(next).catch(() => {});
+          fireflyApi
+            .setPlayOrderMode(next)
+            .catch((err) => reportActionError("切换播放顺序", err));
           const labels: Record<PlayOrderMode, string> = {
             sequential: "顺序播放",
             shuffle: "随机漫游",
@@ -1094,9 +1097,13 @@ export const App: React.FC = () => {
           const delta = actionId === "volume_up" ? 0.05 : -0.05;
           if (snap.now_playing?.effective_mode === "video_stage") {
             const cur = snap.config.video_volume ?? snap.config.volume;
-            fireflyApi.setVideoVolume(Math.max(0, Math.min(1, cur + delta))).catch(() => {});
+            fireflyApi
+              .setVideoVolume(Math.max(0, Math.min(1, cur + delta)))
+              .catch((err) => reportActionError("调整视频音量", err));
           } else {
-            fireflyApi.setVolume(Math.max(0, Math.min(1, snap.config.volume + delta))).catch(() => {});
+            fireflyApi
+              .setVolume(Math.max(0, Math.min(1, snap.config.volume + delta)))
+              .catch((err) => reportActionError("调整音量", err));
           }
           return;
         }
@@ -1104,11 +1111,15 @@ export const App: React.FC = () => {
         case "video_volume_down": {
           const delta = actionId === "video_volume_up" ? 0.05 : -0.05;
           const cur = snap.config.video_volume ?? snap.config.volume;
-          fireflyApi.setVideoVolume(Math.max(0, Math.min(1, cur + delta))).catch(() => {});
+          fireflyApi
+            .setVideoVolume(Math.max(0, Math.min(1, cur + delta)))
+            .catch((err) => reportActionError("调整视频音量", err));
           return;
         }
         case "toggle_mute":
-          fireflyApi.setMuted(!snap.config.muted).catch(() => {});
+          fireflyApi
+            .setMuted(!snap.config.muted)
+            .catch((err) => reportActionError("切换静音状态", err));
           return;
         case "pitch_down":
           fireflyApi
@@ -1121,7 +1132,7 @@ export const App: React.FC = () => {
             .catch((err) => pushLocalToast("warning", "当前无法升调", String(err)));
           return;
         case "pitch_reset":
-          fireflyApi.resetPitch().catch(() => {});
+          fireflyApi.resetPitch().catch((err) => reportActionError("恢复原调", err));
           return;
         case "toggle_stage_lyric_plane": {
           const sp = snap.config.spout;
@@ -1137,7 +1148,7 @@ export const App: React.FC = () => {
                   res.overridden ? "已为当前歌曲临时覆盖自动规则" : "已实时无闪烁切换",
                 );
               })
-              .catch(() => {});
+              .catch((err) => reportActionError("切换歌词前后层", err));
           }
           return;
         }
@@ -1177,7 +1188,7 @@ export const App: React.FC = () => {
                   : `延后 ${applied}ms`;
               pushLocalToast("info", `本首歌词偏移：${txt}`);
             })
-            .catch(() => {});
+            .catch((err) => reportActionError("调整歌词偏移", err));
           return;
         }
         case "toggle_spout_master": {
@@ -1202,7 +1213,9 @@ export const App: React.FC = () => {
         case "toggle_global_video": {
           const next = !snap.config.global_video_enabled;
           // Rust `set_global_video_enabled` already emits the official ToastNotice
-          fireflyApi.setGlobalVideoEnabled(next).catch(() => {});
+          fireflyApi
+            .setGlobalVideoEnabled(next)
+            .catch((err) => reportActionError("切换视频播放开关", err));
           return;
         }
         case "effect_next_mode":
@@ -1236,9 +1249,9 @@ export const App: React.FC = () => {
                 .then(() => {
                   pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
                 })
-                .catch(() => {});
+                .catch((err) => reportActionError("切换特效 PV 皮肤", err));
             })
-            .catch(() => {});
+            .catch((err) => reportActionError("载入特效预设列表", err));
           return;
         }
         case "toggle_theme": {
@@ -1265,14 +1278,16 @@ export const App: React.FC = () => {
                 nextEnabled ? "已恢复观众弹幕点歌" : "已截单 · 暂停观众弹幕点歌",
               );
             })
-            .catch(() => {});
+            .catch((err) => reportActionError("切换观众点歌开关", err));
           return;
         }
         case "cycle_auto_play_mode": {
           const modes: AutoPlayMode[] = ["auto_all", "audio_only_auto", "manual_all"];
           const cur = getAutoPlayMode(snap.config.diange);
           const next = modes[(modes.indexOf(cur) + 1) % modes.length];
-          fireflyApi.setAutoPlayMode(next).catch(() => {});
+          fireflyApi
+            .setAutoPlayMode(next)
+            .catch((err) => reportActionError("切换接播策略", err));
           const labels: Record<AutoPlayMode, string> = {
             auto_all: "全自动接播（歌+视频）",
             audio_only_auto: "仅歌自动 · 视频待点击",
@@ -1288,7 +1303,7 @@ export const App: React.FC = () => {
           fireflyApi
             .clearQueue()
             .then(() => pushLocalToast("warning", "已清空观众待播队列"))
-            .catch(() => {});
+            .catch((err) => reportActionError("清空待播队列", err));
           return;
         case "toggle_main_window":
           return;
@@ -1666,7 +1681,7 @@ export const App: React.FC = () => {
                       { privilege_notice_acknowledged: true },
                       { debounceMs: 0 },
                       getStageSnapshot()?.config,
-                    ).catch(() => {})
+                    ).catch((err) => reportActionError("保存提示确认状态", err))
                   }
                   className="rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)]"
                 >
@@ -1688,43 +1703,51 @@ export const App: React.FC = () => {
               aria-hidden={tab !== "stage"}
             >
               <StagePageTransition tab="stage" active={tab === "stage"}>
-                <StageDashboardSlot
-                  videoSeekSignal={videoSeekSignal}
-                  previewVideoRef={previewVideoRef}
-                  onSelectStageView={handleSelectStageView}
-                  onOpenSearch={handleNavigateSearch}
-                  onOpenRackDrawer={handleOpenRackDrawer}
-                  onLocateNowPlaying={handleLocateNowPlaying}
-                  onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
-                  onOpenTutorial={handleOpenTutorialDefault}
-                />
+                <AppErrorBoundary scopeLabel="直播舞台控制台">
+                  <StageDashboardSlot
+                    videoSeekSignal={videoSeekSignal}
+                    previewVideoRef={previewVideoRef}
+                    onSelectStageView={handleSelectStageView}
+                    onOpenSearch={handleNavigateSearch}
+                    onOpenRackDrawer={handleOpenRackDrawer}
+                    onLocateNowPlaying={handleLocateNowPlaying}
+                    onOpenVideoInBrowser={handleOpenCurrentVideoInBrowser}
+                    onOpenTutorial={handleOpenTutorialDefault}
+                  />
+                </AppErrorBoundary>
               </StagePageTransition>
             </div>
 
             {tab !== "stage" && (
               <div className="relative h-full w-full overflow-hidden">
                 <StagePageTransition tab={tab}>
-                  <Suspense fallback={<LazyTabFallback />}>
-                    <NonStageTabSlot
-                      tab={tab}
-                      focusSearchNonce={focusSearchNonce}
-                      locateRequest={locateRequest}
-                      overlayFocusRequest={overlayFocusRequest}
-                      remoteOnlineCount={remoteOnlineCount}
-                      inTauri={inTauri}
-                      hotkeyStatus={hotkeyStatus}
-                      rulesBankRequest={rulesBankRequest}
-                      checkingUpdate={checkingUpdate}
-                      onOpenPlaylists={handleNavigatePlaylists}
-                      onNavigateStage={handleNavigateStage}
-                      onOpenRoomAuth={handleOpenRoomAuth}
-                      onLocateNowPlaying={handleLocateNowPlaying}
-                      onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
-                      onOpenMobileRemote={handleOpenMobileRemote}
-                      onToggleHotkeyLock={handleToggleHotkeyLock}
-                      onCheckUpdate={handleCheckUpdate}
-                    />
-                  </Suspense>
+                  <AppErrorBoundary
+                    scopeLabel="工作台页面"
+                    resetKey={tab}
+                    onReturnHome={handleNavigateStage}
+                  >
+                    <Suspense fallback={<LazyTabFallback />}>
+                      <NonStageTabSlot
+                        tab={tab}
+                        focusSearchNonce={focusSearchNonce}
+                        locateRequest={locateRequest}
+                        overlayFocusRequest={overlayFocusRequest}
+                        remoteOnlineCount={remoteOnlineCount}
+                        inTauri={inTauri}
+                        hotkeyStatus={hotkeyStatus}
+                        rulesBankRequest={rulesBankRequest}
+                        checkingUpdate={checkingUpdate}
+                        onOpenPlaylists={handleNavigatePlaylists}
+                        onNavigateStage={handleNavigateStage}
+                        onOpenRoomAuth={handleOpenRoomAuth}
+                        onLocateNowPlaying={handleLocateNowPlaying}
+                        onToggleUseIdlePlaylist={handleToggleUseIdlePlaylist}
+                        onOpenMobileRemote={handleOpenMobileRemote}
+                        onToggleHotkeyLock={handleToggleHotkeyLock}
+                        onCheckUpdate={handleCheckUpdate}
+                      />
+                    </Suspense>
+                  </AppErrorBoundary>
                 </StagePageTransition>
               </div>
             )}
@@ -2006,7 +2029,9 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        fireflyApi.openExternalUrl(activeUpdate.html_url!).catch(() => {})
+                        fireflyApi
+                          .openExternalUrl(activeUpdate.html_url!)
+                          .catch((err) => reportActionError("打开 Release 页面", err))
                       }
                       className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                     >
@@ -2024,7 +2049,7 @@ export const App: React.FC = () => {
                         onClick={() =>
                           fireflyApi
                             .openExternalUrl(activeUpdate.asset_download_url!)
-                            .catch(() => {})
+                            .catch((err) => reportActionError("打开浏览器下载链接", err))
                         }
                         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                       >
