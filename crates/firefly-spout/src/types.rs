@@ -244,6 +244,8 @@ pub struct CompositePlaneAssignments {
     pub spectrum: CompositePlane,
     #[serde(default = "default_plane_front")]
     pub video: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub danmaku: CompositePlane,
 }
 
 impl Default for CompositePlaneAssignments {
@@ -256,6 +258,7 @@ impl Default for CompositePlaneAssignments {
             lyrics: CompositePlane::Front,
             spectrum: CompositePlane::Front,
             video: CompositePlane::Front,
+            danmaku: CompositePlane::Front,
         }
     }
 }
@@ -291,6 +294,10 @@ impl CompositeWidgetPlacement {
     }
 }
 
+fn default_composite_danmaku_landscape() -> CompositeWidgetPlacement {
+    CompositeWidgetPlacement::new(0.15, 0.50, 0.90, 1.0, 35)
+}
+
 /// Complete independent widget layout set (maintained separately for landscape and portrait canvases).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CompositeLayoutSet {
@@ -298,6 +305,8 @@ pub struct CompositeLayoutSet {
     pub lyrics: CompositeWidgetPlacement,
     pub spectrum: CompositeWidgetPlacement,
     pub video: CompositeWidgetPlacement,
+    #[serde(default = "default_composite_danmaku_landscape")]
+    pub danmaku: CompositeWidgetPlacement,
     #[serde(default = "default_true")]
     pub video_fullscreen: bool,
 }
@@ -309,6 +318,7 @@ impl CompositeLayoutSet {
             lyrics: CompositeWidgetPlacement::new(0.50, 0.78, 1.0, 1.0, 25),
             spectrum: CompositeWidgetPlacement::new(0.22, 0.90, 0.72, 1.0, 30),
             video: CompositeWidgetPlacement::new(0.50, 0.50, 1.0, 1.0, 10),
+            danmaku: default_composite_danmaku_landscape(),
             video_fullscreen: true,
         }
     }
@@ -319,6 +329,7 @@ impl CompositeLayoutSet {
             lyrics: CompositeWidgetPlacement::new(0.50, 0.76, 0.92, 1.0, 25),
             spectrum: CompositeWidgetPlacement::new(0.50, 0.88, 0.78, 1.0, 30),
             video: CompositeWidgetPlacement::new(0.50, 0.46, 0.92, 1.0, 10),
+            danmaku: CompositeWidgetPlacement::new(0.50, 0.56, 0.88, 1.0, 35),
             video_fullscreen: false,
         }
     }
@@ -346,6 +357,8 @@ pub struct SpoutCompositeConfig {
     pub include_board: bool,
     pub include_spectrum: bool,
     pub include_video: bool,
+    #[serde(default)]
+    pub include_danmaku: bool,
     #[serde(default = "default_true")]
     pub clamp_to_safe_bounds: bool,
     pub board_corner: String,
@@ -371,6 +384,7 @@ impl Default for SpoutCompositeConfig {
             include_board: true,
             include_spectrum: true,
             include_video: true,
+            include_danmaku: false,
             clamp_to_safe_bounds: true,
             board_corner: "top_right".to_string(),
             board_scale: 0.85,
@@ -520,6 +534,12 @@ pub struct SpoutRuntimeConfig {
     pub spectrum: SpoutChannelRuntimeConfig,
     pub effect: SpoutChannelRuntimeConfig,
     pub stage_light: SpoutChannelRuntimeConfig,
+    #[serde(default = "default_runtime_danmaku")]
+    pub danmaku: SpoutChannelRuntimeConfig,
+}
+
+fn default_runtime_danmaku() -> SpoutChannelRuntimeConfig {
+    SpoutChannelRuntimeConfig::preset("Canto - Danmaku", 480, 720, false)
 }
 
 impl Default for SpoutRuntimeConfig {
@@ -538,6 +558,7 @@ impl Default for SpoutRuntimeConfig {
             spectrum: SpoutChannelRuntimeConfig::preset("Canto - Spectrum", 1920, 360, false),
             effect: SpoutChannelRuntimeConfig::preset("Canto - Effect", 1920, 1080, false),
             stage_light: SpoutChannelRuntimeConfig::preset("Canto - Stage Light", 1920, 1080, false),
+            danmaku: default_runtime_danmaku(),
         }
     }
 }
@@ -551,6 +572,7 @@ impl SpoutRuntimeConfig {
             || self.spectrum.enabled
             || self.effect.enabled
             || self.stage_light.enabled
+            || self.danmaku.enabled
     }
 }
 

@@ -1286,10 +1286,12 @@ mod imp {
                             cfg.composite_options.include_spectrum && pa.spectrum == plane;
                         let has_video =
                             cfg.composite_options.include_video && pa.video == plane;
+                        let has_danmaku =
+                            cfg.composite_options.include_danmaku && pa.danmaku == plane;
                         let reuse_standalone_video = has_video && video_is_live_surface;
                         let needs_dom_video = has_video && !reuse_standalone_video;
                         let needs_dom_hud =
-                            has_board || has_lyrics || has_spectrum || needs_dom_video;
+                            has_board || has_lyrics || has_spectrum || has_danmaku || needs_dom_video;
 
                         if needs_dom_hud || reuse_standalone_video {
                             // Form A: Plane HUD (+ optional GPU 5-slot Effect / Light / Video underlays)
@@ -1615,6 +1617,30 @@ mod imp {
                 test_pattern: cfg.spectrum.test_pattern,
                 idle_low_power: idle_for(&cfg.spectrum),
                 post_fx: cfg.spectrum.fx,
+                underlay_channels: Vec::new(),
+                stage_light_overlay: None,
+            });
+        }
+
+        // 6b. Standalone Danmaku Assistant Overlay (packed into shared SpoutHudAtlas: 0 extra WebView2!)
+        if cfg.danmaku.enabled {
+            let (w, h) = sanitize_dimensions(cfg.danmaku.width, cfg.danmaku.height);
+            hud_candidates.push(HudCandidate {
+                channel_id: "danmaku".into(),
+                widget: "danmaku",
+                plane: "all",
+                sender_name: sanitize_sender_name(&cfg.danmaku.sender_name, "Canto - Danmaku"),
+                width: w,
+                height: h,
+                target_fps: cfg.danmaku.target_fps.clamp(15, 120),
+                route: "auto".to_string(),
+                hud_only: false,
+                no_video: false,
+                demo_when_idle: cfg.danmaku.demo_when_idle,
+                test_pattern: cfg.danmaku.test_pattern,
+                // Danmaku arrives live even when music playback is idle, so never throttle down to 2 FPS!
+                idle_low_power: false,
+                post_fx: cfg.danmaku.fx,
                 underlay_channels: Vec::new(),
                 stage_light_overlay: None,
             });
@@ -2261,6 +2287,13 @@ mod imp {
             "spectrum",
             &cfg.spectrum,
             "Canto - Spectrum",
+            false,
+        );
+        push_wv(
+            &mut channels,
+            "danmaku",
+            &cfg.danmaku,
+            "Canto - Danmaku",
             false,
         );
 
@@ -3540,6 +3573,63 @@ mod tests {
             .find(|s| s.surface_id == "_stage_effect_fg")
             .expect("only _stage_effect_fg should spawn");
         assert_eq!(fg_only.outputs[0].sender_name, "Canto - Stage BG");
+
+        // 6. Phase 2 Pre-Gate: All HUD channels + Dual-Plane Sandwich + Standalone `Canto - Danmaku` (480x720)
+        //    MUST pack into ONE single <= 4096x4096 `SpoutHudAtlas` surface (0 extra WebView2 / 0 extra WGC!).
+        use super::{pack_hud_atlas_bins, AtlasPackInput, HUD_ATLAS_GUTTER, MAX_HUD_ATLAS_DIM};
+        let mut cfg_all_hud = cfg.clone();
+        cfg_all_hud.composite_options.plane_assignments.board = CompositePlane::Back;
+        cfg_all_hud.composite_options.plane_assignments.danmaku = CompositePlane::Front;
+        cfg_all_hud.composite_options.include_danmaku = true;
+        cfg_all_hud.board.enabled = true;
+        cfg_all_hud.lyrics.enabled = true;
+        cfg_all_hud.spectrum.enabled = true;
+        cfg_all_hud.danmaku.enabled = true;
+        let p_all =
+            plan_spout_host(&cfg_all_hud, 29580, true, false, false, "classic", false, None);
+        let hud_atlases: Vec<_> = p_all
+            .host_plan
+            .surfaces
+            .iter()
+            .filter(|s| s.surface_id.starts_with("_hud_atlas_"))
+            .collect();
+        assert_eq!(
+            hud_atlases.len(),
+            1,
+            "Dual-plane composite + board + lyrics + spectrum + danmaku must fit in 1 SpoutHudAtlas (0 extra WebView2)"
+        );
+        let atlas_all = hud_atlases[0];
+        assert!(
+            atlas_all.width <= MAX_HUD_ATLAS_DIM && atlas_all.height <= MAX_HUD_ATLAS_DIM,
+            "SpoutHudAtlas exceeded 4096 cap: {}x{}",
+            atlas_all.width,
+            atlas_all.height
+        );
+        assert_eq!(atlas_all.outputs.len(), 6);
+        assert!(atlas_all
+            .outputs
+            .iter()
+            .any(|o| o.channel_id == "danmaku" && o.sender_name == "Canto - Danmaku"));
+        assert!(atlas_all
+            .atlas_json
+            .as_deref()
+            .unwrap()
+            .contains("\"widget\":\"danmaku\""));
+
+        // Also verify 4K single-stage + all standalone HUD channels + danmaku fits in 1 single <=4096 bin!
+        let bins_4k = pack_hud_atlas_bins(
+            vec![
+                AtlasPackInput { id: "stage_composite".into(), width: 3840, height: 2160 },
+                AtlasPackInput { id: "board".into(), width: 960, height: 960 },
+                AtlasPackInput { id: "danmaku".into(), width: 480, height: 720 },
+                AtlasPackInput { id: "lyrics".into(), width: 1920, height: 480 },
+                AtlasPackInput { id: "spectrum".into(), width: 1920, height: 360 },
+            ],
+            MAX_HUD_ATLAS_DIM,
+            HUD_ATLAS_GUTTER,
+        );
+        assert_eq!(bins_4k.len(), 1);
+        assert!(bins_4k[0].width <= MAX_HUD_ATLAS_DIM && bins_4k[0].height <= MAX_HUD_ATLAS_DIM);
 
         // 5. Light-only Back plane (Effect OFF, Stage Light in Back -> Form C PureGpuLightWorker, 0 WebView2!)
         let mut cfg_light = cfg.clone();

@@ -57,6 +57,7 @@ pub fn to_spout_runtime_config(
             lyrics: map_placement(&l.lyrics),
             spectrum: map_placement(&l.spectrum),
             video: map_placement(&l.video),
+            danmaku: map_placement(&l.danmaku),
             video_fullscreen: l.video_fullscreen,
         }
     };
@@ -121,6 +122,7 @@ pub fn to_spout_runtime_config(
                 lyrics: map_plane(pa.lyrics),
                 spectrum: map_plane(pa.spectrum),
                 video: map_plane(pa.video),
+                danmaku: map_plane(pa.danmaku),
             },
             lyric_auto_plane_rule: map_rule(cfg.composite_options.lyric_auto_plane_rule),
             include_stage_light: cfg.composite_options.include_stage_light,
@@ -129,6 +131,7 @@ pub fn to_spout_runtime_config(
             include_board: cfg.composite_options.include_board,
             include_spectrum: cfg.composite_options.include_spectrum,
             include_video: cfg.composite_options.include_video,
+            include_danmaku: cfg.composite_options.include_danmaku,
             clamp_to_safe_bounds: cfg.composite_options.clamp_to_safe_bounds,
             board_corner: cfg.composite_options.board_corner.clone(),
             board_scale: cfg.composite_options.board_scale,
@@ -142,6 +145,7 @@ pub fn to_spout_runtime_config(
         spectrum: map_ch(&cfg.spectrum),
         effect: map_ch(&cfg.effect),
         stage_light: map_ch(&cfg.stage_light),
+        danmaku: map_ch(&cfg.danmaku),
     }
 }
 

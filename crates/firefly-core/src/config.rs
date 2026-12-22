@@ -1629,6 +1629,8 @@ pub struct CompositePlaneAssignments {
     pub spectrum: CompositePlane,
     #[serde(default = "default_plane_front")]
     pub video: CompositePlane,
+    #[serde(default = "default_plane_front")]
+    pub danmaku: CompositePlane,
 }
 
 impl Default for CompositePlaneAssignments {
@@ -1641,6 +1643,7 @@ impl Default for CompositePlaneAssignments {
             lyrics: CompositePlane::Front,
             spectrum: CompositePlane::Front,
             video: CompositePlane::Front,
+            danmaku: CompositePlane::Front,
         }
     }
 }
@@ -1699,6 +1702,10 @@ impl CompositeWidgetPlacement {
     }
 }
 
+fn default_composite_danmaku_landscape() -> CompositeWidgetPlacement {
+    CompositeWidgetPlacement::new(0.15, 0.50, 0.90, 1.0, 35)
+}
+
 /// Complete independent widget layout set (maintained separately for landscape and portrait canvases).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CompositeLayoutSet {
@@ -1706,6 +1713,8 @@ pub struct CompositeLayoutSet {
     pub lyrics: CompositeWidgetPlacement,
     pub spectrum: CompositeWidgetPlacement,
     pub video: CompositeWidgetPlacement,
+    #[serde(default = "default_composite_danmaku_landscape")]
+    pub danmaku: CompositeWidgetPlacement,
     /// When `true`, active BV video fills the canvas (aspect-fit centered); when `false`, uses `video` PiP rect.
     #[serde(default = "default_true")]
     pub video_fullscreen: bool,
@@ -1718,6 +1727,7 @@ impl CompositeLayoutSet {
             lyrics: CompositeWidgetPlacement::new(0.50, 0.78, 1.0, 1.0, 25),
             spectrum: CompositeWidgetPlacement::new(0.22, 0.90, 0.72, 1.0, 30),
             video: CompositeWidgetPlacement::new(0.50, 0.50, 1.0, 1.0, 10),
+            danmaku: default_composite_danmaku_landscape(),
             video_fullscreen: true,
         }
     }
@@ -1728,6 +1738,7 @@ impl CompositeLayoutSet {
             lyrics: CompositeWidgetPlacement::new(0.50, 0.76, 0.92, 1.0, 25),
             spectrum: CompositeWidgetPlacement::new(0.50, 0.88, 0.78, 1.0, 30),
             video: CompositeWidgetPlacement::new(0.50, 0.46, 0.92, 1.0, 10),
+            danmaku: CompositeWidgetPlacement::new(0.50, 0.56, 0.88, 1.0, 35),
             video_fullscreen: false,
         }
     }
@@ -1758,6 +1769,7 @@ impl CompositeLayoutSet {
         self.lyrics.sanitize(&defaults.lyrics, false);
         self.spectrum.sanitize(&defaults.spectrum, false);
         self.video.sanitize(&defaults.video, true);
+        self.danmaku.sanitize(&defaults.danmaku, false);
     }
 }
 
@@ -1800,6 +1812,9 @@ pub struct SpoutCompositeConfig {
     /// Auto-show BV Video stage whenever a video track is active.
     #[serde(default = "default_true")]
     pub include_video: bool,
+    /// Include live Danmaku Assistant stream inside `Canto - Stage` (disabled by default for backward compat).
+    #[serde(default)]
+    pub include_danmaku: bool,
     /// Clamp widget visual bounds inside the canvas viewport after skin/resolution changes.
     #[serde(default = "default_true")]
     pub clamp_to_safe_bounds: bool,
@@ -1832,6 +1847,7 @@ impl Default for SpoutCompositeConfig {
             include_board: true,
             include_spectrum: true,
             include_video: true,
+            include_danmaku: false,
             clamp_to_safe_bounds: true,
             board_corner: default_board_corner(),
             board_scale: default_board_scale(),
@@ -2066,6 +2082,10 @@ fn default_spout_stage_light() -> SpoutChannelConfig {
     SpoutChannelConfig::preset("Canto - Stage Light", 1920, 1080, false)
 }
 
+fn default_spout_danmaku() -> SpoutChannelConfig {
+    SpoutChannelConfig::preset("Canto - Danmaku", 480, 720, false)
+}
+
 /// Universal Pure-Rust Spout2.007 GPU texture output configuration (Shoost / OBS / VTS / Warudo / VNyan).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SpoutConfig {
@@ -2099,6 +2119,8 @@ pub struct SpoutConfig {
     pub effect: SpoutChannelConfig,
     #[serde(default = "default_spout_stage_light")]
     pub stage_light: SpoutChannelConfig,
+    #[serde(default = "default_spout_danmaku")]
+    pub danmaku: SpoutChannelConfig,
 }
 
 impl Default for SpoutConfig {
@@ -2117,6 +2139,7 @@ impl Default for SpoutConfig {
             spectrum: default_spout_spectrum(),
             effect: default_spout_effect(),
             stage_light: default_spout_stage_light(),
+            danmaku: default_spout_danmaku(),
         }
     }
 }
@@ -2130,6 +2153,7 @@ impl SpoutConfig {
             || self.spectrum.enabled
             || self.effect.enabled
             || self.stage_light.enabled
+            || self.danmaku.enabled
     }
 
     pub fn sanitize(&mut self) {
@@ -2149,6 +2173,7 @@ impl SpoutConfig {
         self.spectrum.sanitize("Canto - Spectrum");
         self.effect.sanitize("Canto - Effect");
         self.stage_light.sanitize("Canto - Stage Light");
+        self.danmaku.sanitize("Canto - Danmaku");
     }
 
     /// Apply one of the curated VTuber/Streamer one-click Spout2 presets.
@@ -2587,6 +2612,22 @@ fn default_danmaku_window_h() -> u32 {
     620
 }
 
+fn default_danmaku_overlay_w() -> u32 {
+    480
+}
+
+fn default_danmaku_overlay_h() -> u32 {
+    720
+}
+
+fn default_danmaku_overlay_opacity() -> f32 {
+    0.78
+}
+
+fn default_danmaku_overlay_max_items() -> u32 {
+    24
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DanmakuAssistantConfig {
     #[serde(default = "default_true")]
@@ -2643,6 +2684,24 @@ pub struct DanmakuAssistantConfig {
     pub window_height: u32,
     #[serde(default)]
     pub click_through: bool,
+    /// OBS / Spout2 overlay natural width (`260..=1200`, default `480`)
+    #[serde(default = "default_danmaku_overlay_w")]
+    pub overlay_width: u32,
+    /// OBS / Spout2 overlay natural height (`240..=1920`, default `720`)
+    #[serde(default = "default_danmaku_overlay_h")]
+    pub overlay_height: u32,
+    /// OBS / Spout2 skin card/container backdrop opacity (`0.0..=1.0`, default `0.78`)
+    #[serde(default = "default_danmaku_overlay_opacity")]
+    pub overlay_opacity: f32,
+    /// Maximum visible items rendered in OBS / Spout2 overlay (`6..=80`, default `24`)
+    #[serde(default = "default_danmaku_overlay_max_items")]
+    pub overlay_max_items: u32,
+    /// Show pinned SuperChat countdown ticker strip at top of overlay
+    #[serde(default = "default_true")]
+    pub show_sc_ticker: bool,
+    /// Freeze animated WebP/APNG stickers to crisp static frames in Spout2 mode to avoid WGC jitter
+    #[serde(default = "default_true")]
+    pub spout_static_stickers: bool,
 }
 
 impl Default for DanmakuAssistantConfig {
@@ -2672,6 +2731,12 @@ impl Default for DanmakuAssistantConfig {
             window_width: default_danmaku_window_w(),
             window_height: default_danmaku_window_h(),
             click_through: false,
+            overlay_width: default_danmaku_overlay_w(),
+            overlay_height: default_danmaku_overlay_h(),
+            overlay_opacity: default_danmaku_overlay_opacity(),
+            overlay_max_items: default_danmaku_overlay_max_items(),
+            show_sc_ticker: true,
+            spout_static_stickers: true,
         }
     }
 }
@@ -2696,6 +2761,14 @@ impl DanmakuAssistantConfig {
         };
         self.window_width = self.window_width.clamp(280, 900);
         self.window_height = self.window_height.clamp(240, 1400);
+        self.overlay_width = (self.overlay_width.clamp(260, 1200) & !1).max(260);
+        self.overlay_height = (self.overlay_height.clamp(240, 1920) & !1).max(240);
+        self.overlay_opacity = if self.overlay_opacity.is_finite() {
+            (self.overlay_opacity.clamp(0.0, 1.0) * 100.0).round() / 100.0
+        } else {
+            default_danmaku_overlay_opacity()
+        };
+        self.overlay_max_items = self.overlay_max_items.clamp(6, 80);
         self.min_gift_milli_cny = self.min_gift_milli_cny.min(100_000_000);
 
         let clean_list = |list: &mut Vec<String>| {
@@ -3857,17 +3930,45 @@ mod effect_config_tests {
     fn danmaku_config_preserves_legacy_json_and_sanitizes_bounds() {
         let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
         legacy.as_object_mut().unwrap().remove("danmaku");
+        legacy["spout"].as_object_mut().unwrap().remove("danmaku");
+        legacy["spout"]["composite_options"]
+            .as_object_mut()
+            .unwrap()
+            .remove("include_danmaku");
+        legacy["spout"]["composite_options"]["plane_assignments"]
+            .as_object_mut()
+            .unwrap()
+            .remove("danmaku");
+        legacy["spout"]["composite_options"]["landscape_layout"]
+            .as_object_mut()
+            .unwrap()
+            .remove("danmaku");
+
         let mut parsed: AppConfig = serde_json::from_value(legacy).unwrap();
         assert!(parsed.danmaku.enabled);
         assert_eq!(parsed.danmaku.skin, "theater");
         assert_eq!(parsed.danmaku.enter_mode, DanmakuEnterMode::Ticker);
         assert!(parsed.danmaku.hide_lottery_danmaku);
+        assert_eq!(parsed.danmaku.overlay_width, 480);
+        assert_eq!(parsed.danmaku.overlay_height, 720);
+        assert!(parsed.danmaku.spout_static_stickers);
+        assert!(!parsed.spout.danmaku.enabled);
+        assert_eq!(parsed.spout.danmaku.sender_name, "Canto - Danmaku");
+        assert!(!parsed.spout.composite_options.include_danmaku);
+        assert_eq!(
+            parsed.spout.composite_options.plane_assignments.danmaku,
+            CompositePlane::Front
+        );
 
         parsed.danmaku.skin = "unknown_skin".into();
         parsed.danmaku.desktop_opacity = f32::NAN;
         parsed.danmaku.font_scale = 5.0;
         parsed.danmaku.window_width = 50;
         parsed.danmaku.window_height = 9999;
+        parsed.danmaku.overlay_width = 101;
+        parsed.danmaku.overlay_height = 9999;
+        parsed.danmaku.overlay_opacity = -3.0;
+        parsed.danmaku.overlay_max_items = 999;
         parsed.danmaku.blocked_uids = vec![" 123 ".into(), "123".into(), "".into(), "456".into()];
         parsed.sanitize();
 
@@ -3876,6 +3977,10 @@ mod effect_config_tests {
         assert!((parsed.danmaku.font_scale - 1.6).abs() < 1e-4);
         assert_eq!(parsed.danmaku.window_width, 280);
         assert_eq!(parsed.danmaku.window_height, 1400);
+        assert_eq!(parsed.danmaku.overlay_width, 260);
+        assert_eq!(parsed.danmaku.overlay_height, 1920);
+        assert!((parsed.danmaku.overlay_opacity - 0.0).abs() < 1e-4);
+        assert_eq!(parsed.danmaku.overlay_max_items, 80);
         assert_eq!(parsed.danmaku.blocked_uids, vec!["123", "456"]);
     }
 }

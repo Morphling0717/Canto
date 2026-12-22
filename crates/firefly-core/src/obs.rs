@@ -25,6 +25,7 @@ pub const SOURCE_NAME_VIDEO: &str = "萤幕 · 独立视频源";
 pub const SOURCE_NAME_LYRICS: &str = "萤幕 · 独立歌词源";
 pub const SOURCE_NAME_SPECTRUM: &str = "萤幕 · 音频频谱";
 pub const SOURCE_NAME_EFFECT: &str = "萤幕 · 特效字幕源";
+pub const SOURCE_NAME_DANMAKU: &str = "萤幕 · 弹幕姬";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObsProbeStatus {
@@ -380,6 +381,7 @@ pub async fn probe_obs_status(host: &str, port: u16, password: &str) -> ObsProbe
                                 || name == SOURCE_NAME_LYRICS
                                 || name == SOURCE_NAME_SPECTRUM
                                 || name == SOURCE_NAME_EFFECT
+                                || name == SOURCE_NAME_DANMAKU
                         })
                         .collect()
                 })
@@ -795,6 +797,21 @@ pub async fn inject_firefly_sources(
                     fit_canvas_bounds: true,
                 });
             }
+            "danmaku" => {
+                let dw = cfg.danmaku.overlay_width.clamp(260, 1200);
+                let dh = cfg.danmaku.overlay_height.clamp(240, 1920);
+                planned.push(PlannedSource {
+                    input_name: SOURCE_NAME_DANMAKU,
+                    url: format!("{base_url}?widget=danmaku"),
+                    width: dw,
+                    height: dh,
+                    fps: 60,
+                    reroute_audio: false,
+                    pos_x: (base_w - dw as f64 - 36.0).max(24.0),
+                    pos_y: ((base_h - dh as f64) / 2.0).max(24.0),
+                    fit_canvas_bounds: false,
+                });
+            }
             _ => {}
         }
     }
@@ -1034,7 +1051,8 @@ pub async fn refresh_firefly_sources(
             || name == SOURCE_NAME_VIDEO
             || name == SOURCE_NAME_LYRICS
             || name == SOURCE_NAME_SPECTRUM
-            || name == SOURCE_NAME_EFFECT;
+            || name == SOURCE_NAME_EFFECT
+            || name == SOURCE_NAME_DANMAKU;
         let mut is_firefly_url = false;
         if !is_named {
             if let Ok(settings) = client
@@ -1226,7 +1244,7 @@ mod tests {
         assert_eq!(status.current_scene.as_deref(), Some("直播主场景"));
         assert_eq!(status.scenes, vec!["直播主场景", "休息场景"]);
 
-        // 2. Inject all 5 FireflyStage sources (including standalone Effect Lyrics!)
+        // 2. Inject all 6 FireflyStage sources (including standalone Effect Lyrics & Danmaku!)
         let cfg = AppConfig::default();
         let res = inject_firefly_sources(
             &cfg,
@@ -1240,18 +1258,20 @@ mod tests {
                 "lyrics".into(),
                 "spectrum".into(),
                 "effect".into(),
+                "danmaku".into(),
             ],
             Some("auto"),
         )
         .await
         .expect("inject sources");
         assert_eq!(res.scene_name, "直播主场景");
-        assert_eq!(res.created.len(), 5);
+        assert_eq!(res.created.len(), 6);
         assert!(res.created.contains(&SOURCE_NAME_BOARD.to_string()));
         assert!(res.created.contains(&SOURCE_NAME_VIDEO.to_string()));
         assert!(res.created.contains(&SOURCE_NAME_LYRICS.to_string()));
         assert!(res.created.contains(&SOURCE_NAME_SPECTRUM.to_string()));
         assert!(res.created.contains(&SOURCE_NAME_EFFECT.to_string()));
+        assert!(res.created.contains(&SOURCE_NAME_DANMAKU.to_string()));
         let eff_cfg = effect_settings
             .lock()
             .clone()
@@ -1268,11 +1288,11 @@ mod tests {
             )]
         );
 
-        // 3. Refresh all 5 FireflyStage sources
+        // 3. Refresh all 6 FireflyStage sources
         let refreshed = refresh_firefly_sources(cfg.server_port, "127.0.0.1", port, expected_pw)
             .await
             .expect("refresh sources");
-        assert_eq!(refreshed.len(), 5);
+        assert_eq!(refreshed.len(), 6);
 
         let _ = server_task.await;
     }

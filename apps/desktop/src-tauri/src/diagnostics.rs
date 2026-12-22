@@ -102,6 +102,9 @@ impl SanitizedConfigSummary {
         if cfg.spout.stage_light.enabled {
             spout_channels.push("stage_light");
         }
+        if cfg.spout.danmaku.enabled {
+            spout_channels.push("danmaku");
+        }
 
         Self {
             server_port: cfg.server_port,
