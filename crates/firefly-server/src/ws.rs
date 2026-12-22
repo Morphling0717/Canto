@@ -1113,22 +1113,40 @@ async fn handle_chat_ws_socket(
 
     let pump_engine = Arc::clone(&engine);
     let mut pump_task = tokio::spawn(async move {
+        // Fast-path `try_send`, falling back to a bounded `send` timeout when the 64-frame queue
+        // fills during a burst so `writer_task` always gets a cooperative turn to drain healthy
+        // sockets before T09 disconnects genuinely stalled clients.
+        async fn enqueue_bounded(
+            tx: &tokio::sync::mpsc::Sender<Arc<str>>,
+            payload: Arc<str>,
+        ) -> Result<(), bool> {
+            match tx.try_send(payload) {
+                Ok(()) => Ok(()),
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => Err(false),
+                Err(tokio::sync::mpsc::error::TrySendError::Full(p)) => {
+                    match tokio::time::timeout(Duration::from_millis(750), tx.send(p)).await {
+                        Ok(Ok(())) => Ok(()),
+                        Ok(Err(_)) => Err(false),
+                        Err(_) => Err(true),
+                    }
+                }
+            }
+        }
+
         loop {
             match feed_rx.recv().await {
                 Ok(ev) => {
                     let Ok(json) = serde_json::to_string(&ev) else {
                         continue;
                     };
-                    let payload: Arc<str> = Arc::from(json);
-                    match out_tx.try_send(payload) {
-                        Ok(()) => {}
-                        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                            // T09: Slow client overflowed its 64-frame buffer -> disconnect cleanly!
+                    if let Err(is_slow) = enqueue_bounded(&out_tx, Arc::from(json)).await {
+                        if is_slow {
                             pump_engine.chat_feed.record_ws_slow_disconnect();
-                            tracing::debug!("Disconnecting slow /ws/chat client (64-frame queue full)");
-                            break;
+                            tracing::debug!(
+                                "Disconnecting slow /ws/chat client (64-frame queue backpressure timeout)"
+                            );
                         }
-                        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
+                        break;
                     }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
@@ -1137,8 +1155,10 @@ async fn handle_chat_ws_socket(
                     tracing::warn!(skipped, "/ws/chat subscriber lagged; resyncing fresh Snapshot");
                     let fresh = pump_engine.chat_feed.snapshot_event();
                     if let Ok(json) = serde_json::to_string(&fresh) {
-                        if out_tx.try_send(Arc::from(json)).is_err() {
-                            pump_engine.chat_feed.record_ws_slow_disconnect();
+                        if let Err(is_slow) = enqueue_bounded(&out_tx, Arc::from(json)).await {
+                            if is_slow {
+                                pump_engine.chat_feed.record_ws_slow_disconnect();
+                            }
                             break;
                         }
                     }
