@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { AppConfig, CaptureRouterConfig } from "../../types";
 
-export type RulesBankId = "all" | "requests" | "sources" | "audio" | "capture" | "shortcuts";
+export type RulesBankId =
+  | "all"
+  | "requests"
+  | "sources"
+  | "audio"
+  | "capture"
+  | "shortcuts"
+  | "danmaku";
 
 export type PatchConfigFn = (next: AppConfig) => void;
 export type UpdateCfgFn = (mutate: (latest: AppConfig) => AppConfig) => void;

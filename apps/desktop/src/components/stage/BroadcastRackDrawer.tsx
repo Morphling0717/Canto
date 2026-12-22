@@ -1,7 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
+  ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -12,8 +14,12 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  SkipForward,
+  SlidersHorizontal,
   Trash2,
   Unlock,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { fireflyApi } from "../../api/bridge";
 import { patchDesktopConfig } from "../../api/configWriter";
@@ -34,6 +40,11 @@ import { useChatFeedStream } from "../danmaku/chatFeedStore";
 import { SuperChatTickerBar } from "../danmaku/SuperChatTickerBar";
 import { DanmakuFeedList, type DanmakuFilterTab } from "../danmaku/DanmakuFeedList";
 import { formatMilliCny } from "../danmaku/formatMoney";
+import {
+  danmakuTtsController,
+  formatSessionRecapText,
+  useDanmakuTtsSnapshot,
+} from "../danmaku/danmakuTts";
 
 type RackChannelId = "teletype" | "injector" | "reel" | "patchbay";
 
@@ -45,6 +56,7 @@ interface BroadcastRackDrawerProps {
   inTauri?: boolean;
   onToggleDesktopDanmaku?: () => void;
   onToggleDanmakuClickThrough?: () => void;
+  onOpenDanmakuRules?: () => void;
 }
 
 const MATRIX_KEYS = [
@@ -88,10 +100,13 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   inTauri = false,
   onToggleDesktopDanmaku,
   onToggleDanmakuClickThrough,
+  onOpenDanmakuRules,
 }) => {
   const [channel, setChannel] = useState<RackChannelId>("teletype");
   const [chatFilter, setChatFilter] = useState<DanmakuFilterTab>("all");
+  const [recapOpen, setRecapOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const ttsSnap = useDanmakuTtsSnapshot();
   const [mockUser, setMockUser] = useState("歌匣测试观众");
   const [mockRole, setMockRole] = useState<
     "normal" | "medal" | "captain" | "admiral" | "governor" | "admin" | "anchor" | "developer" | "sc"
@@ -411,6 +426,52 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       )}
                     </button>
                   )}
+                  {snapshot.config.danmaku?.tts_enabled && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => danmakuTtsController.toggleSessionMuted()}
+                        title={
+                          ttsSnap.sessionMuted
+                            ? "恢复本地离线语音播报（Alt+N）"
+                            : "一键静音离线语音播报（Alt+N）"
+                        }
+                        className={`rounded p-1 transition-colors ${
+                          ttsSnap.sessionMuted
+                            ? "bg-amber-500/20 text-amber-300"
+                            : ttsSnap.speaking
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
+                        }`}
+                      >
+                        {ttsSnap.sessionMuted ? (
+                          <VolumeX className="h-3 w-3" />
+                        ) : (
+                          <Volume2 className="h-3 w-3" />
+                        )}
+                      </button>
+                      {(ttsSnap.speaking || ttsSnap.queue.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => danmakuTtsController.skipCurrent()}
+                          title="跳过当前朗读（Alt+Shift+N）"
+                          className="rounded p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
+                        >
+                          <SkipForward className="h-3 w-3" />
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {onOpenDanmakuRules && (
+                    <button
+                      type="button"
+                      onClick={onOpenDanmakuRules}
+                      title="打开弹幕姬离线 TTS、屏蔽词与本场小计设置"
+                      className="rounded p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => fireflyApi.clearChatFeed().catch(() => {})}
@@ -422,8 +483,13 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Compact Audience Spend Telemetry Strip */}
-              <div className="flex shrink-0 items-center justify-between border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-2.5 py-1 font-mono text-[10px] text-[var(--canto-ink-muted)]">
+              {/* Compact Audience Spend Telemetry Strip (Click to Expand 4-Tier Session Recap) */}
+              <button
+                type="button"
+                onClick={() => setRecapOpen((v) => !v)}
+                title="点击展开 / 收起本场 4 档互动小计（不落盘存观众明细）"
+                className="flex w-full shrink-0 items-center justify-between border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-2.5 py-1 text-left font-mono text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:bg-[var(--canto-bg-elevated)]"
+              >
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
@@ -452,8 +518,80 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       约 {formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}
                     </span>
                   )}
+                  <ChevronDown
+                    className={`h-3 w-3 transition-transform ${recapOpen ? "rotate-180" : ""}`}
+                  />
                 </span>
-              </div>
+              </button>
+
+              {/* Expandable 4-Tier Session Recap Drawer (In-Memory Only · Zero Viewer Detail Persistence) */}
+              {recapOpen && (
+                <div className="shrink-0 space-y-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/85 px-2.5 py-2 text-[10.5px]">
+                  <div className="grid grid-cols-2 gap-1.5 font-mono">
+                    <div className="rounded-md border border-[var(--canto-accent)]/25 bg-[var(--canto-accent-soft)]/40 px-2 py-1">
+                      <div className="text-[9px] text-[var(--canto-ink-muted)]">已核验实付（观众侧）</div>
+                      <div className="font-bold text-[var(--canto-accent)]">
+                        {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1">
+                      <div className="text-[9px] text-[var(--canto-ink-muted)]">未实包估算（独立）</div>
+                      <div className="font-bold text-sky-400">
+                        {chatFeed.sessionStats.estimated_spend_milli_cny > 0
+                          ? `约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
+                          : "¥0"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9.5px] text-[var(--canto-ink-muted)]">
+                    <span>
+                      SC {chatFeed.sessionStats.super_chat_count} · 上舰{" "}
+                      {chatFeed.sessionStats.guard_count} · 付费礼{" "}
+                      {chatFeed.sessionStats.paid_gift_count} · 银瓜子{" "}
+                      {chatFeed.sessionStats.free_coin_total}
+                    </span>
+                    {chatFeed.sessionStats.unknown_currency_gift_count > 0 && (
+                      <span className="text-amber-400">
+                        未知币种 {chatFeed.sessionStats.unknown_currency_gift_count}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = formatSessionRecapText(
+                          chatFeed.sessionStats,
+                          chatFeed.roomState.room_id ?? snapshot.room_id,
+                        );
+                        navigator.clipboard?.writeText(txt).catch(() => {});
+                        setCopyNotice("已复制脱敏本场小计（不含观众明细）");
+                        window.setTimeout(() => setCopyNotice(null), 1800);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                    >
+                      <Copy className="h-2.5 w-2.5" />
+                      复制脱敏小计
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fireflyApi
+                          .resetChatStats()
+                          .then(() => {
+                            setCopyNotice("已重置本场互动小计");
+                            window.setTimeout(() => setCopyNotice(null), 1800);
+                          })
+                          .catch(() => {});
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-400 hover:bg-rose-500/20"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      重置小计
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {copyNotice && (
                 <div className="shrink-0 bg-emerald-500/15 px-2.5 py-1 text-[10px] text-emerald-300">

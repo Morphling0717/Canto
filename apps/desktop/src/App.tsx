@@ -424,6 +424,32 @@ const StageUtilitySlot = React.memo(
 );
 StageUtilitySlot.displayName = "StageUtilitySlot";
 
+const DanmakuTtsRuntimeSlot = React.memo(() => {
+  const stableSnap = useStageStableSnapshot();
+  const danmaku = stableSnap?.config.danmaku;
+  const serverPort = stableSnap?.config.server_port ?? 29580;
+  const loadedRef = useRef(false);
+
+  useEffect(() => {
+    const enabled = Boolean(danmaku?.tts_enabled);
+    if (!enabled && !loadedRef.current) return;
+    let cancelled = false;
+    import("./components/danmaku/danmakuTts")
+      .then((mod) => {
+        if (cancelled) return;
+        loadedRef.current = true;
+        mod.danmakuTtsController.syncConfig(danmaku, serverPort);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [danmaku, serverPort]);
+
+  return null;
+});
+DanmakuTtsRuntimeSlot.displayName = "DanmakuTtsRuntimeSlot";
+
 const BroadcastRackDrawerSlot = React.memo(
   ({
     onClose,
@@ -431,12 +457,14 @@ const BroadcastRackDrawerSlot = React.memo(
     inTauri,
     onToggleDesktopDanmaku,
     onToggleDanmakuClickThrough,
+    onOpenDanmakuRules,
   }: {
     onClose: () => void;
     desktopDanmaku: DesktopDanmakuStatus;
     inTauri: boolean;
     onToggleDesktopDanmaku: () => void;
     onToggleDanmakuClickThrough: () => void;
+    onOpenDanmakuRules: () => void;
   }) => {
     const snap = useStageSnapshot();
     if (!snap) return null;
@@ -450,6 +478,7 @@ const BroadcastRackDrawerSlot = React.memo(
           inTauri={inTauri}
           onToggleDesktopDanmaku={onToggleDesktopDanmaku}
           onToggleDanmakuClickThrough={onToggleDanmakuClickThrough}
+          onOpenDanmakuRules={onOpenDanmakuRules}
         />
       </Suspense>
     );
@@ -944,6 +973,14 @@ export const App: React.FC = () => {
     setRulesBankRequest((prev) => ({ bank: "shortcuts", seq: (prev?.seq ?? 0) + 1 }));
   }, []);
 
+  const handleOpenDanmakuRules = useCallback(() => {
+    setDrawerOpen(false);
+    setPaletteOpen(false);
+    setCheatsheetOpen(false);
+    setTab("rules");
+    setRulesBankRequest((prev) => ({ bank: "danmaku", seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
+
   const handleToggleHotkeyLock = useCallback(() => {
     if (inTauri) {
       fireflyApi
@@ -1217,6 +1254,38 @@ export const App: React.FC = () => {
         case "toggle_desktop_danmaku_lock":
           if (inTauri) handleToggleDanmakuClickThrough();
           return;
+        case "toggle_danmaku_tts": {
+          import("./components/danmaku/danmakuTts")
+            .then(({ danmakuTtsController }) => {
+              if (!snap.config.danmaku?.tts_enabled) {
+                pushLocalToast(
+                  "info",
+                  "离线弹幕播报尚未开启",
+                  "可在「06 规则 → 06 弹幕姬 · TTS · 屏蔽」中一键启用",
+                );
+                return;
+              }
+              const muted = danmakuTtsController.toggleSessionMuted();
+              pushLocalToast(
+                muted ? "warning" : "success",
+                muted ? "弹幕离线播报已静音" : "弹幕离线播报已恢复",
+                muted ? "已立即清空播报队列，再按快捷键即可恢复" : "新弹幕与高优 SC / 上舰将自动朗读",
+              );
+            })
+            .catch(() => {});
+          return;
+        }
+        case "skip_danmaku_tts": {
+          import("./components/danmaku/danmakuTts")
+            .then(({ danmakuTtsController }) => {
+              const skipped = danmakuTtsController.skipCurrent();
+              if (skipped) {
+                pushLocalToast("info", "已跳过当前朗读弹幕");
+              }
+            })
+            .catch(() => {});
+          return;
+        }
         case "open_lyric_picker":
           setLyricPickerOpenNonce((n) => n + 1);
           return;
@@ -1832,6 +1901,9 @@ export const App: React.FC = () => {
             onSelectStageView={handleSelectStageView}
           />
 
+          {/* Single-Owner Headless Offline TTS Runtime (lazy-loaded only when tts_enabled === true) */}
+          <DanmakuTtsRuntimeSlot />
+
           {/* Right-Edge Broadcast Teletype & Hardware Patchbay Rack (`2A`, Ctrl+D) */}
           {drawerOpen && (
         <BroadcastRackDrawerSlot
@@ -1840,6 +1912,7 @@ export const App: React.FC = () => {
           inTauri={inTauri}
           onToggleDesktopDanmaku={handleToggleDesktopDanmaku}
           onToggleDanmakuClickThrough={handleToggleDanmakuClickThrough}
+          onOpenDanmakuRules={handleOpenDanmakuRules}
         />
       )}
 

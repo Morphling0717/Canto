@@ -1846,6 +1846,17 @@ export interface DanmakuAssistantConfig {
   overlay_max_items?: number;
   show_sc_ticker?: boolean;
   spout_static_stickers?: boolean;
+  tts_enabled?: boolean;
+  tts_voice_uri?: string;
+  tts_rate?: number;
+  tts_volume?: number;
+  tts_read_danmaku?: boolean;
+  tts_read_super_chat?: boolean;
+  tts_read_guard?: boolean;
+  tts_read_gifts?: boolean;
+  tts_min_gift_milli_cny?: number;
+  tts_read_username?: boolean;
+  tts_max_chars?: number;
 }
 
 export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
@@ -1879,6 +1890,17 @@ export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
   overlay_max_items: 24,
   show_sc_ticker: true,
   spout_static_stickers: true,
+  tts_enabled: false,
+  tts_voice_uri: "",
+  tts_rate: 1.05,
+  tts_volume: 0.85,
+  tts_read_danmaku: true,
+  tts_read_super_chat: true,
+  tts_read_guard: true,
+  tts_read_gifts: true,
+  tts_min_gift_milli_cny: 1000,
+  tts_read_username: true,
+  tts_max_chars: 60,
 };
 
 export function resolveDanmakuConfig(
@@ -1896,6 +1918,17 @@ export function resolveDanmakuConfig(
     overlay_max_items: raw?.overlay_max_items ?? DEFAULT_DANMAKU_CONFIG.overlay_max_items!,
     show_sc_ticker: raw?.show_sc_ticker ?? true,
     spout_static_stickers: raw?.spout_static_stickers ?? true,
+    tts_enabled: raw?.tts_enabled ?? false,
+    tts_voice_uri: raw?.tts_voice_uri ?? "",
+    tts_rate: raw?.tts_rate ?? 1.05,
+    tts_volume: raw?.tts_volume ?? 0.85,
+    tts_read_danmaku: raw?.tts_read_danmaku ?? true,
+    tts_read_super_chat: raw?.tts_read_super_chat ?? true,
+    tts_read_guard: raw?.tts_read_guard ?? true,
+    tts_read_gifts: raw?.tts_read_gifts ?? true,
+    tts_min_gift_milli_cny: raw?.tts_min_gift_milli_cny ?? 1000,
+    tts_read_username: raw?.tts_read_username ?? true,
+    tts_max_chars: raw?.tts_max_chars ?? 60,
   };
 }
 

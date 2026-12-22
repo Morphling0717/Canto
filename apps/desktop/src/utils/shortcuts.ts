@@ -39,6 +39,8 @@ export type ShortcutActionId =
   | "toggle_desktop_lyrics_lock"
   | "toggle_desktop_danmaku"
   | "toggle_desktop_danmaku_lock"
+  | "toggle_danmaku_tts"
+  | "skip_danmaku_tts"
   | "open_lyric_picker"
   | "lyric_offset_earlier"
   | "lyric_offset_later"
@@ -349,6 +351,24 @@ export const SHORTCUT_CATALOG: ShortcutActionDef[] = [
     keywords: "danmaku lock clickthrough 弹幕窗 锁定 穿透 防误触",
     defaultApp: "Alt+Shift+J",
     backendDirect: true,
+  },
+  {
+    id: "toggle_danmaku_tts",
+    category: "navigation",
+    label: "静音 / 恢复弹幕离线语音播报",
+    desc: "一键静音（立即打断并清空队列）或恢复本地离线 TTS 语音播报",
+    keywords: "danmaku tts voice mute speech 弹幕 语音 播报 朗读 静音",
+    defaultApp: "Alt+N",
+    backendDirect: false,
+  },
+  {
+    id: "skip_danmaku_tts",
+    category: "navigation",
+    label: "跳过当前弹幕语音播报",
+    desc: "立刻打断正在朗读的弹幕并继续播报队列中的下一条高优消息",
+    keywords: "danmaku tts skip next voice 跳过 弹幕 播报 朗读",
+    defaultApp: "Alt+Shift+N",
+    backendDirect: false,
   },
   {
     id: "open_lyric_picker",

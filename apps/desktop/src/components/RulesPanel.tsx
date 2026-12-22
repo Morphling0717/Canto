@@ -21,6 +21,11 @@ const ShortcutsSettingsPanel = React.lazy(() =>
     default: m.ShortcutsSettingsPanel,
   })),
 );
+const DanmakuRulesSection = React.lazy(() =>
+  import("./rules/DanmakuRulesSection").then((m) => ({
+    default: m.DanmakuRulesSection,
+  })),
+);
 
 export type { RulesBankId };
 
@@ -40,6 +45,7 @@ const RULE_BANKS: ReadonlyArray<{ id: RulesBankId; code: string; label: string }
   { id: "audio", code: "03", label: "音频内核 · 响度 · 备份" },
   { id: "capture", code: "04", label: "唱见融合与 PlayerCap" },
   { id: "shortcuts", code: "05", label: "快捷键与全局热键" },
+  { id: "danmaku", code: "06", label: "弹幕姬 · TTS · 屏蔽" },
 ];
 
 export const RulesPanel: React.FC<RulesPanelProps> = ({
@@ -157,6 +163,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   const showAudio = ruleBank === "all" || ruleBank === "audio";
   const showCapture = ruleBank === "all" || ruleBank === "capture";
   const showShortcuts = ruleBank === "all" || ruleBank === "shortcuts";
+  const showDanmaku = ruleBank === "all" || ruleBank === "danmaku";
 
   const fallbackHotkeyStatus: GlobalHotkeyStatusSnapshot = hotkeyStatus ?? {
     supported: false,
@@ -276,6 +283,12 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
               onUpdateShortcuts={handleUpdateShortcuts}
               onToggleHotkeyLock={onToggleHotkeyLock ?? (() => {})}
             />
+          </Suspense>
+        )}
+
+        {showDanmaku && (
+          <Suspense fallback={null}>
+            <DanmakuRulesSection snapshot={snapshot} cfg={cfg} updateCfg={updateCfg} />
           </Suspense>
         )}
       </div>

@@ -877,6 +877,14 @@ export const fireflyApi = {
     await apiJson<void>("/api/chat/clear", { method: "POST" });
   },
 
+  async resetChatStats(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("reset_chat_stats");
+      return;
+    }
+    await apiJson<void>("/api/chat/reset_stats", { method: "POST" });
+  },
+
   async injectMockChatEvent(kind: string): Promise<void> {
     if (isTauriRuntime()) {
       await invoke("inject_mock_chat_event", { kind });
