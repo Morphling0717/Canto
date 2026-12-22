@@ -65,7 +65,7 @@ jobs:
           cargo test -p firefly-spout --lib -- --nocapture
           cargo test -p firefly-stage-desktop --lib -- --nocapture
           cargo test -p firefly-core --test stress_10k_hygiene_gate -- --nocapture
-      - name: Detect pre-release version & extract release notes from docs/DEVLOG.md
+      - name: Detect pre-release version & extract user release notes from docs/RELEASE_NOTES.md
         id: ver
         shell: pwsh
         run: |
@@ -73,7 +73,7 @@ jobs:
           $isPre = if ($version -match '-') { 'true' } else { 'false' }
           "version=$version" >> $env:GITHUB_OUTPUT
           "is_pre=$isPre" >> $env:GITHUB_OUTPUT
-          node scripts/extract-release-notes.mjs --version $version --out target/release/release-notes.md
+          node scripts/extract-release-notes.mjs --version $version --out target/release/release-notes.md --plain-out target/release/updater-notes.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $notesBody = Get-Content target/release/release-notes.md -Raw -Encoding UTF8
           $eof = "CANTO_RELEASE_NOTES_$([guid]::NewGuid().ToString('N'))"
@@ -146,10 +146,13 @@ jobs:
           $cantoManifest = "target/release/canto-latest.json"
           $legacyManifest = "target/release/latest.json"
           $sumsPath = "target/release/SHA256SUMS.txt"
-          $notesFile = "target/release/release-notes.md"
+          $notesFile = "target/release/updater-notes.txt"
           $expectedSha = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
           $releaseUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag/$fileName"
 
+          if (-not (Test-Path $notesFile)) {
+            $notesFile = "target/release/release-notes.md"
+          }
           if (-not (Test-Path $notesFile)) {
             $ghBody = gh release view $tag --json body -q .body 2>$null
             if (-not $ghBody) { $ghBody = "歌匣 · Canto v$version" }

@@ -1,0 +1,105 @@
+name: Refresh Published Release Notes & Mirror Manifests
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing stable release tag to refresh notes for (e.g. v1.5.0)"
+        required: true
+        default: "v1.5.0"
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-notes:
+    name: Update GitHub Release Body & Re-sign Mirror Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Extract user-facing notes and update GitHub Release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          node scripts/extract-release-notes.mjs \
+            --version "$VERSION" \
+            --strict \
+            --out /tmp/release-notes.md \
+            --plain-out /tmp/updater-notes.txt
+          gh release edit "$TAG" --notes-file /tmp/release-notes.md
+          echo "Updated GitHub Release body for $TAG"
+      - name: Re-sign and publish China mirror manifests (preserving exact installer SHA-256)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          FIREFLY_UPDATE_PRIVATE_KEY: ${{ secrets.FIREFLY_UPDATE_PRIVATE_KEY }}
+          MIA_SSH_KEY: ${{ secrets.MIA_SSH_KEY }}
+          MIA_SSH_HOST: ${{ secrets.MIA_SSH_HOST }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "Refusing to overwrite stable mirror feeds with prerelease $TAG"
+            exit 1
+          fi
+          if [[ -z "${FIREFLY_UPDATE_PRIVATE_KEY:-}" || -z "${MIA_SSH_KEY:-}" || -z "${MIA_SSH_HOST:-}" ]]; then
+            echo "::warning::Mirror secrets not configured; skipping mirror manifest refresh."
+            exit 0
+          fi
+
+          FILE_NAME="Canto_${VERSION}_x64-setup.exe"
+          TMP_DIR="/tmp/canto-refresh"
+          rm -rf "$TMP_DIR"
+          mkdir -p "$TMP_DIR"
+          gh release download "$TAG" --pattern "$FILE_NAME" --dir "$TMP_DIR"
+          SETUP_PATH="$TMP_DIR/$FILE_NAME"
+          EXPECTED_SHA="$(sha256sum "$SETUP_PATH" | awk '{print tolower($1)}')"
+
+          node scripts/generate-update-manifest.mjs \
+            --version "$VERSION" \
+            --setup "$SETUP_PATH" \
+            --notes-file /tmp/updater-notes.txt \
+            --out "$TMP_DIR/canto-latest.json" \
+            --legacy-out "$TMP_DIR/latest.json" \
+            --emit-legacy-bridge \
+            --title "歌匣 · Canto v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY"
+
+          KEY_PATH="/tmp/mia_deploy_key"
+          printf '%s\n' "$MIA_SSH_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          trap 'rm -f "$KEY_PATH"' EXIT
+
+          SSH_OPTS=(-i "$KEY_PATH" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          REMOTE_HOST="root@${MIA_SSH_HOST}"
+
+          scp "${SSH_OPTS[@]}" "$TMP_DIR/canto-latest.json" "${REMOTE_HOST}:/opt/firefly-updates/canto-latest.json.tmp"
+          scp "${SSH_OPTS[@]}" "$TMP_DIR/latest.json" "${REMOTE_HOST}:/opt/firefly-updates/latest.json.tmp"
+          ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" \
+            "chmod 644 /opt/firefly-updates/canto-latest.json.tmp /opt/firefly-updates/latest.json.tmp && mv /opt/firefly-updates/canto-latest.json.tmp /opt/firefly-updates/canto-latest.json && mv /opt/firefly-updates/latest.json.tmp /opt/firefly-updates/latest.json"
+
+          for feed in canto-latest.json latest.json; do
+            node -e '
+              const expectedVer = process.argv[1];
+              const expectedSha = process.argv[2];
+              const url = `https://firefly.uliuli.cn/updates/${process.argv[3]}`;
+              fetch(url).then(r => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.json();
+              }).then(m => {
+                if (m.version !== expectedVer || m.windows?.sha256 !== expectedSha) {
+                  throw new Error(`Mismatch: ${m.version} ${m.windows?.sha256}`);
+                }
+                if (!m.notes || m.notes.includes("StaComGuard") || m.notes.includes("VirtualQuery")) {
+                  throw new Error("Unexpected technical notes still present");
+                }
+                console.log(`[verified] ${url} version=${m.version} sha=${m.windows.sha256} notes_chars=${m.notes.length}`);
+              }).catch(e => { console.error(e); process.exit(1); });
+            ' "$VERSION" "$EXPECTED_SHA" "$feed"
+          done
