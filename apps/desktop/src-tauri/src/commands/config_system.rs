@@ -199,6 +199,54 @@ pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
     .map_err(|e| format!("打开数据目录任务异常: {e}"))?
 }
 
+#[tauri::command]
+pub async fn export_diagnostics_bundle(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::diagnostics::DiagnosticsExportResult, String> {
+    let eng = Arc::clone(&state.engine);
+    let spout = Arc::clone(&state.spout);
+    let hotkeys = Arc::clone(&state.hotkeys);
+    let version = app.package_info().version.to_string();
+
+    tokio::task::spawn_blocking(move || {
+        let snap = eng.snapshot();
+        let audio_devices: Vec<String> = eng
+            .list_audio_devices()
+            .into_iter()
+            .map(|d| {
+                if d.is_default {
+                    format!("{} [default]", d.name)
+                } else {
+                    d.name
+                }
+            })
+            .collect();
+        let spout_status = spout.status();
+        let hotkey_status = hotkeys.status();
+        let data_dir = eng.data_dir();
+        let logs_dir = eng.logs_dir();
+        let res = crate::diagnostics::build_diagnostics_zip(
+            crate::diagnostics::DiagnosticsBuildInput {
+                data_dir: &data_dir,
+                logs_dir: &logs_dir,
+                app_version: &version,
+                config: &snap.config,
+                audio_devices,
+                spout_status,
+                hotkey_status,
+                queue_len: snap.queue.len(),
+                saved_playlists_count: snap.saved_playlists.len(),
+            },
+        )
+        .map_err(|e| format!("导出脱敏诊断包失败: {e}"))?;
+        crate::diagnostics::reveal_file_in_os(std::path::Path::new(&res.path));
+        Ok(res)
+    })
+    .await
+    .map_err(|e| format!("导出诊断包任务异常: {e}"))?
+}
+
 /// Defense-in-depth fallback command: relaunch FireflyStage elevated via Windows `ShellExecuteW("runas")`.
 #[tauri::command]
 pub async fn restart_as_admin(

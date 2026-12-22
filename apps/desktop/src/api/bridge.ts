@@ -8,6 +8,7 @@ import type {
   BlacklistKind,
   CompositePlane,
   DesktopLyricsStatus,
+  DiagnosticsExportResult,
   EffectModInfo,
   EngineEvent,
   ExternalSpoutSenderInfo,
@@ -781,6 +782,13 @@ export const fireflyApi = {
 
   async openDataDir(): Promise<void> {
     if (isTauriRuntime()) return invoke("open_data_dir");
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
+  async exportDiagnosticsBundle(): Promise<DiagnosticsExportResult> {
+    if (isTauriRuntime()) {
+      return invoke<DiagnosticsExportResult>("export_diagnostics_bundle");
+    }
     throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 

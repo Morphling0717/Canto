@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
-import { ArrowUpCircle, Download, FileText, FolderOpen, Upload } from "lucide-react";
-import { fireflyApi } from "../../api/bridge";
+import { ArrowUpCircle, Download, FileArchive, FileText, FolderOpen, Upload } from "lucide-react";
+import { fireflyApi, isTauriRuntime } from "../../api/bridge";
+import { reportActionError } from "../../utils/actionErrors";
 import type { AppConfig, FireflyBackupBundle } from "../../types";
 import type { UpdateCfgFn } from "./RulesShared";
 
@@ -19,7 +20,26 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
 }) => {
   const [backupNotice, setBackupNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [diagBusy, setDiagBusy] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const inTauri = isTauriRuntime();
+
+  const handleExportDiagnostics = async () => {
+    setDiagBusy(true);
+    setBackupNotice(null);
+    try {
+      const res = await fireflyApi.exportDiagnosticsBundle();
+      const kb = Math.max(1, Math.round(res.size_bytes / 1024));
+      setBackupNotice({
+        ok: true,
+        msg: `已生成本地脱敏诊断包 ${res.file_name}（${kb} KB，含 ${res.included_files.length} 个文件），已在文件夹中定位供核查或删除`,
+      });
+    } catch (e) {
+      setBackupNotice({ ok: false, msg: `导出诊断包失败：${String(e)}` });
+    } finally {
+      setDiagBusy(false);
+    }
+  };
 
   const handleExportBackup = async () => {
     setBackupBusy(true);
@@ -165,20 +185,40 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
             className="hidden"
           />
           <button
-            onClick={() => fireflyApi.openLogsDir().catch(() => {})}
+            onClick={() =>
+              fireflyApi.openLogsDir().catch((err) => reportActionError("打开日志目录", err))
+            }
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
             title="打开按天滚动保存的本地运行日志目录（保留最近 7 天）"
           >
             <FileText className="h-3.5 w-3.5" /> 日志目录
           </button>
           <button
-            onClick={() => fireflyApi.openDataDir().catch(() => {})}
+            onClick={() =>
+              fireflyApi.openDataDir().catch((err) => reportActionError("打开数据目录", err))
+            }
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
             title="打开本地数据库与缓存数据目录"
           >
             <FolderOpen className="h-3.5 w-3.5" /> 数据目录
           </button>
         </div>
+        {inTauri && (
+          <div className="space-y-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleExportDiagnostics()}
+              disabled={diagBusy}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink)] hover:border-[var(--canto-accent)] hover:bg-[var(--canto-surface-hover)] disabled:opacity-50"
+            >
+              <FileArchive className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
+              {diagBusy ? "正在打包脱敏诊断信息..." : "一键导出脱敏诊断包 (ZIP)"}
+            </button>
+            <div className="text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
+              仅保存在本地且不自动上传；含白名单配置摘要、近期日志、崩溃文本摘要及 Spout2 / 热键 / 声卡状态，已自动剔除 Cookie、Token、密码、原始内存转储与用户名路径。
+            </div>
+          </div>
+        )}
         {backupNotice && (
           <div
             className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${

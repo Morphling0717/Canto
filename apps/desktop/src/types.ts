@@ -1192,6 +1192,13 @@ export interface GlobalHotkeyEntryStatus {
   message?: string | null;
 }
 
+export interface DiagnosticsExportResult {
+  path: string;
+  file_name: string;
+  size_bytes: number;
+  included_files: string[];
+}
+
 export interface GlobalHotkeyStatusSnapshot {
   supported: boolean;
   is_elevated?: boolean;

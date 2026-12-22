@@ -1,5 +1,6 @@
 mod commands;
 pub mod crash;
+mod diagnostics;
 mod hotkeys;
 mod single_instance;
 mod smtc;
@@ -793,6 +794,7 @@ pub fn run() {
             commands::import_backup,
             commands::open_logs_dir,
             commands::open_data_dir,
+            commands::export_diagnostics_bundle,
             commands::toggle_desktop_lyrics,
             commands::set_desktop_lyrics_click_through,
             commands::get_desktop_lyrics_state,
