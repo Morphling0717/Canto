@@ -34,8 +34,10 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::System::Memory::{
-    CreateFileMappingA, MapViewOfFile, OpenFileMappingA, UnmapViewOfFile, FILE_MAP_ALL_ACCESS,
-    FILE_MAP_READ, MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE,
+    CreateFileMappingA, MapViewOfFile, OpenFileMappingA, UnmapViewOfFile, VirtualQuery,
+    FILE_MAP_ALL_ACCESS, FILE_MAP_READ, MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS,
+    MEM_COMMIT, MEM_MAPPED, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+    PAGE_GUARD, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegOpenKeyExA, RegQueryValueExA, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD,
@@ -303,6 +305,71 @@ pub struct SpoutSharedMemory {
 // Win32 file-mapping & mutex handles are safe to move/sync behind external synchronization.
 unsafe impl Send for SpoutSharedMemory {}
 
+/// Verify via multi-segment `VirtualQuery` walk that the mapped view backs the entire
+/// `[base, base + required_size)` range with committed `MEM_MAPPED` pages belonging to the same
+/// allocation and satisfying the required read/write page protection.
+fn verify_mapped_view_range(
+    view: MEMORY_MAPPED_VIEW_ADDRESS,
+    required_size: usize,
+    require_writable: bool,
+) -> bool {
+    if view.Value.is_null() || required_size == 0 {
+        return false;
+    }
+    let base = view.Value as usize;
+    let Some(end) = base.checked_add(required_size) else {
+        return false;
+    };
+
+    let mut cursor = base;
+    while cursor < end {
+        let mut mbi = MEMORY_BASIC_INFORMATION::default();
+        let queried = unsafe {
+            VirtualQuery(
+                Some(cursor as *const c_void),
+                &mut mbi,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if queried == 0 || mbi.RegionSize == 0 {
+            return false;
+        }
+        if mbi.AllocationBase as usize != base {
+            return false;
+        }
+        if mbi.State != MEM_COMMIT || mbi.Type != MEM_MAPPED {
+            return false;
+        }
+        let prot = mbi.Protect.0;
+        if (prot & PAGE_GUARD.0) != 0 {
+            return false;
+        }
+        let base_prot = prot & 0xFF;
+        let access_ok = if require_writable {
+            base_prot == PAGE_READWRITE.0 || base_prot == PAGE_EXECUTE_READWRITE.0
+        } else {
+            base_prot == PAGE_READONLY.0
+                || base_prot == PAGE_READWRITE.0
+                || base_prot == PAGE_WRITECOPY.0
+                || base_prot == PAGE_EXECUTE_READ.0
+                || base_prot == PAGE_EXECUTE_READWRITE.0
+                || base_prot == PAGE_EXECUTE_WRITECOPY.0
+        };
+        if !access_ok {
+            return false;
+        }
+        let seg_base = mbi.BaseAddress as usize;
+        let Some(seg_end) = seg_base.checked_add(mbi.RegionSize) else {
+            return false;
+        };
+        if seg_end <= cursor {
+            return false;
+        }
+        cursor = seg_end;
+    }
+    true
+}
+
 impl SpoutSharedMemory {
     /// Create or attach to a read/write named shared-memory segment and `<name>_mutex`.
     pub fn create(name: &str, size: usize) -> Result<(Self, bool)> {
@@ -331,6 +398,15 @@ impl SpoutSharedMemory {
                 let _ = CloseHandle(h_map);
             }
             bail!("MapViewOfFile({name}) returned null");
+        }
+        if !verify_mapped_view_range(view, size, true) {
+            unsafe {
+                let _ = UnmapViewOfFile(view);
+                let _ = CloseHandle(h_map);
+            }
+            bail!(
+                "Mapped view for shared memory '{name}' failed range/protection validation for {size} bytes"
+            );
         }
 
         let mutex_name = CString::new(format!("{name}_mutex"))
@@ -391,6 +467,13 @@ impl SpoutSharedMemory {
         let view = unsafe { MapViewOfFile(h_map, access, 0, 0, 0) };
         if view.Value.is_null() {
             unsafe {
+                let _ = CloseHandle(h_map);
+            }
+            return None;
+        }
+        if !verify_mapped_view_range(view, expected_size, access == FILE_MAP_ALL_ACCESS) {
+            unsafe {
+                let _ = UnmapViewOfFile(view);
                 let _ = CloseHandle(h_map);
             }
             return None;
@@ -1891,4 +1974,62 @@ fn write_sender_info_map(
     })
     .context("Failed to lock per-sender SharedTextureInfo shared memory")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod shm_bounds_tests {
+    use super::*;
+
+    #[test]
+    fn shared_memory_validates_full_mapped_range_overflow_and_page_boundaries() {
+        let name = format!("CantoTestSmallShm_{}", std::process::id());
+        // Allocate a 4096-byte (1-page) shared-memory mapping so page boundaries are exact.
+        let (mut one_page, existed) = SpoutSharedMemory::create(&name, 4096)
+            .expect("creating initial 4096-byte shared memory should succeed");
+        assert!(!existed);
+        let written = one_page.with_write_lock(|buf| {
+            buf[0] = 0x5A;
+            buf[4095] = 0xA5;
+        });
+        assert!(written.is_some());
+
+        // Exact 1-page fit must pass for both read-only open and RW join.
+        let exact_open = SpoutSharedMemory::open_read_only(&name, 4096)
+            .expect("open_read_only() with exact 1-page size should succeed");
+        let bytes = exact_open
+            .with_read_lock(|buf| (buf[0], buf[4095]))
+            .expect("read lock should succeed");
+        assert_eq!(bytes, (0x5A, 0xA5));
+
+        let (_rw_join, joined_existed) = SpoutSharedMemory::create(&name, 4096)
+            .expect("create() joining existing 4096-byte mapping should succeed");
+        assert!(joined_existed);
+
+        // Off-by-one byte past the 4096-byte page boundary MUST be rejected cleanly.
+        assert!(
+            SpoutSharedMemory::create(&name, 4097).is_err(),
+            "create() must reject existing mapping 1 byte past mapped page boundary"
+        );
+        assert!(
+            SpoutSharedMemory::open_read_only(&name, 4097).is_none(),
+            "open_read_only() must reject existing mapping 1 byte past mapped page boundary"
+        );
+
+        // Large oversized request MUST be rejected cleanly.
+        assert!(SpoutSharedMemory::create(&name, 64 * 1024).is_err());
+        assert!(SpoutSharedMemory::open_read_only(&name, 64 * 1024).is_none());
+
+        // Address-overflowing `usize::MAX` size and 0-byte size MUST fail cleanly.
+        assert!(!verify_mapped_view_range(one_page.view, usize::MAX, false));
+        assert!(!verify_mapped_view_range(one_page.view, 0, false));
+        assert!(SpoutSharedMemory::open_read_only(&name, usize::MAX).is_none());
+        assert!(SpoutSharedMemory::open_read_only(&name, 0).is_none());
+
+        // Multi-page mapping (32 KiB) must succeed across full range and reject 32 KiB + 1.
+        let multi_name = format!("CantoTestMultiPageShm_{}", std::process::id());
+        let (_multi, _) = SpoutSharedMemory::create(&multi_name, 32 * 1024)
+            .expect("creating 32 KiB shared memory should succeed");
+        assert!(SpoutSharedMemory::open_read_only(&multi_name, 32 * 1024).is_some());
+        assert!(SpoutSharedMemory::open_read_only(&multi_name, 32 * 1024 + 1).is_none());
+    }
 }
