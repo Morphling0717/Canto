@@ -143,9 +143,34 @@ async fn t08_t09_lagged_resync_and_10k_burst_never_blocks_main_event_bus() {
     // Subscribe to main engine EventBus to prove ZERO pollution during 10,000 chat burst!
     let mut main_bus_rx = engine.events.subscribe();
 
-    // Connect a healthy `/ws/chat` client and consume initial Snapshot
+    // Connect a healthy `/ws/chat` client, consume initial Snapshot, and actively drain frames
+    // concurrently during the 2,000-event burst (unlike `ws_stalled` below!).
     let (mut ws_healthy, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
     let _ = ws_healthy.next().await;
+
+    let healthy_task = tokio::spawn(async move {
+        let mut saw_append_or_snapshot = 0usize;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        while tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(250), ws_healthy.next()).await {
+                Ok(Some(Ok(Message::Text(txt)))) => {
+                    if let Ok(ev) = serde_json::from_str::<ChatFeedEvent>(&txt) {
+                        if matches!(
+                            ev,
+                            ChatFeedEvent::Snapshot { .. } | ChatFeedEvent::Append { .. }
+                        ) {
+                            saw_append_or_snapshot += 1;
+                        }
+                    }
+                }
+                Ok(Some(Ok(Message::Ping(_)))) | Ok(Some(Ok(Message::Pong(_)))) => continue,
+                Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Ok(Some(Err(_))) => break,
+                Err(_) if saw_append_or_snapshot > 0 => break,
+                _ => {}
+            }
+        }
+        (saw_append_or_snapshot, ws_healthy)
+    });
 
     // Connect a deliberately stalled `/ws/chat` client that NEVER reads frames (T09)
     let (ws_stalled, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
@@ -169,6 +194,11 @@ async fn t08_t09_lagged_resync_and_10k_burst_never_blocks_main_event_bus() {
             }),
             false,
         );
+        if i % 128 == 127 {
+            // Yield periodically so the async runtime schedules both the active healthy reader
+            // and the slow-client backpressure pump deterministically on any CI core count.
+            tokio::task::yield_now().await;
+        }
     }
     let elapsed = t0.elapsed();
     assert!(
@@ -182,25 +212,24 @@ async fn t08_t09_lagged_resync_and_10k_burst_never_blocks_main_event_bus() {
         "LiveChatFeed burst must NEVER leak onto FireflyEngine main EventBus"
     );
 
-    // Drain healthy client briefly until latest frames arrive; verify bounded memory & no stall
-    let mut saw_snapshot_or_append = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(800);
-    while tokio::time::Instant::now() < deadline {
-        match tokio::time::timeout(Duration::from_millis(50), ws_healthy.next()).await {
-            Ok(Some(Ok(Message::Text(txt)))) => {
-                if let Ok(ev) = serde_json::from_str::<ChatFeedEvent>(&txt) {
-                    if matches!(ev, ChatFeedEvent::Snapshot { .. } | ChatFeedEvent::Append { .. }) {
-                        saw_snapshot_or_append = true;
-                    }
-                }
-            }
-            _ => break,
-        }
-    }
-    assert!(saw_snapshot_or_append);
+    let (healthy_received, ws_healthy) = healthy_task.await.expect("healthy task join");
+    assert!(
+        healthy_received > 0,
+        "Healthy /ws/chat subscriber must receive live Append/Snapshot frames during burst"
+    );
 
     // Give server pump a moment to observe stalled client's 64-frame overflow (T09)
-    tokio::time::sleep(Duration::from_millis(120)).await;
+    let poll_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let diag = engine.chat_feed.diagnostics_snapshot();
+        if diag.ws_slow_client_disconnects >= 1 || diag.ws_lagged_resyncs >= 1 {
+            break;
+        }
+        if tokio::time::Instant::now() >= poll_deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     let diag = engine.chat_feed.diagnostics_snapshot();
     assert_eq!(diag.active_items_len, 300);
     assert!(
