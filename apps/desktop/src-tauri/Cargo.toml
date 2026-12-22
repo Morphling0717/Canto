@@ -3,6 +3,8 @@ name = "firefly-stage-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "歌匣 · Canto — Tauri v2 Desktop App"
 
 [lib]

@@ -53,7 +53,7 @@ fn save_bgra_as_png(path: &Path, width: u32, height: u32, bgra: &[u8]) -> anyhow
     for y in 0..(height as usize) {
         raw.push(0u8);
         let row = &bgra[y * stride..(y + 1) * stride];
-        for px in row.chunks_exact(4) {
+        for px in row.as_chunks::<4>().0 {
             raw.push(px[2]);
             raw.push(px[1]);
             raw.push(px[0]);
@@ -472,14 +472,29 @@ fn phase4_superpowers_hardware_gate() {
             let bgra = rx.receive_bgra_bytes().unwrap().unwrap();
             let total = (1280 * 720) as f64;
             let non_black = bgra
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[3] >= 12 && (p[0] > 10 || p[1] > 10 || p[2] > 10))
                 .count() as f64
                 / total
                 * 100.0;
-            let alpha0 = bgra.chunks_exact(4).filter(|p| p[3] == 0).count() as f64 / total * 100.0;
-            let translucent =
-                bgra.chunks_exact(4).filter(|p| p[3] <= 210).count() as f64 / total * 100.0;
+            let alpha0 = bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] == 0)
+                .count() as f64
+                / total
+                * 100.0;
+            let translucent = bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] <= 210)
+                .count() as f64
+                / total
+                * 100.0;
             println!(
                 "[Phase4 Split | {mode:<8} | {layer_id:<9}] non_black={non_black:.2}% alpha0={alpha0:.2}% translucent={translucent:.2}% fps={:.1} frames={}",
                 ch.fps, ch.frames_published

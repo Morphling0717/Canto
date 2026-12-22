@@ -59,7 +59,7 @@ fn save_bgra_as_png(path: &Path, width: u32, height: u32, bgra: &[u8]) -> anyhow
     for y in 0..(height as usize) {
         raw.push(0u8); // filter type 0 (None)
         let row = &bgra[y * stride..(y + 1) * stride];
-        for px in row.chunks_exact(4) {
+        for px in row.as_chunks::<4>().0 {
             raw.push(px[2]); // R
             raw.push(px[1]); // G
             raw.push(px[0]); // B

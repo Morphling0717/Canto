@@ -18,7 +18,6 @@ edition = "2021"
 license = "AGPL-3.0-only"
 authors = ["Morphling0717"]
 repository = "https://github.com/Morphling0717/Canto"
-description = "歌匣 · Canto — 原生 Rust + Tauri v2 驱动的 B站直播自动点歌、点专辑、点视频与文字 PV 舞台工作台"
 
 [workspace.dependencies]
 # Async runtime & concurrency

@@ -1206,6 +1206,7 @@ use std::time::Duration;
             let snap = engine.snapshot();
             assert!((snap.config.volume - 0.65).abs() < 1e-5);
             assert!((snap.config.video_playback_rate - 1.25).abs() < 1e-5);
+            engine.prepare_shutdown();
         }
 
         // Re-open from SQLite to confirm config was NOT wiped to defaults
@@ -1213,6 +1214,7 @@ use std::time::Duration;
         let snap2 = engine2.snapshot();
         assert!((snap2.config.volume - 0.65).abs() < 1e-5);
         assert!((snap2.config.video_playback_rate - 1.25).abs() < 1e-5);
+        engine2.prepare_shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

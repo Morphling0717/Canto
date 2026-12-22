@@ -442,7 +442,12 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
             FrameCountPolicy::ForceDisabled,
         ) {
             if let Ok(Some(bgra)) = rx.receive_bgra_bytes() {
-                rx_vis = bgra.chunks_exact(4).filter(|p| p[3] >= 12).count() as i64;
+                rx_vis = bgra
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|p| p[3] >= 12)
+                    .count() as i64;
             }
         }
         println!(
@@ -485,7 +490,12 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
         )
         .expect("SpoutReceiver connect");
         let bgra = rx.receive_bgra_bytes().unwrap().expect("bgra frame");
-        let visible = bgra.chunks_exact(4).filter(|p| p[3] >= 12).count();
+        let visible = bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] >= 12)
+            .count();
         assert!(visible > 200, "{ch_id} rendered blank (visible={visible})");
 
         if ch_id == "board" || ch_id == "lyrics" {
@@ -624,7 +634,12 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
         .expect("SpoutReceiver consecutive connect");
         for sample_idx in 0..10 {
             let bgra = rx.receive_bgra_bytes().unwrap().expect("consecutive frame");
-            let visible = bgra.chunks_exact(4).filter(|p| p[3] >= 12).count();
+            let visible = bgra
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] >= 12)
+                .count();
             assert!(
                 visible > 200,
                 "WGC consecutive sample #{sample_idx} on {ch_id} flashed blank (visible={visible})"
@@ -650,7 +665,7 @@ fn phase5_7ch_all_on_atlas_standby_and_split_reuse_gate() {
     let luma_of = |buf: &[u8]| -> f64 {
         let mut sum = 0f64;
         let mut cnt = 0f64;
-        for px in buf.chunks_exact(4) {
+        for px in buf.as_chunks::<4>().0 {
             if px[3] >= 20 {
                 sum += (px[0] as f64 + px[1] as f64 + px[2] as f64) / 3.0;
                 cnt += 1.0;
@@ -728,7 +743,7 @@ fn write_bgra_png(path: &std::path::Path, w: u32, h: u32, bgra: &[u8]) {
     for y in 0..h as usize {
         raw.push(0);
         let row = &bgra[y * (w as usize) * 4..(y + 1) * (w as usize) * 4];
-        for px in row.chunks_exact(4) {
+        for px in row.as_chunks::<4>().0 {
             raw.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }

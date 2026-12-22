@@ -616,7 +616,7 @@ mod windows_tests {
         sender.send_texture(&out_chroma).unwrap();
         let b_chroma = rx.receive_bgra_bytes().unwrap().unwrap();
 
-        let vis = |buf: &[u8]| buf.chunks_exact(4).filter(|p| p[3] >= 4).count();
+        let vis = |buf: &[u8]| buf.as_chunks::<4>().0.iter().filter(|p| p[3] >= 4).count();
         assert!(
             vis(&b_bloom) > vis(&b_plain) + 400,
             "Dual-Kawase Bloom must expand luminous glow halos beyond base silhouette (plain={}, bloom={})",
@@ -626,8 +626,10 @@ mod windows_tests {
 
         // Verify RGB chromatic separation produced non-neutral colored fringes near the white swatch edge
         let chroma_fringe_px = b_chroma
-            .chunks_exact(4)
-            .zip(b_plain.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b_plain.as_chunks::<4>().0.iter())
             .filter(|(c, p)| {
                 let c_split = c[2].abs_diff(c[0]) > 40 && c[3] > 20;
                 let p_neutral = p[2].abs_diff(p[0]) < 15;
@@ -693,10 +695,17 @@ mod windows_tests {
             sender.send_texture(&tex).unwrap();
             let frame = rx.receive_bgra_bytes().unwrap().unwrap();
             let lit_px = frame
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .filter(|p| p[3] >= 16 && (p[0] > 20 || p[1] > 20 || p[2] > 20))
                 .count();
-            let soft_trans_px = frame.chunks_exact(4).filter(|p| p[3] < 80).count();
+            let soft_trans_px = frame
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] < 80)
+                .count();
             assert!(lit_px > 4_000, "{style:?} stage light looks blank ({lit_px})");
             assert!(
                 soft_trans_px > 2_000,
@@ -911,7 +920,9 @@ mod windows_tests {
 
         let left_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
         let leaked_px = left_bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] != 0 || p[1] != 0 || p[2] != 0 || p[3] != 0)
             .count();
         assert_eq!(
@@ -940,7 +951,9 @@ mod windows_tests {
             .unwrap();
         let right_bytes = rx.receive_bgra_bytes().unwrap().unwrap();
         let bright_px = right_bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] >= 250 && p[1] >= 250 && p[2] >= 250 && p[3] >= 250)
             .count();
         assert_eq!(bright_px, 256 * 256);
@@ -969,7 +982,7 @@ mod windows_tests {
         let make_layer = |fill: [u8; 4]| -> GpuRenderTarget {
             let rt = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
             let mut buf = vec![0u8; (w * h * 4) as usize];
-            for px in buf.chunks_exact_mut(4) {
+            for px in buf.as_chunks_mut::<4>().0 {
                 px.copy_from_slice(&fill);
             }
             unsafe {
@@ -1057,7 +1070,9 @@ mod windows_tests {
             .max()
             .unwrap_or(0);
         let non_zero_px = fused_bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[3] > 100 && (p[0] > 40 || p[1] > 40 || p[2] > 40))
             .count();
         assert!(
@@ -1304,7 +1319,7 @@ mod windows_tests {
         let mk_solid = |bgra: [u8; 4]| -> GpuRenderTarget {
             let rt = GpuRenderTarget::new(gpu.device(), cw, ch).unwrap();
             let mut b = vec![0u8; (cw * ch * 4) as usize];
-            for px in b.chunks_exact_mut(4) {
+            for px in b.as_chunks_mut::<4>().0 {
                 px.copy_from_slice(&bgra);
             }
             unsafe {
@@ -1497,7 +1512,12 @@ mod windows_tests {
             .unwrap();
             s_cal.send_texture(&sl_rt.tex).unwrap();
             let sl_bytes = rx_cal.receive_bgra_bytes().unwrap().unwrap();
-            let lit = sl_bytes.chunks_exact(4).filter(|p| p[3] > 20).count();
+            let lit = sl_bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] > 20)
+                .count();
             assert!(lit > 1000, "StageLight {style:?} UnityBlendCompat must emit visible light");
         }
     }
@@ -1517,7 +1537,7 @@ mod windows_tests {
 
         // Fill with semi-transparent dark navy so UnityBlendCompat exercises the full regression path
         let mut buf = vec![0u8; (w * h * 4) as usize];
-        for px in buf.chunks_exact_mut(4) {
+        for px in buf.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[24, 12, 7, 227]);
         }
         unsafe {
@@ -1669,7 +1689,7 @@ mod windows_tests {
         let mk_solid = |bgra: [u8; 4]| -> GpuRenderTarget {
             let rt = GpuRenderTarget::new(gpu.device(), w, h).unwrap();
             let mut b = vec![0u8; (w * h * 4) as usize];
-            for px in b.chunks_exact_mut(4) {
+            for px in b.as_chunks_mut::<4>().0 {
                 px.copy_from_slice(&bgra);
             }
             unsafe {
@@ -1880,7 +1900,12 @@ mod windows_tests {
         let b_lo = rx_lo.receive_bgra_bytes().unwrap().unwrap();
 
         let mut checked = 0usize;
-        for (p_hi, p_lo) in b_hi.chunks_exact(4).zip(b_lo.chunks_exact(4)) {
+        for (p_hi, p_lo) in b_hi
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b_lo.as_chunks::<4>().0.iter())
+        {
             if p_hi[3] >= 60 {
                 checked += 1;
                 // Alpha must scale down ~0.25x

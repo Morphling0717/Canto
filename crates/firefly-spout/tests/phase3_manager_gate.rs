@@ -54,7 +54,7 @@ fn save_bgra_as_png(path: &Path, width: u32, height: u32, bgra: &[u8]) -> anyhow
     for y in 0..(height as usize) {
         raw.push(0u8);
         let row = &bgra[y * stride..(y + 1) * stride];
-        for px in row.chunks_exact(4) {
+        for px in row.as_chunks::<4>().0 {
             raw.push(px[2]);
             raw.push(px[1]);
             raw.push(px[0]);
@@ -489,8 +489,18 @@ fn phase3_stage_composite_and_manager_gate() {
         )
         .unwrap();
 
-        let visible = bgra.chunks_exact(4).filter(|p| p[3] >= 16).count();
-        let transparent = bgra.chunks_exact(4).filter(|p| p[3] == 0).count();
+        let visible = bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] >= 16)
+            .count();
+        let transparent = bgra
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] == 0)
+            .count();
         assert!(visible > 10_000, "{ch_id} appears blank (visible={visible})");
         assert!(
             transparent > 100_000,
@@ -533,7 +543,12 @@ fn phase3_stage_composite_and_manager_gate() {
         &bgra_p,
     )
     .unwrap();
-    let visible_p = bgra_p.chunks_exact(4).filter(|p| p[3] >= 16).count();
+    let visible_p = bgra_p
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[3] >= 16)
+        .count();
     assert!(visible_p > 10_000, "portrait stage_composite blank");
 
     // 3) Clean shutdown -> zero active senders & zero WebView2s!
