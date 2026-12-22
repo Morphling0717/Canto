@@ -447,6 +447,9 @@ pub struct SharedGpuPipeline {
     pub active_generation: Arc<AtomicU64>,
     /// Latch ensuring a given pipeline generation signals `SpoutCoordinator` at most once.
     device_lost: AtomicBool,
+    /// Pending lightweight health probe scheduled by `WM_DISPLAYCHANGE` so display mode /
+    /// HDR / Alt+Tab transitions verify D3D11 + WGC health instead of blindly tearing down.
+    display_change_probe_pending: AtomicBool,
     /// Optional coordinator wakeup hook triggered on Device-Lost / PowerResume / DisplayChange / ProcessFailed.
     on_device_lost: Option<DeviceLostCallback>,
     /// Latest captured Premultiplied GPU render target (with cached SRV!) per underlay `channel_id`.
@@ -526,6 +529,7 @@ impl SharedGpuPipeline {
             generation,
             active_generation,
             device_lost: AtomicBool::new(false),
+            display_change_probe_pending: AtomicBool::new(false),
             on_device_lost,
             latest_captures: Mutex::new(HashMap::new()),
             composite_dependents: Mutex::new(HashMap::new()),
@@ -566,6 +570,29 @@ impl SharedGpuPipeline {
     #[inline]
     pub fn is_device_lost_signaled(&self) -> bool {
         self.device_lost.load(Ordering::Acquire)
+    }
+
+    #[inline]
+    pub fn request_display_change_probe(&self) {
+        self.display_change_probe_pending
+            .store(true, Ordering::Release);
+    }
+
+    #[inline]
+    pub fn take_display_change_probe(&self) -> bool {
+        self.display_change_probe_pending
+            .swap(false, Ordering::AcqRel)
+    }
+
+    /// Execute the `WM_DISPLAYCHANGE` lightweight health probe: escalate to generational rebuild
+    /// ONLY if D3D11 actually reports device loss. Healthy offscreen Visual capture stays live
+    /// with zero blackout across fullscreen game Alt+Tab, HDR toggles, or monitor changes.
+    pub fn probe_health_after_display_change(&self) -> bool {
+        if self.gpu.check_device_healthy().is_err() {
+            self.report_device_lost(DeviceRecoveryReason::DisplayChange);
+            return false;
+        }
+        true
     }
 
     /// Lock-free read of `(bass, mid, vocal, treble, rms, beat_pulse, downbeat_pulse)` in `0..=1`
@@ -2616,17 +2643,23 @@ fn sta_host_main(
             update_sta_watchdog_timer(&mut timer_id, &mut fast_timer, want_fast);
         }
 
-        // Run D3D11 health check, WGC watchdog & calibration tick STRICTLY on `WM_TIMER` messages
-        // (never on arbitrary Win32/WebView2 IPC wakeups), with exponential backoff (`500ms -> 5s`)
-        // on WGC rebuilds.
-        if last_msg_was_timer {
-            if shared_gpu.gpu.check_device_healthy().is_err() {
+        // Run D3D11 health check & WGC watchdog strictly on `WM_TIMER` or an explicit
+        // `WM_DISPLAYCHANGE` probe (never on arbitrary Win32/WebView2 IPC wakeups), with
+        // exponential backoff (`500ms -> 5s`) on WGC rebuilds.
+        let display_probe = shared_gpu.take_display_change_probe();
+        if last_msg_was_timer || display_probe {
+            if display_probe {
+                if !shared_gpu.probe_health_after_display_change() {
+                    tracing::warn!("WM_DISPLAYCHANGE probe detected D3D11 device loss; escalating rebuild");
+                }
+            } else if shared_gpu.gpu.check_device_healthy().is_err() {
                 shared_gpu.report_device_lost(DeviceRecoveryReason::D3d11DeviceRemoved);
             }
             let now = Instant::now();
             for surf in surfaces.values_mut() {
                 if surf.capture_closed.load(Ordering::Acquire) {
-                    if surf.next_wgc_rebuild_at.is_none_or(|next_at| now >= next_at) {
+                    if display_probe || surf.next_wgc_rebuild_at.is_none_or(|next_at| now >= next_at)
+                    {
                         let sid = surf.state.lock().surface_id.clone();
                         tracing::warn!(surface = %sid, "WGC capture closed; attempting rebuild");
                         match surf.rebuild_wgc_session(&shared_gpu) {
@@ -2653,14 +2686,14 @@ fn sta_host_main(
                             }
                         }
                     }
-                } else if fast_timer {
+                } else if last_msg_was_timer && fast_timer {
                     let mut st = surf.state.lock();
                     if st.any_test_pattern() {
                         st.republish_test_pattern_slots(&shared_gpu);
                     }
                 }
             }
-            if fast_timer {
+            if last_msg_was_timer && fast_timer {
                 for sb in standby_senders.values_mut() {
                     if sb.test_pattern {
                         sb.render_calibration_if_enabled(&shared_gpu);
@@ -4100,7 +4133,9 @@ unsafe extern "system" fn host_wnd_proc(
                     shared.report_device_lost(DeviceRecoveryReason::PowerResume);
                 }
             } else if msg == WM_DISPLAYCHANGE {
-                shared.report_device_lost(DeviceRecoveryReason::DisplayChange);
+                // Schedule a lightweight D3D11 + WGC health probe on the STA loop instead of
+                // unconditionally tearing down healthy offscreen Visual surfaces on Alt+Tab/HDR.
+                shared.request_display_change_probe();
             }
         }
     }
@@ -4507,5 +4542,33 @@ mod phase2a_tests {
         assert!(has_shared_info(&name_a));
         assert!(has_shared_info(&name_b));
         assert!(has_shared_info(&name_c));
+    }
+
+    #[test]
+    fn display_change_probe_keeps_healthy_gpu_without_triggering_device_lost() {
+        let triggered = Arc::new(AtomicBool::new(false));
+        let triggered_cb = Arc::clone(&triggered);
+        let active_gen = Arc::new(AtomicU64::new(1));
+        let shared = SharedGpuPipeline::new_with_recovery(
+            None,
+            Arc::new(RwLock::new([[1.0; 3]; 3])),
+            1,
+            active_gen,
+            Some(Arc::new(move |_gen, _reason| {
+                triggered_cb.store(true, Ordering::SeqCst);
+            })),
+        )
+        .expect("D3D11 GPU context required");
+
+        assert!(!shared.take_display_change_probe());
+        shared.request_display_change_probe();
+        assert!(shared.take_display_change_probe());
+        assert!(!shared.take_display_change_probe());
+        assert!(shared.probe_health_after_display_change());
+        assert!(
+            !triggered.load(Ordering::SeqCst),
+            "Healthy D3D11 device must NOT trigger generational teardown on WM_DISPLAYCHANGE"
+        );
+        assert!(!shared.is_device_lost_signaled());
     }
 }
