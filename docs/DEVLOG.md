@@ -20,6 +20,30 @@
 
 ---
 
+## v1.6.0-beta.1（2026-12-22）— 弹幕姬子系统全阶段落地（Phase 0 – Phase 3）
+
+按 V3.1 工程方案分 4 个阶段、8 笔原子提交完成原生 B 站弹幕姬子系统，坚持**免开放平台直连兼容、零硬编码礼物表、单一金额真源、总控总线完全隔离、Spout2 零新增 WebView2** 五条红线：
+
+### 1. Phase 0 + 1A：2026 B 站现网 Protobuf 协议适配与四态金额引擎（`firefly-liveroom`）
+- 线上实包采样验证 2026 高活跃房礼物已全面迁至 `SEND_GIFT_V2`（Base64 Protobuf）、进房/关注为 `INTERACT_WORD_V2`（`f5` 为行为枚举，修正社区误传的 `f3`），单抽盲盒恒等式 `f9.f6 == f10.f7` 与 `f10.f5` 爆出标价独立；实现手写零依赖 `pb_wire.rs` 解码器与动态 `RoomGiftCatalog`（零 `gift_id` 静态映射表）。
+- 建立 `money.rs` 单一整数毫元（`milli_cny`，`1_000 == ¥1.00`）四态核算引擎（`Paid / Free / Unknown / Unsupported` × `Verified / Estimated / Unknown`），缺失 `coin_type` 绝不误判为免费，未实包核验的多抽盲盒/红包/目录价严格标 `Estimated` 绝不混入实付总额；配套有界 `UnknownCmdRadar`（≤32 字段 / 4 层 / 64 KiB 全值脱敏）。
+
+### 2. Phase 1B + 1C：完全隔离的 `LiveChatFeed`、`/ws/chat` 安全网关与原生桌面悬浮窗
+- `LiveChatFeed`（`crates/firefly-core/src/chat_feed.rs`）与主 `EventBus` / `StageSnapshot` 物理隔离，10,000 条突发弹幕 0 事件泄漏到主总线；300 条展示环形缓冲与 `active_super_chats`、`active_combos`、`active_red_pockets`、`guard_reconcile`、`session_stats` 分域管理，支持同 CMD 双单上舰防误吞（T03）、红包 `lot_id` 融合（T04）、连击 `batch_combo_id` 增量校准（T05）、SC 撤回秒删（T07）与切房递增 `room_generation` 彻底清零（T10）。
+- `firefly-server` 挂载独立 `GET /ws/chat`（同源 `Origin` 校验 T13 + 32 并发限额 + 64 帧慢客户端熔断 T09 + `Lagged` 权威快照重推 T08）、Tier 1 鉴权 `/api/chat/{clear,reset_stats,mock}`（T12），`/proxy/image` 独立 256 槽小图缓存桶与 16 并发限流（T14）。
+- 新增独立 Vite 入口 `desktop-danmaku.html`（`290.4 KB <= 350 KB`）实现无边框透明置顶鼠标穿透悬浮窗（`Alt+J` / `Alt+Shift+J` + 托盘解锁兜底，真机验收捕并修补 Tauri v2 `capabilities/default.json` 窗口权限遗漏）与导播舱 `CH-01 / CH-02`。
+
+### 3. Phase 2：5 套原创透明皮肤、OBS 一键注入、零新增 WebView2 的 `SpoutHudAtlas` 合批与手机遥控
+- `DanmakuOverlayWidget` 统一驱动 5 套原创透明皮肤（`theater` / `bubble` / `minimal` / `vtuber_pastel` / `compact_ticker`），内置 `contain: strict`、`useDeferredValue` 与 Spout2 动图 `<canvas>` 首帧冻结；放映室新增 `07 弹幕姬` 3 组调色台，OBS 新增 `萤幕 · 弹幕姬`，`06 全包舞台` 新增自由拖拽与皮套前/后景槽位。
+- `Canto - Danmaku`（`480×720`、`idle_low_power: false`）合批进共享 `SpoutHudAtlas`，规划器单测实证 1080p 双层夹心 6 路输出（`3844×2408`）与 4K 全开（`3840×3488`）均合并在 **1 张 ≤4096 图集内，0 新增 WebView2 / WGC**。
+- 手机遥控 PWA 以 `React.lazy` 拆分 `04 弹幕`（切入才连 `/ws/chat`），严守 `remote.html` `379.8 KB <= 380 KB` 包体预算。
+
+### 4. Phase 3：纯离线本机 TTS 优先队列、精细过滤屏蔽与 4 档本场互动小计
+- `danmakuTts.ts` 严格过滤 `voice.localService === true` 屏蔽云端音色（T15），无本地中文语音时清晰降级提示；实现 5 槽有界优先队列（`SC/上舰 P3 > 付费礼 P2 > 弹幕 P1`）、WebView2 卡死看门狗、`App.tsx` 按需懒加载单宿主运行器及 `Alt+N` / `Alt+Shift+N` 快捷键。
+- `06 规则 → 06 弹幕姬 · TTS · 屏蔽` 与导播舱 `CH-01` 抽屉同步提供 4 档本场小计（仅内存聚合、不落盘观众明细、支持脱敏复制与独立重置）、抽奖/点歌指令过滤、礼物最低门槛、屏蔽词与黑名单 UID 芯片管理；T01–T15 全绿，28/28 前端单测与 9 个 Rust crate 全通过。
+
+---
+
 ## v1.5.0（2026-12-22）— 长期稳定锚点版：Spout2 协调器与内存/COM 安全、前端首屏减重 66%、双主题打磨与 Windows 回归防火墙
 
 `v1.4.1` 先止住了高确定性的死锁和兼容坑，但这版是专门留给未来迭代的**长期锚点版本**——在不堆新花哨功能的前提下，把 Wave 2 剩下的深水区改造和一轮逐行源码体检挖出的底层安全/自愈缺陷彻底焊死，再补齐真正跑 Windows 原生测试与前端单测的 CI 防火墙，保证以后往上加功能不会悄悄把底子弄烂。

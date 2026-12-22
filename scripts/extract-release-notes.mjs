@@ -85,14 +85,19 @@ if (strict && !extractedSection) {
   process.exit(1);
 }
 
+const isPre = version.includes("-");
+const downloadTip = isPre
+  ? `> - **Beta 抢先体验版**：下方提供 64 位安装程序 \`Canto_${version}_x64-setup.exe\`（已标记为预发布，不会覆盖正式版自动更新通道，想回退可随时覆盖装回正式版）。`
+  : `> - **直接下载安装**：下方提供 \`Canto_${version}_x64-setup.exe\` 与简体中文 \`.msi\` 两种 64 位安装包，任选其一即可。`;
+
 const body = [
   `## 歌匣 · Canto v${version}`,
   "",
-  "**歌匣 · Canto** 是一款面向 B 站主播、唱见与虚拟主播打造的**剧场式直播自动点歌、点专辑、点视频与文字 PV 舞台工作台**，安装包小巧，无需额外安装运行环境，双击即可开播。",
+  "**歌匣 · Canto** 是一款面向 B 站主播、唱见与虚拟主播打造的**剧场式直播自动点歌、点专辑、点视频、弹幕姬与文字 PV 舞台工作台**，安装包小巧，无需额外安装运行环境，双击即可开播。",
   "",
   "> [!TIP]",
-  `> - **直接下载安装**：下方提供 \`Canto_${version}_x64-setup.exe\` 与简体中文 \`.msi\` 两种 64 位安装包，任选其一即可。`,
-  "> - **无损覆盖升级**：已安装旧版本的主播可直接点击软件右上角「检查更新」或运行安装包覆盖升级，歌单、点歌规则、黑名单、OBS/Spout2 排版与登录态均 **100% 完整保留**。",
+  downloadTip,
+  "> - **无损覆盖升级**：已安装旧版本的主播可直接运行安装包覆盖升级，歌单、点歌规则、黑名单、OBS/Spout2 排版与登录态均 **100% 完整保留**。",
   "",
   extractedSection ||
     `本次更新带来多项稳定性与体验优化，详细说明请查看 [更新日志](https://github.com/Morphling0717/Canto/blob/v${version}/docs/RELEASE_NOTES.md)。`,
