@@ -306,6 +306,13 @@ pub fn is_allowed_cors_origin(origin: &HeaderValue, req: &axum::http::request::P
     {
         return true;
     }
+    is_allowed_ws_origin(origin, req.headers.get(header::HOST))
+}
+
+/// Strict Origin validation for WebSocket handshakes (such as `GET /ws/chat`, where browsers skip
+/// CORS preflight). Allows loopback, Tauri (`tauri://localhost` / `http://tauri.localhost`),
+/// private LAN hosts, and exact same-Host origins; rejects arbitrary public websites with `403`.
+pub fn is_allowed_ws_origin(origin: &HeaderValue, host_header: Option<&HeaderValue>) -> bool {
     let Ok(origin_str) = origin.to_str() else {
         return false;
     };
@@ -317,11 +324,7 @@ pub fn is_allowed_cors_origin(origin: &HeaderValue, req: &axum::http::request::P
         "http" | "https" => {}
         _ => return false,
     }
-    if let Some(req_host) = req
-        .headers
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-    {
+    if let Some(req_host) = host_header.and_then(|v| v.to_str().ok()) {
         let req_host_only = req_host
             .strip_prefix('[')
             .and_then(|s| s.split(']').next())

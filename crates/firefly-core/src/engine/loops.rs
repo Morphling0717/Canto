@@ -272,125 +272,166 @@ impl FireflyEngine {
         self.rt_handle.spawn(async move {
             loop {
                 match rx.recv().await {
-                    Ok(LiveRoomEvent::Danmaku(dm)) => {
-                        {
-                            let mut st = engine.state.write();
-                            if st.recent_danmaku.len() >= 100 {
-                                st.recent_danmaku.pop_front();
-                            }
-                            st.recent_danmaku.push_back(dm.clone());
-                        }
-                        engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
-                        let eng = Arc::clone(&engine);
-                        engine.rt_handle.spawn(async move {
-                            eng.handle_danmaku(dm).await;
-                        });
-                    }
-                    Ok(LiveRoomEvent::StatusChanged {
-                        slot_id,
-                        room_id,
-                        state,
-                        message,
-                    }) => {
-                        let (agg_room_id, agg_state, agg_msg, rooms_list) = {
-                            let mut st = engine.state.write();
-                            let key = if slot_id.is_empty() {
-                                "primary".to_string()
-                            } else {
-                                slot_id
+                    Ok(ev) => match ev {
+                        LiveRoomEvent::Danmaku(dm) => {
+                            let is_song_cmd = {
+                                let st = engine.state.read();
+                                let head = dm.text.split_whitespace().next().unwrap_or_default();
+                                crate::plugins::diange::parse_request_command(&st.config.diange, &dm.text)
+                                    .is_some()
+                                    || crate::plugins::diange::parse_album_command(&st.config.diange, &dm.text)
+                                        .is_some()
+                                    || crate::plugins::diange::parse_cancel_command(&st.config.diange, &dm.text)
+                                        .is_some()
+                                    || (!head.is_empty()
+                                        && st
+                                            .config
+                                            .qiege
+                                            .commands
+                                            .split('|')
+                                            .any(|c| c.trim().eq_ignore_ascii_case(head)))
                             };
-                            let entry = st.room_statuses.entry(key.clone()).or_insert_with(|| {
-                                RoomStatusInfo {
-                                    id: key.clone(),
-                                    label: if room_id > 0 {
-                                        format!("直播间 {room_id}")
-                                    } else {
-                                        "直播间".into()
-                                    },
-                                    kind: "bilibili_direct".into(),
-                                    room_id: if room_id > 0 { Some(room_id) } else { None },
-                                    state,
-                                    message: message.clone(),
+                            engine
+                                .chat_feed
+                                .ingest_event(&LiveRoomEvent::Danmaku(dm.clone()), is_song_cmd);
+                            {
+                                let mut st = engine.state.write();
+                                if st.recent_danmaku.len() >= 100 {
+                                    st.recent_danmaku.pop_front();
                                 }
-                            });
-                            if room_id > 0 {
-                                entry.room_id = Some(room_id);
+                                st.recent_danmaku.push_back(dm.clone());
                             }
-                            entry.state = state;
-                            entry.message = message.clone();
+                            engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
+                            let eng = Arc::clone(&engine);
+                            engine.rt_handle.spawn(async move {
+                                eng.handle_danmaku(dm).await;
+                            });
+                        }
+                        LiveRoomEvent::StatusChanged {
+                            slot_id,
+                            room_id,
+                            state,
+                            message,
+                        } => {
+                            let (prev_room_id, agg_room_id, agg_state, agg_msg, rooms_list) = {
+                                let mut st = engine.state.write();
+                                let prev = st.room_id;
+                                let key = if slot_id.is_empty() {
+                                    "primary".to_string()
+                                } else {
+                                    slot_id
+                                };
+                                let entry = st.room_statuses.entry(key.clone()).or_insert_with(|| {
+                                    RoomStatusInfo {
+                                        id: key.clone(),
+                                        label: if room_id > 0 {
+                                            format!("直播间 {room_id}")
+                                        } else {
+                                            "直播间".into()
+                                        },
+                                        kind: "bilibili_direct".into(),
+                                        room_id: if room_id > 0 { Some(room_id) } else { None },
+                                        state,
+                                        message: message.clone(),
+                                    }
+                                });
+                                if room_id > 0 {
+                                    entry.room_id = Some(room_id);
+                                }
+                                entry.state = state;
+                                entry.message = message.clone();
 
-                            let (rid, st_agg, msg_agg) = recompute_aggregate_room(&st.room_statuses);
-                            st.room_id = rid;
-                            st.room_state = st_agg;
-                            st.room_message = msg_agg.clone();
-                            let list = ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses);
-                            (rid, st_agg, msg_agg, list)
-                        };
-                        engine.events.publish(EngineEvent::RoomsUpdated(rooms_list));
-                        engine.events.publish(EngineEvent::RoomStatusChanged {
-                            room_id: agg_room_id,
-                            state: agg_state,
-                            message: agg_msg,
-                        });
-                    }
-                    Ok(LiveRoomEvent::Gift(g)) => {
-                        if g.is_paid {
+                                let (rid, st_agg, msg_agg) = recompute_aggregate_room(&st.room_statuses);
+                                st.room_id = rid;
+                                st.room_state = st_agg;
+                                st.room_message = msg_agg.clone();
+                                let list = ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses);
+                                (prev, rid, st_agg, msg_agg, list)
+                            };
+                            if agg_room_id.is_some() && agg_room_id != prev_room_id {
+                                engine.chat_feed.notify_room_changed(agg_room_id);
+                            }
+                            engine.events.publish(EngineEvent::RoomsUpdated(rooms_list));
+                            engine.events.publish(EngineEvent::RoomStatusChanged {
+                                room_id: agg_room_id,
+                                state: agg_state,
+                                message: agg_msg,
+                            });
+                        }
+                        LiveRoomEvent::Gift(g) => {
+                            engine.chat_feed.ingest_event(&LiveRoomEvent::Gift(g.clone()), false);
+                            if g.is_paid {
+                                engine.emit_toast(
+                                    "info",
+                                    format!("感谢 {} 投喂", g.user.name),
+                                    format!("{} × {}", g.gift_name, g.num),
+                                );
+                            }
+                        }
+                        LiveRoomEvent::GuardBuy(g) => {
+                            engine
+                                .chat_feed
+                                .ingest_event(&LiveRoomEvent::GuardBuy(g.clone()), false);
                             engine.emit_toast(
-                                "info",
-                                format!("感谢 {} 投喂", g.user.name),
-                                format!("{} × {}", g.gift_name, g.num),
+                                "success",
+                                format!("欢迎新大航海 {}", g.user.name),
+                                format!("开通了 {}", g.gift_name),
                             );
                         }
-                    }
-                    Ok(LiveRoomEvent::GuardBuy(g)) => {
-                        engine.emit_toast(
-                            "success",
-                            format!("欢迎新大航海 {}", g.user.name),
-                            format!("开通了 {}", g.gift_name),
-                        );
-                    }
-                    Ok(LiveRoomEvent::SuperChat(sc)) => {
-                        engine.emit_toast(
-                            "info",
-                            format!("SC ¥{} · {}", sc.price_cny, sc.user.name),
-                            sc.message.clone(),
-                        );
-                        // Route SC into unified danmaku pipeline preserving `sc_price_cny` for priority jump & UI badges!
-                        let dm = DanmakuMessage {
-                            room_id: sc.room_id,
-                            text: sc.message,
-                            user: sc.user,
-                            timestamp_ms: sc.timestamp_ms,
-                            sc_price_cny: Some(sc.price_cny),
-                            msg_id: sc.msg_id,
-                            ..DanmakuMessage::default()
-                        };
-                        {
-                            let mut st = engine.state.write();
-                            if st.recent_danmaku.len() >= 100 {
-                                st.recent_danmaku.pop_front();
+                        LiveRoomEvent::SuperChat(sc) => {
+                            engine
+                                .chat_feed
+                                .ingest_event(&LiveRoomEvent::SuperChat(sc.clone()), false);
+                            engine.emit_toast(
+                                "info",
+                                format!("SC ¥{} · {}", sc.price_cny, sc.user.name),
+                                sc.message.clone(),
+                            );
+                            // Route SC into unified danmaku pipeline preserving `sc_price_cny` for priority jump & UI badges!
+                            let dm = DanmakuMessage {
+                                room_id: sc.room_id,
+                                text: sc.message,
+                                user: sc.user,
+                                timestamp_ms: sc.timestamp_ms,
+                                sc_price_cny: Some(sc.price_cny),
+                                msg_id: sc.msg_id,
+                                ..DanmakuMessage::default()
+                            };
+                            {
+                                let mut st = engine.state.write();
+                                if st.recent_danmaku.len() >= 100 {
+                                    st.recent_danmaku.pop_front();
+                                }
+                                st.recent_danmaku.push_back(dm.clone());
                             }
-                            st.recent_danmaku.push_back(dm.clone());
+                            engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
+                            let eng = Arc::clone(&engine);
+                            engine.rt_handle.spawn(async move {
+                                eng.handle_danmaku(dm).await;
+                            });
                         }
-                        engine.events.publish(EngineEvent::DanmakuReceived(dm.clone()));
-                        let eng = Arc::clone(&engine);
-                        engine.rt_handle.spawn(async move {
-                            eng.handle_danmaku(dm).await;
-                        });
-                    }
-                    Ok(LiveRoomEvent::LoginNotice {
-                        room_id, message, ..
-                    }) => {
-                        engine.emit_toast(
-                            "warning",
-                            "B站弹幕未登录脱敏提醒",
-                            format!(
-                                "直播间 {room_id}：{message}。请前往「直播间与账号」扫码登录 B站账号，即可获取完整昵称、UID 与粉丝牌"
-                            ),
-                        );
-                    }
-                    Ok(
-                        LiveRoomEvent::GiftCombo(_)
+                        LiveRoomEvent::LoginNotice {
+                            room_id,
+                            message,
+                            slot_id,
+                        } => {
+                            engine.chat_feed.ingest_event(
+                                &LiveRoomEvent::LoginNotice {
+                                    slot_id,
+                                    room_id,
+                                    message: message.clone(),
+                                },
+                                false,
+                            );
+                            engine.emit_toast(
+                                "warning",
+                                "B站弹幕未登录脱敏提醒",
+                                format!(
+                                    "直播间 {room_id}：{message}。请前往「直播间与账号」扫码登录 B站账号，即可获取完整昵称、UID 与粉丝牌"
+                                ),
+                            );
+                        }
+                        other @ (LiveRoomEvent::GiftCombo(_)
                         | LiveRoomEvent::RedPocket(_)
                         | LiveRoomEvent::SuperChatDelete { .. }
                         | LiveRoomEvent::Interact(_)
@@ -398,8 +439,10 @@ impl FireflyEngine {
                         | LiveRoomEvent::LikeClick(_)
                         | LiveRoomEvent::RoomStats(_)
                         | LiveRoomEvent::RoomLiveState(_)
-                        | LiveRoomEvent::RoomWarning(_),
-                    ) => {}
+                        | LiveRoomEvent::RoomWarning(_)) => {
+                            engine.chat_feed.ingest_event(&other, false);
+                        }
+                    },
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         tracing::warn!(skipped, "LiveRoom event broadcast lagged");
                         continue;

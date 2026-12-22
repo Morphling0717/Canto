@@ -25,6 +25,7 @@ pub fn router(
     let mut r = Router::new()
         .route("/ws", get(ws::ws_readonly_handler))
         .route("/ws/spectrum", get(ws::ws_spectrum_handler))
+        .route("/ws/chat", get(ws::ws_chat_handler))
         .route("/proxy/media/{token}", get(proxy::proxy_media_handler))
         .route("/proxy/image", get(proxy::proxy_image_handler))
         .route("/api/capture/cover/{token}", get(api_capture_cover))

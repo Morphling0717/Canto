@@ -1,3 +1,4 @@
+pub mod chat_feed;
 pub mod config;
 pub mod decoder;
 pub mod effect_mods;
@@ -211,6 +212,7 @@ pub struct FireflyEngine {
     pub registry: Arc<MediaRegistry>,
     pub proxy_store: Arc<MediaProxyStore>,
     pub capture_covers: Arc<CaptureCoverStore>,
+    pub chat_feed: Arc<chat_feed::LiveChatFeed>,
     pub events: EventBus,
     pub spectrum: Arc<firefly_audiocap::SpectrumHub>,
     pub external_spectrum: Arc<firefly_audiocap::SpectrumHub>,
@@ -355,10 +357,16 @@ impl FireflyEngine {
             updater::UpdaterConfig::production(env!("CARGO_PKG_VERSION"), &base_dir),
         ));
 
+        let chat_feed = Arc::new(chat_feed::LiveChatFeed::new(config.danmaku.clone()));
+        if let Some(rid) = config.room_id {
+            chat_feed.notify_room_changed(Some(rid));
+        }
+
         let engine = Arc::new(Self {
             registry,
             proxy_store: Arc::new(MediaProxyStore::default()),
             capture_covers: Arc::new(CaptureCoverStore::default()),
+            chat_feed,
             events: EventBus::new(2048),
             spectrum,
             external_spectrum,
@@ -514,6 +522,10 @@ impl FireflyEngine {
         if port > 0 {
             self.runtime_port.store(port, Ordering::Release);
         }
+    }
+
+    pub fn liveroom_diagnostics(&self) -> firefly_liveroom::LiveRoomDiagnosticsSnapshot {
+        self.liveroom.lock().diagnostics_snapshot()
     }
 
     pub(crate) fn cancel_active_lyric_task(&self) {

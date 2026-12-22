@@ -274,7 +274,11 @@ pub async fn proxy_media_handler(
 
 const MAX_IMAGE_PROXY_BYTES: usize = 10 * 1024 * 1024; // 10 MiB hard cap per image
 const IMAGE_CACHE_MAX_SLOTS: usize = 32;
-const IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024; // 64 MiB aggregate cache cap
+const IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024; // 64 MiB aggregate cache cap (large covers)
+const SMALL_IMAGE_MAX_BYTES: usize = 256 * 1024; // <= 256 KiB avatars / emots / gift icons
+const SMALL_IMAGE_CACHE_MAX_SLOTS: usize = 256;
+const SMALL_IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap for small chat assets
+const MAX_CONCURRENT_IMAGE_FETCHES: usize = 16;
 const MAX_IMAGE_REDIRECTS: usize = 3;
 
 #[derive(Debug, Deserialize)]
@@ -286,14 +290,18 @@ struct ImageCache {
     map: HashMap<String, (Bytes, String)>,
     order: VecDeque<String>,
     total_bytes: usize,
+    max_slots: usize,
+    max_total_bytes: usize,
 }
 
 impl ImageCache {
-    fn new() -> Self {
+    fn new(max_slots: usize, max_total_bytes: usize) -> Self {
         Self {
             map: HashMap::new(),
             order: VecDeque::new(),
             total_bytes: 0,
+            max_slots,
+            max_total_bytes,
         }
     }
 
@@ -310,8 +318,8 @@ impl ImageCache {
         self.order.push_back(key.clone());
         self.total_bytes = self.total_bytes.saturating_add(new_len);
         self.map.insert(key, val);
-        while self.order.len() > IMAGE_CACHE_MAX_SLOTS
-            || (self.total_bytes > IMAGE_CACHE_MAX_TOTAL_BYTES && self.order.len() > 1)
+        while self.order.len() > self.max_slots
+            || (self.total_bytes > self.max_total_bytes && self.order.len() > 1)
         {
             if let Some(oldest) = self.order.pop_front() {
                 if let Some((evicted, _)) = self.map.remove(&oldest) {
@@ -324,7 +332,39 @@ impl ImageCache {
 
 fn shared_image_cache() -> &'static Mutex<ImageCache> {
     static CACHE: OnceLock<Mutex<ImageCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(ImageCache::new()))
+    CACHE.get_or_init(|| Mutex::new(ImageCache::new(IMAGE_CACHE_MAX_SLOTS, IMAGE_CACHE_MAX_TOTAL_BYTES)))
+}
+
+/// Dedicated 256-slot / 16 MiB cache bucket for small chat images (`<= 256 KiB`: avatars, emots,
+/// stickers, gift icons) so high-traffic danmaku streams never evict album covers!
+fn shared_small_image_cache() -> &'static Mutex<ImageCache> {
+    static CACHE: OnceLock<Mutex<ImageCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ImageCache::new(
+            SMALL_IMAGE_CACHE_MAX_SLOTS,
+            SMALL_IMAGE_CACHE_MAX_TOTAL_BYTES,
+        ))
+    })
+}
+
+fn lookup_cached_image(key: &str) -> Option<(Bytes, String)> {
+    shared_small_image_cache()
+        .lock()
+        .get(key)
+        .or_else(|| shared_image_cache().lock().get(key))
+}
+
+fn store_cached_image(key: String, bytes: Bytes, mime: String) {
+    if bytes.len() <= SMALL_IMAGE_MAX_BYTES {
+        shared_small_image_cache().lock().insert(key, (bytes, mime));
+    } else {
+        shared_image_cache().lock().insert(key, (bytes, mime));
+    }
+}
+
+fn shared_image_fetch_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_IMAGE_FETCHES))
 }
 
 fn shared_in_flight_images() -> &'static Mutex<HashMap<String, Arc<tokio::sync::Notify>>> {
@@ -496,7 +536,7 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
     };
     let cache_key = initial_url.as_str().to_string();
 
-    if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key) {
+    if let Some((cached_bytes, cached_mime)) = lookup_cached_image(&cache_key) {
         return build_image_ok_response(cached_bytes, cached_mime);
     }
 
@@ -507,7 +547,7 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
         loop {
             let waiter = {
                 let mut map = shared_in_flight_images().lock();
-                if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key)
+                if let Some((cached_bytes, cached_mime)) = lookup_cached_image(&cache_key)
                 {
                     return build_image_ok_response(cached_bytes, cached_mime);
                 }
@@ -535,12 +575,26 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
             if let Some(notify) = waiter {
                 waited_once = true;
                 let _ = tokio::time::timeout(Duration::from_secs(12), notify.notified()).await;
-                if let Some((cached_bytes, cached_mime)) = shared_image_cache().lock().get(&cache_key)
+                if let Some((cached_bytes, cached_mime)) = lookup_cached_image(&cache_key)
                 {
                     return build_image_ok_response(cached_bytes, cached_mime);
                 }
             }
         }
+    };
+
+    // T14: Bound concurrent upstream CDN fetches to 16 so avatar bursts never starve sockets.
+    let Ok(Ok(_fetch_permit)) = tokio::time::timeout(
+        Duration::from_secs(8),
+        shared_image_fetch_semaphore().acquire(),
+    )
+    .await
+    else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Image proxy upstream fetch queue busy",
+        )
+            .into_response();
     };
 
     let client = shared_image_client();
@@ -648,9 +702,7 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
     let final_mime = sniffed.to_string();
 
     let bytes = Bytes::from(body);
-    shared_image_cache()
-        .lock()
-        .insert(cache_key, (bytes.clone(), final_mime.clone()));
+    store_cached_image(cache_key, bytes.clone(), final_mime.clone());
 
     build_image_ok_response(bytes, final_mime)
 }
@@ -729,5 +781,27 @@ mod tests {
         // Dropping active Leader #2 cleans up cleanly
         drop(g2);
         assert!(!shared_in_flight_images().lock().contains_key(&key));
+    }
+
+    #[test]
+    fn t14_small_avatar_bucket_is_isolated_from_large_cover_cache_and_bounded() {
+        let large_key = format!("https://example.invalid/cover_{}.png", uuid::Uuid::new_v4().simple());
+        let large_payload = Bytes::from(vec![0x89u8; SMALL_IMAGE_MAX_BYTES + 1024]);
+        store_cached_image(large_key.clone(), large_payload, "image/png".into());
+
+        // Flood 300 small avatars (exceeds 256-slot small bucket cap)
+        for i in 0..300usize {
+            let small_key = format!("https://i0.hdslb.com/bfs/face/u_{i}.webp");
+            store_cached_image(small_key, Bytes::from(vec![0u8; 4096]), "image/webp".into());
+        }
+
+        // Large album cover MUST NOT be evicted by the 300 small avatars!
+        assert!(
+            lookup_cached_image(&large_key).is_some(),
+            "Small chat avatars must never evict large album cover cache!"
+        );
+        let small = shared_small_image_cache().lock();
+        assert!(small.order.len() <= SMALL_IMAGE_CACHE_MAX_SLOTS);
+        assert!(small.total_bytes <= SMALL_IMAGE_CACHE_MAX_TOTAL_BYTES);
     }
 }

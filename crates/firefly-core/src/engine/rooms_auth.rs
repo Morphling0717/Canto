@@ -27,8 +27,9 @@ impl FireflyEngine {
             .get("bilibili-video")
             .and_then(|p| p.save_session());
 
-        let updated_cfg = {
+        let (updated_cfg, prev_room_id, next_room_id) = {
             let mut st = self.state.write();
+            let prev = st.room_id;
             // P0 security/integrity guard: if a browser/LAN client echoes redacted credentials
             // (e.g. clicking "重连" on an OpenBLive or custom-cookie room), restore the real stored
             // credentials instead of overwriting SQLite with `REDACTED_OBS_PASSWORD`!
@@ -63,8 +64,11 @@ impl FireflyEngine {
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-            st.config.clone()
+            (st.config.clone(), prev, rid)
         };
+        if next_room_id.is_some() && next_room_id != prev_room_id {
+            self.chat_feed.notify_room_changed(next_room_id);
+        }
         self.storage.enqueue_save_config(updated_cfg);
 
         self.liveroom
@@ -91,16 +95,20 @@ impl FireflyEngine {
 
     pub fn remove_room_profile(&self, slot_id: &str) {
         self.liveroom.lock().disconnect_slot(slot_id);
-        let updated_cfg = {
+        let (updated_cfg, prev_room_id, next_room_id) = {
             let mut st = self.state.write();
+            let prev = st.room_id;
             st.config.saved_rooms.retain(|r| r.id != slot_id);
             st.room_statuses.remove(slot_id);
             let (rid, st_agg, msg_agg) = recompute_aggregate_room(&st.room_statuses);
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-            st.config.clone()
+            (st.config.clone(), prev, rid)
         };
+        if next_room_id.is_some() && next_room_id != prev_room_id {
+            self.chat_feed.notify_room_changed(next_room_id);
+        }
         self.storage.enqueue_save_config(updated_cfg);
         self.publish_full_snapshot();
     }

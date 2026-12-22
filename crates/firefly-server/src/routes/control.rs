@@ -92,6 +92,8 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/remote/self_disconnect", post(api_remote_self_disconnect))
         .route("/api/remote/diag", post(api_remote_diag))
         .route("/api/desktop_lyrics/toggle", post(api_toggle_desktop_lyrics))
+        .route("/api/chat/clear", post(api_chat_clear))
+        .route("/api/chat/mock", post(api_chat_mock))
 }
 
 #[derive(Debug, Deserialize)]
@@ -914,5 +916,28 @@ async fn api_remote_diag(
 
 async fn api_toggle_desktop_lyrics(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
     engine.events.publish(EngineEvent::ToggleDesktopLyricsWindow);
+    StatusCode::NO_CONTENT
+}
+
+#[derive(Debug, Deserialize)]
+struct ChatMockBody {
+    #[serde(default = "default_chat_mock_kind")]
+    kind: String,
+}
+
+fn default_chat_mock_kind() -> String {
+    "danmaku".to_string()
+}
+
+async fn api_chat_clear(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    engine.chat_feed.clear_display();
+    StatusCode::NO_CONTENT
+}
+
+async fn api_chat_mock(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<ChatMockBody>,
+) -> impl IntoResponse {
+    engine.chat_feed.inject_mock_kind(&body.kind);
     StatusCode::NO_CONTENT
 }

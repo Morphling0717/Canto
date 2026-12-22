@@ -411,6 +411,7 @@ impl FireflyEngine {
             st.config = new_cfg.clone();
             plane_changed
         };
+        self.chat_feed.update_config(new_cfg.danmaku.clone());
         if let Some(mgr) = self.capture_manager.lock().as_ref() {
             mgr.update_settings(CaptureRuntimeSettings {
                 enabled: new_cfg.capture.enabled,

@@ -2557,6 +2557,170 @@ impl ShortcutsConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DanmakuEnterMode {
+    Off,
+    #[default]
+    Ticker,
+    GuardOnly,
+    All,
+}
+
+fn default_danmaku_skin() -> String {
+    "theater".to_string()
+}
+
+fn default_danmaku_opacity() -> f32 {
+    0.88
+}
+
+fn default_danmaku_font_scale() -> f32 {
+    1.0
+}
+
+fn default_danmaku_window_w() -> u32 {
+    380
+}
+
+fn default_danmaku_window_h() -> u32 {
+    620
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DanmakuAssistantConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Visual skin ID (`theater` | `bubble` | `minimal` | `vtuber_pastel` | `compact_ticker`)
+    #[serde(default = "default_danmaku_skin")]
+    pub skin: String,
+    /// Desktop floating danmaku window background opacity (`0.15..=1.0`)
+    #[serde(default = "default_danmaku_opacity")]
+    pub desktop_opacity: f32,
+    /// Display font scale (`0.75..=1.6`)
+    #[serde(default = "default_danmaku_font_scale")]
+    pub font_scale: f32,
+    #[serde(default = "default_true")]
+    pub show_avatar: bool,
+    #[serde(default = "default_true")]
+    pub show_medal: bool,
+    #[serde(default = "default_true")]
+    pub show_timestamp: bool,
+    #[serde(default = "default_true")]
+    pub show_gifts: bool,
+    #[serde(default = "default_true")]
+    pub show_free_gifts: bool,
+    #[serde(default = "default_true")]
+    pub show_super_chat: bool,
+    #[serde(default = "default_true")]
+    pub show_guard: bool,
+    #[serde(default = "default_true")]
+    pub show_red_pocket: bool,
+    #[serde(default)]
+    pub show_like: bool,
+    #[serde(default)]
+    pub enter_mode: DanmakuEnterMode,
+    /// Hide Bilibili lottery / red-pocket / rhythm-storm auto-command danmaku (`info[0][9] > 0`)
+    #[serde(default = "default_true")]
+    pub hide_lottery_danmaku: bool,
+    /// Optionally hide song-request / skip / volume / pitch commands from the danmaku chat stream
+    #[serde(default)]
+    pub hide_song_commands: bool,
+    /// Minimum paid gift display threshold in milli-CNY (`0` = show all; `1000` = ¥1.00)
+    #[serde(default)]
+    pub min_gift_milli_cny: u64,
+    #[serde(default)]
+    pub blocked_uids: Vec<String>,
+    #[serde(default)]
+    pub blocked_keywords: Vec<String>,
+    #[serde(default)]
+    pub window_x: Option<i32>,
+    #[serde(default)]
+    pub window_y: Option<i32>,
+    #[serde(default = "default_danmaku_window_w")]
+    pub window_width: u32,
+    #[serde(default = "default_danmaku_window_h")]
+    pub window_height: u32,
+    #[serde(default)]
+    pub click_through: bool,
+}
+
+impl Default for DanmakuAssistantConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            skin: default_danmaku_skin(),
+            desktop_opacity: default_danmaku_opacity(),
+            font_scale: default_danmaku_font_scale(),
+            show_avatar: true,
+            show_medal: true,
+            show_timestamp: true,
+            show_gifts: true,
+            show_free_gifts: true,
+            show_super_chat: true,
+            show_guard: true,
+            show_red_pocket: true,
+            show_like: false,
+            enter_mode: DanmakuEnterMode::Ticker,
+            hide_lottery_danmaku: true,
+            hide_song_commands: false,
+            min_gift_milli_cny: 0,
+            blocked_uids: Vec::new(),
+            blocked_keywords: Vec::new(),
+            window_x: None,
+            window_y: None,
+            window_width: default_danmaku_window_w(),
+            window_height: default_danmaku_window_h(),
+            click_through: false,
+        }
+    }
+}
+
+impl DanmakuAssistantConfig {
+    pub fn sanitize(&mut self) {
+        if !matches!(
+            self.skin.as_str(),
+            "theater" | "bubble" | "minimal" | "vtuber_pastel" | "compact_ticker"
+        ) {
+            self.skin = default_danmaku_skin();
+        }
+        self.desktop_opacity = if self.desktop_opacity.is_finite() {
+            (self.desktop_opacity.clamp(0.15, 1.0) * 100.0).round() / 100.0
+        } else {
+            default_danmaku_opacity()
+        };
+        self.font_scale = if self.font_scale.is_finite() {
+            (self.font_scale.clamp(0.75, 1.6) * 100.0).round() / 100.0
+        } else {
+            default_danmaku_font_scale()
+        };
+        self.window_width = self.window_width.clamp(280, 900);
+        self.window_height = self.window_height.clamp(240, 1400);
+        self.min_gift_milli_cny = self.min_gift_milli_cny.min(100_000_000);
+
+        let clean_list = |list: &mut Vec<String>| {
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::new();
+            for item in list.drain(..) {
+                let t = item.trim();
+                if t.is_empty() || t.len() > 128 {
+                    continue;
+                }
+                let key = t.to_ascii_lowercase();
+                if seen.insert(key) {
+                    out.push(t.to_string());
+                    if out.len() >= 256 {
+                        break;
+                    }
+                }
+            }
+            *list = out;
+        };
+        clean_list(&mut self.blocked_uids);
+        clean_list(&mut self.blocked_keywords);
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub server_port: u16,
@@ -2655,6 +2819,8 @@ pub struct AppConfig {
     pub spout: SpoutConfig,
     #[serde(default)]
     pub shortcuts: ShortcutsConfig,
+    #[serde(default)]
+    pub danmaku: DanmakuAssistantConfig,
     pub textinfo: TextInfoConfig,
 }
 
@@ -2735,6 +2901,7 @@ impl AppConfig {
         self.overlay.effect.sanitize();
         self.spout.sanitize();
         self.shortcuts.sanitize();
+        self.danmaku.sanitize();
         if self.playercap_compat.port < 1024 || self.playercap_compat.port == self.server_port {
             self.playercap_compat.port = if self.server_port == default_playercap_port() {
                 8766
@@ -3160,6 +3327,7 @@ impl Default for AppConfig {
             playercap_compat: PlayerCapCompatConfig::default(),
             spout: SpoutConfig::default(),
             shortcuts: ShortcutsConfig::default(),
+            danmaku: DanmakuAssistantConfig::default(),
             textinfo: TextInfoConfig::default(),
         }
     }
@@ -3683,5 +3851,31 @@ mod effect_config_tests {
             cfg.shortcuts.auto_lock_apps,
             vec!["YuanShen.exe", "League of Legends.exe"]
         );
+    }
+
+    #[test]
+    fn danmaku_config_preserves_legacy_json_and_sanitizes_bounds() {
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("danmaku");
+        let mut parsed: AppConfig = serde_json::from_value(legacy).unwrap();
+        assert!(parsed.danmaku.enabled);
+        assert_eq!(parsed.danmaku.skin, "theater");
+        assert_eq!(parsed.danmaku.enter_mode, DanmakuEnterMode::Ticker);
+        assert!(parsed.danmaku.hide_lottery_danmaku);
+
+        parsed.danmaku.skin = "unknown_skin".into();
+        parsed.danmaku.desktop_opacity = f32::NAN;
+        parsed.danmaku.font_scale = 5.0;
+        parsed.danmaku.window_width = 50;
+        parsed.danmaku.window_height = 9999;
+        parsed.danmaku.blocked_uids = vec![" 123 ".into(), "123".into(), "".into(), "456".into()];
+        parsed.sanitize();
+
+        assert_eq!(parsed.danmaku.skin, "theater");
+        assert!((parsed.danmaku.desktop_opacity - 0.88).abs() < 1e-4);
+        assert!((parsed.danmaku.font_scale - 1.6).abs() < 1e-4);
+        assert_eq!(parsed.danmaku.window_width, 280);
+        assert_eq!(parsed.danmaku.window_height, 1400);
+        assert_eq!(parsed.danmaku.blocked_uids, vec!["123", "456"]);
     }
 }

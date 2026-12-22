@@ -6,11 +6,11 @@
 //!   redacted state push + authenticated playback control commands.
 //! - `GET /ws/spectrum` (Tier 0 — OBS Renderer): read-only real-time 5-band/FFT audio frames.
 
-use crate::auth::{redact_event, ControlCaller};
+use crate::auth::{is_allowed_ws_origin, redact_event, ControlCaller};
 use crate::remote::RemoteHub;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Query, State};
-use axum::http::Extensions;
+use axum::http::{header, Extensions, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use firefly_core::config::{AutoPlayMode, CompositePlane, PlayOrderMode};
 use firefly_core::event::EngineEvent;
@@ -967,4 +967,201 @@ async fn handle_ws_connection(
     }
 
     send_task.abort();
+}
+
+// =========================================================================
+// Isolated Danmaku Assistant Live Stream (`GET /ws/chat`)
+// =========================================================================
+
+pub const MAX_CHAT_WS_CLIENTS: usize = 32;
+pub const CHAT_WS_CLIENT_QUEUE_CAP: usize = 64;
+const CHAT_WS_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+static ACTIVE_CHAT_WS_CLIENTS: AtomicUsize = AtomicUsize::new(0);
+
+struct ChatWsClientGuard;
+
+impl ChatWsClientGuard {
+    fn try_acquire() -> Option<Self> {
+        let mut cur = ACTIVE_CHAT_WS_CLIENTS.load(Ordering::Acquire);
+        loop {
+            if cur >= MAX_CHAT_WS_CLIENTS {
+                return None;
+            }
+            match ACTIVE_CHAT_WS_CLIENTS.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(Self),
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+}
+
+impl Drop for ChatWsClientGuard {
+    fn drop(&mut self) {
+        ACTIVE_CHAT_WS_CLIENTS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Tier 0 read-only live danmaku feed WebSocket (`GET /ws/chat`).
+///
+/// Enforces:
+/// - T13: Explicit `Origin` check on WS handshake (`403 Forbidden` for cross-site public websites).
+/// - Max 32 concurrent connections (`503 Service Unavailable` when full).
+/// - Subscribe-before-snapshot `(room_generation, seq)` sync contract.
+/// - T08: Automatic fresh `Snapshot` resync when `RecvError::Lagged` occurs.
+/// - T09: Per-client 64-frame bounded queue + 5s write timeout circuit breaker so a slow client
+///   disconnects cleanly and NEVER stalls `LiveChatFeed` or Bilibili WSS ingestion.
+pub async fn ws_chat_handler(
+    ws: WebSocketUpgrade,
+    headers: HeaderMap,
+    State(engine): State<Arc<FireflyEngine>>,
+) -> impl IntoResponse {
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        if !is_allowed_ws_origin(origin, headers.get(header::HOST)) {
+            return (
+                StatusCode::FORBIDDEN,
+                "Forbidden WebSocket Origin for /ws/chat",
+            )
+                .into_response();
+        }
+    }
+
+    let Some(slot_guard) = ChatWsClientGuard::try_acquire() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Too many concurrent /ws/chat subscribers (limit 32)",
+        )
+            .into_response();
+    };
+
+    ws.on_upgrade(move |socket| handle_chat_ws_socket(socket, engine, slot_guard))
+        .into_response()
+}
+
+async fn handle_chat_ws_socket(
+    socket: WebSocket,
+    engine: Arc<FireflyEngine>,
+    _slot_guard: ChatWsClientGuard,
+) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+
+    // Subscribe BEFORE taking the initial snapshot so zero events are missed across the boundary!
+    let mut feed_rx = engine.chat_feed.subscribe();
+    let initial_snap = engine.chat_feed.snapshot_event();
+    if let Ok(json) = serde_json::to_string(&initial_snap) {
+        if tokio::time::timeout(
+            CHAT_WS_WRITE_TIMEOUT,
+            ws_tx.send(Message::Text(json.into())),
+        )
+        .await
+        .map_or(true, |r| r.is_err())
+        {
+            engine.chat_feed.record_ws_slow_disconnect();
+            return;
+        }
+    }
+
+    // Per-client bounded 64-frame queue decouples slow sockets from the broadcast pump (T09).
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<Arc<str>>(CHAT_WS_CLIENT_QUEUE_CAP);
+    let writer_engine = Arc::clone(&engine);
+    let mut writer_task = tokio::spawn(async move {
+        let mut ping_iv = tokio::time::interval(Duration::from_secs(25));
+        ping_iv.tick().await;
+        loop {
+            tokio::select! {
+                _ = ping_iv.tick() => {
+                    if tokio::time::timeout(
+                        CHAT_WS_WRITE_TIMEOUT,
+                        ws_tx.send(Message::Ping(Vec::new().into())),
+                    )
+                    .await
+                    .map_or(true, |r| r.is_err())
+                    {
+                        writer_engine.chat_feed.record_ws_slow_disconnect();
+                        break;
+                    }
+                }
+                maybe_txt = out_rx.recv() => {
+                    let Some(txt) = maybe_txt else { break; };
+                    if tokio::time::timeout(
+                        CHAT_WS_WRITE_TIMEOUT,
+                        ws_tx.send(Message::Text(txt.as_ref().into())),
+                    )
+                    .await
+                    .map_or(true, |r| r.is_err())
+                    {
+                        writer_engine.chat_feed.record_ws_slow_disconnect();
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            ws_tx.send(Message::Close(Some(CloseFrame {
+                code: 1001,
+                reason: "slow client or disconnect".into(),
+            }))),
+        )
+        .await;
+    });
+
+    let pump_engine = Arc::clone(&engine);
+    let mut pump_task = tokio::spawn(async move {
+        loop {
+            match feed_rx.recv().await {
+                Ok(ev) => {
+                    let Ok(json) = serde_json::to_string(&ev) else {
+                        continue;
+                    };
+                    let payload: Arc<str> = Arc::from(json);
+                    match out_tx.try_send(payload) {
+                        Ok(()) => {}
+                        Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                            // T09: Slow client overflowed its 64-frame buffer -> disconnect cleanly!
+                            pump_engine.chat_feed.record_ws_slow_disconnect();
+                            tracing::debug!("Disconnecting slow /ws/chat client (64-frame queue full)");
+                            break;
+                        }
+                        Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    // T08: Broadcast lagged -> immediately send fresh authoritative Snapshot!
+                    pump_engine.chat_feed.record_ws_lagged_resync();
+                    tracing::warn!(skipped, "/ws/chat subscriber lagged; resyncing fresh Snapshot");
+                    let fresh = pump_engine.chat_feed.snapshot_event();
+                    if let Ok(json) = serde_json::to_string(&fresh) {
+                        if out_tx.try_send(Arc::from(json)).is_err() {
+                            pump_engine.chat_feed.record_ws_slow_disconnect();
+                            break;
+                        }
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
+    // Read-only stream: only drain Close/Pong frames and exit cleanly if either task ends.
+    loop {
+        tokio::select! {
+            _ = &mut writer_task => break,
+            _ = &mut pump_task => break,
+            incoming = ws_rx.next() => {
+                match incoming {
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pump_task.abort();
+    writer_task.abort();
 }
