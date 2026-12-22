@@ -192,10 +192,9 @@ mod tests {
         LiveUser {
             uid: uid.into(),
             name: "测试用户".into(),
-            is_anchor: false,
             is_admin,
             guard_level,
-            medal: None,
+            ..LiveUser::default()
         }
     }
 

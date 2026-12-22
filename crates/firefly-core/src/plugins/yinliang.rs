@@ -135,18 +135,13 @@ mod tests {
         let admin = LiveUser {
             uid: "1".into(),
             name: "房管A".into(),
-            is_anchor: false,
             is_admin: true,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let viewer = LiveUser {
             uid: "2".into(),
             name: "普通观众".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         assert_eq!(

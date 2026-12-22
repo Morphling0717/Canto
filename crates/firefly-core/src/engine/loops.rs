@@ -362,6 +362,8 @@ impl FireflyEngine {
                             user: sc.user,
                             timestamp_ms: sc.timestamp_ms,
                             sc_price_cny: Some(sc.price_cny),
+                            msg_id: sc.msg_id,
+                            ..DanmakuMessage::default()
                         };
                         {
                             let mut st = engine.state.write();
@@ -387,6 +389,17 @@ impl FireflyEngine {
                             ),
                         );
                     }
+                    Ok(
+                        LiveRoomEvent::GiftCombo(_)
+                        | LiveRoomEvent::RedPocket(_)
+                        | LiveRoomEvent::SuperChatDelete { .. }
+                        | LiveRoomEvent::Interact(_)
+                        | LiveRoomEvent::EntryEffect(_)
+                        | LiveRoomEvent::LikeClick(_)
+                        | LiveRoomEvent::RoomStats(_)
+                        | LiveRoomEvent::RoomLiveState(_)
+                        | LiveRoomEvent::RoomWarning(_),
+                    ) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                         tracing::warn!(skipped, "LiveRoom event broadcast lagged");
                         continue;

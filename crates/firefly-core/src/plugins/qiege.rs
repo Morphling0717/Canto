@@ -107,26 +107,17 @@ mod tests {
         let u1 = LiveUser {
             uid: "1".into(),
             name: "观众A".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let u2 = LiveUser {
             uid: "2".into(),
             name: "观众B".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let u3 = LiveUser {
             uid: "3".into(),
             name: "观众C".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         assert_eq!(

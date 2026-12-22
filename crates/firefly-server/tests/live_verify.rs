@@ -199,10 +199,9 @@ async fn live_verify_user_feedback_batch() {
     let user = LiveUser {
         uid: "test_ci_1".into(),
         name: "测试大小写".into(),
-        is_anchor: false,
         is_admin: true,
         guard_level: 3,
-        medal: None,
+        ..LiveUser::default()
     };
     engine
         .handle_danmaku(DanmakuMessage {
@@ -210,7 +209,7 @@ async fn live_verify_user_feedback_batch() {
             text: "点W歌 夜曲".into(),
             user: user.clone(),
             timestamp_ms: 1001,
-            sc_price_cny: None,
+            ..DanmakuMessage::default()
         })
         .await;
     engine
@@ -219,7 +218,7 @@ async fn live_verify_user_feedback_batch() {
             text: "点Q歌 晴天".into(),
             user,
             timestamp_ms: 1002,
-            sc_price_cny: None,
+            ..DanmakuMessage::default()
         })
         .await;
     let q = engine.snapshot().queue;

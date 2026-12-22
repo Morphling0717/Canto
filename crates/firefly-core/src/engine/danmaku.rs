@@ -1112,6 +1112,7 @@ impl FireflyEngine {
             is_admin: is_admin || is_anchor,
             guard_level,
             medal,
+            ..LiveUser::default()
         };
         if let Some(price) = sc_price_cny {
             self.liveroom.lock().inject_mock_super_chat(user, text, price);

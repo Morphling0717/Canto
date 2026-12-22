@@ -191,10 +191,7 @@ use std::time::Duration;
         let make_user = |uid: &str, name: &str| LiveUser {
             uid: uid.into(),
             name: name.into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         // Pre-populate queue with a normal item + a guard item
@@ -243,7 +240,7 @@ use std::time::Duration;
                 text: "音量 55%".into(),
                 user: make_user("8628183", "测试号"),
                 timestamp_ms: 1,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert!((engine.snapshot().config.volume - 0.55).abs() < 1e-4);
@@ -255,7 +252,7 @@ use std::time::Duration;
                 text: "点歌 特权插队测试曲".into(),
                 user: make_user("8628183", "测试号"),
                 timestamp_ms: 2,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         let q = engine.snapshot().queue;
@@ -288,7 +285,7 @@ use std::time::Duration;
                 text: "音量 95%".into(),
                 user: make_user("999999", "普通观众"),
                 timestamp_ms: 3,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert!((engine.snapshot().config.volume - 0.55).abs() < 1e-4);
@@ -304,7 +301,7 @@ use std::time::Duration;
                 text: "音量 90%".into(),
                 user: make_user("8628183", "测试号"),
                 timestamp_ms: 4,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         // Volume must stay 0.55 after revocation!
@@ -557,18 +554,13 @@ use std::time::Duration;
         let guard_user = LiveUser {
             uid: "2001".into(),
             name: "舰长一号".into(),
-            is_anchor: false,
-            is_admin: false,
             guard_level: 3,
-            medal: None,
+            ..LiveUser::default()
         };
         let normal_user = LiveUser {
             uid: "2002".into(),
             name: "普通老板".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         // 1. Guard queues song A
@@ -578,7 +570,7 @@ use std::time::Duration;
                 text: "点歌 舰长曲目".into(),
                 user: guard_user.clone(),
                 timestamp_ms: 1000,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().queue.len(), 1);
@@ -591,7 +583,7 @@ use std::time::Duration;
                 text: "点歌 被拦截的歌".into(),
                 user: normal_user.clone(),
                 timestamp_ms: 2000,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().queue.len(), 1);
@@ -604,6 +596,7 @@ use std::time::Duration;
                 user: normal_user.clone(),
                 timestamp_ms: 3000,
                 sc_price_cny: Some(20),
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().queue.len(), 1);
@@ -616,6 +609,7 @@ use std::time::Duration;
                 user: normal_user.clone(),
                 timestamp_ms: 4000,
                 sc_price_cny: Some(30),
+                ..DanmakuMessage::default()
             })
             .await;
 
@@ -627,6 +621,7 @@ use std::time::Duration;
                 user: normal_user.clone(),
                 timestamp_ms: 5000,
                 sc_price_cny: Some(100),
+                ..DanmakuMessage::default()
             })
             .await;
 
@@ -652,13 +647,11 @@ use std::time::Duration;
                 user: LiveUser {
                     uid: "2003".into(),
                     name: "顶榜老板".into(),
-                    is_anchor: false,
-                    is_admin: false,
-                    guard_level: 0,
-                    medal: None,
+                    ..LiveUser::default()
                 },
                 timestamp_ms: 6000,
                 sc_price_cny: Some(200),
+                ..DanmakuMessage::default()
             })
             .await;
 
@@ -698,6 +691,7 @@ use std::time::Duration;
                     user,
                     timestamp_ms: ts,
                     sc_price_cny: sc,
+                    ..DanmakuMessage::default()
                 })
                 .await;
             }
@@ -708,10 +702,7 @@ use std::time::Duration;
             LiveUser {
                 uid: "u1".into(),
                 name: "无牌".into(),
-                is_anchor: false,
-                is_admin: false,
-                guard_level: 0,
-                medal: None,
+                ..LiveUser::default()
             },
             "无牌曲",
             None,
@@ -722,10 +713,8 @@ use std::time::Duration;
             LiveUser {
                 uid: "u2".into(),
                 name: "灯牌粉丝".into(),
-                is_anchor: false,
-                is_admin: false,
-                guard_level: 0,
                 medal: Some(FanMedal::current_room("萤火", 8)),
+                ..LiveUser::default()
             },
             "灯牌曲",
             None,
@@ -736,10 +725,8 @@ use std::time::Duration;
             LiveUser {
                 uid: "u3".into(),
                 name: "舰长".into(),
-                is_anchor: false,
-                is_admin: false,
                 guard_level: 3,
-                medal: None,
+                ..LiveUser::default()
             },
             "舰长曲",
             None,
@@ -750,10 +737,8 @@ use std::time::Duration;
             LiveUser {
                 uid: "u4".into(),
                 name: "提督".into(),
-                is_anchor: false,
-                is_admin: false,
                 guard_level: 2,
-                medal: None,
+                ..LiveUser::default()
             },
             "提督曲",
             None,
@@ -764,10 +749,8 @@ use std::time::Duration;
             LiveUser {
                 uid: "u5".into(),
                 name: "总督".into(),
-                is_anchor: false,
-                is_admin: false,
                 guard_level: 1,
-                medal: None,
+                ..LiveUser::default()
             },
             "总督曲",
             None,
@@ -778,10 +761,8 @@ use std::time::Duration;
             LiveUser {
                 uid: "u6".into(),
                 name: "房管".into(),
-                is_anchor: false,
                 is_admin: true,
-                guard_level: 0,
-                medal: None,
+                ..LiveUser::default()
             },
             "房管曲",
             None,
@@ -792,10 +773,7 @@ use std::time::Duration;
             LiveUser {
                 uid: "u7".into(),
                 name: "SC老板".into(),
-                is_anchor: false,
-                is_admin: false,
-                guard_level: 0,
-                medal: None,
+                ..LiveUser::default()
             },
             "SC曲",
             Some(50),
@@ -808,8 +786,7 @@ use std::time::Duration;
                 name: "主播本人".into(),
                 is_anchor: true,
                 is_admin: true,
-                guard_level: 0,
-                medal: None,
+                ..LiveUser::default()
             },
             "主播曲",
             None,
@@ -820,10 +797,7 @@ use std::time::Duration;
             LiveUser {
                 uid: "8628183".into(),
                 name: "开发者".into(),
-                is_anchor: false,
-                is_admin: false,
-                guard_level: 0,
-                medal: None,
+                ..LiveUser::default()
             },
             "开发者曲",
             None,
@@ -873,10 +847,7 @@ use std::time::Duration;
         let spammer = LiveUser {
             uid: "777001".into(),
             name: "刷屏测试员".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         // Fire 5 concurrent requests simultaneously from the same user
@@ -890,7 +861,7 @@ use std::time::Duration;
                     text: format!("点歌 刷屏曲{idx}"),
                     user: u,
                     timestamp_ms: idx,
-                    sc_price_cny: None,
+                    ..DanmakuMessage::default()
                 })
                 .await;
             });
@@ -952,13 +923,10 @@ use std::time::Duration;
                 user: LiveUser {
                     uid: "99999".into(),
                     name: "路人".into(),
-                    is_anchor: false,
-                    is_admin: false,
-                    guard_level: 0,
-                    medal: None,
+                    ..LiveUser::default()
                 },
                 timestamp_ms: 200,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().queue.len(), 1);
@@ -971,13 +939,10 @@ use std::time::Duration;
                 user: LiveUser {
                     uid: "88801".into(),
                     name: "SC老板".into(),
-                    is_anchor: false,
-                    is_admin: false,
-                    guard_level: 0,
-                    medal: None,
+                    ..LiveUser::default()
                 },
                 timestamp_ms: 300,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert!(engine.snapshot().queue.is_empty());
@@ -1670,14 +1635,12 @@ use std::time::Duration;
                 user: LiveUser {
                     uid: "9999999".into(),
                     name: "普通人".into(),
-                    is_anchor: false,
                     is_admin: true,
                     guard_level: 1,
-                    medal: None,
+                    ..LiveUser::default()
                 },
                 text: "优先度 无粉丝".into(),
-                timestamp_ms: 0,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().developer_priority_override, None);
@@ -1686,18 +1649,14 @@ use std::time::Duration;
         let dev_user = LiveUser {
             uid: config::DEFAULT_PRIVILEGED_UID.into(),
             name: "开发者".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         engine
             .handle_danmaku(DanmakuMessage {
                 room_id: 1,
                 user: dev_user.clone(),
                 text: "优先度 无粉丝".into(),
-                timestamp_ms: 0,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(
@@ -1710,8 +1669,7 @@ use std::time::Duration;
                 room_id: 1,
                 user: dev_user.clone(),
                 text: "优先度 舰长".into(),
-                timestamp_ms: 0,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(
@@ -1724,8 +1682,7 @@ use std::time::Duration;
                 room_id: 1,
                 user: dev_user,
                 text: "优先度 开发者".into(),
-                timestamp_ms: 0,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         assert_eq!(engine.snapshot().developer_priority_override, None);
@@ -1909,10 +1866,8 @@ use std::time::Duration;
         let admin = LiveUser {
             uid: "777".into(),
             name: "房管".into(),
-            is_anchor: false,
             is_admin: true,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         {
             let mut st = engine.state.write();
@@ -1960,7 +1915,7 @@ use std::time::Duration;
                 text: "音量 50%".into(),
                 user: admin.clone(),
                 timestamp_ms: 10,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         let snap_audio = engine.snapshot();
@@ -1983,7 +1938,7 @@ use std::time::Duration;
                 text: "音量 40%".into(),
                 user: admin,
                 timestamp_ms: 20,
-                sc_price_cny: None,
+                ..DanmakuMessage::default()
             })
             .await;
         let snap_video = engine.snapshot();

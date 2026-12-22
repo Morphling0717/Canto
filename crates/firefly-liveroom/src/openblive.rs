@@ -3,12 +3,16 @@
 //! 20s `/v2/app/heartbeat`, graceful `/v2/app/end`, and WSS `LIVE_OPEN_PLATFORM_*` event parsing.
 
 use crate::bilibili::parse_bilibili_command_with_anchor;
+use crate::money::{
+    assess_gift_money, assess_guard_money, assess_super_chat_money, CurrencyStatus,
+    RawGiftMoneyInput,
+};
 use crate::protocol::{
     decode_packets, encode_heartbeat_packet, encode_packet, DecodedPacket, OpCode, ProtoVer,
 };
 use crate::{
-    ConnectionState, DanmakuMessage, FanMedal, GiftEvent, GuardEvent, LiveRoomEvent, LiveUser,
-    SuperChatEvent,
+    ConnectionState, DanmakuEmot, DanmakuMessage, FanMedal, GiftEvent, GuardEvent, InteractAction,
+    InteractEvent, LikeClickEvent, LiveRoomEvent, LiveRoomTelemetry, LiveUser, SuperChatEvent,
 };
 use futures_util::{SinkExt, StreamExt};
 use hmac::{Hmac, Mac};
@@ -189,6 +193,30 @@ pub fn parse_openblive_command_with_anchor(
                 .as_i64()
                 .map(|s| s * 1000)
                 .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+            let avatar_url = data["uface"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
+            let sticker = data["emoji_img_url"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| DanmakuEmot {
+                    token: text.clone(),
+                    url: s.replacen("http://", "https://", 1),
+                    width: 100,
+                    height: 100,
+                    is_dynamic: false,
+                });
+            let reply_uname = data["reply_uname"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string());
+            let msg_id = data["msg_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
 
             Some(LiveRoomEvent::Danmaku(DanmakuMessage {
                 room_id,
@@ -200,9 +228,15 @@ pub fn parse_openblive_command_with_anchor(
                     is_admin,
                     guard_level,
                     medal,
+                    avatar_url,
+                    ..LiveUser::default()
                 },
                 timestamp_ms: ts,
                 sc_price_cny: None,
+                msg_id,
+                sticker,
+                reply_uname,
+                ..DanmakuMessage::default()
             }))
         }
         "LIVE_OPEN_PLATFORM_SEND_GIFT" => {
@@ -214,12 +248,50 @@ pub fn parse_openblive_command_with_anchor(
                 .or_else(|| raw_uid.map(|n| n.to_string()))
                 .unwrap_or_default();
             let name = data["uname"].as_str().unwrap_or("观众").to_string();
+            let gift_id = data["gift_id"].as_u64().unwrap_or(0);
             let gift_name = data["gift_name"].as_str().unwrap_or("礼物").to_string();
-            let num = data["gift_num"].as_u64().unwrap_or(1) as u32;
+            let num = data["gift_num"].as_u64().unwrap_or(1).max(1) as u32;
             let price = data["price"].as_u64().unwrap_or(0);
-            let is_paid = data["paid"].as_bool().unwrap_or(price > 0);
+            let r_price = data["r_price"].as_u64().filter(|&v| v > 0);
+            let paid_flag = data["paid"].as_bool();
+            let coin_type = match paid_flag {
+                Some(true) => Some("gold"),
+                Some(false) => Some("silver"),
+                None if price > 0 => Some("gold"),
+                None => None,
+            };
+            let total_coin = r_price
+                .unwrap_or(price)
+                .saturating_mul(num as u64);
+            let (money, blind_gift) = assess_gift_money(&RawGiftMoneyInput {
+                coin_type,
+                num,
+                unit_price_gold: price,
+                discount_price_gold: 0,
+                total_coin,
+                blind_original_unit_price_gold: r_price.filter(|&rp| rp != price),
+                blind_original_gift_name: r_price
+                    .filter(|&rp| rp != price)
+                    .map(|_| "盲盒".to_string()),
+                ..Default::default()
+            });
+            let is_paid = money.currency_status == CurrencyStatus::Paid;
             let guard_level = data["guard_level"].as_u64().unwrap_or(0) as u8;
             let is_anchor = check_anchor(&uid, raw_uid);
+            let avatar_url = data["uface"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
+            let gift_icon = data["gift_icon"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
+            let msg_id = data["msg_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string());
             let ts = data["timestamp"]
                 .as_i64()
                 .map(|s| s * 1000)
@@ -233,13 +305,24 @@ pub fn parse_openblive_command_with_anchor(
                     is_anchor,
                     is_admin: is_anchor,
                     guard_level,
-                    medal: None,
+                    avatar_url,
+                    ..LiveUser::default()
                 },
+                gift_id,
                 gift_name,
+                action: "投喂".into(),
                 num,
-                total_coin: price.saturating_mul(num as u64),
+                total_coin,
                 is_paid,
                 timestamp_ms: ts,
+                gift_icon,
+                batch_combo_id: data["combo_info"]["combo_id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string()),
+                event_id: msg_id,
+                money,
+                blind_gift,
             }))
         }
         "LIVE_OPEN_PLATFORM_GUARD" => {
@@ -252,7 +335,19 @@ pub fn parse_openblive_command_with_anchor(
                 .or_else(|| raw_uid.map(|n| n.to_string()))
                 .unwrap_or_default();
             let name = user_info["uname"].as_str().unwrap_or("大航海").to_string();
+            let avatar_url = user_info["uface"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
             let guard_level = data["guard_level"].as_u64().unwrap_or(3) as u8;
+            let num = data["guard_num"].as_u64().unwrap_or(1).max(1) as u32;
+            let unit = data["guard_unit"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("月")
+                .to_string();
+            let price_gold = data["price"].as_u64().unwrap_or(0);
             let gift_name = match guard_level {
                 1 => "总督",
                 2 => "提督",
@@ -260,8 +355,8 @@ pub fn parse_openblive_command_with_anchor(
             }
             .to_string();
             let is_anchor = check_anchor(&uid, raw_uid);
-            let ts = data["timestamp"]
-                .as_i64()
+            let ts_sec = data["timestamp"].as_i64().filter(|&s| s > 1_000_000_000);
+            let ts = ts_sec
                 .map(|s| s * 1000)
                 .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
 
@@ -273,10 +368,21 @@ pub fn parse_openblive_command_with_anchor(
                     is_anchor,
                     is_admin: is_anchor,
                     guard_level,
-                    medal: None,
+                    avatar_url,
+                    ..LiveUser::default()
                 },
                 guard_level,
                 gift_name,
+                num,
+                unit,
+                start_time: ts_sec,
+                order_id: data["msg_id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string()),
+                toast_msg: None,
+                is_toast_authoritative: true,
+                money: assess_guard_money(price_gold, true),
                 timestamp_ms: ts,
             }))
         }
@@ -289,11 +395,23 @@ pub fn parse_openblive_command_with_anchor(
                 .or_else(|| raw_uid.map(|n| n.to_string()))
                 .unwrap_or_default();
             let name = data["uname"].as_str().unwrap_or("SC观众").to_string();
+            let avatar_url = data["uface"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
             let message = data["message"].as_str().unwrap_or_default().to_string();
             let price_cny = data["rmb"]
                 .as_u64()
                 .or_else(|| data["rmb"].as_f64().map(|v| v.round().max(0.0) as u64))
                 .unwrap_or(0);
+            let sc_id = data["message_id"].as_u64().unwrap_or(0);
+            let start_time = data["start_time"].as_i64().filter(|&s| s > 1_000_000_000);
+            let end_time = data["end_time"].as_i64().filter(|&s| s > 1_000_000_000);
+            let duration_secs = match (start_time, end_time) {
+                (Some(s), Some(e)) if e > s => (e - s) as u32,
+                _ => 60,
+            };
             let guard_level = data["guard_level"].as_u64().unwrap_or(0) as u8;
             let is_anchor = check_anchor(&uid, raw_uid);
             let medal_name = data["fans_medal_name"].as_str().unwrap_or_default();
@@ -326,10 +444,80 @@ pub fn parse_openblive_command_with_anchor(
                     is_admin: is_anchor,
                     guard_level,
                     medal,
+                    avatar_url,
+                    ..LiveUser::default()
                 },
                 message,
                 price_cny,
                 timestamp_ms: ts,
+                sc_id,
+                duration_secs,
+                start_time,
+                end_time,
+                msg_id: data["msg_id"].as_str().map(|s| s.to_string()),
+                money: assess_super_chat_money(price_cny, Some(1000)),
+                ..SuperChatEvent::default()
+            }))
+        }
+        "LIVE_OPEN_PLATFORM_SUPER_CHAT_DEL" => {
+            let ids: Vec<u64> = data["message_ids"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_u64()).collect())
+                .unwrap_or_default();
+            (!ids.is_empty()).then_some(LiveRoomEvent::SuperChatDelete { room_id, ids })
+        }
+        "LIVE_OPEN_PLATFORM_LIKE" => {
+            let raw_uid = data["uid"].as_u64();
+            let uid = data["open_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .or_else(|| raw_uid.map(|n| n.to_string()))
+                .unwrap_or_default();
+            let name = data["uname"].as_str().unwrap_or("观众").to_string();
+            let like_text = data["like_text"]
+                .as_str()
+                .unwrap_or("为主播点赞了")
+                .to_string();
+            let is_anchor = check_anchor(&uid, raw_uid);
+            Some(LiveRoomEvent::LikeClick(LikeClickEvent {
+                room_id,
+                user: LiveUser {
+                    uid,
+                    name,
+                    is_anchor,
+                    is_admin: is_anchor,
+                    ..LiveUser::default()
+                },
+                like_text,
+                timestamp_ms: chrono::Utc::now().timestamp_millis(),
+            }))
+        }
+        "LIVE_OPEN_PLATFORM_LIVE_ROOM_ENTER" => {
+            let uid = data["open_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let name = data["uname"].as_str().unwrap_or("观众").to_string();
+            let avatar_url = data["uface"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+                .map(|s| s.replacen("http://", "https://", 1));
+            Some(LiveRoomEvent::Interact(InteractEvent {
+                room_id,
+                user: LiveUser {
+                    uid,
+                    name,
+                    avatar_url,
+                    ..LiveUser::default()
+                },
+                action: InteractAction::Enter,
+                timestamp_ms: data["timestamp"]
+                    .as_i64()
+                    .map(|s| s * 1000)
+                    .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
             }))
         }
         _ => parse_bilibili_command_with_anchor(room_id, anchor_uid, val),
@@ -430,7 +618,17 @@ pub fn spawn_openblive_room_task(
     let slot_gen = Arc::new(AtomicU64::new(1));
     let shared_room_id = Arc::new(AtomicU64::new(0));
     let rt = tokio::runtime::Handle::current();
-    spawn_openblive_room_task_with_meta(&rt, target, tx, stop_rx, slot_gen, 1, shared_room_id)
+    let telemetry = Arc::new(LiveRoomTelemetry::new());
+    spawn_openblive_room_task_with_meta(
+        &rt,
+        target,
+        tx,
+        stop_rx,
+        slot_gen,
+        1,
+        shared_room_id,
+        telemetry,
+    )
 }
 
 fn jittered_backoff(backoff_secs: u64) -> Duration {
@@ -442,6 +640,7 @@ fn jittered_backoff(backoff_secs: u64) -> Duration {
     Duration::from_millis((backoff_secs.saturating_mul(750 + frac)).max(500))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_openblive_room_task_with_meta(
     rt_handle: &tokio::runtime::Handle,
     target: OpenBLiveTarget,
@@ -450,6 +649,7 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
     slot_gen: Arc<AtomicU64>,
     my_gen: u64,
     shared_room_id: Arc<AtomicU64>,
+    telemetry: Arc<LiveRoomTelemetry>,
 ) -> tokio::task::JoinHandle<()> {
     rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
@@ -684,13 +884,21 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                                             if !is_active_gen() {
                                                 break;
                                             }
+                                            telemetry.record_rx();
                                             if let Some(ev) = parse_openblive_command_with_anchor(
                                                 sess.room_id,
                                                 sess.anchor_uid,
                                                 &sess.anchor_open_id,
                                                 &json,
                                             ) {
+                                                telemetry.record_parsed(1);
                                                 let _ = tx.send(ev);
+                                            } else if let Some(cmd) =
+                                                json.get("cmd").and_then(|v| v.as_str())
+                                            {
+                                                if cmd != "LIVE_OPEN_PLATFORM_INTERACTION_END" {
+                                                    telemetry.record_unknown(cmd, &json);
+                                                }
                                             }
                                         }
                                         DecodedPacket::AuthReply { code } => {
@@ -858,6 +1066,99 @@ mod tests {
                     dm.user.medal.is_none(),
                     "integer 0 fans_medal_wearing_status must suppress medal"
                 );
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_openblive_extended_events_and_blind_gift_money() {
+        let blind_gift_json = serde_json::json!({
+            "cmd": "LIVE_OPEN_PLATFORM_SEND_GIFT",
+            "data": {
+                "room_id": 223344,
+                "open_id": "open-uid-010",
+                "uname": "盲盒老板",
+                "uface": "http://i0.hdslb.com/bfs/face/demo.jpg",
+                "gift_id": 36382,
+                "gift_name": "晶钻",
+                "gift_num": 1,
+                "price": 17000,
+                "r_price": 25000,
+                "paid": true,
+                "gift_icon": "http://s1.hdslb.com/bfs/live/demo.png",
+                "msg_id": "msg-gift-1",
+                "timestamp": 1700000010
+            }
+        });
+        match parse_openblive_command(0, &blind_gift_json).unwrap() {
+            LiveRoomEvent::Gift(g) => {
+                assert!(g.is_paid);
+                assert_eq!(g.money.confirmed_spend_milli_cny, Some(25_000));
+                assert_eq!(g.money.listed_value_milli_cny, Some(17_000));
+                let blind = g.blind_gift.expect("blind gift summary");
+                assert_eq!(blind.net_profit_milli_cny, Some(-8_000));
+                assert_eq!(
+                    g.gift_icon.as_deref(),
+                    Some("https://s1.hdslb.com/bfs/live/demo.png")
+                );
+                assert_eq!(
+                    g.user.avatar_url.as_deref(),
+                    Some("https://i0.hdslb.com/bfs/face/demo.jpg")
+                );
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let sc_del = serde_json::json!({
+            "cmd": "LIVE_OPEN_PLATFORM_SUPER_CHAT_DEL",
+            "data": {
+                "room_id": 223344,
+                "message_ids": [9001, 9002]
+            }
+        });
+        match parse_openblive_command(0, &sc_del).unwrap() {
+            LiveRoomEvent::SuperChatDelete { room_id, ids } => {
+                assert_eq!(room_id, 223344);
+                assert_eq!(ids, vec![9001, 9002]);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let like_json = serde_json::json!({
+            "cmd": "LIVE_OPEN_PLATFORM_LIKE",
+            "data": {
+                "room_id": 223344,
+                "open_id": "open-uid-011",
+                "uname": "点赞观众",
+                "like_text": "为主播点赞了",
+                "like_count": 3,
+                "timestamp": 1700000011
+            }
+        });
+        match parse_openblive_command(0, &like_json).unwrap() {
+            LiveRoomEvent::LikeClick(like) => {
+                assert_eq!(like.room_id, 223344);
+                assert_eq!(like.user.name, "点赞观众");
+                assert_eq!(like.like_text, "为主播点赞了");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let enter_json = serde_json::json!({
+            "cmd": "LIVE_OPEN_PLATFORM_LIVE_ROOM_ENTER",
+            "data": {
+                "room_id": 223344,
+                "open_id": "open-uid-012",
+                "uname": "新来观众",
+                "timestamp": 1700000012
+            }
+        });
+        match parse_openblive_command(0, &enter_json).unwrap() {
+            LiveRoomEvent::Interact(ev) => {
+                assert_eq!(ev.room_id, 223344);
+                assert_eq!(ev.action, InteractAction::Enter);
+                assert_eq!(ev.user.name, "新来观众");
             }
             other => panic!("unexpected event: {other:?}"),
         }

@@ -848,18 +848,12 @@ mod tests {
         let u_a = LiveUser {
             uid: "0".into(),
             name: "张***".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let u_b = LiveUser {
             uid: "0".into(),
             name: "李***".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let mut cooldowns = HashMap::new();
         cooldowns.insert(user_tracking_key(&u_a), 1000);
@@ -906,10 +900,7 @@ mod tests {
         let normal_user = LiveUser {
             uid: "100".into(),
             name: "普通观众".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         assert_eq!(
             compute_priority_full(&cfg, &normal_user, false, Some(29)),
@@ -966,65 +957,53 @@ mod tests {
         let dev_user = LiveUser {
             uid: "8628183".into(),
             name: "开发者".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let anchor_user = LiveUser {
             uid: "10".into(),
             name: "主播".into(),
             is_anchor: true,
             is_admin: true,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let admin_user = LiveUser {
             uid: "11".into(),
             name: "房管".into(),
-            is_anchor: false,
             is_admin: true,
             guard_level: 3, // Even if also a captain, Admin tier wins
             medal: Some(FanMedal::current_room("萤火", 20)),
+            ..LiveUser::default()
         };
         let gov_user = LiveUser {
             uid: "12".into(),
             name: "总督".into(),
-            is_anchor: false,
-            is_admin: false,
             guard_level: 1,
             medal: Some(FanMedal::current_room("萤火", 25)),
+            ..LiveUser::default()
         };
         let adm_user = LiveUser {
             uid: "13".into(),
             name: "提督".into(),
-            is_anchor: false,
-            is_admin: false,
             guard_level: 2,
             medal: Some(FanMedal::current_room("萤火", 18)),
+            ..LiveUser::default()
         };
         let cap_user = LiveUser {
             uid: "14".into(),
             name: "舰长".into(),
-            is_anchor: false,
-            is_admin: false,
             guard_level: 3,
             medal: Some(FanMedal::current_room("萤火", 12)),
+            ..LiveUser::default()
         };
         let medal_user = LiveUser {
             uid: "15".into(),
             name: "灯牌粉".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
             medal: Some(FanMedal::current_room("萤火", 6)),
+            ..LiveUser::default()
         };
         let grey_medal_user = LiveUser {
             uid: "16".into(),
             name: "灰牌粉".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
             medal: Some(FanMedal {
                 name: "萤火".into(),
                 level: 10,
@@ -1033,13 +1012,11 @@ mod tests {
                 room_id: Some(100),
                 anchor_uid: Some(10),
             }),
+            ..LiveUser::default()
         };
         let other_room_medal_user = LiveUser {
             uid: "17".into(),
             name: "别家粉".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
             medal: Some(FanMedal {
                 name: "别家牌".into(),
                 level: 25,
@@ -1048,14 +1025,12 @@ mod tests {
                 room_id: Some(999),
                 anchor_uid: Some(999),
             }),
+            ..LiveUser::default()
         };
         let normal_user = LiveUser {
             uid: "18".into(),
             name: "无牌观众".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         assert_eq!(compute_priority_full(&cfg, &dev_user, true, None), RequestPriority::Developer);
@@ -1134,26 +1109,18 @@ mod tests {
         let viewer_a = LiveUser {
             uid: "101".into(),
             name: "观众A".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let viewer_b = LiveUser {
             uid: "102".into(),
             name: "观众B".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let admin = LiveUser {
             uid: "201".into(),
             name: "房管".into(),
-            is_anchor: false,
             is_admin: true,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
 
         let make = |title: &str, u: &LiveUser| {
@@ -1205,9 +1172,6 @@ mod tests {
         let unlighted_user = LiveUser {
             uid: "777".into(),
             name: "灰牌观众".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
             medal: Some(firefly_liveroom::FanMedal {
                 name: "萤火牌".into(),
                 level: 10,
@@ -1216,6 +1180,7 @@ mod tests {
                 room_id: None,
                 anchor_uid: None,
             }),
+            ..LiveUser::default()
         };
         assert!(
             check_permission(&cfg, &unlighted_user).is_err(),
@@ -1265,10 +1230,7 @@ mod tests {
         let normal = LiveUser {
             uid: "100".into(),
             name: "路人".into(),
-            is_anchor: false,
-            is_admin: false,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         let captain = LiveUser { guard_level: 3, ..normal.clone() };
         let admiral = LiveUser { guard_level: 2, ..normal.clone() };
@@ -1344,10 +1306,8 @@ mod tests {
         let dev_user = LiveUser {
             uid: "8628183".into(),
             name: "Dev".into(),
-            is_anchor: false,
             is_admin: true,
-            guard_level: 0,
-            medal: None,
+            ..LiveUser::default()
         };
         assert_eq!(
             compute_priority_with_dev_override(&cfg, &dev_user, true, None, None),

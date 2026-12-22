@@ -1,0 +1,342 @@
+{
+  "schema_version": 1,
+  "captured_date": "2026-12-22",
+  "notes": "100% synthetic, PII-free golden protocol fixtures derived from Phase 0 live authenticated Bilibili 2026 WSS capture. Real UIDs/nicknames/URLs were never stored; every field layout and tag matches the 2026 live schema or is explicitly marked Unverified.",
+  "coverage_matrix": [
+    {
+      "row": 1,
+      "category": "DANMU_MSG_PLAIN",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "DANMU_MSG",
+        "info": [
+          [
+            0, 1, 25, 16777215, 1797924380000, 1797924380, 0, "deadbeef", 0, 0, 0, "", 0, "{}", "{}",
+            {
+              "mode": 0,
+              "extra": "{\"id_str\":\"dm-golden-001\",\"color\":16777215,\"emots\":null,\"reply_uname\":\"\"}",
+              "user": {
+                "uid": 100001,
+                "base": {
+                  "name": "合成观众A",
+                  "face": "https://example.invalid/bfs/face/u100001.jpg",
+                  "name_color_str": "#00D1F1"
+                },
+                "medal": {
+                  "name": "歌匣牌",
+                  "level": 18,
+                  "ruid": 900001,
+                  "is_light": 1,
+                  "guard_level": 3
+                },
+                "wealth": { "level": 24 }
+              }
+            }
+          ],
+          "点歌 晴天",
+          [100001, "合成观众A", 0, 0, 0, 10000, 1, ""],
+          [18, "歌匣牌", "合成主播", 223344, 1725515, "", 0, 1725515, 1725515, 1725515, 3, 1, 900001],
+          [20, 0, 5805790, ">50000", 0],
+          ["", ""],
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "row": 2,
+      "category": "DANMU_MSG_RICH_EMOTS_REPLY",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "DANMU_MSG",
+        "info": [
+          [
+            0, 1, 25, 16777215, 1797924381000, 1797924381, 0, "deadbeef", 0, 0, 0, "", 0, "{}", "{}",
+            {
+              "extra": "{\"id_str\":\"dm-golden-002\",\"reply_uname\":\"合成观众A\",\"reply_uname_color\":\"#FB7299\",\"emots\":{\"[大笑]\":{\"emoji\":\"[大笑]\",\"url\":\"https://example.invalid/bfs/emote/laugh.png\",\"width\":60,\"height\":60}}}",
+              "user": {
+                "uid": 100002,
+                "base": { "name": "合成观众B", "face": "https://example.invalid/bfs/face/u100002.jpg" }
+              }
+            }
+          ],
+          "这首太好听了[大笑]",
+          [100002, "合成观众B", 1, 0, 0, 10000, 1, ""],
+          []
+        ]
+      }
+    },
+    {
+      "row": 2,
+      "category": "DANMU_MSG_STICKER_AND_LOTTERY",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "DANMU_MSG",
+        "info": [
+          [
+            0, 1, 25, 16777215, 1797924382000, 1797924382, 0, "deadbeef", 0, 2, 0, "", 1,
+            {
+              "emoticon_unique": "upower_demo_1",
+              "url": "http://example.invalid/bfs/live/sticker.png",
+              "width": 162,
+              "height": 162,
+              "is_dynamic": 1
+            },
+            "{}",
+            { "extra": "{\"id_str\":\"dm-golden-003\"}" }
+          ],
+          "打call",
+          [100003, "合成观众C", 0, 0, 0, 10000, 1, ""],
+          []
+        ]
+      }
+    },
+    {
+      "row": 3,
+      "category": "SEND_GIFT_LEGACY_GOLD",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "SEND_GIFT",
+        "data": {
+          "uid": 100004,
+          "uname": "合成观众D",
+          "face": "http://example.invalid/bfs/face/u100004.jpg",
+          "giftId": 34144,
+          "giftName": "盛典门票",
+          "action": "投喂",
+          "num": 2,
+          "price": 100,
+          "discount_price": 100,
+          "total_coin": 200,
+          "coin_type": "gold",
+          "rnd": "rnd-gold-001",
+          "batch_combo_id": "combo-gold-001",
+          "timestamp": 1797924383,
+          "gift_info": {
+            "img_basic": "http://example.invalid/bfs/live/ticket.png"
+          }
+        }
+      }
+    },
+    {
+      "row": 4,
+      "category": "SEND_GIFT_SILVER_FREE",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "SEND_GIFT",
+        "data": {
+          "uid": 100005,
+          "uname": "合成观众E",
+          "giftId": 1,
+          "giftName": "辣条",
+          "num": 5,
+          "price": 100,
+          "total_coin": 500,
+          "coin_type": "silver",
+          "rnd": "rnd-silver-001",
+          "timestamp": 1797924384
+        }
+      }
+    },
+    {
+      "row": 5,
+      "category": "SEND_GIFT_BLIND_MULTI_UNVERIFIED",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "SEND_GIFT",
+        "data": {
+          "uid": 100006,
+          "uname": "合成盲盒多抽",
+          "giftId": 36382,
+          "giftName": "晶钻",
+          "num": 3,
+          "price": 17000,
+          "total_coin": 75000,
+          "coin_type": "gold",
+          "rnd": "rnd-blind-multi-001",
+          "timestamp": 1797924385,
+          "blind_gift": {
+            "blind_gift_config_id": 88,
+            "original_gift_id": 36371,
+            "original_gift_name": "璀璨盲盒",
+            "gift_action": "爆出",
+            "original_gift_price": 25000
+          }
+        }
+      }
+    },
+    {
+      "row": 6,
+      "category": "COMBO_SEND",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "COMBO_SEND",
+        "data": {
+          "uid": 100004,
+          "uname": "合成观众D",
+          "gift_id": 34144,
+          "gift_name": "盛典门票",
+          "action": "投喂",
+          "batch_combo_id": "combo-gold-001",
+          "combo_num": 10,
+          "total_num": 10,
+          "combo_total_coin": 1000,
+          "coin_type": "gold"
+        }
+      }
+    },
+    {
+      "row": 7,
+      "category": "POPULARITY_RED_POCKET_NEW",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "POPULARITY_RED_POCKET_NEW",
+        "data": {
+          "lot_id": 777001,
+          "sender_uid": 100007,
+          "sender_name": "红包老板",
+          "price": 100,
+          "total_price": 10000,
+          "current_time": 1797924386,
+          "start_time": 1797924386,
+          "end_time": 1797924566
+        }
+      }
+    },
+    {
+      "row": 8,
+      "category": "GUARD_BUY",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "GUARD_BUY",
+        "data": {
+          "uid": 100008,
+          "username": "合成舰长",
+          "guard_level": 3,
+          "num": 1,
+          "price": 198000,
+          "gift_name": "舰长",
+          "start_time": 1797924387
+        }
+      }
+    },
+    {
+      "row": 9,
+      "category": "USER_TOAST_MSG_V2",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "USER_TOAST_MSG_V2",
+        "data": {
+          "sender_uinfo": {
+            "uid": 100008,
+            "base": { "name": "合成舰长", "face": "https://example.invalid/bfs/face/u100008.jpg" }
+          },
+          "guard_info": {
+            "guard_level": 3,
+            "role_name": "舰长"
+          },
+          "pay_info": {
+            "payflow_id": "toast-order-001",
+            "num": 1,
+            "price": 138000,
+            "unit": "月",
+            "start_time": 1797924387
+          },
+          "toast_msg": "合成舰长 在直播间开通了1个月舰长"
+        }
+      }
+    },
+    {
+      "row": 10,
+      "category": "SUPER_CHAT_MESSAGE_AND_DELETE",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "SUPER_CHAT_MESSAGE",
+        "msg_id": "sc-msg-golden-001",
+        "data": {
+          "id": 990001,
+          "uid": 100009,
+          "price": 50,
+          "rate": 1000,
+          "time": 120,
+          "start_time": 1797924388,
+          "end_time": 1797924508,
+          "message": "主播唱一首夜曲！",
+          "background_color": "#EDF5FF",
+          "background_bottom_color": "#2A60B2",
+          "background_price_color": "#7497CD",
+          "user_info": {
+            "uname": "合成SC老板",
+            "face": "http://example.invalid/bfs/face/u100009.jpg",
+            "guard_level": 2
+          }
+        }
+      }
+    },
+    {
+      "row": 10,
+      "category": "SUPER_CHAT_MESSAGE_DELETE",
+      "evidence_level": "Unverified",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "SUPER_CHAT_MESSAGE_DELETE",
+        "data": { "ids": [990001] }
+      }
+    },
+    {
+      "row": 12,
+      "category": "ENTRY_EFFECT",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "ENTRY_EFFECT",
+        "data": {
+          "uid": 100008,
+          "face": "https://example.invalid/bfs/face/u100008.jpg",
+          "copy_writing": "欢迎舰长 <%合成舰长%> 进入直播间",
+          "privilege_type": 3,
+          "uinfo": {
+            "uid": 100008,
+            "base": { "name": "合成舰长" },
+            "wealth": { "level": 35 }
+          }
+        }
+      }
+    },
+    {
+      "row": 12,
+      "category": "LIKE_AND_STATS",
+      "evidence_level": "VerifiedLive",
+      "room_id": 223344,
+      "anchor_uid": 900001,
+      "payload": {
+        "cmd": "WATCHED_CHANGE",
+        "data": { "num": 4321, "text_large": "4321人看过" }
+      }
+    }
+  ]
+}
