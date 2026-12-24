@@ -777,16 +777,14 @@ fn parse_danmu_msg(
         let parsed_str_obj;
         let v = if raw_v.is_object() {
             raw_v
-        } else if let Some(s) = raw_v.as_str() {
-            let trimmed = s.trim();
+        } else {
+            let trimmed = raw_v.as_str()?.trim();
             if trimmed.starts_with('{') && trimmed != "{}" {
                 parsed_str_obj = serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
                 &parsed_str_obj
             } else {
                 return None;
             }
-        } else {
-            return None;
         };
 
         let url = normalize_https_url(v["url"].as_str())
