@@ -1,5 +1,5 @@
 use super::AppState;
-use firefly_core::model::SavedPlaylist;
+use firefly_core::model::{PlaylistRefreshMode, PlaylistRefreshResult, SavedPlaylist};
 use firefly_miaosic::MediaInfo;
 use std::sync::Arc;
 use tauri::State;
@@ -44,11 +44,52 @@ pub async fn rescan_local_library(state: State<'_, AppState>) -> Result<usize, S
 pub async fn create_playlist(
     state: State<'_, AppState>,
     name: String,
+    source_playlist_ids: Option<Vec<String>>,
 ) -> Result<SavedPlaylist, String> {
     let eng = Arc::clone(&state.engine);
-    tokio::task::spawn_blocking(move || eng.create_playlist(name))
+    let sources = source_playlist_ids.unwrap_or_default();
+    tokio::task::spawn_blocking(move || eng.create_playlist_with_sources(name, sources))
         .await
         .map_err(|e| format!("创建歌单任务异常: {e}"))
+}
+
+#[tauri::command]
+pub async fn reorder_playlists(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || eng.reorder_playlists(ordered_ids))
+        .await
+        .map_err(|e| format!("重排盒匣顺序任务异常: {e}"))
+}
+
+#[tauri::command]
+pub async fn duplicate_playlist_as_local(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<SavedPlaylist, String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.duplicate_playlist_as_local(&playlist_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("另存本地副本任务异常: {e}"))?
+}
+
+#[tauri::command]
+pub async fn detach_playlist_source(
+    state: State<'_, AppState>,
+    playlist_id: String,
+) -> Result<(), String> {
+    let eng = Arc::clone(&state.engine);
+    tokio::task::spawn_blocking(move || {
+        eng.detach_playlist_source(&playlist_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("解除外链绑定任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -114,10 +155,16 @@ pub async fn add_media_to_playlist(
 pub async fn refresh_playlist(
     state: State<'_, AppState>,
     playlist_id: String,
-) -> Result<usize, String> {
+    overwrite: Option<bool>,
+) -> Result<PlaylistRefreshResult, String> {
+    let mode = if overwrite.unwrap_or(false) {
+        PlaylistRefreshMode::Overwrite
+    } else {
+        PlaylistRefreshMode::MergeKeepManual
+    };
     state
         .engine
-        .refresh_playlist(&playlist_id)
+        .refresh_playlist_with_mode(&playlist_id, mode)
         .await
         .map_err(|e| e.to_string())
 }

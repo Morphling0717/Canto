@@ -28,6 +28,15 @@ interface TutorialMediaPlayerProps {
   fallbackSteps?: Array<{ title: string; detail: string }>;
 }
 
+// Session-level CDN memory: if a mirror (e.g. HK node) times out once, skip it on subsequent chapters
+// so switching lessons feels instant instead of waiting another timeout every time.
+const sessionFailedNodes = new Set<string>();
+let sessionPreferredNode: string | null = null;
+
+function nodeKeyOf(id: string): string {
+  return id.split("-")[0] || id;
+}
+
 function buildCandidates(file: string, replayNonce: number): MediaSourceCandidate[] {
   const qs = replayNonce > 0 ? `?r=${replayNonce}` : "";
   const mp4File = file.replace(/\.webp$/i, ".mp4");
@@ -45,26 +54,21 @@ function buildCandidates(file: string, replayNonce: number): MediaSourceCandidat
       url: `${TUTORIAL_MEDIA_ENDPOINTS.dev}/${mp4File}${qs}`,
     });
   }
-  list.push(
-    {
-      id: "hk-mp4",
-      kind: "mp4",
-      label: "香港高速节点 · 超清",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.hk}/${mp4File}${qs}`,
-    },
-    {
-      id: "jsdelivr-mp4",
-      kind: "mp4",
-      label: "全球 CDN · 超清",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.jsdelivr}/${mp4File}${qs}`,
-    },
-    {
-      id: "githubRaw-mp4",
-      kind: "mp4",
-      label: "GitHub 备用源 · 超清",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.githubRaw}/${mp4File}${qs}`,
-    },
-  );
+  const remoteNodes: Array<{ key: string; mp4Label: string; webpLabel: string; base: string }> = [
+    { key: "hk", mp4Label: "香港高速节点 · 超清", webpLabel: "香港高速节点", base: TUTORIAL_MEDIA_ENDPOINTS.hk },
+    { key: "jsdelivr", mp4Label: "全球 CDN · 超清", webpLabel: "全球 CDN", base: TUTORIAL_MEDIA_ENDPOINTS.jsdelivr },
+    { key: "githubRaw", mp4Label: "GitHub 备用源 · 超清", webpLabel: "GitHub 备用源", base: TUTORIAL_MEDIA_ENDPOINTS.githubRaw },
+  ];
+  remoteNodes.sort((a, b) => {
+    if (sessionPreferredNode === a.key) return -1;
+    if (sessionPreferredNode === b.key) return 1;
+    const aFail = sessionFailedNodes.has(a.key) ? 1 : 0;
+    const bFail = sessionFailedNodes.has(b.key) ? 1 : 0;
+    return aFail - bFail;
+  });
+  for (const n of remoteNodes) {
+    list.push({ id: `${n.key}-mp4`, kind: "mp4", label: n.mp4Label, url: `${n.base}/${mp4File}${qs}` });
+  }
   if (import.meta.env.DEV) {
     list.push({
       id: "dev-webp",
@@ -73,26 +77,9 @@ function buildCandidates(file: string, replayNonce: number): MediaSourceCandidat
       url: `${TUTORIAL_MEDIA_ENDPOINTS.dev}/${webpFile}${qs}`,
     });
   }
-  list.push(
-    {
-      id: "hk-webp",
-      kind: "webp",
-      label: "香港高速节点",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.hk}/${webpFile}${qs}`,
-    },
-    {
-      id: "jsdelivr-webp",
-      kind: "webp",
-      label: "全球 CDN",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.jsdelivr}/${webpFile}${qs}`,
-    },
-    {
-      id: "githubRaw-webp",
-      kind: "webp",
-      label: "GitHub 备用源",
-      url: `${TUTORIAL_MEDIA_ENDPOINTS.githubRaw}/${webpFile}${qs}`,
-    },
-  );
+  for (const n of remoteNodes) {
+    list.push({ id: `${n.key}-webp`, kind: "webp", label: n.webpLabel, url: `${n.base}/${webpFile}${qs}` });
+  }
   return list;
 }
 
@@ -177,15 +164,25 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
     }
   }, [playbackRate, status, lightboxOpen, paused]);
 
-  // Failover timeout (fast local dev check, 6s per remote CDN node)
+  // Failover timeout (fast local dev check, 3.5s per remote CDN node with session memory)
   useEffect(() => {
     if (timeoutRef.current) {
       window.clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
+    if (status === "ready" && current) {
+      const nk = nodeKeyOf(current.id);
+      if (nk !== "dev") {
+        sessionFailedNodes.delete(nk);
+        sessionPreferredNode = nk;
+      }
+      return;
+    }
     if (status !== "loading" || !current) return;
-    const timeoutMs = current.id.startsWith("dev-") ? 2500 : 6000;
+    const timeoutMs = current.id.startsWith("dev-") ? 2200 : 3500;
     timeoutRef.current = window.setTimeout(() => {
+      const nk = nodeKeyOf(current.id);
+      if (nk !== "dev") sessionFailedNodes.add(nk);
       if (sourceIdx + 1 < candidates.length) {
         setSourceIdx((i) => i + 1);
       } else {
@@ -223,6 +220,10 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
   }, [lightboxOpen]);
 
   const handleLoadError = () => {
+    if (current) {
+      const nk = nodeKeyOf(current.id);
+      if (nk !== "dev") sessionFailedNodes.add(nk);
+    }
     if (sourceIdx + 1 < candidates.length) {
       setSourceIdx((i) => i + 1);
       setStatus("loading");

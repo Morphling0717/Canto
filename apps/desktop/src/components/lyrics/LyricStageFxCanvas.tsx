@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import type { LyricEffectStyle, SpectrumFrame } from "../../types";
+import { drawLuminousButterfly } from "../theme/cantoFxButterfly";
 import { useStageRenderScale } from "../../utils/stageViewport";
 import { createStageAudioTracker } from "../../utils/useSpectrumStream";
 import { hexToRgba, mixHex, type LyricFrontierState } from "./LyricWordTrack";
@@ -12,6 +13,10 @@ export interface LyricStageFxCanvasProps {
   glowIntensity: number;
   audioReactive: boolean;
   isPlayingOrDemo: boolean;
+  /** True when a framed Couture shell is active (`bgOpacity > 0.01`), so interior FX respect frame bounds */
+  isCoutureSurface?: boolean;
+  /** Suppress the K-01 top-center floating Morpho butterfly when a non-Morpho crown/bow/visor already occupies top-center */
+  suppressCenterCrestEmblem?: boolean;
   /** Mutable ref updated at 60fps by active LyricWordTrack */
   frontierRef: React.MutableRefObject<LyricFrontierState>;
   /** Mutable ref from shared `/ws/spectrum` stream */
@@ -19,49 +24,10 @@ export interface LyricStageFxCanvasProps {
   lastSpectrumPerfRef: React.MutableRefObject<number>;
   /** Optional vinyl disc center override for K-10 vinyl_marquee */
   vinylAnchorRef?: React.MutableRefObject<{ cx: number; cy: number; radius: number } | null>;
-  /** Layering z-index class (`z-[5]` behind text or `z-30` above text) */
+  /** Optional dedicated acoustic horizon center Y for K-07 waveform_horizon */
+  horizonAnchorYRef?: React.MutableRefObject<number | null>;
+  /** Layering z-index class (`z-[12]` behind text or `z-30` above text) */
   layerClassName?: string;
-}
-
-// =========================================================================
-// Geometric Blue Morpho emblem coordinates (ported from blue-morpho/geometry.mjs)
-// =========================================================================
-const LEFT_OUTER: [number, number][] = [
-  [-4, 0],
-  [-86, -49],
-  [-104, -7],
-  [-44, 19],
-  [-78, 49],
-  [-4, 15],
-];
-const LEFT_UPPER: [number, number][] = [
-  [-4, 0],
-  [-86, -49],
-  [-104, -7],
-  [-44, 19],
-];
-const LEFT_VEIN_TOP: [number, number][] = [
-  [-4, 0],
-  [-66, -26],
-  [-78, -7],
-  [-26, 9],
-];
-const LEFT_VEIN_LOW: [number, number][] = [
-  [-44, 19],
-  [-58, 33],
-  [-18, 12],
-];
-const RIGHT_OUTER: [number, number][] = LEFT_OUTER.map(([x, y]) => [-x, y]);
-const RIGHT_UPPER: [number, number][] = LEFT_UPPER.map(([x, y]) => [-x, y]);
-const RIGHT_VEIN_TOP: [number, number][] = LEFT_VEIN_TOP.map(([x, y]) => [-x, y]);
-const RIGHT_VEIN_LOW: [number, number][] = LEFT_VEIN_LOW.map(([x, y]) => [-x, y]);
-
-function tracePoly(ctx: CanvasRenderingContext2D, pts: [number, number][], sx: number, sy: number) {
-  if (!pts.length) return;
-  ctx.moveTo(pts[0][0] * sx, pts[0][1] * sy);
-  for (let i = 1; i < pts.length; i++) {
-    ctx.lineTo(pts[i][0] * sx, pts[i][1] * sy);
-  }
 }
 
 function drawMorphoButterfly(
@@ -81,90 +47,18 @@ function drawMorphoButterfly(
     detailed?: boolean;
   },
 ) {
-  if (opts.alpha <= 0.01) return;
-  const sx = opts.scale * opts.flap;
-  const sy = opts.scale;
-  const fillAlpha = opts.fillAlpha ?? 0.28;
-  const sw = opts.strokeWidth ?? 1.8;
-
-  ctx.save();
-  ctx.translate(x, y);
-  if (opts.rot) ctx.rotate(opts.rot);
-
-  // Translucent faceted wing fills
-  if (fillAlpha > 0.005) {
-    ctx.fillStyle = hexToRgba(opts.secondary, fillAlpha * opts.alpha);
-    ctx.beginPath();
-    tracePoly(ctx, LEFT_OUTER, sx, sy);
-    ctx.closePath();
-    tracePoly(ctx, RIGHT_OUTER, sx, sy);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = hexToRgba(opts.accent, fillAlpha * 0.72 * opts.alpha);
-    ctx.beginPath();
-    tracePoly(ctx, LEFT_UPPER, sx, sy);
-    ctx.closePath();
-    tracePoly(ctx, RIGHT_UPPER, sx, sy);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Crisp outer laser strokes
-  ctx.strokeStyle = hexToRgba(opts.accent, 0.92 * opts.alpha);
-  ctx.lineWidth = sw;
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  tracePoly(ctx, LEFT_OUTER, sx, sy);
-  ctx.closePath();
-  tracePoly(ctx, RIGHT_OUTER, sx, sy);
-  ctx.closePath();
-  ctx.stroke();
-
-  if (opts.detailed) {
-    ctx.strokeStyle = hexToRgba(opts.ice, 0.65 * opts.alpha);
-    ctx.lineWidth = sw * 0.56;
-    ctx.beginPath();
-    tracePoly(ctx, LEFT_VEIN_TOP, sx, sy);
-    tracePoly(ctx, RIGHT_VEIN_TOP, sx, sy);
-    ctx.stroke();
-
-    ctx.strokeStyle = hexToRgba(opts.accent, 0.52 * opts.alpha);
-    ctx.lineWidth = sw * 0.48;
-    ctx.beginPath();
-    tracePoly(ctx, LEFT_VEIN_LOW, sx, sy);
-    tracePoly(ctx, RIGHT_VEIN_LOW, sx, sy);
-    ctx.stroke();
-
-    // Antennae
-    ctx.strokeStyle = hexToRgba(opts.accent, 0.78 * opts.alpha);
-    ctx.lineWidth = sw * 0.65;
-    ctx.beginPath();
-    ctx.moveTo(0, -37 * sy);
-    ctx.lineTo(-14 * opts.scale, -55 * sy);
-    ctx.moveTo(0, -37 * sy);
-    ctx.lineTo(14 * opts.scale, -55 * sy);
-    ctx.stroke();
-  }
-
-  // Spine + glowing core diamond
-  ctx.strokeStyle = hexToRgba(opts.ice, 0.9 * opts.alpha);
-  ctx.lineWidth = sw * 1.05;
-  ctx.beginPath();
-  ctx.moveTo(0, -42 * sy);
-  ctx.lineTo(0, 44 * sy);
-  ctx.stroke();
-
-  ctx.fillStyle = hexToRgba(opts.ice, 0.95 * opts.alpha);
-  ctx.beginPath();
-  ctx.moveTo(0, -11 * sy);
-  ctx.lineTo(7 * opts.scale, 0);
-  ctx.lineTo(0, 11 * sy);
-  ctx.lineTo(-7 * opts.scale, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
+  // Replaced jagged straight-polygon butterfly with original pearlescent curved-wing butterfly
+  drawLuminousButterfly(ctx, x, y, {
+    scale: opts.scale * 1.48,
+    flap: opts.flap,
+    rot: opts.rot,
+    accent: opts.accent,
+    secondary: opts.secondary,
+    ice: opts.ice,
+    alpha: opts.alpha,
+    detailed: opts.detailed,
+    glow: true,
+  });
 }
 
 function drawCrosshair(
@@ -339,10 +233,13 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
   glowIntensity,
   audioReactive,
   isPlayingOrDemo,
+  isCoutureSurface = false,
+  suppressCenterCrestEmblem = false,
   frontierRef,
   spectrumFrameRef,
   lastSpectrumPerfRef,
   vinylAnchorRef,
+  horizonAnchorYRef,
   layerClassName = "z-30",
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -355,6 +252,8 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
     glowIntensity,
     audioReactive,
     isPlayingOrDemo,
+    isCoutureSurface,
+    suppressCenterCrestEmblem,
     renderScale,
   });
   propsRef.current = {
@@ -365,6 +264,8 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
     glowIntensity,
     audioReactive,
     isPlayingOrDemo,
+    isCoutureSurface,
+    suppressCenterCrestEmblem,
     renderScale,
   };
 
@@ -560,32 +461,36 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // K-01: MORPHO STAGE (Geometric Morpho Emblem + Reticle + Diamond Shockwaves + Prism Blade)
       // ================================================================
       if (style === "morpho_stage") {
-        // 4-column architectural hairlines + tactical `+` crosshairs
-        const cols = [0.06, 0.34, 0.66, 0.94];
-        ctx.strokeStyle = hexToRgba(p.accentColor, 0.14 * fx);
+        // 4-column architectural hairlines + tactical `+` crosshairs (kept strictly inside Couture frames)
+        const cTop = p.isCoutureSurface ? 36 : 8;
+        const cBot = p.isCoutureSurface ? height - 24 : height - 8;
+        const cols = p.isCoutureSurface ? [0.1, 0.35, 0.65, 0.9] : [0.06, 0.34, 0.66, 0.94];
+        ctx.strokeStyle = hexToRgba(p.accentColor, (p.isCoutureSurface ? 0.1 : 0.14) * fx);
         ctx.lineWidth = 1;
         for (const c of cols) {
           const cx = Math.round(width * c) + 0.5;
           ctx.beginPath();
-          ctx.moveTo(cx, 8);
-          ctx.lineTo(cx, height - 8);
+          ctx.moveTo(cx, cTop);
+          ctx.lineTo(cx, cBot);
           ctx.stroke();
-          drawCrosshair(ctx, cx, 14, 4.5, p.accentColor, (0.42 + audio.beatPulse * 0.38) * Math.min(1, fx));
-          drawCrosshair(ctx, cx, height - 14, 4.5, p.accentColor, (0.36 + audio.beatPulse * 0.3) * Math.min(1, fx));
+          drawCrosshair(ctx, cx, cTop + 6, 4.5, p.accentColor, (0.38 + audio.beatPulse * 0.34) * Math.min(1, fx));
+          drawCrosshair(ctx, cx, cBot - 6, 4.5, p.accentColor, (0.32 + audio.beatPulse * 0.28) * Math.min(1, fx));
         }
 
-        // Corner framing reticles
-        const inset = Math.max(6, 10 - audio.beatPulse * 3);
-        drawReticleCorners(
-          ctx,
-          inset,
-          inset,
-          width - inset * 2,
-          height - inset * 2,
-          16,
-          p.accentColor,
-          (0.42 + audio.beatPulse * 0.35) * Math.min(1, fx),
-        );
+        // Corner framing reticles (only in frameless/classic mode; Couture shells provide their own ornate frames)
+        if (!p.isCoutureSurface) {
+          const inset = Math.max(6, 10 - audio.beatPulse * 3);
+          drawReticleCorners(
+            ctx,
+            inset,
+            inset,
+            width - inset * 2,
+            height - inset * 2,
+            16,
+            p.accentColor,
+            (0.42 + audio.beatPulse * 0.35) * Math.min(1, fx),
+          );
+        }
 
         // Emblem anchor right above active line
         const embX = width * 0.5;
@@ -612,7 +517,7 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
         // Additive emblem halo + prism blade + frontier spark
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
-        if (glowSprite) {
+        if (glowSprite && !p.suppressCenterCrestEmblem) {
           const haloSz = (74 + audio.bass * 36) * Math.max(0.5, glow * 0.8);
           ctx.globalAlpha = Math.min(0.85, (0.34 + audio.bass * 0.32) * fx);
           ctx.drawImage(glowSprite, embX - haloSz / 2, embY - haloSz / 2, haloSz, haloSz);
@@ -631,20 +536,22 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
         }
         ctx.restore();
 
-        // Geometric Morpho emblem
-        const flap = 0.62 + 0.44 * Math.sin(wallSec * 4.4) * 0.35 + audio.bass * 0.36;
-        const embScale = (0.24 + audio.beatPulse * 0.055) * Math.min(1.25, 0.75 + fx * 0.32);
-        drawMorphoButterfly(ctx, embX, embY, {
-          scale: embScale,
-          flap: Math.max(0.32, Math.min(1.08, flap)),
-          accent: p.accentColor,
-          secondary: p.secondaryColor,
-          ice: iceHex,
-          alpha: Math.min(1, 0.86 * fx),
-          fillAlpha: 0.28,
-          strokeWidth: 1.7,
-          detailed: true,
-        });
+        // Geometric Morpho emblem (omitted when theme crown/bow/visor owns top-center apex)
+        if (!p.suppressCenterCrestEmblem) {
+          const flap = 0.62 + 0.44 * Math.sin(wallSec * 4.4) * 0.35 + audio.bass * 0.36;
+          const embScale = (0.24 + audio.beatPulse * 0.055) * Math.min(1.25, 0.75 + fx * 0.32);
+          drawMorphoButterfly(ctx, embX, embY, {
+            scale: embScale,
+            flap: Math.max(0.32, Math.min(1.08, flap)),
+            accent: p.accentColor,
+            secondary: p.secondaryColor,
+            ice: iceHex,
+            alpha: Math.min(1, 0.86 * fx),
+            fillAlpha: 0.28,
+            strokeWidth: 1.7,
+            detailed: true,
+          });
+        }
       }
 
       // ================================================================
@@ -739,15 +646,17 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // K-04: VERTICAL SCROLL (Calligraphy Ink Ripples + Drifting Petals / Gold Leaf)
       // ================================================================
       else if (style === "vertical_scroll") {
-        // Subtle traditional scroll ruling hairlines
-        ctx.strokeStyle = hexToRgba(p.accentColor, 0.14 * fx);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(22, 14);
-        ctx.lineTo(width - 22, 14);
-        ctx.moveTo(22, height - 14);
-        ctx.lineTo(width - 22, height - 14);
-        ctx.stroke();
+        // Subtle traditional scroll ruling hairlines (skipped when Couture frame owns top/bottom borders)
+        if (!p.isCoutureSurface) {
+          ctx.strokeStyle = hexToRgba(p.accentColor, 0.14 * fx);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(22, 14);
+          ctx.lineTo(width - 22, 14);
+          ctx.moveTo(22, height - 14);
+          ctx.lineTo(width - 22, height - 14);
+          ctx.stroke();
+        }
 
         // Spawn gentle ink ripple & drifting petal at vertical singing brush tip
         if (fr.active && !motionOff && fr.progress > 0.01 && fr.progress < 0.995) {
@@ -787,9 +696,10 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // K-05: EDITORIAL SPLIT (Vertical Audio Energy Column + Architectural Ruler)
       // ================================================================
       else if (style === "editorial_split") {
-        const barX = 12;
-        const barTop = 18;
-        const barH = Math.max(36, height - 36);
+        const barX = p.isCoutureSurface ? 32 : 12;
+        const barTop = p.isCoutureSurface ? 44 : 18;
+        const barBot = p.isCoutureSurface ? 32 : 18;
+        const barH = Math.max(36, height - barTop - barBot);
         const segs = 14;
         const segGap = 3;
         const segH = (barH - (segs - 1) * segGap) / segs;
@@ -805,14 +715,17 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
           ctx.fillRect(barX, y, 4, Math.max(2, segH));
         }
 
-        // Top editorial ruler ticks
-        ctx.strokeStyle = hexToRgba(p.accentColor, 0.22 * fx);
+        // Top editorial ruler ticks (strictly inset inside Couture frame)
+        const rulerY = p.isCoutureSurface ? 34 : 8;
+        const rulerStartX = p.isCoutureSurface ? 54 : 28;
+        const rulerEndX = p.isCoutureSurface ? width - 54 : width - 20;
+        ctx.strokeStyle = hexToRgba(p.accentColor, (p.isCoutureSurface ? 0.16 : 0.22) * fx);
         ctx.lineWidth = 1;
-        for (let x = 28; x < width - 20; x += 24) {
-          const tall = (x - 28) % 96 === 0;
+        for (let x = rulerStartX; x < rulerEndX; x += 24) {
+          const tall = (x - rulerStartX) % 96 === 0;
           ctx.beginPath();
-          ctx.moveTo(x, 8);
-          ctx.lineTo(x, tall ? 14 : 11);
+          ctx.moveTo(x, rulerY);
+          ctx.lineTo(x, tall ? rulerY + 6 : rulerY + 3);
           ctx.stroke();
         }
 
@@ -830,15 +743,17 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // K-06: CINEMA SCOPE (Anamorphic Horizontal Lens Flare + Letterbox Micro-Dust)
       // ================================================================
       else if (style === "cinema_scope") {
-        // Fine 2.35:1 top & bottom cinema hairlines
-        ctx.strokeStyle = hexToRgba(p.accentColor, 0.22 * fx);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(24, 10.5);
-        ctx.lineTo(width - 24, 10.5);
-        ctx.moveTo(24, height - 10.5);
-        ctx.lineTo(width - 24, height - 10.5);
-        ctx.stroke();
+        // Fine 2.35:1 top & bottom cinema hairlines (skipped when Couture shell owns top/bottom borders)
+        if (!p.isCoutureSurface) {
+          ctx.strokeStyle = hexToRgba(p.accentColor, 0.22 * fx);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(24, 10.5);
+          ctx.lineTo(width - 24, 10.5);
+          ctx.moveTo(24, height - 10.5);
+          ctx.lineTo(width - 24, height - 10.5);
+          ctx.stroke();
+        }
 
         // Anamorphic lens flare gliding smoothly along the active singing frontier
         if (fr.active && beamSprite && glowSprite) {
@@ -874,8 +789,14 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // K-07: WAVEFORM HORIZON (Real 32-Band Mirrored Bezier FFT Horizon + Frontier Crest)
       // ================================================================
       else if (style === "waveform_horizon") {
-        const horizonY = fr.lineH > 8 ? Math.min(height - 34, fr.lineY + fr.lineH + 14) : height * 0.62;
-        const padX = Math.max(20, width * 0.05);
+        const measuredY = horizonAnchorYRef?.current;
+        const horizonY =
+          typeof measuredY === "number" && Number.isFinite(measuredY)
+            ? measuredY
+            : fr.lineH > 8
+              ? Math.min(height - 34, fr.lineY + fr.lineH + 14)
+              : height * 0.62;
+        const padX = Math.max(p.isCoutureSurface ? 32 : 20, width * 0.055);
         const spanW = Math.max(60, width - padX * 2);
         const count = 32;
         const maxAmp = (16 + audio.energy * 22) * Math.min(1.4, fx);
@@ -957,24 +878,55 @@ export const LyricStageFxCanvas: React.FC<LyricStageFxCanvasProps> = ({
       // ================================================================
       else if (style === "depth_cascade") {
         ctx.save();
+        // Clip spotlight cones strictly inside Couture frame bounds and feather both ends
+        // so beams glow organically with zero straight clipping seams.
+        if (p.isCoutureSurface) {
+          const clipX = 20;
+          const clipTop = 22;
+          const clipBot = 18;
+          const clipW = Math.max(10, width - clipX * 2);
+          const clipH = Math.max(10, height - clipTop - clipBot);
+          const r = 14;
+          ctx.beginPath();
+          ctx.moveTo(clipX + r, clipTop);
+          ctx.lineTo(clipX + clipW - r, clipTop);
+          ctx.quadraticCurveTo(clipX + clipW, clipTop, clipX + clipW, clipTop + r);
+          ctx.lineTo(clipX + clipW, clipTop + clipH - r);
+          ctx.quadraticCurveTo(clipX + clipW, clipTop + clipH, clipX + clipW - r, clipTop + clipH);
+          ctx.lineTo(clipX + r, clipTop + clipH);
+          ctx.quadraticCurveTo(clipX, clipTop + clipH, clipX, clipTop + clipH - r);
+          ctx.lineTo(clipX, clipTop + r);
+          ctx.quadraticCurveTo(clipX, clipTop, clipX + r, clipTop);
+          ctx.closePath();
+          ctx.clip();
+        }
         ctx.globalCompositeOperation = "lighter";
-        const sway = Math.sin(wallSec * 0.9) * width * 0.06;
+        const sway = Math.sin(wallSec * 0.9) * width * (p.isCoutureSurface ? 0.04 : 0.06);
         const beamAlpha = (0.09 + audio.vocal * 0.09) * Math.min(1.4, fx);
+        const coneTop = p.isCoutureSurface ? 24 : 0;
+        const coneBot = p.isCoutureSurface ? height - 20 : height;
 
         for (const dir of [-1, 1]) {
-          const topX = width * (0.5 + dir * 0.28) + sway * dir;
+          const topX = width * (0.5 + dir * (p.isCoutureSurface ? 0.21 : 0.28)) + sway * dir;
           const botX = width * 0.5 + sway * 0.35;
-          const spread = width * 0.34;
-          const g = ctx.createLinearGradient(topX, 0, botX, height);
-          g.addColorStop(0, hexToRgba(dir < 0 ? p.accentColor : p.secondaryColor, beamAlpha));
-          g.addColorStop(0.65, hexToRgba(p.accentColor, beamAlpha * 0.35));
-          g.addColorStop(1, hexToRgba(p.accentColor, 0));
+          const spread = width * (p.isCoutureSurface ? 0.26 : 0.34);
+          const g = ctx.createLinearGradient(topX, coneTop, botX, coneBot);
+          if (p.isCoutureSurface) {
+            g.addColorStop(0, hexToRgba(dir < 0 ? p.accentColor : p.secondaryColor, 0));
+            g.addColorStop(0.2, hexToRgba(dir < 0 ? p.accentColor : p.secondaryColor, beamAlpha));
+            g.addColorStop(0.7, hexToRgba(p.accentColor, beamAlpha * 0.32));
+            g.addColorStop(1, hexToRgba(p.accentColor, 0));
+          } else {
+            g.addColorStop(0, hexToRgba(dir < 0 ? p.accentColor : p.secondaryColor, beamAlpha));
+            g.addColorStop(0.65, hexToRgba(p.accentColor, beamAlpha * 0.35));
+            g.addColorStop(1, hexToRgba(p.accentColor, 0));
+          }
           ctx.fillStyle = g;
           ctx.beginPath();
-          ctx.moveTo(topX - 18, 0);
-          ctx.lineTo(topX + 18, 0);
-          ctx.lineTo(botX + spread, height);
-          ctx.lineTo(botX - spread, height);
+          ctx.moveTo(topX - 18, coneTop);
+          ctx.lineTo(topX + 18, coneTop);
+          ctx.lineTo(botX + spread, coneBot);
+          ctx.lineTo(botX - spread, coneBot);
           ctx.closePath();
           ctx.fill();
         }

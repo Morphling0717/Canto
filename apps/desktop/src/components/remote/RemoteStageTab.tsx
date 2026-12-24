@@ -203,7 +203,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   }, [isExternalActive, stage, np]);
 
   const priorityBadge = !isExternalActive && np
-    ? getPriorityBadge(np.item.priority, np.item.sc_price_cny)
+    ? getPriorityBadge(np.item.priority, np.item.sc_price_cny, np.item.requester)
     : null;
 
   // Smooth local playback position interpolation driven by zero-re-render clockFeed

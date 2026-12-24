@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 30" fill="none">
+  <defs>
+    <linearGradient id="ogeeRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0"/>
+      <stop offset="18%" stop-color="#c4b5fd" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="82%" stop-color="#7dd3fc" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M 8,24 C 48,24 84,20 104,11 C 112,7 117,3 120,2 C 123,3 128,7 136,11 C 156,20 192,24 232,24" stroke="url(#ogeeRim)" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M 28,27 C 62,27 88,23 108,15 C 115,12 118,9 120,8 C 122,9 125,12 132,15 C 152,23 178,27 212,27" stroke="url(#ogeeRim)" stroke-width="1.1" stroke-opacity="0.7" stroke-linecap="round"/>
+  <path d="M 120,4 L 122,9.5 L 127.5,11.5 L 122,13.5 L 120,19 L 118,13.5 L 112.5,11.5 L 118,9.5 Z" fill="#ffffff"/>
+  <circle cx="72" cy="21.5" r="1.8" fill="#e9d5ff"/>
+  <circle cx="168" cy="21.5" r="1.8" fill="#bae6fd"/>
+</svg>

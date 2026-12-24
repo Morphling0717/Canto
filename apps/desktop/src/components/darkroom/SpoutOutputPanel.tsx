@@ -113,10 +113,11 @@ const WIDGET_RESOLUTION_PRESETS: Partial<
     { label: "标准紧凑频谱条 (1280×256)", w: 1280, h: 256 },
   ],
   danmaku: [
-    { label: "推荐 · 标准竖版弹幕栏 (480×720)", w: 480, h: 720 },
-    { label: "紧凑游戏侧栏 (420×640)", w: 420, h: 640 },
-    { label: "高屏长条弹幕 (540×960)", w: 540, h: 960 },
-    { label: "2K 高清宽栏 (640×840)", w: 640, h: 840 },
+    { label: "推荐 · 2× 超清竖版弹幕栏 (960×1440)", w: 960, h: 1440 },
+    { label: "2× 紧凑游戏侧栏 (840×1280)", w: 840, h: 1280 },
+    { label: "2× 竖屏长条弹幕 (1080×1920)", w: 1080, h: 1920 },
+    { label: "1.5× 平衡省显存 (720×1080)", w: 720, h: 1080 },
+    { label: "1× 轻量兼容版 (480×720)", w: 480, h: 720 },
   ],
 };
 
@@ -197,7 +198,7 @@ const CHANNEL_META: {
   {
     key: "danmaku",
     title: "实时弹幕姬",
-    subtitle: "5 套透明皮肤 + 礼物/SC/盲盒/上舰，与 HUD 合批零额外进程",
+    subtitle: "10 套内置主题 + 礼物/SC/盲盒/上舰，与 HUD 合批零额外进程",
     dot: "#fb923c",
     icon: MessageSquareText,
     supportsRoute: false,
@@ -1671,6 +1672,34 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         </div>
                       );
                     })()}
+
+                    {inspectedMeta.key === "danmaku" && inspectedChannel.width < 720 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/95">
+                        <span>
+                          当前 1× 纹理（{inspectedChannel.width}×{inspectedChannel.height}）在 Shoost / 2K 屏放大后会发糊，建议升级 2× 矢量超清。
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateChannel(
+                              "danmaku",
+                              {
+                                width: 960,
+                                height: 1440,
+                                fx: {
+                                  ...inspectedChannel.fx,
+                                  alpha_mode: "unity_blend_compat",
+                                },
+                              },
+                              true,
+                            )
+                          }
+                          className="shrink-0 rounded-lg border border-amber-300/60 bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
+                        >
+                          一键切 960×1440（2× 超清 + Shoost 兼容）
+                        </button>
+                      </div>
+                    )}
 
                     {/* Custom Width x Height + Idle Demo */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5">

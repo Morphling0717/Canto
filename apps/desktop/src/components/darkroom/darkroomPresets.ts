@@ -3,6 +3,19 @@ import type {
   NowPlaying,
   QueueItem,
 } from "../../types";
+import {
+  BOARD_LAYOUT_PRESETS,
+  CANTO_COLOR_PALETTES,
+  CANTO_THEME_SUITES,
+  DANMAKU_LAYOUT_PRESETS,
+} from "../theme/cantoThemeSuites";
+
+export {
+  BOARD_LAYOUT_PRESETS,
+  CANTO_COLOR_PALETTES,
+  CANTO_THEME_SUITES,
+  DANMAKU_LAYOUT_PRESETS,
+};
 
 export type DarkroomChannel =
   | "board"
@@ -43,18 +56,7 @@ export const VIDEO_THEMES = [
   { id: "sakura", name: "樱花和风", desc: "柔粉渐变影院边框", accent: "#f472b6" },
 ] as const;
 
-export const LYRICS_THEMES = [
-  { id: "transparent", name: "纯透明悬浮", desc: "无底板纯文字，百搭任意直播画面", accent: "#f5b95f" },
-  { id: "stage_ribbon", name: "银幕流光带", desc: "两侧自然透明渐隐，电影字幕质感", accent: "#dfb05b" },
-  { id: "playbill", name: "剧场暖纸", desc: "歌匣暖象牙宣纸双边框，清新奶油风", accent: "#c47d2e" },
-  { id: "glass", name: "晨雾琉璃", desc: "折射光学毛玻璃 + 45° 玻璃反光带", accent: "#e2e8f0" },
-  { id: "vinyl", name: "黑胶唱盘", desc: "暖胡桃唱片底纹 + 黄铜铆钉质感", accent: "#fb923c" },
-  { id: "firefly", name: "星轨暗幕", desc: "深邃星空渐层 + 呼吸微光星轨", accent: "#f5b95f" },
-  { id: "sakura", name: "宣纸花笺", desc: "和纸绯云底衬 + 朱印竖线与飘瓣", accent: "#f472b6" },
-  { id: "cyber", name: "赛博战术仪", desc: "45° 切角 HUD + 四角定位括弧扫描", accent: "#22d3ee" },
-  { id: "pill", name: "柔光胶囊条", desc: "圆润通透雾面胶囊底衬", accent: "#63c7ff" },
-  { id: "custom_card", name: "自由调色底板", desc: "底板色、浓度与模糊度全由你定", accent: "#a78bfa" },
-] as const;
+export const LYRICS_THEMES = CANTO_THEME_SUITES;
 
 export const LYRICS_EFFECT_PRESETS = [
   {
@@ -190,97 +192,7 @@ export const LYRICS_WORD_MOTIONS = [
   },
 ] as const;
 
-export const LYRICS_COLOR_PALETTES: {
-  id: string;
-  name: string;
-  accent_color: string;
-  accent_secondary_color: string;
-  unfilled_color: string;
-  text_color: string;
-  roma_color: string;
-  stroke_color: string;
-}[] = [
-  {
-    id: "canto_gold",
-    name: "歌匣暖金",
-    accent_color: "#f5b95f",
-    accent_secondary_color: "#fff3d1",
-    unfilled_color: "#d6d0c4",
-    text_color: "#f4f1ea",
-    roma_color: "#f5cf8e",
-    stroke_color: "#120f0a",
-  },
-  {
-    id: "cherry_soda",
-    name: "樱桃汽水",
-    accent_color: "#ff7eb6",
-    accent_secondary_color: "#ffd1a9",
-    unfilled_color: "#ffe4f0",
-    text_color: "#fff5f9",
-    roma_color: "#ffb3d4",
-    stroke_color: "#4a122e",
-  },
-  {
-    id: "glacier_aurora",
-    name: "冰川极光",
-    accent_color: "#38bdf8",
-    accent_secondary_color: "#c4b5fd",
-    unfilled_color: "#d8ecf8",
-    text_color: "#f0f9ff",
-    roma_color: "#93c5fd",
-    stroke_color: "#0b1e38",
-  },
-  {
-    id: "cream_latte",
-    name: "奶油拿铁",
-    accent_color: "#d99b52",
-    accent_secondary_color: "#fff6e5",
-    unfilled_color: "#e8dfd2",
-    text_color: "#f8f3eb",
-    roma_color: "#e6be8a",
-    stroke_color: "#3b2414",
-  },
-  {
-    id: "neon_club",
-    name: "霓虹夜场",
-    accent_color: "#22d3ee",
-    accent_secondary_color: "#f472b6",
-    unfilled_color: "#cbd5e1",
-    text_color: "#f8fafc",
-    roma_color: "#67e8f9",
-    stroke_color: "#1b0b2e",
-  },
-  {
-    id: "matcha_breeze",
-    name: "抹茶清风",
-    accent_color: "#34d399",
-    accent_secondary_color: "#fef08a",
-    unfilled_color: "#dcfce7",
-    text_color: "#f0fdf4",
-    roma_color: "#86efac",
-    stroke_color: "#0f2e1f",
-  },
-  {
-    id: "cinema_white",
-    name: "银幕纯白",
-    accent_color: "#ffffff",
-    accent_secondary_color: "#cbd5e1",
-    unfilled_color: "#94a3b8",
-    text_color: "#f1f5f9",
-    roma_color: "#e2e8f0",
-    stroke_color: "#090b0e",
-  },
-  {
-    id: "crimson_opera",
-    name: "绯红歌剧",
-    accent_color: "#fb7185",
-    accent_secondary_color: "#fde047",
-    unfilled_color: "#fecdd3",
-    text_color: "#fff1f2",
-    roma_color: "#fda4af",
-    stroke_color: "#3b0a18",
-  },
-];
+export const LYRICS_COLOR_PALETTES = CANTO_COLOR_PALETTES;
 
 export const SPECTRUM_STYLES = [
   { id: "mirror", name: "居中镜面对称", desc: "低频居中向两侧与上下优雅对称扩散", accent: "#e879f9" },

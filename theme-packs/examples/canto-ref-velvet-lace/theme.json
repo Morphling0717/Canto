@@ -1,0 +1,104 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-velvet-lace",
+  "name": "绒缎蕾丝 · 官方参考包",
+  "subtitle": "酒红菱格丝绒 · 奶白双缝虚线蕾丝画框、微摆缎带蝴蝶结与玫瑰胸针",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #3：展示斜向菱格绗缝丝绒底幕、伪元素双缝虚线蕾丝滚边、对角呼应双蝴蝶结与真丝香囊印章。",
+  "emblemLabel": "VELVET LACE",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "tokens": {
+    "accent": "#fb7185",
+    "secondary": "#ffe4e6",
+    "bgColor": "#2c0b1d",
+    "textColor": "#fff5f7",
+    "mutedColor": "#fecdd3",
+    "strokeColor": "#18040e",
+    "cardBg": "rgba(68, 20, 44, 0.92)",
+    "borderColor": "rgba(255, 228, 230, 0.58)",
+    "headerBg": "rgba(56, 14, 34, 0.95)",
+    "headerText": "#fff1f2",
+    "monumentBg": "linear-gradient(135deg, rgba(136, 19, 55, 0.95) 0%, rgba(64, 16, 38, 0.96) 100%)",
+    "monumentBorder": "#ffe4e6",
+    "monumentText": "#fff5f7",
+    "governorBg": "linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%)",
+    "governorText": "#4c0519",
+    "governorBorder": "#f43f5e",
+    "amountBg": "linear-gradient(135deg, #e11d48, #be123c)",
+    "amountText": "#fff1f2",
+    "karaokeFill": "#fda4af",
+    "karaokeGlow": "#fb7185"
+  },
+  "layers": [
+    {
+      "id": "doily-watermark",
+      "plane": "backdrop",
+      "src": "./assets/lace-doily-crest.svg",
+      "orientations": ["portrait", "handscroll"],
+      "anchor": "center",
+      "width": "190px",
+      "opacity": 0.14
+    },
+    {
+      "id": "bow-tr",
+      "plane": "breakout",
+      "src": "./assets/velvet-bow-hero.png",
+      "anchor": "top-right",
+      "x": "10px",
+      "y": "9px",
+      "width": "48px",
+      "motion": "bow_sway"
+    },
+    {
+      "id": "bow-bl",
+      "plane": "breakout",
+      "src": "./assets/velvet-bow-hero.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-left",
+      "x": "10px",
+      "y": "10px",
+      "width": "34px",
+      "rotateDeg": -10,
+      "motion": "bow_sway"
+    },
+    {
+      "id": "lace-scallop-hem",
+      "plane": "breakout",
+      "src": "./assets/lace-scallop-trim.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-center",
+      "y": "14px",
+      "width": "calc(100% - 68px)",
+      "height": "12px",
+      "objectFit": "cover",
+      "motion": "lace_breathe"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/velvet-rose-brooch.png",
+    "governorCrest": "./assets/velvet-rose-brooch.png",
+    "superChatSeal": "./assets/velvet-sachet.png",
+    "giftSeal": "./assets/velvet-sachet.png",
+    "guardSeal": "./assets/velvet-rose-brooch.png",
+    "blindBoxSeal": "./assets/velvet-sachet.png",
+    "boardHeroOrnament": "./assets/velvet-rose-brooch.png",
+    "vinylCenterLabel": "./assets/velvet-rose-brooch.png"
+  },
+  "typography": {
+    "displayFont": "\"Georgia\", \"Songti SC\", serif"
+  },
+  "fx": {
+    "sprites": ["ribbon", "heart", "prism"],
+    "choreography": "ribbon_shower",
+    "colors": ["#fb7185", "#ffe4e6", "#fda4af", "#fde68a"],
+    "shockwaveRing": true
+  },
+  "styleCss": "./theme.css"
+}

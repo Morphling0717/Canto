@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, Film, Sparkles } from "lucide-react";
 import type { FoliumModVisualizerDescriptor } from "../../types";
 import { isShortcutRecording } from "../../utils/shortcuts";
 import {
-  BOARD_THEMES,
+  BOARD_LAYOUT_PRESETS,
+  DANMAKU_LAYOUT_PRESETS,
   EFFECT_VISUALIZER_PRESETS,
   LYRICS_EFFECT_PRESETS,
   SPECTRUM_STYLES,
@@ -11,7 +12,6 @@ import {
   type DarkroomChannel,
 } from "./darkroomPresets";
 import { COMPOSITE_LAYOUT_TEMPLATES } from "./StageCompositeEditor";
-import { DANMAKU_SKINS } from "../danmaku/danmakuSkins";
 
 export type EffectEngineFilter = "all" | "dom" | "canvas" | "pixi" | "webgl3d" | "mods";
 
@@ -53,13 +53,13 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
 
   const items: ReelFrameItem[] = useMemo(() => {
     if (activeChannel === "board") {
-      return BOARD_THEMES.map((t, i) => ({
-        id: t.id,
-        code: `BRD-0${i + 1}`,
-        name: t.name,
-        desc: t.desc,
-        badge: t.arch,
-        accent: t.accent,
+      return BOARD_LAYOUT_PRESETS.map((lt) => ({
+        id: lt.id,
+        code: lt.code,
+        name: lt.name,
+        desc: lt.desc,
+        badge: lt.badge,
+        accent: lt.accent,
       }));
     }
     if (activeChannel === "video") {
@@ -103,13 +103,13 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       }));
     }
     if (activeChannel === "danmaku") {
-      return DANMAKU_SKINS.map((sk) => ({
-        id: sk.id,
-        code: sk.code,
-        name: sk.name,
-        desc: sk.desc,
-        badge: sk.badge,
-        accent: sk.accent,
+      return DANMAKU_LAYOUT_PRESETS.map((lt) => ({
+        id: lt.id,
+        code: lt.code,
+        name: lt.name,
+        desc: lt.desc,
+        badge: lt.badge,
+        accent: lt.accent,
       }));
     }
 
@@ -184,17 +184,17 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
 
   const reelTitle =
     activeChannel === "board"
-      ? "BOARD ARCHITECTURES // 6 套独立构图点歌板"
+      ? "BOARD LAYOUTS // 6 套空间排版（主题风格在右侧自由切换）"
       : activeChannel === "video"
       ? "FRAME REEL // 视频源影院框体"
       : activeChannel === "lyrics"
-      ? "STAGE REEL // 10 套舞台排版引擎"
+      ? "STAGE REEL // 10 套舞台排版引擎（主题风格在右侧自由切换）"
       : activeChannel === "spectrum"
       ? "WAVE REEL // 真 FFT 声纹波形"
       : activeChannel === "composite"
       ? "COMPOSITE TEMPLATES // 6 套一键全包舞台布局模板"
       : activeChannel === "danmaku"
-      ? "DANMAKU SKINS // 5 套歌匣原创透明弹幕皮肤"
+      ? "DANMAKU LAYOUTS // 7 套空间排版（主题风格与 5 档身份自由混搭）"
       : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;
 
   return (

@@ -36,11 +36,12 @@ import { useRemoteSpectrum } from "../remote/useRemoteSpectrum";
 import { hapticTick, runInkWaveTransition } from "../remote/remotePhysics";
 import { ScreenWakeLockController, type WakeLockMode } from "../remote/wakeLock";
 import { RemoteLivingBackdrop } from "../components/remote/RemoteLivingBackdrop";
-import {
-  RemoteFlightOverlay,
-  type CoverFlightRequest,
-} from "../components/remote/RemoteFlightOverlay";
-import { RemoteStageTab } from "../components/remote/RemoteStageTab";
+import type { CoverFlightRequest } from "../components/remote/RemoteFlightOverlay";
+import { RemoteFlightOverlay } from "../components/remote/RemoteFlightOverlay";
+
+const RemoteStageTab = React.lazy(() =>
+  import("../components/remote/RemoteStageTab").then((m) => ({ default: m.RemoteStageTab })),
+);
 
 const RemoteSearchTab = React.lazy(() =>
   import("../components/remote/RemoteSearchTab").then((m) => ({ default: m.RemoteSearchTab })),
@@ -965,22 +966,24 @@ export const MobileRemoteApp: React.FC = () => {
                     : "hidden"
                 }
               >
-                <RemoteStageTab
-                  snapshot={snapshot}
-                  clockFeed={clockFeed}
-                  serverClockOffsetMs={serverClockOffsetMs}
-                  rttMs={rttMs}
-                  spectrumFeed={spectrumFeed}
-                  ecoMode={ecoMode}
-                  isActive={activeTab === "stage" && !teleprompterOpen}
-                  suspended={teleprompterOpen}
-                  sendCmd={sendCmd}
-                  remoteFetch={remoteFetch}
-                  refreshSnapshot={refreshSnapshot}
-                  patchSnapshot={patchSnapshot}
-                  onToast={pushLocalToast}
-                  onOpenTeleprompter={openTeleprompter}
-                />
+                <Suspense fallback={null}>
+                  <RemoteStageTab
+                    snapshot={snapshot}
+                    clockFeed={clockFeed}
+                    serverClockOffsetMs={serverClockOffsetMs}
+                    rttMs={rttMs}
+                    spectrumFeed={spectrumFeed}
+                    ecoMode={ecoMode}
+                    isActive={activeTab === "stage" && !teleprompterOpen}
+                    suspended={teleprompterOpen}
+                    sendCmd={sendCmd}
+                    remoteFetch={remoteFetch}
+                    refreshSnapshot={refreshSnapshot}
+                    patchSnapshot={patchSnapshot}
+                    onToast={pushLocalToast}
+                    onOpenTeleprompter={openTeleprompter}
+                  />
+                </Suspense>
               </div>
             )}
             {mountedTabs.has("search") && (

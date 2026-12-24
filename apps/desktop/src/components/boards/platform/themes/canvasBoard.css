@@ -1,0 +1,196 @@
+/* ==========================================================================
+   Canto Pure Canvas SongBoard Chassis (`baseSuite: "canvas"`, `declarative:v2`)
+   Zero built-in theme residue; 100% customizable via `--canto-pack-*` tokens
+   and semantic `[data-canto-part]` selectors.
+   ========================================================================== */
+
+.canto-canvas-board {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  color: var(--canto-pack-text, #f8fafc);
+  font-family: var(--canto-font-body, inherit);
+}
+
+.canto-canvas-board-bg {
+  position: absolute;
+  inset: var(--canto-board-inset, 22px 14px 14px 14px);
+  z-index: 1;
+  pointer-events: none;
+  border-radius: var(--canto-board-radius, 16px);
+  background: var(--canto-pack-bg, rgba(16, 12, 32, 0.94));
+}
+
+.canto-canvas-board-frame {
+  position: absolute;
+  inset: var(--canto-board-inset, 22px 14px 14px 14px);
+  z-index: 10;
+  pointer-events: none;
+  border-radius: var(--canto-board-radius, 16px);
+  border: 1.5px solid var(--canto-pack-border, var(--canto-pack-accent, #c084fc));
+  box-shadow: inset 0 0 0 4px rgba(128, 128, 150, 0.12);
+}
+
+.canto-canvas-board-header {
+  position: absolute;
+  top: var(--canto-board-header-top, 10px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 30;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--canto-pack-header-bg, var(--canto-pack-bg, rgba(16, 12, 32, 0.95)));
+  border: 1.2px solid var(--canto-pack-accent, #c084fc);
+  color: var(--canto-pack-header-text, var(--canto-pack-text, #f8fafc));
+  font-family: var(--canto-font-display, inherit);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.canto-canvas-board-content {
+  position: relative;
+  z-index: 20;
+  box-sizing: border-box;
+}
+
+.canto-canvas-board-hero {
+  position: relative;
+  padding: 13px 15px;
+  border-radius: var(--canto-hero-radius, 13px);
+  background: var(--canto-pack-monument-bg, var(--canto-pack-card-bg, rgba(24, 18, 48, 0.92)));
+  border: 1.2px solid var(--canto-pack-monument-border, var(--canto-pack-border, rgba(192, 132, 252, 0.5)));
+  box-sizing: border-box;
+}
+
+.canto-canvas-board-hero-ornament {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.canto-canvas-board-cover {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1.5px solid var(--canto-pack-accent, #c084fc);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  background: var(--canto-pack-card-bg, rgba(20, 16, 38, 0.9));
+}
+
+.canto-canvas-vinyl-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 34%;
+  height: 34%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+  border: 1.5px solid var(--canto-pack-accent, #c084fc);
+}
+
+.canto-canvas-board-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-weight: 800;
+  background: var(--canto-pack-accent, #c084fc);
+  color: #ffffff;
+}
+
+.canto-canvas-board-badge-sub {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-weight: 700;
+  border: 1px solid var(--canto-pack-border, rgba(192, 132, 252, 0.5));
+  background: rgba(128, 128, 160, 0.14);
+  color: var(--canto-pack-text, #f8fafc);
+}
+
+.canto-canvas-board-progress-track {
+  position: relative;
+  height: 4px;
+  flex: 1 1 auto;
+  border-radius: 999px;
+  background: rgba(128, 128, 160, 0.24);
+  overflow: hidden;
+}
+
+.canto-canvas-board-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--canto-pack-accent, #c084fc),
+    var(--canto-pack-secondary, #67e8f9)
+  );
+  transition: width 300ms linear;
+}
+
+.canto-canvas-board-lyrics {
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border-left: 2.5px solid var(--canto-pack-accent, #c084fc);
+  background: rgba(128, 128, 160, 0.12);
+}
+
+.canto-canvas-board-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--canto-queue-radius, 10px);
+  background: var(--canto-pack-card-bg, rgba(20, 16, 40, 0.84));
+  border: 1px solid var(--canto-pack-border, rgba(192, 132, 252, 0.32));
+}
+
+.canto-canvas-board-queue-row[data-canto-queue-next="true"] {
+  border-color: var(--canto-pack-accent, #c084fc);
+  background: var(--canto-pack-monument-bg, var(--canto-pack-card-bg));
+}
+
+.canto-canvas-board-rank {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-family: var(--canto-font-mono, ui-monospace, monospace);
+  font-weight: 800;
+  background: rgba(128, 128, 160, 0.18);
+  color: var(--canto-pack-text);
+  flex-shrink: 0;
+}
+.canto-canvas-board-queue-row[data-canto-queue-next="true"] .canto-canvas-board-rank {
+  background: var(--canto-pack-accent, #c084fc);
+  color: #ffffff;
+}
+
+.canto-canvas-board-marquee {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--canto-pack-header-bg, var(--canto-pack-card-bg, rgba(16, 12, 32, 0.9)));
+  border: 1px solid var(--canto-pack-border, rgba(192, 132, 252, 0.45));
+}

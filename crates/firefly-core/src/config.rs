@@ -227,6 +227,10 @@ pub struct DiangeConfig {
     pub user_max: usize,
     pub cooldown_secs: u64,
     pub guard_priority_insert: bool,
+    /// When enabled (default `true`), Douyin room VIPs (`V年` -> 提督级, `V` -> 舰长级) receive
+    /// equivalent song-request permission & priority without ever falsifying `guard_level` on screen.
+    #[serde(default = "default_true")]
+    pub douyin_vip_as_guard: bool,
     /// Enable SuperChat (SC 醒目留言) song/video request priority jump
     #[serde(default = "default_true")]
     pub sc_priority_insert: bool,
@@ -416,6 +420,7 @@ impl Default for DiangeConfig {
             user_max: 5,
             cooldown_secs: 15,
             guard_priority_insert: true,
+            douyin_vip_as_guard: true,
             sc_priority_insert: true,
             sc_min_price_cny: 30,
             sc_bypass_limits: true,
@@ -539,11 +544,11 @@ impl Default for VideoWidgetConfig {
 /// Independent style & layout config for the standalone Scrolling Lyrics OBS source (`?widget=lyrics`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LyricsWidgetConfig {
-    /// Theme skin: "transparent" | "stage_ribbon" | "playbill" | "glass" | "vinyl" | "firefly" | "sakura" | "cyber" | "pill" | "custom_card"
+    /// Unified Couture suite ID (8 built-in Couture themes or `ext:<pack_id>`)
     #[serde(default = "default_lyrics_theme")]
     pub theme: String,
-    /// Color source mode: "custom" | "cover_auto" (syncs sung primary/secondary colors from track OKLab cover palette)
-    #[serde(default = "default_lyrics_color_mode")]
+    /// Color source mode: `"theme_native"` | `"cover_auto"` | `"custom"`
+    #[serde(default = "default_canto_color_mode")]
     pub color_mode: String,
     /// Sung primary highlight color (start of gradient)
     #[serde(default = "default_lyrics_accent")]
@@ -563,16 +568,43 @@ pub struct LyricsWidgetConfig {
     /// Text outline / drop-shadow color (default `#000000`, customizable for light/pastel rooms)
     #[serde(default = "default_lyrics_stroke_color")]
     pub stroke_color: String,
-    /// Optional custom plaque background color for non-transparent themes (empty = skin default)
+    /// Optional custom plaque background color for simple theme (empty = default)
     #[serde(default)]
     pub bg_color: String,
-    /// Plaque background opacity (`0.0..=1.0`, completely independent of text opacity)
+    /// Optional custom outer stage frame border color for simple theme (empty = auto)
+    #[serde(default)]
+    pub frame_border_color: String,
+    /// Stage interior backdrop opacity (`0.0..=1.0`, completely independent of frame & text opacity; `0.0` = hollow Couture frame)
     #[serde(default = "default_lyrics_bg_opacity")]
     pub bg_opacity: f32,
     /// Independent lyric typography opacity (`0.2..=1.0`, never affects plaque background)
     #[serde(default = "default_lyrics_text_opacity")]
     pub text_opacity: f32,
-    /// Plaque frosted backdrop blur in px (`0..=24`)
+    /// Render outer Couture sculpted frame independently of `bg_opacity` (`None` migrates from legacy theme/bg_opacity)
+    #[serde(default)]
+    pub show_stage_frame: Option<bool>,
+    /// Independent outer Couture frame & rim opacity (`0.0..=1.0`, default `0.95`)
+    #[serde(default = "default_lyrics_frame_opacity")]
+    pub frame_opacity: f32,
+    /// Show `@2x` break-out Couture ornaments (butterflies, crown, bows, blossoms, visor)
+    #[serde(default = "default_true")]
+    pub show_ornaments: bool,
+    /// Break-out ornament size scale (`0.6..=1.4`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub ornament_scale: f32,
+    /// Show optional top Couture stage emblem/title header on lyrics (default `false`)
+    #[serde(default)]
+    pub show_stage_header: bool,
+    /// Custom lyrics stage header label (empty = theme emblem label)
+    #[serde(default)]
+    pub stage_title: String,
+    /// Enable signature continuous looping ambient motion on ornaments & frames (default `true`)
+    #[serde(default = "default_true")]
+    pub ambient_motion_enabled: bool,
+    /// Gently shift ornament hue toward active accent color in `cover_auto` / `custom` color modes
+    #[serde(default)]
+    pub ornament_hue_sync: bool,
+    /// Legacy frosted backdrop blur retained for serde backward compatibility (retired from UI)
     #[serde(default = "default_lyrics_backdrop_blur")]
     pub backdrop_blur: u8,
     /// Plaque inner padding multiplier (`0.6..=1.6`)
@@ -584,9 +616,18 @@ pub struct LyricsWidgetConfig {
     pub scale: f32,
     #[serde(default = "default_lyrics_font_scale")]
     pub font_scale: f32,
-    /// Translation & romanization relative size multiplier (`0.55..=1.35`)
+    /// Legacy combined secondary size multiplier retained for lossless migration (`0.55..=1.35`)
     #[serde(default = "default_lyrics_sub_font_scale")]
     pub sub_font_scale: f32,
+    /// Independent bilingual translation relative font scale (`0.55..=1.55`; `None` inherits `sub_font_scale`)
+    #[serde(default)]
+    pub trans_font_scale: Option<f32>,
+    /// Independent romanization & furigana relative font scale (`0.55..=1.55`; `None` inherits `sub_font_scale`)
+    #[serde(default)]
+    pub roma_font_scale: Option<f32>,
+    /// Independent prev/next context lines relative font scale (`0.55..=1.55`; `None` inherits `sub_font_scale`)
+    #[serde(default)]
+    pub context_font_scale: Option<f32>,
     /// Main lyrics letter spacing in px (`-2.0..=16.0`)
     #[serde(default = "default_lyrics_letter_spacing")]
     pub letter_spacing: f32,
@@ -652,6 +693,170 @@ pub struct LyricsWidgetConfig {
     /// Motion amplitude multiplier for jump/focus/blur/pulse effects (`0.2..=1.8`)
     #[serde(default = "default_lyrics_motion_intensity")]
     pub motion_intensity: f32,
+    /// Shared 2D FX quality tier: `"full"` (demand-driven PixiJS WebGL2) | `"reduced"` (Canvas 2D) | `"minimal"` (CSS/SVG only)
+    #[serde(default = "default_fx_quality")]
+    pub fx_quality: String,
+}
+
+fn default_fx_quality() -> String {
+    "full".into()
+}
+
+fn default_canto_color_mode() -> String {
+    "theme_native".into()
+}
+
+fn default_lyrics_frame_opacity() -> f32 {
+    0.95
+}
+
+fn default_board_frame_opacity() -> f32 {
+    0.96
+}
+
+fn default_board_card_bg_opacity() -> f32 {
+    0.86
+}
+
+fn default_board_cover_shape() -> String {
+    "theme".into()
+}
+
+/// Validates an external declarative theme pack ID (`ext:<pack_id>`).
+pub fn is_valid_external_canto_theme(theme: &str) -> bool {
+    let Some(pack_id) = theme.strip_prefix("ext:") else {
+        return false;
+    };
+    let bytes = pack_id.as_bytes();
+    if bytes.len() < 2 || bytes.len() > 48 {
+        return false;
+    }
+    if !matches!(bytes[0], b'a'..=b'z' | b'0'..=b'9') {
+        return false;
+    }
+    if !bytes
+        .iter()
+        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'))
+    {
+        return false;
+    }
+    !matches!(
+        pack_id,
+        "registry" | "tmp" | "temp" | "builtin" | "system" | "api"
+    )
+}
+
+/// Returns true for the 10 built-in themes (9 styled + 1 minimalist `simple`) or valid `ext:<pack_id>` themes.
+pub fn is_valid_canto_theme(theme: &str) -> bool {
+    matches!(
+        theme,
+        "nocturne"
+            | "morpho"
+            | "velvet_lace"
+            | "astral"
+            | "sakura"
+            | "cyber"
+            | "playbill"
+            | "pastel"
+            | "prism"
+            | "simple"
+    ) || is_valid_external_canto_theme(theme)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LegacyThemeMigration {
+    theme: String,
+    was_legacy: bool,
+    was_transparent: bool,
+    was_custom_card: bool,
+}
+
+/// Lossless, idempotent migration from retired legacy CSS classic skins & old bundled Prism pack
+/// to the 10 built-in Canto themes.
+fn migrate_legacy_canto_theme(raw: &str, fallback: &str) -> LegacyThemeMigration {
+    let norm = raw.trim().to_ascii_lowercase();
+    if norm == "ext:canto-prism-cathedral" {
+        return LegacyThemeMigration {
+            theme: "prism".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: false,
+        };
+    }
+    if is_valid_canto_theme(norm.as_str()) {
+        return LegacyThemeMigration {
+            theme: norm,
+            was_legacy: false,
+            was_transparent: false,
+            was_custom_card: false,
+        };
+    }
+    match norm.as_str() {
+        "transparent" => LegacyThemeMigration {
+            theme: "morpho".to_string(),
+            was_legacy: true,
+            was_transparent: true,
+            was_custom_card: false,
+        },
+        "pill" | "vtuber_pastel" => LegacyThemeMigration {
+            theme: "pastel".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: false,
+        },
+        "stage_ribbon" | "glass" | "bar" => LegacyThemeMigration {
+            theme: "astral".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: false,
+        },
+        "vinyl" => LegacyThemeMigration {
+            theme: "velvet_lace".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: false,
+        },
+        "firefly" => LegacyThemeMigration {
+            theme: "nocturne".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: false,
+        },
+        "custom_card" => LegacyThemeMigration {
+            theme: "simple".to_string(),
+            was_legacy: true,
+            was_transparent: false,
+            was_custom_card: true,
+        },
+        _ => LegacyThemeMigration {
+            theme: fallback.to_string(),
+            was_legacy: false,
+            was_transparent: false,
+            was_custom_card: false,
+        },
+    }
+}
+
+fn sanitize_canto_color_mode(
+    _raw: &str,
+    mig: &LegacyThemeMigration,
+    _accent_color: &str,
+    _bg_color: &str,
+) -> String {
+    // Only the minimalist `simple` theme exposes full custom color overrides;
+    // the 9 styled themes and external workshop packs always render with native palettes.
+    if mig.theme == "simple" || mig.was_custom_card {
+        "custom".into()
+    } else {
+        "theme_native".into()
+    }
+}
+
+fn sanitize_fx_quality(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "full" | "reduced" | "minimal" => raw.trim().to_ascii_lowercase(),
+        _ => default_fx_quality(),
+    }
 }
 
 fn default_lyrics_effect_style() -> String {
@@ -660,9 +865,6 @@ fn default_lyrics_effect_style() -> String {
 fn default_lyrics_word_motion() -> String {
     "sweep".into()
 }
-fn default_lyrics_color_mode() -> String {
-    "custom".into()
-}
 fn default_lyrics_stroke_width() -> f32 {
     2.0
 }
@@ -670,7 +872,7 @@ fn default_lyrics_stroke_color() -> String {
     "#000000".into()
 }
 fn default_lyrics_bg_opacity() -> f32 {
-    0.78
+    0.0
 }
 fn default_lyrics_text_opacity() -> f32 {
     1.0
@@ -679,7 +881,7 @@ fn default_lyrics_stage_fx_intensity() -> f32 {
     1.0
 }
 fn default_lyrics_backdrop_blur() -> u8 {
-    12
+    0
 }
 fn default_lyrics_card_padding() -> f32 {
     1.0
@@ -710,7 +912,7 @@ fn default_lyrics_motion_intensity() -> f32 {
 }
 
 fn default_lyrics_theme() -> String {
-    "transparent".into()
+    "morpho".into()
 }
 fn default_lyrics_accent() -> String {
     "#f5b95f".into()
@@ -755,22 +957,38 @@ impl LyricsWidgetConfig {
     pub fn sanitize(&mut self) {
         let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
             if v.is_finite() {
-                v.clamp(lo, hi)
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
             } else {
                 def
             }
         };
-        let theme = self.theme.trim().to_ascii_lowercase();
-        self.theme = match theme.as_str() {
-            "transparent" | "stage_ribbon" | "playbill" | "glass" | "vinyl" | "firefly"
-            | "sakura" | "cyber" | "pill" | "custom_card" => theme,
-            _ => default_lyrics_theme(),
-        };
-        let mode = self.color_mode.trim().to_ascii_lowercase();
-        self.color_mode = match mode.as_str() {
-            "custom" | "cover_auto" => mode,
-            _ => default_lyrics_color_mode(),
-        };
+        let mig = migrate_legacy_canto_theme(&self.theme, &default_lyrics_theme());
+        self.theme = mig.theme.clone();
+        if mig.was_transparent {
+            if self.show_stage_frame.is_none() {
+                self.show_stage_frame = Some(false);
+            }
+            self.bg_opacity = 0.0;
+        } else if self.show_stage_frame.is_none() {
+            self.show_stage_frame = Some(self.bg_opacity > 0.01);
+        }
+
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_lyrics_accent(), false);
+        self.accent_secondary_color = sanitize_hex_color(&self.accent_secondary_color, "", true);
+        self.unfilled_color = sanitize_hex_color(&self.unfilled_color, "", true);
+        self.text_color = sanitize_hex_color(&self.text_color, &default_lyrics_text_color(), false);
+        self.roma_color = sanitize_hex_color(&self.roma_color, "", true);
+        self.stroke_color =
+            sanitize_hex_color(&self.stroke_color, &default_lyrics_stroke_color(), false);
+        self.bg_color = sanitize_hex_color(&self.bg_color, "", true);
+        self.frame_border_color = sanitize_hex_color(&self.frame_border_color, "", true);
+        self.color_mode = sanitize_canto_color_mode(
+            &self.color_mode,
+            &mig,
+            &self.accent_color,
+            &self.bg_color,
+        );
+
         let effect = self.effect_style.trim().to_ascii_lowercase();
         let (canonical_effect, migrated_motion) = match effect.as_str() {
             "morpho_stage" | "morpho_drift" | "ktv_duet" | "vertical_scroll"
@@ -810,15 +1028,6 @@ impl LyricsWidgetConfig {
             _ => default_lyrics_align(),
         };
 
-        self.accent_color = sanitize_hex_color(&self.accent_color, &default_lyrics_accent(), false);
-        self.accent_secondary_color = sanitize_hex_color(&self.accent_secondary_color, "", true);
-        self.unfilled_color = sanitize_hex_color(&self.unfilled_color, "", true);
-        self.text_color = sanitize_hex_color(&self.text_color, &default_lyrics_text_color(), false);
-        self.roma_color = sanitize_hex_color(&self.roma_color, "", true);
-        self.stroke_color =
-            sanitize_hex_color(&self.stroke_color, &default_lyrics_stroke_color(), false);
-        self.bg_color = sanitize_hex_color(&self.bg_color, "", true);
-
         self.width = self.width.clamp(360, 1400);
         self.scale = clamp_f32(self.scale, 0.5, 2.0, default_scale());
         self.font_scale = clamp_f32(self.font_scale, 0.65, 2.4, default_lyrics_font_scale());
@@ -828,6 +1037,15 @@ impl LyricsWidgetConfig {
             1.35,
             default_lyrics_sub_font_scale(),
         );
+        self.trans_font_scale = self
+            .trans_font_scale
+            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
+        self.roma_font_scale = self
+            .roma_font_scale
+            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
+        self.context_font_scale = self
+            .context_font_scale
+            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
         self.letter_spacing = clamp_f32(
             self.letter_spacing,
             -2.0,
@@ -841,6 +1059,14 @@ impl LyricsWidgetConfig {
         self.opacity = clamp_f32(self.opacity, 0.2, 1.0, default_lyrics_opacity());
         self.text_opacity = clamp_f32(self.text_opacity, 0.2, 1.0, default_lyrics_text_opacity());
         self.bg_opacity = clamp_f32(self.bg_opacity, 0.0, 1.0, default_lyrics_bg_opacity());
+        self.frame_opacity = clamp_f32(
+            self.frame_opacity,
+            0.0,
+            1.0,
+            default_lyrics_frame_opacity(),
+        );
+        self.ornament_scale = clamp_f32(self.ornament_scale, 0.6, 1.4, 1.0);
+        self.stage_title = self.stage_title.trim().chars().take(40).collect();
         self.stage_fx_intensity = clamp_f32(
             self.stage_fx_intensity,
             0.0,
@@ -869,6 +1095,7 @@ impl LyricsWidgetConfig {
             1.8,
             default_lyrics_motion_intensity(),
         );
+        self.fx_quality = sanitize_fx_quality(&self.fx_quality);
     }
 }
 
@@ -876,7 +1103,7 @@ impl Default for LyricsWidgetConfig {
     fn default() -> Self {
         Self {
             theme: default_lyrics_theme(),
-            color_mode: default_lyrics_color_mode(),
+            color_mode: default_canto_color_mode(),
             accent_color: default_lyrics_accent(),
             accent_secondary_color: String::new(),
             unfilled_color: String::new(),
@@ -884,14 +1111,26 @@ impl Default for LyricsWidgetConfig {
             roma_color: String::new(),
             stroke_color: default_lyrics_stroke_color(),
             bg_color: String::new(),
+            frame_border_color: String::new(),
             bg_opacity: default_lyrics_bg_opacity(),
             text_opacity: default_lyrics_text_opacity(),
+            show_stage_frame: Some(false),
+            frame_opacity: default_lyrics_frame_opacity(),
+            show_ornaments: true,
+            ornament_scale: 1.0,
+            show_stage_header: false,
+            stage_title: String::new(),
+            ambient_motion_enabled: true,
+            ornament_hue_sync: false,
             backdrop_blur: default_lyrics_backdrop_blur(),
             card_padding: default_lyrics_card_padding(),
             width: default_lyrics_width(),
             scale: default_scale(),
             font_scale: default_lyrics_font_scale(),
             sub_font_scale: default_lyrics_sub_font_scale(),
+            trans_font_scale: None,
+            roma_font_scale: None,
+            context_font_scale: None,
             letter_spacing: default_lyrics_letter_spacing(),
             line_height: default_lyrics_line_height(),
             context_line_gap: default_lyrics_context_line_gap(),
@@ -914,6 +1153,7 @@ impl Default for LyricsWidgetConfig {
             active_glow: true,
             glow_intensity: default_lyrics_glow_intensity(),
             motion_intensity: default_lyrics_motion_intensity(),
+            fx_quality: default_fx_quality(),
         }
     }
 }
@@ -1272,14 +1512,111 @@ fn default_video_volume() -> f32 {
     0.75
 }
 
+fn default_board_font_weight() -> u16 {
+    600
+}
+fn default_board_line_height() -> f32 {
+    1.35
+}
+fn default_board_shadow_strength() -> f32 {
+    0.5
+}
+fn default_board_accent() -> String {
+    "#f5b95f".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OverlayConfig {
-    /// Visual preset: "firefly" | "glass" | "vinyl" | "cyber" | "sakura" | "bar"
+    /// Unified Couture suite ID (8 built-in Couture themes or `ext:<pack_id>`; legacy skins migrate losslessly)
     pub theme: String,
+    /// Orthogonal spatial layout: `"card_bento" | "orbital_timeline" | "turntable_deck" | "broadcast_bar" | "tactical_hud" | "editorial_scroll"`
+    #[serde(default)]
+    pub board_layout: String,
+    /// Legacy combined opacity retained for backward compatibility; new UI drives `bg_opacity` & `text_opacity` independently
     pub opacity: f32,
     pub scale: f32,
     pub corner_radius: u16,
+    /// Palette source: `"theme_native"` | `"cover_auto"` | `"custom"`
+    #[serde(default = "default_canto_color_mode")]
+    pub color_mode: String,
     pub accent_color: String,
+    #[serde(default)]
+    pub accent_secondary_color: String,
+    #[serde(default)]
+    pub text_color: String,
+    #[serde(default)]
+    pub muted_text_color: String,
+    #[serde(default = "default_lyrics_stroke_color")]
+    pub stroke_color: String,
+    #[serde(default)]
+    pub bg_color: String,
+    /// Optional custom outer stage frame border color for `simple` theme
+    #[serde(default)]
+    pub frame_border_color: String,
+    /// Optional custom inner card & queue row backdrop color for `simple` theme
+    #[serde(default)]
+    pub card_bg_color: String,
+    /// Optional custom inner card & queue row border color for `simple` theme
+    #[serde(default)]
+    pub card_border_color: String,
+    /// Independent foreground typography & content opacity (`0.2..=1.0`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub text_opacity: f32,
+    /// Independent outer stage backdrop fill opacity (`0.0..=1.0`; `None` migrates from legacy `opacity`; `0.0` = hollow Couture frame)
+    #[serde(default)]
+    pub bg_opacity: Option<f32>,
+    /// Independent outer Couture frame visibility (`None` migrates from legacy `transparent` -> `false`, else `true`)
+    #[serde(default)]
+    pub show_stage_frame: Option<bool>,
+    /// Independent outer Couture frame & rim opacity (`0.0..=1.0`, default `0.96`)
+    #[serde(default = "default_board_frame_opacity")]
+    pub frame_opacity: f32,
+    /// Independent inner now-playing card & queue row backdrop opacity (`0.0..=1.0`, default `0.86`)
+    #[serde(default = "default_board_card_bg_opacity")]
+    pub card_bg_opacity: f32,
+    /// Show `@2x` break-out Couture ornaments
+    #[serde(default = "default_true")]
+    pub show_ornaments: bool,
+    /// Break-out ornament size scale (`0.6..=1.4`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub ornament_scale: f32,
+    /// Enable continuous looping ambient motion on ornaments & frames
+    #[serde(default = "default_true")]
+    pub ambient_motion_enabled: bool,
+    /// Gently shift ornament hue toward active accent color in `cover_auto` / `custom` modes
+    #[serde(default)]
+    pub ornament_hue_sync: bool,
+    /// Modular toggle: top stage header / title plaque
+    #[serde(default = "default_true")]
+    pub show_board_header: bool,
+    /// Modular toggle: now-playing hero module (disable for pure queued-playlist widget)
+    #[serde(default = "default_true")]
+    pub show_now_playing: bool,
+    /// Modular toggle: album cover artwork
+    #[serde(default = "default_true")]
+    pub show_cover: bool,
+    /// Album cover size scale (`0.7..=1.4`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub cover_scale: f32,
+    /// Album cover frame shape: `"theme" | "disc" | "rounded" | "chamfer"`
+    #[serde(default = "default_board_cover_shape")]
+    pub cover_shape: String,
+    /// Modular toggle: platform source & guard/SC priority pills
+    #[serde(default = "default_true")]
+    pub show_badges: bool,
+    /// Modular toggle: playback progress bar & timecode
+    #[serde(default = "default_true")]
+    pub show_progress: bool,
+    #[serde(default = "default_lyrics_backdrop_blur")]
+    pub backdrop_blur: u8,
+    #[serde(default = "default_one_f32")]
+    pub card_padding: f32,
+    /// Ambient/track-swap FX intensity (`0.0..=1.5`, `0.0` = pure static)
+    #[serde(default = "default_one_f32")]
+    pub fx_intensity: f32,
+    /// 2D FX quality tier: `"full"` | `"reduced"` | `"minimal"`
+    #[serde(default = "default_fx_quality")]
+    pub fx_quality: String,
     pub show_lyrics: bool,
     pub show_translation: bool,
     pub show_queue: bool,
@@ -1289,14 +1626,28 @@ pub struct OverlayConfig {
     pub video_layout: String,
     #[serde(default = "default_font_scale")]
     pub font_scale: f32,
+    #[serde(default = "default_board_font_weight")]
+    pub font_weight: u16,
     #[serde(default = "default_true")]
     pub enable_animations: bool,
     /// Customizable OBS board title replacing the software name & logo (blank = hide header)
     #[serde(default = "default_board_title")]
     pub board_title: String,
-    /// Relative font scale for the board title so it stands out as the main heading
+    /// Relative font scale for the board header title (`0.7..=2.2`)
     #[serde(default = "default_title_font_scale")]
     pub title_font_scale: f32,
+    /// Relative font scale for the currently playing song title (`0.7..=2.2`)
+    #[serde(default = "default_one_f32")]
+    pub song_title_font_scale: f32,
+    /// Relative font scale for artist / requester / timecode metadata (`0.65..=1.8`)
+    #[serde(default = "default_one_f32")]
+    pub meta_font_scale: f32,
+    /// Relative font scale for queued song rows (`0.65..=1.8`)
+    #[serde(default = "default_one_f32")]
+    pub queue_font_scale: f32,
+    /// Relative font scale for embedded lyrics inside the board (`0.65..=1.8`)
+    #[serde(default = "default_one_f32")]
+    pub lyric_font_scale: f32,
     /// Base width in px for the OBS song board card (customizable 360..960)
     #[serde(default = "default_card_width")]
     pub card_width: u16,
@@ -1315,6 +1666,14 @@ pub struct OverlayConfig {
     /// Custom system installed font family for the song board (empty = default system stack)
     #[serde(default)]
     pub font_family: String,
+    #[serde(default)]
+    pub letter_spacing: f32,
+    #[serde(default = "default_board_line_height")]
+    pub line_height: f32,
+    #[serde(default)]
+    pub stroke_width: f32,
+    #[serde(default = "default_board_shadow_strength")]
+    pub text_shadow_strength: f32,
     /// Automatically vertically scroll the queue when queue length exceeds `max_visible_queue`
     #[serde(default = "default_true")]
     pub queue_auto_scroll: bool,
@@ -1344,14 +1703,164 @@ pub struct OverlayConfig {
     pub cover_ambient_glow: bool,
 }
 
+impl OverlayConfig {
+    pub fn sanitize(&mut self) {
+        let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+
+        let raw_theme = self.theme.trim().to_ascii_lowercase();
+        let raw_layout = self.board_layout.trim().to_ascii_lowercase();
+
+        let canonical_layout = if raw_layout.is_empty() {
+            match raw_theme.as_str() {
+                "glass" => "card_bento".to_string(),
+                "vinyl" => "turntable_deck".to_string(),
+                "bar" => "broadcast_bar".to_string(),
+                "cyber" => "tactical_hud".to_string(),
+                "sakura" => "editorial_scroll".to_string(),
+                _ => "orbital_timeline".to_string(),
+            }
+        } else {
+            match raw_layout.as_str() {
+                "card_bento" | "orbital_timeline" | "turntable_deck" | "broadcast_bar"
+                | "tactical_hud" | "editorial_scroll" => raw_layout,
+                _ => "orbital_timeline".to_string(),
+            }
+        };
+        let mig = migrate_legacy_canto_theme(&raw_theme, "nocturne");
+        self.board_layout = canonical_layout;
+        self.theme = mig.theme.clone();
+
+        self.opacity = clamp_f32(self.opacity, 0.2, 1.0, 0.92);
+        let mut bg_op = self.bg_opacity.unwrap_or(self.opacity);
+        if mig.was_transparent {
+            if self.show_stage_frame.is_none() {
+                self.show_stage_frame = Some(false);
+            }
+            bg_op = 0.0;
+        } else if self.show_stage_frame.is_none() {
+            self.show_stage_frame = Some(true);
+        }
+        self.bg_opacity = Some(clamp_f32(bg_op, 0.0, 1.0, 0.92));
+        self.frame_opacity = clamp_f32(
+            self.frame_opacity,
+            0.0,
+            1.0,
+            default_board_frame_opacity(),
+        );
+        self.card_bg_opacity = clamp_f32(
+            self.card_bg_opacity,
+            0.0,
+            1.0,
+            default_board_card_bg_opacity(),
+        );
+        self.ornament_scale = clamp_f32(self.ornament_scale, 0.6, 1.4, 1.0);
+        self.cover_scale = clamp_f32(self.cover_scale, 0.7, 1.4, 1.0);
+        self.cover_shape = match self.cover_shape.trim().to_ascii_lowercase().as_str() {
+            "disc" => "disc".into(),
+            "rounded" => "rounded".into(),
+            "chamfer" => "chamfer".into(),
+            _ => default_board_cover_shape(),
+        };
+        self.text_opacity = clamp_f32(self.text_opacity, 0.2, 1.0, 1.0);
+        self.scale = clamp_f32(self.scale, 0.5, 2.0, 1.0);
+        self.corner_radius = self.corner_radius.min(40);
+        self.backdrop_blur = self.backdrop_blur.min(24);
+        self.card_padding = clamp_f32(self.card_padding, 0.6, 1.5, 1.0);
+        self.fx_intensity = clamp_f32(self.fx_intensity, 0.0, 1.5, 1.0);
+        self.fx_quality = sanitize_fx_quality(&self.fx_quality);
+
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_board_accent(), false);
+        self.accent_secondary_color = sanitize_hex_color(&self.accent_secondary_color, "", true);
+        self.text_color = sanitize_hex_color(&self.text_color, "", true);
+        self.muted_text_color = sanitize_hex_color(&self.muted_text_color, "", true);
+        self.stroke_color =
+            sanitize_hex_color(&self.stroke_color, &default_lyrics_stroke_color(), false);
+        self.bg_color = sanitize_hex_color(&self.bg_color, "", true);
+        self.frame_border_color = sanitize_hex_color(&self.frame_border_color, "", true);
+        self.card_bg_color = sanitize_hex_color(&self.card_bg_color, "", true);
+        self.card_border_color = sanitize_hex_color(&self.card_border_color, "", true);
+        self.color_mode = sanitize_canto_color_mode(
+            &self.color_mode,
+            &mig,
+            &self.accent_color,
+            &self.bg_color,
+        );
+
+        self.max_visible_queue = self.max_visible_queue.clamp(1, 20);
+        self.font_scale = clamp_f32(self.font_scale, 0.7, 2.0, default_font_scale());
+        let rounded_weight = ((self.font_weight.clamp(300, 900) + 50) / 100) * 100;
+        self.font_weight = rounded_weight.clamp(300, 900);
+        self.title_font_scale = clamp_f32(
+            self.title_font_scale,
+            0.7,
+            2.2,
+            default_title_font_scale(),
+        );
+        self.song_title_font_scale = clamp_f32(self.song_title_font_scale, 0.7, 2.2, 1.0);
+        self.meta_font_scale = clamp_f32(self.meta_font_scale, 0.65, 1.8, 1.0);
+        self.queue_font_scale = clamp_f32(self.queue_font_scale, 0.65, 1.8, 1.0);
+        self.lyric_font_scale = clamp_f32(self.lyric_font_scale, 0.65, 1.8, 1.0);
+        self.card_width = self.card_width.clamp(360, 960);
+        self.marquee_speed = self.marquee_speed.clamp(8, 90);
+        self.marquee_font_size = self.marquee_font_size.clamp(10, 42);
+        self.letter_spacing = clamp_f32(self.letter_spacing, -1.0, 8.0, 0.0);
+        self.line_height = clamp_f32(self.line_height, 1.05, 1.9, default_board_line_height());
+        self.stroke_width = clamp_f32(self.stroke_width, 0.0, 4.0, 0.0);
+        self.text_shadow_strength = clamp_f32(
+            self.text_shadow_strength,
+            0.0,
+            1.5,
+            default_board_shadow_strength(),
+        );
+        self.lyrics.sanitize();
+        self.effect.sanitize();
+    }
+}
+
 impl Default for OverlayConfig {
     fn default() -> Self {
         Self {
-            theme: "firefly".into(),
+            theme: "nocturne".into(),
+            board_layout: "orbital_timeline".into(),
             opacity: 0.92,
             scale: 1.0,
             corner_radius: 20,
-            accent_color: "#f5b95f".into(),
+            color_mode: default_canto_color_mode(),
+            accent_color: default_board_accent(),
+            accent_secondary_color: String::new(),
+            text_color: String::new(),
+            muted_text_color: String::new(),
+            stroke_color: default_lyrics_stroke_color(),
+            bg_color: String::new(),
+            frame_border_color: String::new(),
+            card_bg_color: String::new(),
+            card_border_color: String::new(),
+            text_opacity: 1.0,
+            bg_opacity: Some(0.92),
+            show_stage_frame: Some(true),
+            frame_opacity: default_board_frame_opacity(),
+            card_bg_opacity: default_board_card_bg_opacity(),
+            show_ornaments: true,
+            ornament_scale: 1.0,
+            ambient_motion_enabled: true,
+            ornament_hue_sync: false,
+            show_board_header: true,
+            show_now_playing: true,
+            show_cover: true,
+            cover_scale: 1.0,
+            cover_shape: default_board_cover_shape(),
+            show_badges: true,
+            show_progress: true,
+            backdrop_blur: default_lyrics_backdrop_blur(),
+            card_padding: 1.0,
+            fx_intensity: 1.0,
+            fx_quality: default_fx_quality(),
             show_lyrics: true,
             show_translation: true,
             show_queue: true,
@@ -1359,15 +1868,24 @@ impl Default for OverlayConfig {
             show_requester: true,
             video_layout: "card".into(),
             font_scale: default_font_scale(),
+            font_weight: default_board_font_weight(),
             enable_animations: true,
             board_title: default_board_title(),
             title_font_scale: default_title_font_scale(),
+            song_title_font_scale: 1.0,
+            meta_font_scale: 1.0,
+            queue_font_scale: 1.0,
+            lyric_font_scale: 1.0,
             card_width: default_card_width(),
             show_marquee: true,
             marquee_speed: default_marquee_speed(),
             marquee_font_size: default_marquee_font_size(),
             marquee_custom_text: String::new(),
             font_family: String::new(),
+            letter_spacing: 0.0,
+            line_height: default_board_line_height(),
+            stroke_width: 0.0,
+            text_shadow_strength: default_board_shadow_strength(),
             queue_auto_scroll: true,
             separate_video_source: true,
             lyrics_mode: default_lyrics_mode(),
@@ -2083,7 +2601,7 @@ fn default_spout_stage_light() -> SpoutChannelConfig {
 }
 
 fn default_spout_danmaku() -> SpoutChannelConfig {
-    SpoutChannelConfig::preset("Canto - Danmaku", 480, 720, false)
+    SpoutChannelConfig::preset("Canto - Danmaku", 960, 1440, false)
 }
 
 /// Universal Pure-Rust Spout2.007 GPU texture output configuration (Shoost / OBS / VTS / Warudo / VNyan).
@@ -2242,6 +2760,7 @@ impl SpoutConfig {
                 self.stage_light.width = self.effect.width;
                 self.stage_light.height = self.effect.height;
                 self.stage_light.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
+                self.danmaku.fx.alpha_mode = SpoutAlphaMode::UnityBlendCompat;
                 self.sanitize();
                 true
             }
@@ -2643,26 +3162,254 @@ fn default_danmaku_tts_min_gift_milli_cny() -> u64 {
 fn default_danmaku_tts_max_chars() -> u16 {
     60
 }
+fn default_danmaku_backdrop_blur() -> u8 {
+    10
+}
+fn default_danmaku_corner_radius() -> u16 {
+    14
+}
+fn default_danmaku_item_gap() -> u8 {
+    6
+}
+fn default_danmaku_font_weight() -> u16 {
+    500
+}
+fn default_danmaku_avatar_size() -> u8 {
+    24
+}
+fn default_danmaku_line_height() -> f32 {
+    1.38
+}
+fn default_danmaku_shadow_strength() -> f32 {
+    0.55
+}
+fn default_danmaku_panel_bg_opacity() -> f32 {
+    0.36
+}
+fn default_danmaku_frame_opacity() -> f32 {
+    0.95
+}
+fn default_danmaku_bubble_width_mode() -> String {
+    "fill".to_string()
+}
+fn default_danmaku_bubble_width_pct() -> u8 {
+    86
+}
+fn default_danmaku_message_align() -> String {
+    "left".to_string()
+}
+fn default_ceremony_fx_mode() -> String {
+    "high_value".to_string()
+}
+fn default_official_fx_style() -> String {
+    "bilibili_official".to_string()
+}
+fn default_official_fx_target() -> String {
+    "danmaku_and_standalone".to_string()
+}
+fn default_official_fx_scale() -> f32 {
+    0.92
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DanmakuAssistantConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Visual skin ID (`theater` | `bubble` | `minimal` | `vtuber_pastel` | `compact_ticker`)
+    /// Legacy skin ID retained for backward-compat migration (`theater` | `bubble` | `minimal` | `vtuber_pastel` | `compact_ticker`)
     #[serde(default = "default_danmaku_skin")]
     pub skin: String,
+    /// Orthogonal message layout: `"card" | "bubble" | "compact" | "stream"` (empty migrates from legacy `skin`)
+    #[serde(default)]
+    pub overlay_layout: String,
+    /// Unified 14-suite surface skin ID shared with Lyrics & Song Board (empty migrates from legacy `skin`)
+    #[serde(default)]
+    pub theme: String,
+    /// Optional theme-owned internal variant ID (e.g. Morpho `"ogee_arch"` | `"open_sky"`; empty = theme default)
+    #[serde(default)]
+    pub theme_variant: String,
+    /// Bubble/card width sizing mode: `"fill"` (100% stage width) | `"fit"` (fit-content) | `"custom"` (exact %)
+    #[serde(default = "default_danmaku_bubble_width_mode")]
+    pub bubble_width_mode: String,
+    /// Bubble width percentage (`50..=100`, default `86`; target width in `custom` mode, max-width cap in `fit` mode)
+    #[serde(default = "default_danmaku_bubble_width_pct")]
+    pub bubble_width_pct: u8,
+    /// Horizontal message alignment when bubbles do not span 100%: `"left"` | `"center"` | `"right"`
+    #[serde(default = "default_danmaku_message_align")]
+    pub message_align: String,
+    /// Palette mode: `"theme_native"` | `"cover_auto"` | `"custom"`
+    #[serde(default = "default_canto_color_mode")]
+    pub color_mode: String,
+    #[serde(default = "default_board_accent")]
+    pub accent_color: String,
+    #[serde(default)]
+    pub accent_secondary_color: String,
+    /// Default viewer nickname color (empty = auto from theme & viewer tier)
+    #[serde(default)]
+    pub name_color: String,
+    /// Preserve Bilibili server-assigned user name colors when present (false = force unified theme/custom color)
+    #[serde(default = "default_true")]
+    pub respect_user_name_color: bool,
+    /// Message body text color (empty = auto from theme polarity)
+    #[serde(default)]
+    pub text_color: String,
+    /// Timestamp / reply / blind-box subtext color (empty = auto)
+    #[serde(default)]
+    pub meta_color: String,
+    #[serde(default = "default_lyrics_stroke_color")]
+    pub stroke_color: String,
+    /// Custom surface backdrop color (empty = theme native base)
+    #[serde(default)]
+    pub bg_color: String,
+    /// Custom outer frame border color for `simple` theme
+    #[serde(default)]
+    pub frame_border_color: String,
+    /// Custom chat bubble/card backdrop color for `simple` theme
+    #[serde(default)]
+    pub card_bg_color: String,
+    /// Custom chat bubble/card border color for `simple` theme
+    #[serde(default)]
+    pub card_border_color: String,
+    /// Custom paid event (gift/SC/guard/red-pocket) card backdrop color for `simple` theme
+    #[serde(default)]
+    pub gift_card_bg_color: String,
+    /// Independent foreground text & badge opacity (`0.2..=1.0`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub text_opacity: f32,
+    /// Independent per-message card/bubble background opacity (`0.0..=1.0`; `None` migrates from legacy `overlay_opacity`)
+    #[serde(default)]
+    pub card_bg_opacity: Option<f32>,
+    /// Independent outer full-panel stage backdrop fill opacity (`0.0..=1.0`, default `0.36` translucent tint; `0.0` = pure transparent interior)
+    #[serde(default = "default_danmaku_panel_bg_opacity")]
+    pub panel_bg_opacity: f32,
+    /// Render independent outer VTuber stage frame (border, header crest & corner ornaments), decoupled from `panel_bg_opacity`
+    #[serde(default = "default_true")]
+    pub show_stage_frame: bool,
+    /// Independent outer stage frame & ornament opacity (`0.0..=1.0`, default `0.95`)
+    #[serde(default = "default_danmaku_frame_opacity")]
+    pub frame_opacity: f32,
+    /// Show `@2x` break-out Couture ornaments (crown, butterflies, bows, blossoms, visor)
+    #[serde(default = "default_true")]
+    pub show_ornaments: bool,
+    /// Break-out ornament size scale (`0.6..=1.4`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub ornament_scale: f32,
+    /// Enable signature continuous looping ambient motion on ornaments & frames
+    #[serde(default = "default_true")]
+    pub ambient_motion_enabled: bool,
+    /// Gently shift ornament hue toward active accent color in `cover_auto` / `custom` modes
+    #[serde(default)]
+    pub ornament_hue_sync: bool,
+    /// Show themed top crest / header inside the stage frame (e.g. `✦ CHATROOM ✦`)
+    #[serde(default = "default_true")]
+    pub show_stage_header: bool,
+    /// Custom stage header text (empty = use theme's signature crest label)
+    #[serde(default)]
+    pub stage_title: String,
+    /// Enable creative stage tilt (default `false` for crisp 0° alignment)
+    #[serde(default)]
+    pub enable_stage_tilt: bool,
+    /// User-adjustable stage tilt angle in degrees (`-6.0..=6.0`, `0.0` = strictly upright; `None` migrates legacy tilt back to `0.0`)
+    #[serde(default)]
+    pub stage_tilt_deg: Option<f32>,
+    /// Subtle focus glow emphasizing the latest arriving message (`:last-child`)
+    #[serde(default = "default_true")]
+    pub highlight_latest: bool,
+    #[serde(default = "default_danmaku_backdrop_blur")]
+    pub backdrop_blur: u8,
+    #[serde(default = "default_danmaku_corner_radius")]
+    pub corner_radius: u16,
+    #[serde(default = "default_one_f32")]
+    pub card_padding: f32,
+    /// Inner breathing clearance multiplier between stage frame rails and message bubbles (`0.65..=1.65`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub stage_padding_scale: f32,
+    #[serde(default = "default_danmaku_item_gap")]
+    pub item_gap: u8,
     /// Desktop floating danmaku window background opacity (`0.15..=1.0`)
     #[serde(default = "default_danmaku_opacity")]
     pub desktop_opacity: f32,
-    /// Display font scale (`0.75..=1.6`)
+    /// Master display font scale (`0.7..=1.8`)
     #[serde(default = "default_danmaku_font_scale")]
     pub font_scale: f32,
+    /// Local system font family (empty = default system stack)
+    #[serde(default)]
+    pub font_family: String,
+    #[serde(default = "default_danmaku_font_weight")]
+    pub font_weight: u16,
+    /// Independent username & badge scale (`0.7..=1.6`)
+    #[serde(default = "default_one_f32")]
+    pub name_font_scale: f32,
+    /// Independent message body scale (`0.7..=1.8`)
+    #[serde(default = "default_one_f32")]
+    pub body_font_scale: f32,
+    /// Independent gift / SC / guard / red-pocket card scale (`0.7..=1.6`)
+    #[serde(default = "default_one_f32")]
+    pub gift_font_scale: f32,
+    /// Independent timestamp / blind-box detail scale (`0.65..=1.5`)
+    #[serde(default = "default_one_f32")]
+    pub meta_font_scale: f32,
+    /// Independent room-welcome & online-count status pill scale (`0.75..=1.65`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub status_font_scale: f32,
+    #[serde(default = "default_danmaku_avatar_size")]
+    pub avatar_size: u8,
+    #[serde(default)]
+    pub letter_spacing: f32,
+    #[serde(default = "default_danmaku_line_height")]
+    pub line_height: f32,
+    #[serde(default)]
+    pub stroke_width: f32,
+    #[serde(default = "default_danmaku_shadow_strength")]
+    pub text_shadow_strength: f32,
+    /// Enable per-theme entrance choreography & sheen animations
+    #[serde(default = "default_true")]
+    pub enable_animations: bool,
+    /// Enable per-theme GPU/2D celebration effects for paid gifts, blind-boxes, SC, guards & red pockets
+    #[serde(default = "default_true")]
+    pub gift_fx_enabled: bool,
+    /// Centerpiece spotlight ceremony mode around actual gift artwork & Guard avatars:
+    /// `"off"` | `"guard_only"` | `"high_value"` (default: >=¥30 gift/blindbox, Guard, >=¥50 SC) | `"all_paid"`
+    #[serde(default = "default_ceremony_fx_mode")]
+    pub ceremony_fx_mode: String,
+    /// Gift & Guard showcase priority style:
+    /// `"bilibili_official"` (default: official Bilibili VAP animations first, no competing built-in spotlight)
+    /// | `"theme_custom"` (prefer 3rd-party theme pack custom animations/ceremony, fallback official)
+    /// | `"canto_spotlight"` (Canto built-in gift-artwork & Guard-crest spotlight)
+    /// | `"off"` (disable centerpiece/full-screen gift & Guard animations)
+    #[serde(default = "default_official_fx_style")]
+    pub official_fx_style: String,
+    /// Where official/custom full-stage gift & Guard animations play:
+    /// `"danmaku_and_standalone"` (default: inside Danmaku overlay AND `?widget=gift_fx`)
+    /// | `"standalone_only"` (only inside standalone `?widget=gift_fx`, avoiding duplicates on corner Danmaku)
+    #[serde(default = "default_official_fx_target")]
+    pub official_fx_target: String,
+    /// Visual scale multiplier for official/custom full-stage VAP animations (`0.5..=1.35`, default `0.92`)
+    #[serde(default = "default_official_fx_scale")]
+    pub official_fx_scale: f32,
+    /// Effect intensity multiplier (`0.0..=1.5`, default `1.0`)
+    #[serde(default = "default_one_f32")]
+    pub fx_intensity: f32,
+    /// 2D FX quality tier: `"full"` (demand-driven PixiJS WebGL2) | `"reduced"` (Canvas 2D) | `"minimal"` (CSS/SVG only)
+    #[serde(default = "default_fx_quality")]
+    pub fx_quality: String,
+    /// Visually differentiate 5 viewer identity tiers (normal / fan / captain / admiral / governor)
+    #[serde(default = "default_true")]
+    pub tier_styling_enabled: bool,
+    /// Count only current-room fan medals toward `fan` tier styling (false = any lighted medal)
+    #[serde(default = "default_true")]
+    pub fan_medal_current_room_only: bool,
+    /// Tri-state avatar policy: `"theme"` (honor Couture theme design) | `"always"` | `"hidden"` (empty migrates from `show_avatar`)
+    #[serde(default)]
+    pub avatar_mode: String,
     #[serde(default = "default_true")]
     pub show_avatar: bool,
     #[serde(default = "default_true")]
     pub show_medal: bool,
     #[serde(default = "default_true")]
     pub show_timestamp: bool,
+    /// Independently show/hide live online & popularity count capsule (decoupled from `enter_mode`)
+    #[serde(default = "default_true")]
+    pub show_online_count: bool,
     #[serde(default = "default_true")]
     pub show_gifts: bool,
     #[serde(default = "default_true")]
@@ -2706,7 +3453,7 @@ pub struct DanmakuAssistantConfig {
     /// OBS / Spout2 overlay natural height (`240..=1920`, default `720`)
     #[serde(default = "default_danmaku_overlay_h")]
     pub overlay_height: u32,
-    /// OBS / Spout2 skin card/container backdrop opacity (`0.0..=1.0`, default `0.78`)
+    /// Legacy OBS / Spout2 backdrop opacity retained for backward compatibility (`0.0..=1.0`, default `0.78`)
     #[serde(default = "default_danmaku_overlay_opacity")]
     pub overlay_opacity: f32,
     /// Maximum visible items rendered in OBS / Spout2 overlay (`6..=80`, default `24`)
@@ -2715,9 +3462,15 @@ pub struct DanmakuAssistantConfig {
     /// Show pinned SuperChat countdown ticker strip at top of overlay
     #[serde(default = "default_true")]
     pub show_sc_ticker: bool,
-    /// Freeze animated WebP/APNG stickers to crisp static frames in Spout2 mode to avoid WGC jitter
+    /// Deprecated legacy field kept solely for lossless JSON backward compatibility (no longer freezes Spout2 stickers).
     #[serde(default = "default_true")]
     pub spout_static_stickers: bool,
+    /// Optional power-saving toggle: freeze animated WebP/GIF/APNG stickers to frame 0 in Spout2 output (default `false` so Shoost / Spout2 animates smoothly at 60fps).
+    #[serde(default)]
+    pub spout_freeze_stickers: bool,
+    /// Upgrade frozen Bilibili live static PNG stickers (Garb / Suit / Digital-Card / UPOWER Charging) to genuine 60fps transparent animated WebP/GIF
+    #[serde(default = "default_true")]
+    pub animate_bilibili_emots: bool,
     /// Enable offline local-only Windows speechSynthesis TTS queue (default `false`)
     #[serde(default)]
     pub tts_enabled: bool,
@@ -2758,11 +3511,73 @@ impl Default for DanmakuAssistantConfig {
         Self {
             enabled: true,
             skin: default_danmaku_skin(),
+            overlay_layout: "signature".into(),
+            theme: "nocturne".into(),
+            theme_variant: String::new(),
+            bubble_width_mode: default_danmaku_bubble_width_mode(),
+            bubble_width_pct: default_danmaku_bubble_width_pct(),
+            message_align: default_danmaku_message_align(),
+            color_mode: default_canto_color_mode(),
+            accent_color: default_board_accent(),
+            accent_secondary_color: String::new(),
+            name_color: String::new(),
+            respect_user_name_color: true,
+            text_color: String::new(),
+            meta_color: String::new(),
+            stroke_color: default_lyrics_stroke_color(),
+            bg_color: String::new(),
+            frame_border_color: String::new(),
+            card_bg_color: String::new(),
+            card_border_color: String::new(),
+            gift_card_bg_color: String::new(),
+            text_opacity: 1.0,
+            card_bg_opacity: Some(default_danmaku_overlay_opacity()),
+            panel_bg_opacity: default_danmaku_panel_bg_opacity(),
+            show_stage_frame: true,
+            frame_opacity: default_danmaku_frame_opacity(),
+            show_ornaments: true,
+            ornament_scale: 1.0,
+            ambient_motion_enabled: true,
+            ornament_hue_sync: false,
+            show_stage_header: true,
+            stage_title: String::new(),
+            enable_stage_tilt: false,
+            stage_tilt_deg: Some(0.0),
+            highlight_latest: true,
+            backdrop_blur: default_danmaku_backdrop_blur(),
+            corner_radius: default_danmaku_corner_radius(),
+            card_padding: 1.0,
+            stage_padding_scale: 1.0,
+            item_gap: default_danmaku_item_gap(),
             desktop_opacity: default_danmaku_opacity(),
             font_scale: default_danmaku_font_scale(),
+            font_family: String::new(),
+            font_weight: default_danmaku_font_weight(),
+            name_font_scale: 1.0,
+            body_font_scale: 1.0,
+            gift_font_scale: 1.0,
+            meta_font_scale: 1.0,
+            status_font_scale: 1.0,
+            avatar_size: default_danmaku_avatar_size(),
+            letter_spacing: 0.0,
+            line_height: default_danmaku_line_height(),
+            stroke_width: 0.0,
+            text_shadow_strength: default_danmaku_shadow_strength(),
+            enable_animations: true,
+            gift_fx_enabled: true,
+            ceremony_fx_mode: default_ceremony_fx_mode(),
+            official_fx_style: default_official_fx_style(),
+            official_fx_target: default_official_fx_target(),
+            official_fx_scale: default_official_fx_scale(),
+            fx_intensity: 1.0,
+            fx_quality: default_fx_quality(),
+            tier_styling_enabled: true,
+            fan_medal_current_room_only: true,
+            avatar_mode: "theme".into(),
             show_avatar: true,
             show_medal: true,
             show_timestamp: true,
+            show_online_count: true,
             show_gifts: true,
             show_free_gifts: true,
             show_super_chat: true,
@@ -2786,6 +3601,8 @@ impl Default for DanmakuAssistantConfig {
             overlay_max_items: default_danmaku_overlay_max_items(),
             show_sc_ticker: true,
             spout_static_stickers: true,
+            spout_freeze_stickers: false,
+            animate_bilibili_emots: true,
             tts_enabled: false,
             tts_voice_uri: String::new(),
             tts_rate: default_danmaku_tts_rate(),
@@ -2803,44 +3620,207 @@ impl Default for DanmakuAssistantConfig {
 
 impl DanmakuAssistantConfig {
     pub fn sanitize(&mut self) {
+        let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+
         if !matches!(
             self.skin.as_str(),
             "theater" | "bubble" | "minimal" | "vtuber_pastel" | "compact_ticker"
         ) {
             self.skin = default_danmaku_skin();
         }
-        self.desktop_opacity = if self.desktop_opacity.is_finite() {
-            (self.desktop_opacity.clamp(0.15, 1.0) * 100.0).round() / 100.0
+
+        // Explicit lossless legacy migration when `overlay_layout` / `theme` are empty (v1.6.0-beta.1 JSON)
+        let raw_layout = self.overlay_layout.trim().to_ascii_lowercase();
+        let raw_theme = self.theme.trim().to_ascii_lowercase();
+        let mig = if raw_layout.is_empty() && raw_theme.is_empty() {
+            let (m_layout, m_theme, was_trans) = match self.skin.as_str() {
+                "bubble" => ("duet_dialog", "morpho", false),
+                "minimal" => ("floating_stream", "morpho", true),
+                "vtuber_pastel" => ("signature", "pastel", false),
+                "compact_ticker" => ("orbital_compact", "astral", false),
+                _ => ("signature", "nocturne", false),
+            };
+            self.overlay_layout = m_layout.to_string();
+            self.theme = m_theme.to_string();
+            LegacyThemeMigration {
+                theme: m_theme.to_string(),
+                was_legacy: true,
+                was_transparent: was_trans,
+                was_custom_card: false,
+            }
         } else {
-            default_danmaku_opacity()
+            self.overlay_layout = match raw_layout.as_str() {
+                "signature"
+                | "spotlight_split"
+                | "duet_dialog"
+                | "depth_cascade"
+                | "vertical_scroll"
+                | "orbital_compact"
+                | "floating_stream" => raw_layout,
+                "broadcast_ribbon" | "card" => "signature".to_string(),
+                "bubble" => "duet_dialog".to_string(),
+                "compact" => "orbital_compact".to_string(),
+                "stream" => "floating_stream".to_string(),
+                _ => "signature".to_string(),
+            };
+            let m = migrate_legacy_canto_theme(&raw_theme, "nocturne");
+            self.theme = m.theme.clone();
+            m
         };
-        self.font_scale = if self.font_scale.is_finite() {
-            (self.font_scale.clamp(0.75, 1.6) * 100.0).round() / 100.0
-        } else {
-            default_danmaku_font_scale()
+        if mig.was_transparent {
+            self.show_stage_frame = false;
+            self.panel_bg_opacity = 0.0;
+        }
+
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_board_accent(), false);
+        self.accent_secondary_color = sanitize_hex_color(&self.accent_secondary_color, "", true);
+        self.name_color = sanitize_hex_color(&self.name_color, "", true);
+        self.text_color = sanitize_hex_color(&self.text_color, "", true);
+        self.meta_color = sanitize_hex_color(&self.meta_color, "", true);
+        self.stroke_color =
+            sanitize_hex_color(&self.stroke_color, &default_lyrics_stroke_color(), false);
+        self.bg_color = sanitize_hex_color(&self.bg_color, "", true);
+        self.frame_border_color = sanitize_hex_color(&self.frame_border_color, "", true);
+        self.card_bg_color = sanitize_hex_color(&self.card_bg_color, "", true);
+        self.card_border_color = sanitize_hex_color(&self.card_border_color, "", true);
+        self.gift_card_bg_color = sanitize_hex_color(&self.gift_card_bg_color, "", true);
+        self.color_mode = sanitize_canto_color_mode(
+            &self.color_mode,
+            &mig,
+            &self.accent_color,
+            &self.bg_color,
+        );
+
+        self.desktop_opacity = clamp_f32(self.desktop_opacity, 0.15, 1.0, default_danmaku_opacity());
+        self.font_scale = clamp_f32(self.font_scale, 0.7, 1.8, default_danmaku_font_scale());
+        let rounded_weight = ((self.font_weight.clamp(300, 900) + 50) / 100) * 100;
+        self.font_weight = rounded_weight.clamp(300, 900);
+        self.name_font_scale = clamp_f32(self.name_font_scale, 0.7, 1.6, 1.0);
+        self.body_font_scale = clamp_f32(self.body_font_scale, 0.7, 1.8, 1.0);
+        self.gift_font_scale = clamp_f32(self.gift_font_scale, 0.7, 1.6, 1.0);
+        self.meta_font_scale = clamp_f32(self.meta_font_scale, 0.65, 1.5, 1.0);
+        self.status_font_scale = clamp_f32(self.status_font_scale, 0.75, 1.65, 1.0);
+        self.ornament_scale = clamp_f32(self.ornament_scale, 0.6, 1.4, 1.0);
+        self.avatar_mode = match self.avatar_mode.trim().to_ascii_lowercase().as_str() {
+            "theme" => "theme".into(),
+            "always" => "always".into(),
+            "hidden" => "hidden".into(),
+            _ => {
+                if self.show_avatar {
+                    "theme".into()
+                } else {
+                    "hidden".into()
+                }
+            }
         };
+        self.show_avatar = self.avatar_mode != "hidden";
+        self.avatar_size = self.avatar_size.clamp(18, 36);
+        self.letter_spacing = clamp_f32(self.letter_spacing, -1.0, 6.0, 0.0);
+        self.line_height = clamp_f32(self.line_height, 1.1, 1.8, default_danmaku_line_height());
+        self.stroke_width = clamp_f32(self.stroke_width, 0.0, 4.0, 0.0);
+        self.text_shadow_strength = clamp_f32(
+            self.text_shadow_strength,
+            0.0,
+            1.5,
+            default_danmaku_shadow_strength(),
+        );
         self.window_width = self.window_width.clamp(280, 900);
         self.window_height = self.window_height.clamp(240, 1400);
         self.overlay_width = (self.overlay_width.clamp(260, 1200) & !1).max(260);
         self.overlay_height = (self.overlay_height.clamp(240, 1920) & !1).max(240);
-        self.overlay_opacity = if self.overlay_opacity.is_finite() {
-            (self.overlay_opacity.clamp(0.0, 1.0) * 100.0).round() / 100.0
-        } else {
-            default_danmaku_overlay_opacity()
+        self.overlay_opacity =
+            clamp_f32(self.overlay_opacity, 0.0, 1.0, default_danmaku_overlay_opacity());
+        let card_op = self.card_bg_opacity.unwrap_or(self.overlay_opacity);
+        self.card_bg_opacity = Some(clamp_f32(
+            card_op,
+            0.0,
+            1.0,
+            default_danmaku_overlay_opacity(),
+        ));
+        self.text_opacity = clamp_f32(self.text_opacity, 0.2, 1.0, 1.0);
+        self.panel_bg_opacity = clamp_f32(
+            self.panel_bg_opacity,
+            0.0,
+            1.0,
+            default_danmaku_panel_bg_opacity(),
+        );
+        self.frame_opacity = clamp_f32(
+            self.frame_opacity,
+            0.0,
+            1.0,
+            default_danmaku_frame_opacity(),
+        );
+        self.stage_title = self.stage_title.trim().chars().take(40).collect();
+        match self.stage_tilt_deg {
+            None => {
+                // Migrate legacy configs that had boolean tilt without an explicit angle back to upright 0°
+                self.enable_stage_tilt = false;
+                self.stage_tilt_deg = Some(0.0);
+            }
+            Some(raw_deg) => {
+                let mut deg = clamp_f32(raw_deg, -6.0, 6.0, 0.0);
+                if deg.abs() < 0.05 {
+                    deg = 0.0;
+                }
+                self.stage_tilt_deg = Some(deg);
+                if deg == 0.0 {
+                    self.enable_stage_tilt = false;
+                }
+            }
+        }
+        self.theme_variant = self
+            .theme_variant
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .take(32)
+            .collect();
+        self.bubble_width_mode = match self.bubble_width_mode.trim().to_ascii_lowercase().as_str() {
+            "fit" => "fit".into(),
+            "custom" => "custom".into(),
+            _ => "fill".into(),
         };
+        self.bubble_width_pct = self.bubble_width_pct.clamp(50, 100);
+        self.message_align = match self.message_align.trim().to_ascii_lowercase().as_str() {
+            "center" => "center".into(),
+            "right" => "right".into(),
+            _ => "left".into(),
+        };
+        self.backdrop_blur = self.backdrop_blur.min(20);
+        self.corner_radius = self.corner_radius.min(32);
+        self.card_padding = clamp_f32(self.card_padding, 0.6, 1.5, 1.0);
+        self.stage_padding_scale = clamp_f32(self.stage_padding_scale, 0.65, 1.65, 1.0);
+        self.item_gap = self.item_gap.clamp(2, 18);
+        self.ceremony_fx_mode = match self.ceremony_fx_mode.trim().to_ascii_lowercase().as_str() {
+            "off" => "off".into(),
+            "guard_only" => "guard_only".into(),
+            "all_paid" => "all_paid".into(),
+            _ => "high_value".into(),
+        };
+        self.official_fx_style = match self.official_fx_style.trim().to_ascii_lowercase().as_str() {
+            "theme_custom" => "theme_custom".into(),
+            "canto_spotlight" => "canto_spotlight".into(),
+            "off" => "off".into(),
+            _ => "bilibili_official".into(),
+        };
+        self.official_fx_target = match self.official_fx_target.trim().to_ascii_lowercase().as_str() {
+            "standalone_only" => "standalone_only".into(),
+            _ => "danmaku_and_standalone".into(),
+        };
+        self.official_fx_scale = clamp_f32(self.official_fx_scale, 0.5, 1.35, 0.92);
+        self.fx_intensity = clamp_f32(self.fx_intensity, 0.0, 1.5, 1.0);
+        self.fx_quality = sanitize_fx_quality(&self.fx_quality);
         self.overlay_max_items = self.overlay_max_items.clamp(6, 80);
         self.min_gift_milli_cny = self.min_gift_milli_cny.min(100_000_000);
         self.tts_voice_uri = self.tts_voice_uri.trim().chars().take(256).collect();
-        self.tts_rate = if self.tts_rate.is_finite() {
-            (self.tts_rate.clamp(0.6, 1.8) * 100.0).round() / 100.0
-        } else {
-            default_danmaku_tts_rate()
-        };
-        self.tts_volume = if self.tts_volume.is_finite() {
-            (self.tts_volume.clamp(0.0, 1.0) * 100.0).round() / 100.0
-        } else {
-            default_danmaku_tts_volume()
-        };
+        self.tts_rate = clamp_f32(self.tts_rate, 0.6, 1.8, default_danmaku_tts_rate());
+        self.tts_volume = clamp_f32(self.tts_volume, 0.0, 1.0, default_danmaku_tts_volume());
         self.tts_min_gift_milli_cny = self.tts_min_gift_milli_cny.min(100_000_000);
         self.tts_max_chars = self.tts_max_chars.clamp(15, 140);
 
@@ -3043,8 +4023,7 @@ impl AppConfig {
         self.yinliang.min_volume = min_v;
         self.yinliang.max_volume = max_v;
         self.yinliang.step = step;
-        self.overlay.lyrics.sanitize();
-        self.overlay.effect.sanitize();
+        self.overlay.sanitize();
         self.spout.sanitize();
         self.shortcuts.sanitize();
         self.danmaku.sanitize();
@@ -3177,6 +4156,13 @@ impl AppConfig {
                         *access_key_secret = REDACTED_OBS_PASSWORD.to_string();
                     }
                 }
+                firefly_liveroom::RoomConnectionKind::DouyinWebview { .. } => {}
+                firefly_liveroom::RoomConnectionKind::DouyinRelay { ws_url, .. } => {
+                    let redacted = firefly_liveroom::douyin::url_parser::redact_ws_url_tokens(ws_url);
+                    if redacted != *ws_url {
+                        *ws_url = redacted;
+                    }
+                }
             }
         }
     }
@@ -3221,6 +4207,8 @@ impl AppConfig {
                             access_key_secret.clear();
                         }
                     }
+                    firefly_liveroom::RoomConnectionKind::DouyinWebview { .. }
+                    | firefly_liveroom::RoomConnectionKind::DouyinRelay { .. } => {}
                 }
                 continue;
             };
@@ -3262,6 +4250,16 @@ impl AppConfig {
                         *access_key_secret = prev_sec.clone();
                     }
                 }
+                (
+                    firefly_liveroom::RoomConnectionKind::DouyinRelay { ws_url, .. },
+                    firefly_liveroom::RoomConnectionKind::DouyinRelay {
+                        ws_url: prev_ws, ..
+                    },
+                ) => {
+                    if *ws_url == firefly_liveroom::douyin::url_parser::redact_ws_url_tokens(prev_ws) {
+                        *ws_url = prev_ws.clone();
+                    }
+                }
                 _ => {
                     // Room slot changed kind (e.g. Direct <-> OpenBLive): never persist sentinel string
                     match &mut prof.target {
@@ -3289,6 +4287,8 @@ impl AppConfig {
                                 access_key_secret.clear();
                             }
                         }
+                        firefly_liveroom::RoomConnectionKind::DouyinWebview { .. }
+                        | firefly_liveroom::RoomConnectionKind::DouyinRelay { .. } => {}
                     }
                 }
             }
@@ -3784,10 +4784,11 @@ mod effect_config_tests {
         let mut parsed: LyricsWidgetConfig =
             serde_json::from_str(legacy_json).expect("legacy lyrics json parses");
         parsed.sanitize();
-        assert_eq!(parsed.theme, "firefly");
+        assert_eq!(parsed.theme, "nocturne");
         assert_eq!(parsed.effect_style, "morpho_drift");
         assert_eq!(parsed.word_motion, "bounce");
-        assert_eq!(parsed.color_mode, "custom");
+        assert_eq!(parsed.color_mode, "theme_native");
+        assert_eq!(parsed.show_stage_frame, Some(false));
         assert_eq!(parsed.text_opacity, 1.0);
         assert_eq!(parsed.stage_fx_intensity, 1.0);
         assert!(parsed.audio_reactive);
@@ -3799,7 +4800,15 @@ mod effect_config_tests {
         assert_eq!(parsed.glow_intensity, 1.0);
         assert_eq!(parsed.motion_intensity, 1.0);
 
-        // New Canto 2.0 decoupled stage layouts, word motions, independent opacities & sanitize
+        // Legacy transparent theme preserves zero-frame pure transparent behavior
+        let mut legacy_trans: LyricsWidgetConfig =
+            serde_json::from_str(r#"{"theme":"transparent","bg_opacity":0.85}"#).unwrap();
+        legacy_trans.sanitize();
+        assert_eq!(legacy_trans.theme, "morpho");
+        assert_eq!(legacy_trans.show_stage_frame, Some(false));
+        assert!((legacy_trans.bg_opacity - 0.0).abs() < 1e-4);
+
+        // New Couture 4-layer hollow frame + 4 independent lyric section font scalers
         let mut cfg = AppConfig::default();
         cfg.overlay.lyrics.theme = "playbill".into();
         cfg.overlay.lyrics.effect_style = "vertical_scroll".into();
@@ -3809,6 +4818,12 @@ mod effect_config_tests {
         cfg.overlay.lyrics.stroke_color = "not-a-hex".into();
         cfg.overlay.lyrics.text_opacity = 0.05;
         cfg.overlay.lyrics.bg_opacity = 0.0;
+        cfg.overlay.lyrics.show_stage_frame = Some(true);
+        cfg.overlay.lyrics.frame_opacity = 0.92;
+        cfg.overlay.lyrics.ornament_scale = 2.5;
+        cfg.overlay.lyrics.trans_font_scale = Some(1.4);
+        cfg.overlay.lyrics.roma_font_scale = Some(0.2);
+        cfg.overlay.lyrics.context_font_scale = Some(1.1);
         cfg.overlay.lyrics.stage_fx_intensity = 3.5;
         cfg.overlay.lyrics.letter_spacing = 99.0;
         cfg.overlay.lyrics.line_height = f32::NAN;
@@ -3822,11 +4837,17 @@ mod effect_config_tests {
         assert_eq!(cfg.overlay.lyrics.theme, "playbill");
         assert_eq!(cfg.overlay.lyrics.effect_style, "vertical_scroll");
         assert_eq!(cfg.overlay.lyrics.word_motion, "ink");
-        assert_eq!(cfg.overlay.lyrics.color_mode, "cover_auto");
+        assert_eq!(cfg.overlay.lyrics.color_mode, "theme_native");
         assert_eq!(cfg.overlay.lyrics.accent_secondary_color, "#ff99cc");
         assert_eq!(cfg.overlay.lyrics.stroke_color, "#000000");
         assert_eq!(cfg.overlay.lyrics.text_opacity, 0.2);
         assert_eq!(cfg.overlay.lyrics.bg_opacity, 0.0);
+        assert_eq!(cfg.overlay.lyrics.show_stage_frame, Some(true));
+        assert!((cfg.overlay.lyrics.frame_opacity - 0.92).abs() < 1e-4);
+        assert!((cfg.overlay.lyrics.ornament_scale - 1.4).abs() < 1e-4);
+        assert_eq!(cfg.overlay.lyrics.trans_font_scale, Some(1.4));
+        assert_eq!(cfg.overlay.lyrics.roma_font_scale, Some(0.55));
+        assert_eq!(cfg.overlay.lyrics.context_font_scale, Some(1.1));
         assert_eq!(cfg.overlay.lyrics.stage_fx_intensity, 1.8);
         assert_eq!(cfg.overlay.lyrics.letter_spacing, 16.0);
         assert_eq!(cfg.overlay.lyrics.line_height, 1.45);
@@ -4020,11 +5041,20 @@ mod effect_config_tests {
         let mut parsed: AppConfig = serde_json::from_value(legacy).unwrap();
         assert!(parsed.danmaku.enabled);
         assert_eq!(parsed.danmaku.skin, "theater");
+        assert_eq!(parsed.danmaku.overlay_layout, "signature");
+        assert!(!parsed.danmaku.enable_stage_tilt);
+        assert!(parsed.danmaku.highlight_latest);
+        assert!(parsed.danmaku.show_online_count);
+        assert!(parsed.danmaku.show_ornaments);
+        assert!(parsed.danmaku.ambient_motion_enabled);
+        assert_eq!(parsed.danmaku.avatar_mode, "theme");
+        assert_eq!(parsed.danmaku.color_mode, "theme_native");
         assert_eq!(parsed.danmaku.enter_mode, DanmakuEnterMode::Ticker);
         assert!(parsed.danmaku.hide_lottery_danmaku);
         assert_eq!(parsed.danmaku.overlay_width, 480);
         assert_eq!(parsed.danmaku.overlay_height, 720);
         assert!(parsed.danmaku.spout_static_stickers);
+        assert!(!parsed.danmaku.spout_freeze_stickers);
         assert!(!parsed.danmaku.tts_enabled);
         assert_eq!(parsed.danmaku.tts_min_gift_milli_cny, 1_000);
         assert_eq!(parsed.danmaku.tts_max_chars, 60);
@@ -4053,7 +5083,7 @@ mod effect_config_tests {
 
         assert_eq!(parsed.danmaku.skin, "theater");
         assert!((parsed.danmaku.desktop_opacity - 0.88).abs() < 1e-4);
-        assert!((parsed.danmaku.font_scale - 1.6).abs() < 1e-4);
+        assert!((parsed.danmaku.font_scale - 1.8).abs() < 1e-4);
         assert_eq!(parsed.danmaku.window_width, 280);
         assert_eq!(parsed.danmaku.window_height, 1400);
         assert_eq!(parsed.danmaku.overlay_width, 260);
@@ -4064,5 +5094,229 @@ mod effect_config_tests {
         assert!((parsed.danmaku.tts_volume - 1.0).abs() < 1e-4);
         assert_eq!(parsed.danmaku.tts_max_chars, 15);
         assert_eq!(parsed.danmaku.blocked_uids, vec!["123", "456"]);
+    }
+
+    #[test]
+    fn unified_couture_8_suite_migration_is_lossless_and_idempotent_for_board_lyrics_and_danmaku() {
+        // Legacy Song Board ("bar", opacity 0.81, no board_layout / bg_opacity) -> broadcast_bar + astral
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        let ov = legacy["overlay"].as_object_mut().unwrap();
+        ov.insert("theme".into(), serde_json::json!("bar"));
+        ov.insert("opacity".into(), serde_json::json!(0.81));
+        ov.remove("board_layout");
+        ov.remove("bg_opacity");
+        ov.remove("text_opacity");
+
+        // Legacy Danmaku ("vtuber_pastel", overlay_opacity 0.65, no overlay_layout / theme / card_bg_opacity)
+        let dm = legacy["danmaku"].as_object_mut().unwrap();
+        dm.insert("skin".into(), serde_json::json!("vtuber_pastel"));
+        dm.insert("overlay_opacity".into(), serde_json::json!(0.65));
+        dm.remove("overlay_layout");
+        dm.remove("theme");
+        dm.remove("card_bg_opacity");
+        dm.remove("accent_color");
+
+        let mut migrated: AppConfig = serde_json::from_value(legacy).unwrap();
+        migrated.sanitize();
+
+        assert_eq!(migrated.overlay.board_layout, "broadcast_bar");
+        assert_eq!(migrated.overlay.theme, "astral");
+        assert!((migrated.overlay.bg_opacity.unwrap() - 0.81).abs() < 1e-4);
+        assert!((migrated.overlay.text_opacity - 1.0).abs() < 1e-4);
+        assert_eq!(migrated.overlay.show_stage_frame, Some(true));
+        assert!(migrated.overlay.show_now_playing);
+        assert!(migrated.overlay.show_cover);
+        assert_eq!(migrated.overlay.cover_shape, "theme");
+
+        assert_eq!(migrated.danmaku.overlay_layout, "signature");
+        assert_eq!(migrated.danmaku.theme, "pastel");
+        assert_eq!(migrated.danmaku.color_mode, "theme_native");
+        assert!((migrated.danmaku.card_bg_opacity.unwrap() - 0.65).abs() < 1e-4);
+        assert!((migrated.danmaku.text_opacity - 1.0).abs() < 1e-4);
+        assert!((migrated.danmaku.panel_bg_opacity - 0.36).abs() < 1e-4);
+        assert!(migrated.danmaku.show_stage_frame);
+        assert!((migrated.danmaku.frame_opacity - 0.95).abs() < 1e-4);
+        assert!(migrated.danmaku.show_stage_header);
+        assert!(migrated.danmaku.show_online_count);
+
+        // Legacy transparent Song Board preserves zero-frame pure transparent mode
+        let mut trans_ov = serde_json::to_value(AppConfig::default()).unwrap();
+        trans_ov["overlay"]["theme"] = serde_json::json!("transparent");
+        trans_ov["overlay"].as_object_mut().unwrap().remove("show_stage_frame");
+        let mut parsed_trans: AppConfig = serde_json::from_value(trans_ov).unwrap();
+        parsed_trans.sanitize();
+        assert_eq!(parsed_trans.overlay.theme, "morpho");
+        assert_eq!(parsed_trans.overlay.show_stage_frame, Some(false));
+        assert!((parsed_trans.overlay.bg_opacity.unwrap() - 0.0).abs() < 1e-4);
+
+        // Legacy custom_card migrates to built-in `simple` with color_mode = "custom" and preserves custom colors
+        let mut cc_ov = serde_json::to_value(AppConfig::default()).unwrap();
+        cc_ov["overlay"]["theme"] = serde_json::json!("custom_card");
+        cc_ov["overlay"]["bg_color"] = serde_json::json!("#221133");
+        cc_ov["overlay"]["frame_border_color"] = serde_json::json!("#445566");
+        cc_ov["overlay"]["card_bg_color"] = serde_json::json!("#112233");
+        cc_ov["overlay"]["card_border_color"] = serde_json::json!("invalid-hex");
+        let mut parsed_cc: AppConfig = serde_json::from_value(cc_ov).unwrap();
+        parsed_cc.sanitize();
+        assert_eq!(parsed_cc.overlay.theme, "simple");
+        assert_eq!(parsed_cc.overlay.color_mode, "custom");
+        assert_eq!(parsed_cc.overlay.bg_color, "#221133");
+        assert_eq!(parsed_cc.overlay.frame_border_color, "#445566");
+        assert_eq!(parsed_cc.overlay.card_bg_color, "#112233");
+        assert_eq!(parsed_cc.overlay.card_border_color, "");
+
+        // Legacy bundled Prism pack migrates cleanly to native built-in `prism` across all 3 sources and locks to theme_native
+        let mut prism_mig = serde_json::to_value(AppConfig::default()).unwrap();
+        prism_mig["overlay"]["theme"] = serde_json::json!("ext:canto-prism-cathedral");
+        prism_mig["overlay"]["color_mode"] = serde_json::json!("custom");
+        prism_mig["overlay"]["lyrics"]["theme"] = serde_json::json!("ext:canto-prism-cathedral");
+        prism_mig["overlay"]["lyrics"]["color_mode"] = serde_json::json!("cover_auto");
+        prism_mig["danmaku"]["theme"] = serde_json::json!("ext:canto-prism-cathedral");
+        prism_mig["danmaku"]["color_mode"] = serde_json::json!("custom");
+        let mut parsed_prism: AppConfig = serde_json::from_value(prism_mig).unwrap();
+        parsed_prism.sanitize();
+        assert_eq!(parsed_prism.overlay.theme, "prism");
+        assert_eq!(parsed_prism.overlay.color_mode, "theme_native");
+        assert_eq!(parsed_prism.overlay.lyrics.theme, "prism");
+        assert_eq!(parsed_prism.overlay.lyrics.color_mode, "theme_native");
+        assert_eq!(parsed_prism.danmaku.theme, "prism");
+        assert_eq!(parsed_prism.danmaku.color_mode, "theme_native");
+
+        // Simple theme unlocks custom color_mode & sanitizes all per-module color hex fields
+        parsed_prism.overlay.lyrics.theme = "simple".into();
+        parsed_prism.overlay.lyrics.frame_border_color = "#aabbcc".into();
+        parsed_prism.danmaku.theme = "simple".into();
+        parsed_prism.danmaku.frame_border_color = "#123456".into();
+        parsed_prism.danmaku.card_bg_color = "#234567".into();
+        parsed_prism.danmaku.card_border_color = "#345678".into();
+        parsed_prism.danmaku.gift_card_bg_color = "#456789".into();
+        parsed_prism.sanitize();
+        assert_eq!(parsed_prism.overlay.lyrics.color_mode, "custom");
+        assert_eq!(parsed_prism.overlay.lyrics.frame_border_color, "#aabbcc");
+        assert_eq!(parsed_prism.danmaku.color_mode, "custom");
+        assert_eq!(parsed_prism.danmaku.frame_border_color, "#123456");
+        assert_eq!(parsed_prism.danmaku.card_bg_color, "#234567");
+        assert_eq!(parsed_prism.danmaku.card_border_color, "#345678");
+        assert_eq!(parsed_prism.danmaku.gift_card_bg_color, "#456789");
+
+        // Explicit 0.0 panel_bg_opacity (pure transparent interior) stays 0.0 while keeping independent outer stage frame
+        let mut explicit_zero = serde_json::to_value(&migrated).unwrap();
+        explicit_zero["danmaku"]["panel_bg_opacity"] = serde_json::json!(0.0);
+        explicit_zero["danmaku"]["frame_opacity"] = serde_json::json!(2.5);
+        explicit_zero["danmaku"]["stage_title"] = serde_json::json!("  阿水的互动席  ");
+        explicit_zero["danmaku"]["overlay_layout"] = serde_json::json!("signature");
+        explicit_zero["danmaku"]["enable_stage_tilt"] = serde_json::json!(false);
+        explicit_zero["danmaku"]["highlight_latest"] = serde_json::json!(false);
+        explicit_zero["danmaku"]["show_online_count"] = serde_json::json!(false);
+        explicit_zero["danmaku"]["status_font_scale"] = serde_json::json!(1.45);
+        explicit_zero["danmaku"]["avatar_mode"] = serde_json::json!("always");
+        let mut parsed_zero: AppConfig = serde_json::from_value(explicit_zero).unwrap();
+        parsed_zero.sanitize();
+        assert!((parsed_zero.danmaku.panel_bg_opacity - 0.0).abs() < 1e-4);
+        assert!((parsed_zero.danmaku.frame_opacity - 1.0).abs() < 1e-4);
+        assert_eq!(parsed_zero.danmaku.stage_title, "阿水的互动席");
+        assert!(parsed_zero.danmaku.show_stage_frame);
+        assert_eq!(parsed_zero.danmaku.overlay_layout, "signature");
+        assert!(!parsed_zero.danmaku.enable_stage_tilt);
+        assert!(!parsed_zero.danmaku.highlight_latest);
+        assert!(!parsed_zero.danmaku.show_online_count);
+        assert!((parsed_zero.danmaku.status_font_scale - 1.45).abs() < 1e-4);
+        assert_eq!(parsed_zero.danmaku.avatar_mode, "always");
+
+        // Round-trip idempotency: serialize -> deserialize -> sanitize MUST NOT drift
+        let round1 = serde_json::to_value(&migrated).unwrap();
+        let mut migrated2: AppConfig = serde_json::from_value(round1.clone()).unwrap();
+        migrated2.sanitize();
+        assert_eq!(migrated2.overlay.board_layout, "broadcast_bar");
+        assert_eq!(migrated2.overlay.theme, "astral");
+        assert_eq!(migrated2.danmaku.overlay_layout, "signature");
+        assert_eq!(migrated2.danmaku.theme, "pastel");
+
+        // All 10 built-in themes + valid ext:<pack_id> survive sanitize on Lyrics, Board, and Danmaku
+        for t in [
+            "nocturne",
+            "morpho",
+            "velvet_lace",
+            "astral",
+            "sakura",
+            "cyber",
+            "prism",
+            "playbill",
+            "pastel",
+            "simple",
+            "ext:starlight-demo",
+        ] {
+            migrated2.overlay.theme = t.into();
+            migrated2.overlay.lyrics.theme = t.into();
+            migrated2.danmaku.theme = t.into();
+            migrated2.sanitize();
+            assert_eq!(migrated2.overlay.theme, t);
+            assert_eq!(migrated2.overlay.lyrics.theme, t);
+            assert_eq!(migrated2.danmaku.theme, t);
+        }
+
+        // Invalid ext: IDs (path traversal / reserved) are rejected cleanly
+        assert!(!is_valid_canto_theme("ext:../evil"));
+        assert!(!is_valid_canto_theme("ext:system"));
+        assert!(is_valid_canto_theme("ext:starlight_01"));
+
+        // All 7 active Danmaku spatial layout IDs survive sanitize; retired broadcast_ribbon + 4 legacy aliases canonicalize cleanly
+        for lt in [
+            "signature",
+            "spotlight_split",
+            "duet_dialog",
+            "depth_cascade",
+            "vertical_scroll",
+            "orbital_compact",
+            "floating_stream",
+        ] {
+            migrated2.danmaku.overlay_layout = lt.into();
+            migrated2.sanitize();
+            assert_eq!(migrated2.danmaku.overlay_layout, lt);
+        }
+        for (alias, expected) in [
+            ("broadcast_ribbon", "signature"),
+            ("card", "signature"),
+            ("bubble", "duet_dialog"),
+            ("compact", "orbital_compact"),
+            ("stream", "floating_stream"),
+        ] {
+            migrated2.danmaku.overlay_layout = alias.into();
+            migrated2.sanitize();
+            assert_eq!(migrated2.danmaku.overlay_layout, expected);
+        }
+
+        // Verify stage_padding_scale, ceremony_fx_mode & animate_bilibili_emots defaults and clamping
+        assert!(migrated2.danmaku.animate_bilibili_emots);
+        assert_eq!(migrated2.danmaku.ceremony_fx_mode, "high_value");
+        assert_eq!(migrated2.danmaku.stage_padding_scale, 1.0);
+        migrated2.danmaku.stage_padding_scale = 2.4;
+        migrated2.danmaku.ceremony_fx_mode = "GUARD_ONLY".into();
+        migrated2.sanitize();
+        assert_eq!(migrated2.danmaku.stage_padding_scale, 1.65);
+        assert_eq!(migrated2.danmaku.ceremony_fx_mode, "guard_only");
+
+        // Adjustable stage tilt (-6..+6 deg) & legacy tilt auto-level migration to 0°
+        let mut legacy_tilt = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy_tilt["danmaku"]["enable_stage_tilt"] = serde_json::json!(true);
+        legacy_tilt["danmaku"]
+            .as_object_mut()
+            .unwrap()
+            .remove("stage_tilt_deg");
+        let mut parsed_legacy_tilt: AppConfig = serde_json::from_value(legacy_tilt).unwrap();
+        parsed_legacy_tilt.sanitize();
+        assert!(!parsed_legacy_tilt.danmaku.enable_stage_tilt);
+        assert_eq!(parsed_legacy_tilt.danmaku.stage_tilt_deg, Some(0.0));
+
+        parsed_legacy_tilt.danmaku.enable_stage_tilt = true;
+        parsed_legacy_tilt.danmaku.stage_tilt_deg = Some(-9.5);
+        parsed_legacy_tilt.sanitize();
+        assert!(parsed_legacy_tilt.danmaku.enable_stage_tilt);
+        assert_eq!(parsed_legacy_tilt.danmaku.stage_tilt_deg, Some(-6.0));
+
+        parsed_legacy_tilt.danmaku.stage_tilt_deg = Some(0.02);
+        parsed_legacy_tilt.sanitize();
+        assert!(!parsed_legacy_tilt.danmaku.enable_stage_tilt);
+        assert_eq!(parsed_legacy_tilt.danmaku.stage_tilt_deg, Some(0.0));
     }
 }

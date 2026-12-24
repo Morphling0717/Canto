@@ -1,0 +1,68 @@
+/* ==========================================================================
+   云朵茶会 (Cloud Tea Party) · 官方 declarative:v2 甜系亮色三源独立参考样式表
+   ========================================================================== */
+
+:root {
+  --canto-stage-inset: 18px 16px 14px 16px;
+  --canto-board-inset: 18px 16px 14px 16px;
+  --canto-lyric-inset: 18px 16px 14px 16px;
+  --canto-stage-radius: 22px;
+  --canto-board-radius: 22px;
+  --canto-lyric-radius: 22px;
+  --canto-shell-padding: 25px 23px 21px 23px;
+  --canto-cavity-radius: 16px;
+  --canto-card-radius: 18px;
+  --canto-monument-radius: 18px;
+  --canto-viewport-padding:
+    calc(46px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]) {
+  --canto-viewport-padding:
+    calc(46px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+:root[data-canto-orientation="ribbon"] {
+  --canto-stage-inset: 12px 16px 12px 16px;
+  --canto-board-inset: 12px 16px 12px 16px;
+  --canto-shell-padding: 19px 23px 19px 23px;
+}
+
+[data-canto-part="stage-backdrop"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="lyric-backdrop"] {
+  background-image:
+    radial-gradient(66% 70% at 18% 10%, rgba(251, 207, 232, 0.48), transparent 62%),
+    radial-gradient(66% 70% at 86% 88%, rgba(191, 219, 254, 0.45), transparent 64%),
+    linear-gradient(160deg, rgba(255, 248, 252, 0.98) 0%, rgba(253, 242, 248, 0.98) 100%);
+}
+
+[data-canto-part="stage-frame"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-frame"] {
+  border: 2px solid rgba(236, 111, 164, 0.86);
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 255, 255, 0.92),
+    inset 0 0 0 5.5px rgba(125, 211, 252, 0.65);
+}
+
+[data-canto-part="chat-card"] {
+  box-shadow: 0 2px 8px rgba(219, 39, 119, 0.08);
+}
+
+[data-canto-part="card-ornament"] {
+  width: 21px;
+  height: 21px;
+  top: -6px;
+  right: -5px;
+}

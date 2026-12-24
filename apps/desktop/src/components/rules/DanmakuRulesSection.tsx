@@ -18,7 +18,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { fireflyApi } from "../../api/bridge";
+import { fireflyApi, isTauriRuntime } from "../../api/bridge";
 import {
   resolveDanmakuConfig,
   type AppConfig,
@@ -272,24 +272,40 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               {formatMilliCny(stats.confirmed_spend_milli_cny)}
             </div>
             <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              仅计已实包核验金瓜子/SC/上舰（非主播收益）
+              仅计已实付核验金瓜子/SC/上舰（非主播收益）
             </div>
           </div>
 
           <div className="rounded-2xl border border-sky-400/25 bg-sky-500/10 p-3.5">
             <div className="flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-              <span>未实包核验估算</span>
+              <span>
+                {(stats.douyin_diamonds_total ?? 0) > 0
+                  ? "抖音钻数 / 估算参考"
+                  : "未实付核验估算"}
+              </span>
               <span className="canto-mono rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-400">
                 ESTIMATED
               </span>
             </div>
             <div className="canto-mono mt-1.5 text-2xl font-bold tracking-tight text-sky-400">
-              {stats.estimated_spend_milli_cny > 0
-                ? `约 ${formatMilliCny(stats.estimated_spend_milli_cny)}`
-                : "¥0"}
+              {(stats.douyin_diamonds_total ?? 0) > 0 ? (
+                <>
+                  {(stats.douyin_diamonds_total ?? 0).toLocaleString()}
+                  <span className="ml-1 text-xs font-normal text-sky-300/80">钻</span>
+                  <span className="ml-2 text-sm font-semibold">
+                    约 {formatMilliCny(stats.estimated_spend_milli_cny)}
+                  </span>
+                </>
+              ) : stats.estimated_spend_milli_cny > 0 ? (
+                `约 ${formatMilliCny(stats.estimated_spend_milli_cny)}`
+              ) : (
+                "¥0"
+              )}
             </div>
             <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              红包/目录折算等估算值，绝不混入实付总额
+              {(stats.douyin_diamonds_total ?? 0) > 0
+                ? "按公开换算参考（10 钻 ≈ ¥1.00），不等同于确认现金或主播实得，绝不混入实付总额"
+                : "红包/目录折算等估算值，绝不混入实付总额"}
             </div>
           </div>
 
@@ -879,27 +895,96 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
             )}
           </div>
 
-          {/* Quick Enter & Free Gift Visibility Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5">
-            <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-              进房欢迎条策略
-            </span>
-            <div className="flex flex-wrap items-center gap-1">
-              {ENTER_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => patchDanmaku({ enter_mode: m.id })}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    dm.enter_mode === m.id
-                      ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
-                      : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+          {/* Quick Enter & Animated Emoticon Resurrection Row */}
+          <div className="space-y-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
+                进房欢迎提示
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {ENTER_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => patchDanmaku({ enter_mode: m.id })}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      dm.enter_mode === m.id
+                        ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                        : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
+              <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
+                还原 B 站动态装扮 / 收藏集 / 充电动态表情包
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  patchDanmaku({
+                    animate_bilibili_emots: dm.animate_bilibili_emots === false,
+                  })
+                }
+                className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  dm.animate_bilibili_emots !== false
+                    ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                    : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
+                }`}
+              >
+                {dm.animate_bilibili_emots !== false ? "已开启（自动动图）" : "已关闭（保持静态）"}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
+              <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
+                Spout2 (Shoost) 输出定格动态表情为静态帧
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  patchDanmaku({
+                    spout_freeze_stickers: !dm.spout_freeze_stickers,
+                  })
+                }
+                className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  dm.spout_freeze_stickers
+                    ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
+                    : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
+                }`}
+              >
+                {dm.spout_freeze_stickers ? "已开启（静态省性能）" : "已关闭（默认 60fps 动图）"}
+              </button>
+            </div>
+            {isTauriRuntime() && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
+                <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
+                  本房舰长表情本地自定义动图目录（custom-emotes/）
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fireflyApi.openCustomEmotesDir().catch(() => {});
+                    }}
+                    className="rounded-lg bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                  >
+                    打开目录
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      fireflyApi.reloadCustomEmotes().catch(() => {});
+                    }}
+                    className="rounded-lg bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                  >
+                    刷新生效
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </div>

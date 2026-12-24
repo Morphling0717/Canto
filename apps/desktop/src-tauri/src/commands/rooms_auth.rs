@@ -1,6 +1,7 @@
 use super::AppState;
-use firefly_liveroom::SavedRoomProfile;
+use firefly_liveroom::{DouyinCollectorDiagnostics, DouyinRoomIdentity, SavedRoomProfile};
 use firefly_miaosic::{ProviderAuthStatus, QrLoginPollResult, QrLoginSession};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::State;
 
@@ -127,6 +128,70 @@ pub async fn logout_provider(state: State<'_, AppState>, provider: String) -> Re
     state
         .engine
         .logout_provider(&provider)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn resolve_douyin_room_input(raw: String) -> Result<DouyinRoomIdentity, String> {
+    firefly_liveroom::douyin::url_parser::resolve_douyin_room_input(&raw).await
+}
+
+#[tauri::command]
+pub fn open_douyin_companion_window(
+    state: State<'_, AppState>,
+    slot_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .engine
+        .show_douyin_companion_window(slot_id.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn hide_douyin_companion_window(
+    state: State<'_, AppState>,
+    slot_id: Option<String>,
+) -> Result<(), String> {
+    state
+        .engine
+        .hide_douyin_companion_window(slot_id.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_douyin_diagnostics(
+    state: State<'_, AppState>,
+    slot_id: Option<String>,
+) -> Vec<DouyinCollectorDiagnostics> {
+    state.engine.douyin_diagnostics(slot_id.as_deref())
+}
+
+#[tauri::command]
+pub fn set_douyin_recording_path(
+    state: State<'_, AppState>,
+    slot_id: Option<String>,
+    path: Option<String>,
+) -> Result<(), String> {
+    let pb = path
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    state
+        .engine
+        .set_douyin_recording_path(slot_id.as_deref(), pb)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn replay_douyin_jsonl(
+    state: State<'_, AppState>,
+    path: String,
+    speed: Option<f64>,
+) -> Result<usize, String> {
+    state
+        .engine
+        .replay_douyin_jsonl(PathBuf::from(path), speed.unwrap_or(1.0))
         .await
         .map_err(|e| e.to_string())
 }

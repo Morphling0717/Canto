@@ -25,7 +25,7 @@ import { usePlayerSubtitleBottomPx, usePlayerSubtitleYieldsToDock } from '../../
 const hasReadableText = (text?: string | null): boolean => !!text && /[\p{L}\p{N}]/u.test(text);
 
 export const getUpcomingLyricsClassName = (blur = true): string => (
-    `truncate max-w-[92%] mx-auto transition-all duration-500${blur ? ' blur-[1px]' : ''}`
+    `whitespace-normal break-words max-w-[92%] mx-auto transition-all duration-500${blur ? ' blur-[1px]' : ''}`
 );
 
 interface VisualizerSubtitleOverlayProps {

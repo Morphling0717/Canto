@@ -174,13 +174,32 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
     np?.item.album_request_title ||
     "";
 
+  // Rotate idle preview past the currently playing idle song so UP NEXT never duplicates NOW PLAYING!
+  const upcomingIdleItems = useMemo(() => {
+    const list = snapshot.idle_playlist;
+    if (list.length <= 1) return list;
+    const curId = np?.item.is_idle ? np.item.id : null;
+    const curMediaKey =
+      np?.item.is_idle && np.item.media.meta
+        ? `${np.item.media.meta.provider}:${np.item.media.meta.identifier}`
+        : null;
+    if (!curId && !curMediaKey) return list;
+    const idx = list.findIndex(
+      (it) =>
+        it.id === curId ||
+        (curMediaKey && `${it.media.meta.provider}:${it.media.meta.identifier}` === curMediaKey),
+    );
+    if (idx < 0) return list;
+    return [...list.slice(idx + 1), ...list.slice(0, idx)];
+  }, [snapshot.idle_playlist, np?.item.id, np?.item.is_idle, np?.item.media.meta]);
+
   const isQueueFallbackToAlbum =
     stripTab === "queue" && snapshot.queue.length === 0 && albumQueue.length > 0;
   const isQueueFallbackToIdle =
     stripTab === "queue" &&
     snapshot.queue.length === 0 &&
     albumQueue.length === 0 &&
-    snapshot.idle_playlist.length > 0;
+    upcomingIdleItems.length > 0;
   const isLiveViewerQueue =
     stripTab === "queue" && !isQueueFallbackToIdle && !isQueueFallbackToAlbum;
   const stripItems =
@@ -189,7 +208,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
         ? snapshot.queue
         : albumQueue.length > 0
         ? albumQueue.slice(0, 24)
-        : snapshot.idle_playlist.slice(0, 12)
+        : upcomingIdleItems.slice(0, 12)
       : stripTab === "idle"
       ? snapshot.idle_playlist
       : snapshot.history;
@@ -281,7 +300,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                   REQ · {np.item.requester.name}
                 </span>
                 {(() => {
-                  const prio = getPriorityBadge(np.item.priority, np.item.sc_price_cny);
+                  const prio = getPriorityBadge(np.item.priority, np.item.sc_price_cny, np.item.requester);
                   if (!prio) return null;
                   return (
                     <span className="canto-mono rounded-full border border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--canto-accent)]">
@@ -395,7 +414,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-start gap-6 xl:flex-row xl:items-center xl:gap-8">
+            <div className="flex flex-col items-start gap-6 xl:flex-row xl:items-center xl:gap-6 2xl:gap-8">
               <CantoPhysicalCase
                 coverUrl={heroCover}
                 title={heroTitle || "歌匣 Canto"}
@@ -416,7 +435,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                 <div key={`headline-${heroTrackKey}`} className="canto-title-unveil">
                   {heroTitle ? (
                     <>
-                      <h1 className="canto-serif line-clamp-2 text-[28px] font-semibold leading-[1.24] tracking-[0.03em] text-[var(--canto-ink)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.22)] xl:text-[36px]">
+                      <h1 className="canto-serif line-clamp-2 break-words text-[clamp(22px,2.1vw,34px)] font-semibold leading-[1.24] tracking-[0.03em] text-[var(--canto-ink)] drop-shadow-[0_4px_24px_rgba(0,0,0,0.22)]">
                         {heroTitle}
                       </h1>
                       <p className="mt-2 truncate text-[14px] tracking-[0.04em] text-[var(--canto-ink-secondary)]">
@@ -534,10 +553,10 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-baseline gap-4">
             <div className="canto-mono flex items-baseline gap-2 leading-none">
-              <span className="text-[32px] font-light tracking-tight text-[var(--canto-ink)]">
+              <span className="text-[32px] font-medium tracking-tight text-[var(--canto-ink)] opacity-85">
                 {String(snapshot.queue.length).padStart(2, "0")}
               </span>
-              <span className="text-[11px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
+              <span className="text-[11px] font-medium tracking-[0.14em] text-[var(--canto-ink-secondary)]">
                 QUEUE / {String(snapshot.idle_playlist.length).padStart(2, "0")} IDLE
               </span>
             </div>
@@ -748,7 +767,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
             stripItems.map((item, idx) => {
               const prio =
                 isLiveViewerQueue
-                  ? getPriorityBadge(item.priority, item.sc_price_cny)
+                  ? getPriorityBadge(item.priority, item.sc_price_cny, item.requester)
                   : null;
               const isVip = Boolean(prio);
               const isBili = item.media.media_kind === "video";
@@ -989,7 +1008,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
             stripItems.map((item, idx) => {
               const prio =
                 isLiveViewerQueue
-                  ? getPriorityBadge(item.priority, item.sc_price_cny)
+                  ? getPriorityBadge(item.priority, item.sc_price_cny, item.requester)
                   : null;
               const isVip = Boolean(prio);
               const isBili = item.media.media_kind === "video";

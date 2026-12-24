@@ -183,7 +183,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   };
 
   return (
-    <div className="canto-deck h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-[92px] sm:pl-[74px] sm:pr-8">
+    <div className="canto-deck h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-32 sm:pl-[74px] sm:pr-8">
       <div className="mx-auto flex max-w-[1380px] flex-col gap-5">
         {/* Editorial Masthead + 5-Bank Hardware Engine Switcher */}
         <header className="flex flex-col gap-4 border-b border-[var(--canto-hairline)] pb-5">

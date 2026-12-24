@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="haloGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f5f3ff"/>
+      <stop offset="45%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <circle cx="128" cy="128" r="112" fill="none" stroke="url(#haloGrad)" stroke-width="2.2" stroke-dasharray="10 6"/>
+  <circle cx="128" cy="128" r="96" fill="none" stroke="#e9d5ff" stroke-opacity="0.72" stroke-width="1.4"/>
+  <circle cx="128" cy="128" r="78" fill="none" stroke="#67e8f9" stroke-opacity="0.58" stroke-width="1.2" stroke-dasharray="4 5"/>
+  <polygon points="128,12 135,34 128,28 121,34" fill="#fde68a"/>
+  <polygon points="244,128 222,135 228,128 222,121" fill="#a5f3fc"/>
+  <polygon points="128,244 135,222 128,228 121,222" fill="#fde68a"/>
+  <polygon points="12,128 34,135 28,128 34,121" fill="#a5f3fc"/>
+  <line x1="204.0" y1="128.0" x2="240.0" y2="128.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="246.0" cy="128.0" r="2.8" fill="#fef9c3"/><line x1="193.8" y1="166.0" x2="225.0" y2="184.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="230.2" cy="187.0" r="2.8" fill="#fef9c3"/><line x1="166.0" y1="193.8" x2="184.0" y2="225.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="187.0" cy="230.2" r="2.8" fill="#fef9c3"/><line x1="128.0" y1="204.0" x2="128.0" y2="240.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="128.0" cy="246.0" r="2.8" fill="#fef9c3"/><line x1="90.0" y1="193.8" x2="72.0" y2="225.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="69.0" cy="230.2" r="2.8" fill="#fef9c3"/><line x1="62.2" y1="166.0" x2="31.0" y2="184.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="25.8" cy="187.0" r="2.8" fill="#fef9c3"/><line x1="52.0" y1="128.0" x2="16.0" y2="128.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="10.0" cy="128.0" r="2.8" fill="#fef9c3"/><line x1="62.2" y1="90.0" x2="31.0" y2="72.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="25.8" cy="69.0" r="2.8" fill="#fef9c3"/><line x1="90.0" y1="62.2" x2="72.0" y2="31.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="69.0" cy="25.8" r="2.8" fill="#fef9c3"/><line x1="128.0" y1="52.0" x2="128.0" y2="16.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="128.0" cy="10.0" r="2.8" fill="#fef9c3"/><line x1="166.0" y1="62.2" x2="184.0" y2="31.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="187.0" cy="25.8" r="2.8" fill="#fef9c3"/><line x1="193.8" y1="90.0" x2="225.0" y2="72.0" stroke="url(#haloGrad)" stroke-width="1.6"/><circle cx="230.2" cy="69.0" r="2.8" fill="#fef9c3"/>
+</svg>

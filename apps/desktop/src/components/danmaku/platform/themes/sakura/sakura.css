@@ -1,0 +1,683 @@
+/*
+ * Sakura · 宣纸花笺 — Independent East Asian Ink-Blossom Scroll Studio Stylesheet
+ * Structurally distinct from Nocturne, Morpho, Velvet Lace & Astral:
+ * - Traditional lacquered scroll dowels & Hui-pattern (回纹) fretwork frame vs frameless `floating_petal`
+ * - Square vermilion chop seal + Xuan-paper calligraphy slips (Governor flips to imperial gold-flecked ivory Xuan paper!)
+ * - Silk-brocade horizontal scroll SC with gold end-rollers, moon-window lattice + folding fan Guard medallion,
+ *   lacquerware keepsake BlindBox, and hanging crimson palace lantern RedPocket.
+ */
+
+.sakura-stage {
+  --sk-plum-top: rgba(42, 16, 33, var(--sk-surface-opacity, 0.86));
+  --sk-plum-bot: rgba(24, 9, 20, calc(var(--sk-surface-opacity, 0.86) * 1.04));
+  --sk-ivory: #fff7f2;
+  --sk-blush: #fda4af;
+  --sk-gold: #fde68a;
+  --sk-vermilion: #e11d48;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--sk-ivory);
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Warm Plum-Ink Xuan Paper Interior */
+.sakura-backdrop {
+  position: absolute;
+  inset: 28px 24px 24px 24px;
+  border-radius: 4px;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(84% 40% at 80% 4%, rgba(251, 113, 133, calc(0.22 * var(--sk-surface-opacity, 0.86))), transparent 72%),
+    radial-gradient(66% 36% at 18% 92%, rgba(245, 158, 11, calc(0.14 * var(--sk-surface-opacity, 0.86))), transparent 70%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 247, 242, calc(0.02 * var(--sk-surface-opacity, 0.86))) 0px,
+      rgba(255, 247, 242, calc(0.02 * var(--sk-surface-opacity, 0.86))) 1px,
+      transparent 1px,
+      transparent 22px
+    ),
+    linear-gradient(180deg, var(--sk-plum-top) 0%, var(--sk-plum-bot) 100%);
+}
+
+/* Layer 1: Traditional Width-Independent Scroll Dowels & Square Hui-Pattern Frame (locked 1:1 to .sakura-backdrop!) */
+.sakura-frame-rails {
+  position: absolute;
+  inset: 28px 24px 24px 24px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(253, 230, 138, 0.86);
+  box-shadow:
+    0 0 8px rgba(251, 113, 133, 0.24),
+    inset 0 0 0 4px rgba(34, 12, 26, 0.56),
+    inset 0 0 0 5px rgba(253, 164, 175, 0.44);
+  pointer-events: none;
+}
+
+.sakura-dowel {
+  position: absolute;
+  top: 22px;
+  bottom: 18px;
+  width: 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #78350f 0%, #f59e0b 14%, #881337 50%, #f59e0b 86%, #78350f 100%);
+  border: 1px solid #fde68a;
+  box-shadow: 0 2px 5px rgba(20, 4, 12, 0.55);
+  pointer-events: none;
+}
+.sakura-dowel-left { left: 16px; }
+.sakura-dowel-right { right: 16px; }
+
+/* Layer 3: Header Plaque, Overhanging Gongbi Sakura Branch & Bottom Scroll Footer */
+.sakura-top-plaque {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 14px;
+  background: rgba(48, 14, 30, 0.92);
+  border: 1px solid rgba(253, 230, 138, 0.72);
+  border-radius: 2px;
+  font-family: "Songti SC", "SimSun", "Georgia", serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: #fef3c7;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(20, 6, 14, 0.55);
+}
+
+.sakura-chop-mini {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #be123c;
+  border: 1px solid #fde68a;
+  color: #fff7f2;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
+.sakura-branch-hero {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: clamp(92px, 24cqw, 118px);
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  transform: scale(var(--couture-ornament-scale, 1));
+  filter: drop-shadow(0 2px 4px rgba(24, 6, 16, 0.52)) var(--couture-ornament-filter, none);
+}
+
+.sakura-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.sakura-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(64, 14, 34, 0.96), rgba(112, 20, 48, 0.95));
+  border: 1.2px solid rgba(253, 230, 138, 0.78);
+  color: #fff7f2;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(20, 5, 12, 0.45);
+}
+
+.sakura-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  border-radius: 3px;
+  background: rgba(54, 12, 30, 0.96);
+  border: 1.2px solid rgba(253, 230, 138, 0.78);
+  color: #fef3c7;
+  font-family: ui-monospace, SFMono-Regular, "Songti SC", serif;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(20, 5, 12, 0.45);
+}
+
+/* Layer 2: Safe-Padded Scroll Stream Viewport */
+.sakura-content {
+  --sk-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --sk-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(64px + var(--sk-pad-v)) calc(29px + var(--sk-pad-side))
+    calc(34px + var(--sk-pad-v)) calc(29px + var(--sk-pad-side));
+}
+
+.sakura-content-frameless {
+  padding: 16px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .sakura-backdrop,
+  .sakura-frame-rails {
+    inset: 26px 18px 20px 18px;
+  }
+  .sakura-dowel-left { left: 10px; }
+  .sakura-dowel-right { right: 10px; }
+  .sakura-content {
+    --sk-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(60px + var(--sk-pad-v)) calc(23px + var(--sk-pad-side))
+      calc(30px + var(--sk-pad-v)) calc(23px + var(--sk-pad-side));
+  }
+}
+
+.sakura-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.sakura-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.sakura-pinned-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(253, 230, 138, 0.8);
+  background: linear-gradient(90deg, rgba(136, 19, 55, 0.94), rgba(66, 14, 34, 0.96));
+  color: #fff7f2;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.sakura-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.sakura-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.sakura-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes sakuraUnfurl {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.sakura-enter {
+  animation: sakuraUnfurl 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── 1. Ordinary Chat: Square Vermilion Chop Seal + Xuan-Paper Calligraphy Slip ── */
+.sakura-slip-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.sakura-slip-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .sakura-slip-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .sakura-slip-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .sakura-slip-row {
+  justify-content: center;
+}
+[data-message-align="right"] .sakura-slip-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .sakura-brocade-sc,
+[data-bubble-width-mode="custom"] .sakura-moon-guard,
+[data-bubble-width-mode="custom"] .sakura-lacquer-box,
+[data-bubble-width-mode="custom"] .sakura-paid-tribute,
+[data-bubble-width-mode="custom"] .sakura-lantern-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .sakura-brocade-sc,
+[data-message-align="center"] .sakura-moon-guard,
+[data-message-align="center"] .sakura-lacquer-box,
+[data-message-align="center"] .sakura-free-whisper,
+[data-message-align="center"] .sakura-paid-tribute,
+[data-message-align="center"] .sakura-lantern-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .sakura-brocade-sc,
+[data-message-align="right"] .sakura-moon-guard,
+[data-message-align="right"] .sakura-lacquer-box,
+[data-message-align="right"] .sakura-free-whisper,
+[data-message-align="right"] .sakura-paid-tribute,
+[data-message-align="right"] .sakura-lantern-pocket {
+  align-self: flex-end;
+}
+
+.sakura-slip-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 11px 7px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(253, 164, 175, 0.42);
+  border-left: 3px solid var(--sk-slip-accent, #f472b6);
+  background: linear-gradient(112deg, rgba(46, 16, 36, 0.92) 0%, rgba(28, 10, 24, 0.9) 100%);
+  box-shadow: 0 3px 10px rgba(18, 4, 12, 0.42);
+}
+
+.sakura-slip-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  background: linear-gradient(225deg, rgba(253, 230, 138, 0.55) 45%, transparent 46%);
+  pointer-events: none;
+}
+
+.sakura-slip-latest {
+  border-color: rgba(253, 230, 138, 0.72);
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.22);
+}
+
+/* SIGNATURE DRAMA: Governor Imperial Gold-Flecked Ivory Xuan Paper Edict (洒金御笺) */
+.sakura-slip-governor {
+  border: 1.5px solid #b91c1c;
+  border-left: 4px solid #be123c;
+  background:
+    radial-gradient(60% 100% at 96% 20%, rgba(245, 158, 11, 0.22), transparent 68%),
+    linear-gradient(118deg, rgba(255, 250, 240, 0.98) 0%, rgba(254, 242, 236, 0.97) 100%);
+  color: #3b0a18;
+  box-shadow:
+    inset 0 0 0 2px rgba(245, 158, 11, 0.36),
+    0 6px 16px rgba(24, 5, 12, 0.45);
+  overflow: hidden;
+}
+
+.sakura-seal-stamp {
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-family: "Songti SC", "SimSun", serif;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  border: 1px solid rgba(253, 230, 138, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 247, 242, 0.2);
+  margin-top: 1px;
+}
+
+.sakura-slip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.sakura-name {
+  font-weight: 800;
+  font-size: calc(0.86em * var(--canto-name-scale, 1));
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.sakura-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sakura-medal {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 2px;
+  overflow: hidden;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid rgba(253, 164, 175, 0.65);
+  background: rgba(54, 15, 34, 0.94);
+  color: #fff7f2;
+}
+
+.sakura-body-text {
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.45;
+  color: #fff7f2;
+  overflow-wrap: anywhere;
+}
+
+.sakura-body-governor {
+  color: #3b0a18;
+  font-weight: 700;
+}
+
+.sakura-time {
+  margin-top: 2px;
+  text-align: right;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(253, 230, 138, 0.78);
+}
+
+/* ── 2. Bespoke SC: Imperial Silk-Brocade Horizontal Scroll Banner ── */
+.sakura-brocade-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin: 4px 5px 2px;
+  padding: 9px 15px 10px 15px;
+  border-radius: 3px;
+  border-top: 1.5px solid #fde68a;
+  border-bottom: 1.5px solid #fde68a;
+  border-left: 5px solid #b45309;
+  border-right: 5px solid #b45309;
+  background: linear-gradient(112deg, rgba(136, 19, 55, 0.97) 0%, rgba(76, 14, 38, 0.98) 62%, rgba(120, 22, 48, 0.97) 100%);
+  box-shadow: 0 7px 18px rgba(22, 4, 12, 0.5);
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.sakura-foil-bg {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 195px;
+  object-fit: cover;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.sakura-seal-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 2px;
+  font-weight: 900;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Songti SC", monospace;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.sakura-amount-gold {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.92), rgba(127, 29, 29, 0.96));
+  border: 1px solid #fde68a;
+  color: #fef3c7;
+}
+
+.sakura-amount-blush {
+  background: linear-gradient(135deg, rgba(136, 19, 55, 0.9), rgba(66, 14, 34, 0.95));
+  border: 1px solid rgba(253, 164, 175, 0.82);
+  color: #fff1f2;
+}
+
+/* ── 3. Bespoke Guard: Moon-Window Lattice & Gilded Folding Fan Medallion ── */
+.sakura-moon-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.sakura-moon-stage {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.sakura-lattice-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: sakuraLatticeTurn 34s linear infinite;
+}
+
+@keyframes sakuraLatticeTurn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sakura-fan-img {
+  position: relative;
+  z-index: 5;
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(24, 5, 14, 0.65));
+}
+
+.sakura-guard-ribbon {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 4px 15px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(84, 16, 40, 0.96), rgba(136, 19, 55, 0.96), rgba(84, 16, 40, 0.96));
+  border: 1.2px solid var(--sk-guard-accent, #fde68a);
+  color: #fff7f2;
+  font-size: 0.9em;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(22, 4, 12, 0.45);
+}
+
+/* ── 4. Bespoke BlindBox: Lacquerware Box Reveal + Crisp Ledger Chips ── */
+.sakura-lacquer-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 14px;
+  border-radius: 3px;
+  border: 1.2px solid rgba(253, 230, 138, 0.72);
+  border-left: 3.5px solid #f59e0b;
+  background: linear-gradient(118deg, rgba(66, 16, 40, 0.96) 0%, rgba(34, 10, 26, 0.97) 100%);
+  box-shadow: 0 5px 14px rgba(20, 4, 12, 0.42);
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.sakura-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 2;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.sakura-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: rgba(24, 6, 16, 0.84);
+  border: 1px solid rgba(253, 230, 138, 0.45);
+  color: #fff7f2;
+  white-space: nowrap;
+}
+
+.sakura-ledger-profit {
+  background: rgba(6, 78, 59, 0.72);
+  border-color: rgba(110, 231, 183, 0.78);
+  color: #a7f3d0;
+}
+
+.sakura-ledger-loss {
+  background: rgba(136, 19, 55, 0.72);
+  border-color: rgba(253, 164, 175, 0.78);
+  color: #fecdd3;
+}
+
+/* ── 5. Bespoke Gift: Petal Whisper vs Embossed Tribute Slip ── */
+.sakura-free-whisper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(253, 164, 175, 0.52);
+  background: rgba(48, 14, 34, 0.92);
+  font-size: 0.88em;
+  color: #ffe4ec;
+  flex-shrink: 0;
+}
+
+.sakura-paid-tribute {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 3px;
+  border: 1.2px solid rgba(253, 164, 175, 0.72);
+  border-left: 3px solid #fda4af;
+  background: linear-gradient(108deg, rgba(112, 20, 56, 0.88), rgba(36, 10, 26, 0.96) 68%);
+  box-shadow: 0 5px 14px rgba(20, 4, 12, 0.38);
+}
+
+/* ── 6. Bespoke RedPocket: Hanging Crimson Palace Lantern Envelope ── */
+.sakura-lantern-pocket {
+  position: relative;
+  flex-shrink: 0;
+  margin: 6px 4px 6px 26px;
+  padding: 8px 12px 8px 34px;
+  border-radius: 4px;
+  border: 1.3px solid rgba(253, 230, 138, 0.82);
+  background: linear-gradient(108deg, rgba(159, 18, 57, 0.96), rgba(76, 12, 32, 0.97));
+  box-shadow: 0 6px 16px rgba(24, 4, 10, 0.46);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.sakura-lantern-img {
+  position: absolute;
+  left: -20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: auto;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(20, 4, 10, 0.65));
+}
+
+.sakura-entry-banner {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 2px 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(253, 230, 138, 0.65);
+  background: rgba(66, 14, 36, 0.94);
+  font-size: 0.86em;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.canto-flood .sakura-enter,
+.canto-motion-off .sakura-enter,
+.canto-flood .sakura-lattice-bg,
+.canto-motion-off .sakura-lattice-bg,
+[data-canto-ambient="off"] .sakura-lattice-bg {
+  animation: none !important;
+}

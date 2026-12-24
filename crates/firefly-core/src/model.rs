@@ -163,6 +163,36 @@ impl RequestPriority {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistTrackOrigin {
+    /// Pre-upgrade historical track inside a saved playlist (treated conservatively on sync so old manual songs are never lost).
+    #[default]
+    Legacy,
+    /// Explicitly added, dragged, or copied into this playlist by the user (always preserved on incremental sync).
+    Manual,
+    /// Synced directly from the playlist's linked external `source_uri`.
+    Synced,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistRefreshMode {
+    /// Default safe sync: refresh remote synced tracks while preserving 100% of user-added `Manual` tracks.
+    #[default]
+    MergeKeepManual,
+    /// Explicit 2-step reset: strictly mirror the remote playlist and discard local manual additions.
+    Overwrite,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlaylistRefreshResult {
+    pub total: usize,
+    pub synced_count: usize,
+    pub added_from_remote: usize,
+    pub preserved_manual_count: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueueItem {
     pub id: String,
@@ -188,6 +218,9 @@ pub struct QueueItem {
     /// Original `PlaylistItem.id` inside `source_playlist_id` before a fresh play UUID was assigned.
     #[serde(default)]
     pub source_playlist_item_id: Option<String>,
+    /// Provenance inside a `SavedPlaylist` so incremental sync preserves user-added (`Manual`) songs.
+    #[serde(default)]
+    pub playlist_origin: PlaylistTrackOrigin,
 }
 
 impl QueueItem {
@@ -211,6 +244,7 @@ impl QueueItem {
             sc_price_cny: None,
             source_playlist_id: None,
             source_playlist_item_id: None,
+            playlist_origin: PlaylistTrackOrigin::Legacy,
         }
     }
 }

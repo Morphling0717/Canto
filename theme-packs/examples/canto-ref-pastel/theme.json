@@ -1,0 +1,129 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-pastel",
+  "name": "云朵茶会 · 官方亮色包",
+  "subtitle": "珍珠樱奶糖珠画框 · 羽翼糖霜铃铛、草莓蓝双层蕾丝结与骨瓷茶壶章",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #8（甜系浅色范本）：展示马卡龙草莓粉/晴空蓝双层瓷釉滚边、全框/糖霜无框双变体、骨瓷茶壶盲盒印章与琉璃爱心彩带粒子。",
+  "emblemLabel": "CLOUD TEA PARTY",
+  "polarity": "light",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "variants": [
+    {
+      "id": "cloud_teaparty",
+      "label": "云朵茶会全画框",
+      "description": "珍珠樱奶糖珠画框 + 左上羽翼糖霜铃铛 + 右上双层蕾丝结与波浪花边",
+      "frameless": false
+    },
+    {
+      "id": "sugar_float",
+      "label": "无框糖霜气泡流",
+      "description": "隐藏外框与底板，保留奶霜云朵气泡与茶会请柬卡轻盈漂浮",
+      "frameless": true
+    }
+  ],
+  "tokens": {
+    "accent": "#db2777",
+    "secondary": "#0284c7",
+    "bgColor": "#fff8fc",
+    "textColor": "#2e1936",
+    "mutedColor": "#6d4268",
+    "strokeColor": "#ffffff",
+    "cardBg": "rgba(255, 252, 254, 0.96)",
+    "borderColor": "rgba(236, 111, 164, 0.58)",
+    "headerBg": "rgba(255, 246, 251, 0.97)",
+    "headerText": "#5b1f4c",
+    "monumentBg": "linear-gradient(130deg, rgba(255, 243, 250, 0.98) 0%, rgba(255, 252, 254, 0.98) 52%, rgba(236, 247, 255, 0.98) 100%)",
+    "monumentBorder": "#ec6fa4",
+    "monumentText": "#361a34",
+    "governorBg": "linear-gradient(135deg, #fdf2f8 0%, #fce7f3 48%, #e0f2fe 100%)",
+    "governorText": "#4a123a",
+    "governorBorder": "#d97706",
+    "amountBg": "linear-gradient(90deg, #db2777, #ec4899)",
+    "amountText": "#ffffff",
+    "karaokeFill": "#db2777",
+    "karaokeGlow": "#f472b6"
+  },
+  "layers": [
+    {
+      "id": "sugar-bell",
+      "plane": "breakout",
+      "src": "./assets/pastel-sugar-bell.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-left",
+      "x": "9px",
+      "y": "9px",
+      "width": "38px",
+      "motion": "sugar_float"
+    },
+    {
+      "id": "sugar-bell-ribbon",
+      "plane": "breakout",
+      "src": "./assets/pastel-sugar-bell.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-left",
+      "x": "8px",
+      "y": "8px",
+      "width": "24px",
+      "motion": "sugar_float"
+    },
+    {
+      "id": "ribbon-bow",
+      "plane": "breakout",
+      "src": "./assets/pastel-ribbon-bow.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-right",
+      "x": "9px",
+      "y": "8px",
+      "width": "54px",
+      "motion": "bow_sway"
+    },
+    {
+      "id": "ribbon-bow-ribbon",
+      "plane": "breakout",
+      "src": "./assets/pastel-ribbon-bow.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-right",
+      "x": "8px",
+      "y": "8px",
+      "width": "32px",
+      "motion": "bow_sway"
+    },
+    {
+      "id": "lace-scallop",
+      "plane": "breakout",
+      "src": "./assets/pastel-lace-scallop.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-center",
+      "y": "14px",
+      "width": "calc(100% - 68px)",
+      "height": "11px",
+      "objectFit": "cover",
+      "motion": "lace_breathe"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/pastel-ribbon-bow.png",
+    "governorCrest": "./assets/pastel-sugar-bell.png",
+    "superChatSeal": "./assets/pastel-teapot-seal.png",
+    "giftSeal": "./assets/pastel-teapot-seal.png",
+    "guardSeal": "./assets/pastel-sugar-bell.png",
+    "blindBoxSeal": "./assets/pastel-teapot-seal.png",
+    "boardHeroOrnament": "./assets/pastel-ribbon-bow.png",
+    "vinylCenterLabel": "./assets/pastel-teapot-seal.png"
+  },
+  "fx": {
+    "sprites": ["heart", "ribbon", "orb"],
+    "choreography": "float_up",
+    "colors": ["#ec4899", "#38bdf8", "#f9a8d4", "#fde68a"],
+    "shockwaveRing": true,
+    "gravityScale": 0.7
+  },
+  "styleCss": "./theme.css"
+}

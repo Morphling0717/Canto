@@ -1,0 +1,453 @@
+/* ============================================================================
+ * Canto 14-Theme Compositor-Friendly Entrance Choreography & Couture Shimmer
+ * - Strictly animates GPU-composited `transform`, `opacity`, and `clip-path`
+ * - Uses calibrated CSS `linear()` spring-like curves (Chromium/WebView2 113+)
+ * - Respects `prefers-reduced-motion` and `[data-canto-motion="off"]`
+ * ============================================================================ */
+
+@keyframes canto-butterfly-breathe {
+  0%, 100% {
+    transform: scaleX(1) translateY(0px);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scaleX(0.76) translateY(-2.5px);
+    opacity: 1;
+  }
+}
+
+.canto-butterfly-breathe {
+  animation: canto-butterfly-breathe 2.6s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+@keyframes canto-star-twinkle {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.88) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12) rotate(12deg);
+  }
+}
+
+.canto-star-twinkle {
+  animation: canto-star-twinkle 3.2s ease-in-out infinite;
+}
+
+@keyframes canto-governor-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-22deg);
+  }
+  34%, 100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+  }
+}
+
+.canto-governor-sheen {
+  animation: canto-governor-sheen 5.5s ease-in-out infinite;
+}
+
+/* Calm, restrained luxury border breath for Admiral+ (never rapid flashing) */
+@keyframes canto-admiral-breath {
+  0%, 100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+.canto-admiral-breath {
+  animation: canto-admiral-breath 4.8s ease-in-out infinite;
+}
+
+/* Optional micro-stagger support for multi-item arrival rhythm */
+.canto-dm-stagger {
+  animation-delay: var(--canto-stagger-ms, 0ms);
+}
+
+/* 1. transparent: crisp minimal lift */
+@keyframes canto-dm-crisp-fade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.canto-dm-enter-crisp-fade {
+  animation: canto-dm-crisp-fade 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2. stage_ribbon: horizontal cinema curtain wipe */
+@keyframes canto-dm-cinema-wipe {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+    clip-path: inset(0 38% 0 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+.canto-dm-enter-cinema-wipe {
+  animation: canto-dm-cinema-wipe 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 3. playbill: warm theatre paper unfold */
+@keyframes canto-dm-paper-unfold {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(-16deg) translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(600px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+.canto-dm-enter-paper-unfold {
+  animation: canto-dm-paper-unfold 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 4. glass: buoyant specular refraction lift */
+@keyframes canto-dm-glass-refract {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-enter-glass-refract {
+  animation: canto-dm-glass-refract 320ms linear(0, 0.56 22%, 0.94 52%, 1.02 74%, 1) both;
+}
+
+/* 5. vinyl: damped horizontal groove slide */
+@keyframes canto-dm-groove-slide {
+  from {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.canto-dm-enter-groove-slide {
+  animation: canto-dm-groove-slide 310ms cubic-bezier(0.18, 0.96, 0.32, 1) both;
+}
+
+/* 6. firefly: gentle luminous drift */
+@keyframes canto-dm-firefly-drift {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-enter-firefly-drift {
+  animation: canto-dm-firefly-drift 330ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 7. sakura: drifting diagonal ink bloom */
+@keyframes canto-dm-ink-bloom {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, -6px, 0) rotate(0.9deg) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+.canto-dm-enter-ink-bloom {
+  animation: canto-dm-ink-bloom 360ms cubic-bezier(0.2, 0.95, 0.3, 1) both;
+}
+
+/* 8. cyber: snappy holographic scanline decode */
+@keyframes canto-dm-cyber-decode {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0) skewX(-6deg);
+  }
+  45% {
+    opacity: 0.82;
+    transform: translate3d(3px, 0, 0) skewX(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) skewX(0deg);
+  }
+}
+.canto-dm-enter-cyber-decode {
+  animation: canto-dm-cyber-decode 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 9. pill: bouncy soft capsule spring pop */
+@keyframes canto-dm-pill-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-enter-pill-pop {
+  animation: canto-dm-pill-pop 340ms linear(0, 0.48 18%, 0.96 48%, 1.045 72%, 0.99 88%, 1) both;
+}
+
+/* 10. custom_card: smooth clean rise */
+@keyframes canto-dm-smooth-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.canto-dm-enter-smooth-rise {
+  animation: canto-dm-smooth-rise 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 11. nocturne: opera chord horizontal unveil */
+@keyframes canto-dm-nocturne-chord {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-enter-nocturne-chord {
+  animation: canto-dm-nocturne-chord 350ms linear(0, 0.55 24%, 0.95 56%, 1.02 78%, 1) both;
+}
+
+/* 12. astral: crisp celestial alignment */
+@keyframes canto-dm-astral-orbit {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scaleX(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+}
+.canto-dm-enter-astral-orbit {
+  animation: canto-dm-astral-orbit 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 13. morpho: gentle tilted butterfly flutter settle */
+@keyframes canto-dm-morpho-flutter {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 12px, 0) rotate(-1.2deg) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+.canto-dm-enter-morpho-flutter {
+  animation: canto-dm-morpho-flutter 380ms linear(0, 0.52 22%, 0.94 52%, 1.025 74%, 1) both;
+}
+
+/* 14. velvet_lace: couture satin ribbon spring unroll */
+@keyframes canto-dm-ribbon-unroll {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-enter-ribbon-unroll {
+  animation: canto-dm-ribbon-unroll 360ms linear(0, 0.5 20%, 0.97 50%, 1.04 72%, 0.995 88%, 1) both;
+}
+
+/* High-tier celebration banner emphasis entrance */
+@keyframes canto-dm-celebration-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-celebration-in {
+  animation: canto-dm-celebration-in 420ms linear(0, 0.55 20%, 0.98 48%, 1.04 70%, 1) both;
+}
+
+/* ── Wave 1 Bespoke Theme-Native Motion Physics ─────────────────────────── */
+
+/* Nocturne Opera: dramatic left-pierce sweep + gentle stage rise */
+@keyframes canto-dm-opera-pierce {
+  0% {
+    opacity: 0;
+    transform: translate3d(-26px, 6px, 0) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(3px, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-opera-pierce {
+  animation: canto-dm-opera-pierce 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Morpho Arch: weightless airy butterfly float & subtle tilt settle */
+@keyframes canto-dm-morpho-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 16px, 0) rotate(-1.5deg) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(1px, -2px, 0) rotate(0.3deg) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+.canto-dm-morpho-float {
+  animation: canto-dm-morpho-float 430ms cubic-bezier(0.18, 0.96, 0.32, 1) both;
+}
+
+/* Velvet Magazine: couture satin ribbon editorial glide */
+@keyframes canto-dm-velvet-glide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-velvet-glide {
+  animation: canto-dm-velvet-glide 360ms cubic-bezier(0.2, 0.95, 0.3, 1) both;
+}
+
+/* Astral Filigree: celestial sigil ignite & crisp horizontal slide */
+@keyframes canto-dm-astral-ignite {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 4px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.canto-dm-astral-ignite {
+  animation: canto-dm-astral-ignite 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Pop Circle: elastic squash-and-stretch jelly bounce (inspired by MrrZed0 fx_19) */
+@keyframes canto-dm-jelly-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale3d(0.45, 0.45, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale3d(1.08, 0.9, 1);
+  }
+  74% {
+    transform: translate3d(0, 1px, 0) scale3d(0.97, 1.04, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+.canto-dm-jelly-pop {
+  animation: canto-dm-jelly-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle slow orbital rotation for Astral VIP celestial sigils */
+@keyframes canto-sigil-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.canto-sigil-spin {
+  animation: canto-sigil-spin 24s linear infinite;
+}
+
+/* Gentle bookmark sway for Pop Circle ribbon tails */
+@keyframes canto-bookmark-sway {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+.canto-bookmark-sway {
+  animation: canto-bookmark-sway 3.6s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canto-butterfly-breathe,
+  .canto-star-twinkle,
+  .canto-governor-sheen,
+  .canto-admiral-breath,
+  .canto-sigil-spin,
+  .canto-bookmark-sway,
+  .canto-dm-opera-pierce,
+  .canto-dm-morpho-float,
+  .canto-dm-velvet-glide,
+  .canto-dm-astral-ignite,
+  .canto-dm-jelly-pop,
+  [class*="canto-dm-enter-"],
+  .canto-dm-celebration-in {
+    animation: none !important;
+  }
+}
+
+html[data-canto-motion="off"] .canto-butterfly-breathe,
+html[data-canto-motion="off"] .canto-star-twinkle,
+html[data-canto-motion="off"] .canto-governor-sheen,
+html[data-canto-motion="off"] .canto-admiral-breath,
+html[data-canto-motion="off"] .canto-sigil-spin,
+html[data-canto-motion="off"] .canto-bookmark-sway,
+html[data-canto-motion="off"] .canto-dm-opera-pierce,
+html[data-canto-motion="off"] .canto-dm-morpho-float,
+html[data-canto-motion="off"] .canto-dm-velvet-glide,
+html[data-canto-motion="off"] .canto-dm-astral-ignite,
+html[data-canto-motion="off"] .canto-dm-jelly-pop,
+html[data-canto-motion="off"] [class*="canto-dm-enter-"],
+html[data-canto-motion="off"] .canto-dm-celebration-in {
+  animation: none !important;
+}

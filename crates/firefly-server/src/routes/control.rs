@@ -46,6 +46,15 @@ pub fn router() -> Router<Arc<FireflyEngine>> {
         .route("/api/idle/remove", post(api_remove_idle))
         .route("/api/idle/clear", post(api_clear_idle))
         .route("/api/playlists/create", post(api_create_playlist))
+        .route("/api/playlists/reorder", post(api_reorder_playlists))
+        .route(
+            "/api/playlists/duplicate_local",
+            post(api_duplicate_playlist_as_local),
+        )
+        .route(
+            "/api/playlists/detach_source",
+            post(api_detach_playlist_source),
+        )
         .route("/api/playlists/rename", post(api_rename_playlist))
         .route("/api/playlists/delete", post(api_delete_playlist))
         .route("/api/playlists/activate", post(api_activate_playlist))
@@ -139,6 +148,20 @@ struct ReorderBody {
 #[derive(Deserialize)]
 struct NameBody {
     name: String,
+    #[serde(default)]
+    source_playlist_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ReorderPlaylistsBody {
+    ordered_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RefreshPlaylistBody {
+    id: String,
+    #[serde(default)]
+    overwrite: bool,
 }
 
 #[derive(Deserialize)]
@@ -397,7 +420,43 @@ async fn api_create_playlist(
     State(engine): State<Arc<FireflyEngine>>,
     Json(body): Json<NameBody>,
 ) -> impl IntoResponse {
-    Json(engine.create_playlist(body.name))
+    Json(engine.create_playlist_with_sources(body.name, body.source_playlist_ids))
+}
+
+async fn api_reorder_playlists(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<ReorderPlaylistsBody>,
+) -> impl IntoResponse {
+    engine.reorder_playlists(body.ordered_ids);
+    StatusCode::NO_CONTENT
+}
+
+async fn api_duplicate_playlist_as_local(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    match engine.duplicate_playlist_as_local(&body.id) {
+        Ok(pl) => (StatusCode::OK, Json(pl)).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn api_detach_playlist_source(
+    State(engine): State<Arc<FireflyEngine>>,
+    Json(body): Json<IdBody>,
+) -> impl IntoResponse {
+    match engine.detach_playlist_source(&body.id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn api_rename_playlist(
@@ -451,10 +510,25 @@ async fn api_add_media_to_playlist(
 
 async fn api_refresh_playlist(
     State(engine): State<Arc<FireflyEngine>>,
-    Json(body): Json<IdBody>,
+    Json(body): Json<RefreshPlaylistBody>,
 ) -> impl IntoResponse {
-    match engine.refresh_playlist(&body.id).await {
-        Ok(count) => (StatusCode::OK, Json(serde_json::json!({ "count": count }))).into_response(),
+    let mode = if body.overwrite {
+        firefly_core::model::PlaylistRefreshMode::Overwrite
+    } else {
+        firefly_core::model::PlaylistRefreshMode::MergeKeepManual
+    };
+    match engine.refresh_playlist_with_mode(&body.id, mode).await {
+        Ok(rep) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "count": rep.total,
+                "total": rep.total,
+                "synced_count": rep.synced_count,
+                "added_from_remote": rep.added_from_remote,
+                "preserved_manual_count": rep.preserved_manual_count,
+            })),
+        )
+            .into_response(),
         Err(e) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": e.to_string() })),

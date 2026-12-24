@@ -1,0 +1,101 @@
+/* ==========================================================================
+   月蚀星图 (Astral Observatory) · 官方 declarative:v2 三源独立参考样式表
+   ========================================================================== */
+
+:root {
+  --canto-stage-inset: 28px 14px 14px 14px;
+  --canto-board-inset: 26px 14px 14px 14px;
+  --canto-lyric-inset: 26px 14px 14px 14px;
+  --canto-stage-radius: 4px;
+  --canto-board-radius: 4px;
+  --canto-lyric-radius: 4px;
+  --canto-shell-padding: 46px 20px 20px 20px;
+  --canto-cavity-radius: 2px;
+  --canto-cavity-clip: polygon(
+    11px 0,
+    calc(100% - 11px) 0,
+    100% 11px,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    11px 100%,
+    0 calc(100% - 11px),
+    0 11px
+  );
+  --canto-card-radius: 6px;
+  --canto-header-top: 48px;
+  --canto-viewport-padding:
+    calc(62px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(18px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(24px + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(18px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]) {
+  --canto-viewport-padding:
+    calc(62px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(18px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(24px + (10px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(18px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+:root[data-canto-orientation="ribbon"] {
+  --canto-stage-inset: 18px 14px 12px 14px;
+  --canto-board-inset: 18px 14px 12px 14px;
+  --canto-shell-padding: 32px 20px 17px 20px;
+}
+
+[data-canto-part="stage-backdrop"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="lyric-backdrop"] {
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  background-image:
+    radial-gradient(66% 42% at 50% 0%, rgba(129, 140, 248, 0.22), transparent 68%),
+    linear-gradient(180deg, rgba(12, 16, 30, 0.96) 0%, rgba(7, 10, 20, 0.98) 100%);
+}
+
+[data-canto-part="stage-frame"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-frame"] {
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  border: 1.5px solid rgba(203, 213, 225, 0.72);
+  box-shadow: inset 0 0 0 4px rgba(129, 140, 248, 0.26);
+}
+
+[data-canto-part="chat-card"] {
+  clip-path: polygon(
+    7px 0,
+    calc(100% - 7px) 0,
+    100% 7px,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    7px 100%,
+    0 calc(100% - 7px),
+    0 7px
+  );
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="board-viewport"] {
+  padding-top: 58px !important;
+}

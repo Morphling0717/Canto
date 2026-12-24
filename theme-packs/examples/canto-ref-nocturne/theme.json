@@ -1,0 +1,168 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-nocturne",
+  "name": "夜曲乐章 · 官方参考包",
+  "subtitle": "暗夜歌剧丝绒剧院 · 破框翼冠、四角镜像卷草、总督冰白羊皮反转与火漆手札",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #1：完全基于 baseSuite: \"canvas\" 纯白板构建，展示歌剧竖纹丝绒底幕、单张角花 PNG 零额外显存四向镜像、八角切角卡片、总督冰白羊皮极性反转卡以及火漆蜡封 SC。",
+  "emblemLabel": "NOCTURNE · OPERA",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "variants": [
+    {
+      "id": "opera_hall",
+      "label": "歌剧全雕框",
+      "description": "完整蝠翼皇冠、四角铁艺卷草、丝绒条纹帷幕与五线谱底饰",
+      "frameless": false
+    },
+    {
+      "id": "chamber_air",
+      "label": "室内乐无框流",
+      "description": "隐藏舞台外框与帷幕，仅保留八角铭牌气泡与火漆巨作卡悬浮",
+      "frameless": true
+    }
+  ],
+  "tokens": {
+    "accent": "#d946ef",
+    "secondary": "#f0abfc",
+    "bgColor": "#120722",
+    "textColor": "#faf5ff",
+    "mutedColor": "#d8b4fe",
+    "strokeColor": "#0b0314",
+    "cardBg": "rgba(26, 11, 46, 0.92)",
+    "borderColor": "rgba(217, 70, 239, 0.56)",
+    "headerBg": "rgba(20, 8, 36, 0.95)",
+    "headerText": "#fdf4ff",
+    "monumentBg": "linear-gradient(135deg, rgba(88, 24, 130, 0.95) 0%, rgba(24, 9, 44, 0.96) 68%, rgba(134, 25, 143, 0.9) 100%)",
+    "monumentBorder": "#f0abfc",
+    "monumentText": "#fff7fb",
+    "governorBg": "linear-gradient(135deg, #faf5ff 0%, #f3e8ff 55%, #fae8ff 100%)",
+    "governorText": "#240a38",
+    "governorBorder": "#eab308",
+    "amountBg": "linear-gradient(135deg, #c026d3, #7e22ce)",
+    "amountText": "#fef3c7",
+    "karaokeFill": "#f0abfc",
+    "karaokeGlow": "#d946ef"
+  },
+  "layers": [
+    {
+      "id": "staff-motif",
+      "plane": "backdrop",
+      "src": "./assets/treble-clef-staff.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-right",
+      "x": "24px",
+      "y": "14px",
+      "width": "168px",
+      "height": "28px",
+      "opacity": 0.72
+    },
+    {
+      "id": "opera-crown",
+      "plane": "breakout",
+      "src": "./assets/opera-crown.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "144px",
+      "motion": "crown_float",
+      "className": "nocturne-pack-crown"
+    },
+    {
+      "id": "opera-crown-ribbon",
+      "plane": "breakout",
+      "src": "./assets/opera-crown.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "82px",
+      "motion": "crown_float",
+      "className": "nocturne-pack-crown"
+    },
+    {
+      "id": "corner-tl",
+      "plane": "breakout",
+      "src": "./assets/corner-filigree.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-left",
+      "x": "10px",
+      "y": "22px",
+      "width": "32px"
+    },
+    {
+      "id": "corner-tr",
+      "plane": "breakout",
+      "src": "./assets/corner-filigree.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-right",
+      "x": "10px",
+      "y": "22px",
+      "width": "32px",
+      "flipX": true
+    },
+    {
+      "id": "corner-bl",
+      "plane": "breakout",
+      "src": "./assets/corner-filigree.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-left",
+      "x": "10px",
+      "y": "10px",
+      "width": "32px",
+      "flipY": true
+    },
+    {
+      "id": "corner-br",
+      "plane": "breakout",
+      "src": "./assets/corner-filigree.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-right",
+      "x": "10px",
+      "y": "10px",
+      "width": "32px",
+      "flipX": true,
+      "flipY": true
+    },
+    {
+      "id": "satin-bow-tr",
+      "plane": "breakout",
+      "src": "./assets/satin-bow.png",
+      "orientations": ["portrait", "handscroll"],
+      "anchor": "top-right",
+      "x": "9px",
+      "y": "18px",
+      "width": "30px",
+      "motion": "bow_sway"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/satin-bow.png",
+    "governorCrest": "./assets/guard-crest.svg",
+    "superChatSeal": "./assets/wax-seal.png",
+    "giftSeal": "./assets/satin-bow.png",
+    "guardSeal": "./assets/guard-crest.svg",
+    "blindBoxSeal": "./assets/wax-seal.png",
+    "redPocketSeal": "./assets/wax-seal.png",
+    "boardHeroOrnament": "./assets/satin-bow.png",
+    "vinylCenterLabel": "./assets/wax-seal.png"
+  },
+  "typography": {
+    "displayFont": "\"Georgia\", \"Songti SC\", \"Noto Serif SC\", serif",
+    "bodyFont": "\"PingFang SC\", \"Microsoft YaHei UI\", sans-serif"
+  },
+  "fx": {
+    "sprites": ["note", "star4", "crown"],
+    "choreography": "float_up",
+    "colors": ["#e879f9", "#f0abfc", "#fde68a", "#ffffff"],
+    "shockwaveRing": true,
+    "gravityScale": 0.9,
+    "speedScale": 1.05
+  },
+  "styleCss": "./theme.css"
+}

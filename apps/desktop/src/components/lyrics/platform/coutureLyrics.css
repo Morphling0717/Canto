@@ -1,0 +1,747 @@
+/*
+ * Canto Unified Couture Lyric & Surface Stage Shells (6 Flagship Themes)
+ * Shared architectural invariants with Danmaku Platform:
+ * - Explicit z-index stratification: Backdrop (z=1) < Vector Frame (z=10) < Content (z=20) < Break-out @2x PNG Ornaments (z=28)
+ * - Generous safe outer breathing zone so break-out PNG ornaments stay strictly inside canvas bounds (0/255 4-edge alpha!)
+ * - Zero horizontal aspect-ratio stretching of corner/emblem assets across 360px..1400px widescreen OR K-04 vertical scroll.
+ */
+
+.canto-couture-shell {
+  position: relative;
+  background: transparent;
+}
+
+.canto-couture-layer-bg {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.canto-couture-layer-frame {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.canto-couture-inner-cavity {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.canto-couture-layer-content {
+  position: relative;
+  z-index: 20;
+  box-sizing: border-box;
+}
+
+/* ── 0. PURE CANVAS · 纯净主题画布 (`baseSuite: "canvas"`, `declarative:v2`) ── */
+.cl-canvas-shell {
+  padding: var(--canto-shell-padding, 24px 19px 19px 19px);
+}
+.cl-canvas-shell[data-has-stage-mask="true"] {
+  padding: 0 !important;
+}
+.canto-couture-stage-mask-plane {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--canto-shell-padding, 24px 19px 19px 19px);
+}
+.cl-canvas-cavity {
+  border-radius: var(--canto-cavity-radius, calc(var(--canto-lyric-radius, 16px) - 4px));
+  clip-path: var(--canto-cavity-clip, none);
+}
+
+.canto-couture-layer-ornaments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 28;
+}
+
+/* ── 1. NOCTURNE · 夜曲乐章 (Opera Velvet + Break-Out Crown + 4-Corner Filigree + Musical Staff) ── */
+.cl-nocturne-shell {
+  padding: 29px 19px 19px 19px;
+}
+.cl-nocturne-cavity {
+  border-radius: 10px;
+}
+
+.cl-nocturne-bg {
+  inset: 24px 14px 14px 14px;
+  border-radius: 14px;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.024) 0px,
+      rgba(255, 255, 255, 0.024) 16px,
+      transparent 16px,
+      transparent 34px
+    ),
+    radial-gradient(76% 62% at 50% 0%, rgba(217, 70, 239, 0.26), transparent 68%),
+    radial-gradient(64% 55% at 88% 100%, rgba(167, 139, 250, 0.2), transparent 66%),
+    linear-gradient(180deg, rgba(16, 10, 32, 0.95) 0%, rgba(10, 6, 22, 0.96) 100%);
+}
+
+.cl-nocturne-frame {
+  inset: 24px 14px 14px 14px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(217, 70, 239, 0.78);
+  box-shadow:
+    inset 0 0 0 3px rgba(14, 8, 28, 0.72),
+    inset 0 0 0 4px rgba(245, 208, 254, 0.34),
+    0 0 12px rgba(217, 70, 239, 0.22);
+}
+
+.cl-nocturne-crown {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 118px;
+  height: auto;
+  aspect-ratio: 560 / 222;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px rgba(8, 3, 18, 0.78));
+}
+
+.cl-nocturne-corner {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(8, 3, 18, 0.65));
+}
+
+.cl-nocturne-bow {
+  position: absolute;
+  top: 14px;
+  right: 8px;
+  width: 32px;
+  height: auto;
+  aspect-ratio: 202 / 219;
+  object-fit: contain;
+  transform: rotate(8deg);
+  filter: drop-shadow(0 2px 4px rgba(8, 3, 18, 0.68));
+}
+
+.cl-nocturne-staff {
+  position: absolute;
+  left: 34px;
+  right: 34px;
+  bottom: 10px;
+  height: 22px;
+  width: calc(100% - 68px);
+  object-fit: contain;
+  opacity: 0.72;
+}
+
+/* ── 2. MORPHO · 星蝶浮光 (Twilight Sanctuary + Iridescent Butterflies + Starlight Pearl Garland) ── */
+.cl-morpho-shell {
+  padding: 22px 24px 26px 24px;
+}
+.cl-morpho-cavity {
+  border-radius: 17px 17px 23px 23px;
+}
+
+.cl-morpho-bg {
+  inset: 16px 18px 20px 18px;
+  border-radius: 22px 22px 28px 28px;
+  background-image:
+    radial-gradient(65% 75% at 14% 12%, rgba(192, 132, 252, 0.28), transparent 64%),
+    radial-gradient(62% 75% at 88% 86%, rgba(103, 232, 249, 0.24), transparent 66%),
+    linear-gradient(150deg, rgba(22, 18, 48, 0.9) 0%, rgba(13, 12, 34, 0.92) 100%);
+}
+
+.cl-morpho-frame {
+  inset: 16px 18px 20px 18px;
+  border-radius: 22px 22px 28px 28px;
+  border: 1.4px solid rgba(186, 230, 253, 0.72);
+  box-shadow:
+    inset 0 0 0 4px rgba(15, 13, 36, 0.35),
+    inset 0 0 0 5px rgba(192, 132, 252, 0.42),
+    0 0 12px rgba(103, 232, 249, 0.2);
+}
+
+.cl-morpho-hero-bf {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  width: 58px;
+  height: auto;
+  aspect-ratio: 320 / 310;
+  object-fit: contain;
+  transform: rotate(-14deg);
+  filter: drop-shadow(0 3px 5px rgba(10, 6, 28, 0.65));
+}
+
+.cl-morpho-mini-bf {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  width: 40px;
+  height: auto;
+  aspect-ratio: 193 / 200;
+  object-fit: contain;
+  transform: rotate(12deg);
+  filter: drop-shadow(0 2px 4px rgba(10, 6, 28, 0.6));
+}
+
+.cl-morpho-garland {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  bottom: 4px;
+  height: 22px;
+  width: calc(100% - 96px);
+  object-fit: contain;
+  opacity: 0.9;
+}
+
+.cl-morpho-crescent {
+  position: absolute;
+  top: 22px;
+  right: 26px;
+  width: 14px;
+  height: 36px;
+  object-fit: contain;
+  opacity: 0.85;
+}
+
+/* ── 3. VELVET LACE · 绒缎蕾丝 (Burgundy Velvet + Cream Stitched Rim + Scalloped Lace + Satin Bows) ── */
+.cl-velvet-shell {
+  padding: 23px 23px 25px 23px;
+}
+.cl-velvet-cavity {
+  border-radius: 12px;
+}
+
+.cl-velvet-bg {
+  inset: 16px 16px 18px 16px;
+  border-radius: 18px;
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 241, 245, 0.03) 0px,
+      rgba(255, 241, 245, 0.03) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    radial-gradient(80% 55% at 50% 0%, rgba(244, 114, 182, 0.22), transparent 70%),
+    linear-gradient(180deg, rgba(54, 15, 36, 0.95) 0%, rgba(30, 8, 22, 0.96) 100%);
+}
+
+.cl-velvet-frame {
+  inset: 16px 16px 18px 16px;
+  border-radius: 18px;
+  border: 2px solid #fff1f5;
+  box-shadow:
+    inset 0 0 0 1px rgba(249, 168, 212, 0.65),
+    0 0 10px rgba(249, 168, 212, 0.24);
+}
+
+.cl-velvet-frame::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 13px;
+  border: 1.2px dashed rgba(251, 207, 232, 0.68);
+}
+
+.cl-velvet-bow-tr {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 48px;
+  height: auto;
+  aspect-ratio: 322 / 340;
+  object-fit: contain;
+  transform: rotate(10deg);
+  filter: drop-shadow(0 2px 4px rgba(30, 6, 18, 0.56));
+}
+
+.cl-velvet-bow-bl {
+  position: absolute;
+  bottom: 6px;
+  left: 8px;
+  width: 30px;
+  height: auto;
+  aspect-ratio: 322 / 340;
+  object-fit: contain;
+  transform: rotate(-14deg);
+  filter: drop-shadow(0 2px 4px rgba(30, 6, 18, 0.52));
+}
+
+.cl-velvet-lace-hem {
+  position: absolute;
+  left: 34px;
+  right: 34px;
+  bottom: 18px;
+  height: 11px;
+  width: calc(100% - 68px);
+  object-fit: cover;
+  opacity: 0.92;
+}
+
+/* ── 4. ASTRAL · 月蚀星图 (True-45° Obsidian Observatory + Clockwork Eclipse Crest + Unstretched Crescents + Lunar Phases) ── */
+.cl-astral-shell {
+  padding: 34px 20px 24px 20px;
+}
+.cl-astral-cavity {
+  clip-path: polygon(
+    11px 0,
+    calc(100% - 11px) 0,
+    100% 11px,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    11px 100%,
+    0 calc(100% - 11px),
+    0 11px
+  );
+}
+
+.cl-astral-bg {
+  inset: 28px 14px 18px 14px;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  background-image:
+    radial-gradient(72% 48% at 50% 0%, rgba(129, 140, 248, 0.2), transparent 70%),
+    linear-gradient(180deg, rgba(10, 13, 26, 0.96) 0%, rgba(5, 7, 16, 0.97) 100%);
+}
+
+.cl-astral-frame {
+  inset: 28px 14px 18px 14px;
+}
+
+.cl-astral-top-cluster {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cl-astral-emblem {
+  width: 158px;
+  height: auto;
+  aspect-ratio: 560 / 186;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px rgba(4, 6, 14, 0.78));
+}
+
+.cl-astral-grid {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  bottom: 8px;
+  width: 180px;
+  height: calc(100% - 16px);
+  object-fit: cover;
+  opacity: 0.42;
+}
+
+.cl-astral-moons {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 22px;
+  height: 16px;
+  width: min(300px, calc(100% - 96px));
+  object-fit: contain;
+}
+
+/* ── 5. SAKURA · 宣纸花笺 (Horizontal Chinese Handscroll + Gold Dowels + Gongbi Sakura Branch) ── */
+.cl-sakura-shell {
+  padding: 22px 28px 20px 28px;
+}
+.cl-sakura-cavity {
+  border-radius: 2px;
+}
+
+.cl-sakura-bg {
+  inset: 16px 22px 14px 22px;
+  border-radius: 3px;
+  background-image:
+    radial-gradient(74% 55% at 86% 12%, rgba(251, 113, 133, 0.24), transparent 70%),
+    radial-gradient(56% 52% at 14% 90%, rgba(245, 158, 11, 0.16), transparent 68%),
+    linear-gradient(180deg, rgba(44, 16, 34, 0.95) 0%, rgba(24, 9, 20, 0.96) 100%);
+}
+
+.cl-sakura-frame {
+  inset: 16px 22px 14px 22px;
+  border-radius: 3px;
+  border: 1.5px solid rgba(253, 230, 138, 0.82);
+  box-shadow:
+    inset 0 0 0 4px rgba(34, 12, 26, 0.52),
+    inset 0 0 0 5px rgba(253, 164, 175, 0.42);
+}
+
+.cl-sakura-dowel-l,
+.cl-sakura-dowel-r {
+  position: absolute;
+  top: 10px;
+  bottom: 8px;
+  width: 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #78350f 0%, #f59e0b 14%, #881337 50%, #f59e0b 86%, #78350f 100%);
+  border: 1px solid #fde68a;
+  box-shadow: 0 2px 5px rgba(20, 4, 12, 0.55);
+}
+.cl-sakura-dowel-l { left: 14px; }
+.cl-sakura-dowel-r { right: 14px; }
+
+.cl-sakura-branch {
+  position: absolute;
+  top: 3px;
+  right: 10px;
+  width: 82px;
+  height: auto;
+  aspect-ratio: 360 / 260;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(24, 6, 16, 0.56));
+}
+
+.cl-sakura-foil {
+  position: absolute;
+  right: 26px;
+  bottom: 18px;
+  width: 170px;
+  height: 76px;
+  object-fit: cover;
+  opacity: 0.48;
+}
+
+.cl-sakura-chop {
+  position: absolute;
+  left: 9px;
+  top: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  background: #be123c;
+  border: 1px solid #fde68a;
+  color: #fff7f2;
+  display: grid;
+  place-items: center;
+  font-family: "Songti SC", "SimSun", serif;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 5px rgba(20, 4, 12, 0.55);
+}
+
+/* ── 6. CYBER · 赛博战术仪 (True-45° Chamfered Alloy HUD + Reinforced Armor Corners + Optical Visor Crest) ── */
+.cl-cyber-shell {
+  padding: 35px 21px 21px 21px;
+}
+.cl-cyber-cavity {
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.cl-cyber-bg {
+  inset: 28px 14px 14px 14px;
+  clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px);
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      rgba(34, 211, 238, 0.036) 0px,
+      rgba(34, 211, 238, 0.036) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(72% 45% at 50% 0%, rgba(34, 211, 238, 0.2), transparent 68%),
+    radial-gradient(56% 45% at 92% 96%, rgba(244, 63, 94, 0.18), transparent 68%),
+    linear-gradient(180deg, rgba(6, 13, 26, 0.96) 0%, rgba(3, 7, 16, 0.97) 100%);
+}
+
+.cl-cyber-frame {
+  inset: 28px 14px 14px 14px;
+}
+
+.cl-cyber-visor {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 162px;
+  height: auto;
+  aspect-ratio: 560 / 165;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px rgba(2, 6, 14, 0.8));
+}
+
+.cl-cyber-grid {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  bottom: 8px;
+  width: 180px;
+  height: calc(100% - 16px);
+  object-fit: cover;
+  opacity: 0.42;
+}
+
+.cl-cyber-accent-l {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 36px;
+  background: linear-gradient(180deg, #22d3ee, #f43f5e);
+}
+
+.cl-cyber-accent-r {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 36px;
+  background: linear-gradient(180deg, #facc15, #22d3ee);
+}
+
+/* ── 7. PLAYBILL · 鎏金暖笺 (Light Ivory Cotton Parchment + Gold Foil Rim + @2x Ornaments) ── */
+.cl-playbill-shell {
+  padding: 31px 23px 21px 23px;
+}
+.cl-playbill-cavity {
+  border-radius: 6px;
+}
+
+.cl-playbill-bg {
+  inset: 24px 16px 14px 16px;
+  border-radius: 10px;
+  background-image:
+    radial-gradient(84% 72% at 16% 0%, rgba(255, 255, 255, 0.78), transparent 64%),
+    linear-gradient(180deg, rgba(250, 243, 228, 0.97) 0%, rgba(242, 231, 208, 0.96) 100%);
+}
+
+.cl-playbill-frame {
+  inset: 24px 16px 14px 16px;
+  border-radius: 10px;
+  border: 1.8px solid rgba(184, 116, 42, 0.88);
+  box-shadow:
+    inset 0 0 0 4px rgba(250, 243, 228, 0.78),
+    inset 0 0 0 5.5px rgba(140, 29, 61, 0.42);
+}
+
+.cl-playbill-crest {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 130px;
+  height: auto;
+  aspect-ratio: 560 / 177;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(56, 26, 12, 0.34));
+}
+
+.cl-playbill-corner {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(74, 42, 14, 0.28));
+}
+
+.cl-playbill-tassel {
+  position: absolute;
+  top: 20px;
+  right: 8px;
+  width: 18px;
+  height: auto;
+  aspect-ratio: 67 / 260;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(58, 16, 22, 0.34));
+}
+
+/* ── 8. PASTEL · 云朵茶会 (Pearl Cream Porcelain + Macaron Piping + @2x Ornaments) ── */
+.cl-pastel-shell {
+  padding: 23px 23px 25px 23px;
+}
+.cl-pastel-cavity {
+  border-radius: 16px;
+}
+
+/* Compact ribbon scaling (`BRD-04 演播底栏带`) so top crests stay sleek and proportional */
+.canto-couture-shell[data-couture-mode="board"]:not([data-canto-orientation="ribbon"]).cl-nocturne-shell {
+  padding-top: 42px;
+}
+.canto-couture-shell[data-couture-mode="board"]:not([data-canto-orientation="ribbon"]).cl-astral-shell {
+  padding-top: 48px;
+}
+.canto-couture-shell[data-couture-mode="board"]:not([data-canto-orientation="ribbon"]).cl-cyber-shell {
+  padding-top: 46px;
+}
+.canto-couture-shell[data-couture-mode="board"]:not([data-canto-orientation="ribbon"]).cl-playbill-shell {
+  padding-top: 40px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"].cl-nocturne-shell,
+.canto-couture-shell[data-canto-orientation="ribbon"].cl-astral-shell,
+.canto-couture-shell[data-canto-orientation="ribbon"].cl-cyber-shell,
+.canto-couture-shell[data-canto-orientation="ribbon"].cl-playbill-shell {
+  padding-top: 34px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-nocturne-crown {
+  width: 82px;
+  top: 4px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-astral-emblem {
+  width: 100px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-cyber-visor {
+  width: 104px;
+  top: 6px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-playbill-crest {
+  width: 92px;
+  top: 4px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-morpho-hero-bf {
+  width: 44px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-velvet-bow-tr,
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-pastel-bow {
+  width: 40px;
+}
+.canto-couture-shell[data-canto-orientation="ribbon"] .cl-sakura-branch {
+  width: 64px;
+}
+
+.cl-pastel-bg {
+  inset: 16px 16px 18px 16px;
+  border-radius: 22px;
+  background-image:
+    radial-gradient(66% 70% at 18% 10%, rgba(251, 207, 232, 0.45), transparent 62%),
+    radial-gradient(66% 70% at 86% 88%, rgba(191, 219, 254, 0.42), transparent 64%),
+    linear-gradient(160deg, rgba(255, 248, 252, 0.96) 0%, rgba(253, 242, 248, 0.96) 100%);
+}
+
+.cl-pastel-frame {
+  inset: 16px 16px 18px 16px;
+  border-radius: 22px;
+  border: 2px solid rgba(236, 111, 164, 0.8);
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 255, 255, 0.88),
+    inset 0 0 0 5.5px rgba(125, 211, 252, 0.58);
+}
+
+.cl-pastel-bell {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  width: 36px;
+  height: auto;
+  aspect-ratio: 164 / 320;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(157, 23, 77, 0.22));
+}
+
+.cl-pastel-bow {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 52px;
+  height: auto;
+  aspect-ratio: 320 / 305;
+  object-fit: contain;
+  transform: rotate(10deg);
+  filter: drop-shadow(0 2px 4px rgba(157, 23, 77, 0.22));
+}
+
+.cl-pastel-lace {
+  position: absolute;
+  left: 34px;
+  right: 34px;
+  bottom: 18px;
+  width: calc(100% - 68px);
+  height: 11px;
+  object-fit: cover;
+  opacity: 0.92;
+}
+
+/* ── Optional Couture Stage Header Crest Pill (Lyrics / Board) ── */
+.cl-stage-header-pill {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 1.2px solid var(--couture-accent, #d946ef);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Position header pill cleanly beneath break-out top-center crowns/emblems/visors when present */
+.cl-nocturne-shell .cl-stage-header-pill {
+  top: 40px;
+}
+.cl-astral-shell .cl-stage-header-pill {
+  top: 46px;
+}
+.cl-cyber-shell .cl-stage-header-pill {
+  top: 44px;
+}
+.cl-playbill-shell .cl-stage-header-pill {
+  top: 38px;
+}
+
+/* Scale break-out ornaments cleanly via `--couture-ornament-scale` when idle */
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-playbill-crest {
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-playbill-tassel,
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-pastel-bell {
+  transform: scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-pastel-bow {
+  transform: rotate(10deg) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-nocturne-crown {
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-morpho-hero-bf {
+  transform: rotate(-14deg) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-morpho-mini-bf {
+  transform: rotate(12deg) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-velvet-bow-tr {
+  transform: rotate(10deg) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-velvet-bow-bl {
+  transform: rotate(-14deg) scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-astral-emblem {
+  transform: scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-sakura-branch {
+  transform: scale(var(--couture-ornament-scale, 1));
+}
+.canto-couture-shell:not([data-canto-ambient="on"]) .cl-cyber-visor {
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+}

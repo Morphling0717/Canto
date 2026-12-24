@@ -8,7 +8,7 @@ use crate::auth::redact_snapshot;
 use crate::playercap::PlayerCapRuntime;
 use crate::{proxy, ws};
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Json};
 use axum::routing::get;
 use axum::Router;
@@ -45,6 +45,24 @@ pub fn router(
         )
         .route("/api/effects/mods", get(api_list_effect_mods))
         .route("/effects/{mod_id}/{*path}", get(api_serve_effect_mod_asset))
+        .route("/api/theme-packs", get(api_list_theme_packs))
+        .route(
+            "/theme-packs/{pack_id}/{*path}",
+            get(api_serve_theme_pack_asset),
+        )
+        .route("/custom-emotes/{filename}", get(api_serve_custom_emote))
+        .route(
+            "/api/danmaku/official-fx/catalog",
+            get(api_official_fx_catalog),
+        )
+        .route(
+            "/api/danmaku/official-fx/{effect_id}/layout.json",
+            get(api_official_fx_layout),
+        )
+        .route(
+            "/api/danmaku/official-fx/{effect_id}/video.mp4",
+            get(api_official_fx_video),
+        )
         .route("/overlay", get(serve_overlay_fallback))
         .route("/effect", get(serve_effect_fallback));
 
@@ -217,6 +235,66 @@ async fn api_list_effect_mods(State(engine): State<Arc<FireflyEngine>>) -> impl 
     Json(mods)
 }
 
+async fn api_list_theme_packs(State(engine): State<Arc<FireflyEngine>>) -> impl IntoResponse {
+    let eng = Arc::clone(&engine);
+    let packs = tokio::task::spawn_blocking(move || eng.list_theme_packs_public())
+        .await
+        .unwrap_or_default();
+    (
+        StatusCode::OK,
+        [(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        )],
+        Json(packs),
+    )
+}
+
+async fn api_serve_theme_pack_asset(
+    State(engine): State<Arc<FireflyEngine>>,
+    Path((pack_id, rel_path)): Path<(String, String)>,
+    req_headers: HeaderMap,
+) -> impl IntoResponse {
+    let eng = Arc::clone(&engine);
+    let resolved =
+        tokio::task::spawn_blocking(move || eng.resolve_theme_pack_file(&pack_id, &rel_path))
+            .await
+            .ok()
+            .and_then(|r| r.ok());
+    let Some((file_path, mime)) = resolved else {
+        return (StatusCode::NOT_FOUND, "Theme pack asset not found").into_response();
+    };
+    if mime.starts_with("video/") {
+        let range_ref = req_headers.get(header::RANGE).and_then(|r| r.to_str().ok());
+        if let Some(path_str) = file_path.to_str() {
+            return proxy::stream_local_media_file(path_str, range_ref).await;
+        }
+    }
+    match tokio::fs::read(&file_path).await {
+        Ok(bytes) => {
+            let mut resp = (
+                StatusCode::OK,
+                [
+                    (header::CONTENT_TYPE, mime),
+                    (header::CACHE_CONTROL, "no-store, no-cache, must-revalidate"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                    (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                ],
+                bytes,
+            )
+                .into_response();
+            if mime.starts_with("image/svg+xml") {
+                resp.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static("sandbox"),
+                );
+            }
+            resp
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "Theme pack asset unreadable").into_response(),
+    }
+}
+
 async fn api_serve_effect_mod_asset(
     State(engine): State<Arc<FireflyEngine>>,
     Path((mod_id, rel_path)): Path<(String, String)>,
@@ -253,6 +331,132 @@ async fn api_serve_effect_mod_asset(
         }
         Err(_) => (StatusCode::NOT_FOUND, "Effect mod asset unreadable").into_response(),
     }
+}
+
+async fn api_serve_custom_emote(
+    State(engine): State<Arc<FireflyEngine>>,
+    Path(filename): Path<String>,
+) -> impl IntoResponse {
+    let Some(file_path) = engine.custom_emotes.resolve_file_path(&filename) else {
+        return (StatusCode::NOT_FOUND, "Custom emote not found").into_response();
+    };
+    let Ok(bytes) = tokio::fs::read(&file_path).await else {
+        return (StatusCode::NOT_FOUND, "Custom emote unreadable").into_response();
+    };
+    let Some(mime) = firefly_core::custom_emotes::sniff_raster_mime(&bytes) else {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Unsupported custom emote image format",
+        )
+            .into_response();
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static(mime)),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-cache, must-revalidate"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            (
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                HeaderValue::from_static("*"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn api_official_fx_catalog(
+    State(engine): State<Arc<FireflyEngine>>,
+) -> impl IntoResponse {
+    let rid = engine.snapshot().room_id.unwrap_or(1);
+    // Trigger non-blocking background refresh if stale (first-time Darkroom open before room connect)
+    if engine.official_fx.catalog().needs_refresh() {
+        let fx = Arc::clone(&engine.official_fx);
+        let rt = tokio::runtime::Handle::current();
+        tokio::spawn(async move {
+            let _ = fx.catalog().refresh_for_room(rid, false).await;
+            fx.catalog().spawn_enrich_missing_gift_names(&rt, rid);
+        });
+    } else if engine.official_fx.catalog().needs_name_enrichment() {
+        let rt = tokio::runtime::Handle::current();
+        engine
+            .official_fx
+            .catalog()
+            .spawn_enrich_missing_gift_names(&rt, rid);
+    }
+    let items = engine.official_fx.list_catalog_summary_sync();
+    (
+        StatusCode::OK,
+        [
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+            (
+                header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                HeaderValue::from_static("*"),
+            ),
+        ],
+        Json(items),
+    )
+}
+
+async fn api_official_fx_layout(
+    State(engine): State<Arc<FireflyEngine>>,
+    Path(effect_id): Path<u64>,
+) -> impl IntoResponse {
+    match engine.official_fx.ensure_layout_json(effect_id).await {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json; charset=utf-8"),
+                ),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=86400"),
+                ),
+                (
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                ),
+                (
+                    header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                    HeaderValue::from_static("*"),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(err) => {
+            tracing::debug!(effect_id, %err, "Official VAP layout.json unavailable");
+            (StatusCode::NOT_FOUND, "Official FX layout unavailable").into_response()
+        }
+    }
+}
+
+async fn api_official_fx_video(
+    State(engine): State<Arc<FireflyEngine>>,
+    Path(effect_id): Path<u64>,
+    req_headers: HeaderMap,
+) -> impl IntoResponse {
+    let path = match engine.official_fx.ensure_video_mp4_path(effect_id).await {
+        Ok(p) => p,
+        Err(err) => {
+            tracing::debug!(effect_id, %err, "Official VAP video.mp4 unavailable");
+            return (StatusCode::NOT_FOUND, "Official FX video unavailable").into_response();
+        }
+    };
+    let Some(path_str) = path.to_str() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Invalid cached path").into_response();
+    };
+    let range_ref = req_headers.get(header::RANGE).and_then(|r| r.to_str().ok());
+    proxy::stream_local_media_file(path_str, range_ref).await
 }
 
 async fn serve_overlay_fallback() -> Html<&'static str> {

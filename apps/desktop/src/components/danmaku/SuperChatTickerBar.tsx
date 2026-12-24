@@ -6,12 +6,16 @@ interface SuperChatTickerBarProps {
   activeSuperChats: ActiveSuperChat[];
   serverPort: number;
   compact?: boolean;
+  isLight?: boolean;
+  accentColor?: string;
 }
 
 export const SuperChatTickerBar: React.FC<SuperChatTickerBarProps> = ({
   activeSuperChats,
   serverPort,
   compact = false,
+  isLight = false,
+  accentColor,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -28,7 +32,11 @@ export const SuperChatTickerBar: React.FC<SuperChatTickerBarProps> = ({
   const expanded = expandedId !== null ? liveScs.find((s) => s.sc_id === expandedId) : null;
 
   return (
-    <div className="shrink-0 border-b border-white/10 px-2 py-1.5">
+    <div
+      className={`shrink-0 ${compact ? "pb-1.5" : "border-b px-2 py-1.5"} ${
+        !compact ? (isLight ? "border-[#2a2119]/15" : "border-white/10") : ""
+      }`}
+    >
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
         {liveScs.map((sc) => {
           const totalMs = Math.max(1000, sc.end_time_ms - sc.start_time_ms);
@@ -39,7 +47,7 @@ export const SuperChatTickerBar: React.FC<SuperChatTickerBarProps> = ({
             avatarThumb: true,
           });
           const priceTag = formatMonetaryTag(sc.money);
-          const accentBg = sc.bg_bottom_color || "#2A60B2";
+          const accentBg = accentColor || sc.bg_bottom_color || "#2A60B2";
           const active = expandedId === sc.sc_id;
 
           return (
@@ -71,8 +79,8 @@ export const SuperChatTickerBar: React.FC<SuperChatTickerBarProps> = ({
                 </span>
               )}
               <span className="font-mono font-bold">{priceTag.label}</span>
-              <span className="max-w-[72px] truncate opacity-90">{sc.user.name}</span>
-              <span className="font-mono text-[9px] opacity-75">{remSec}s</span>
+              <span className="whitespace-nowrap opacity-95">{sc.user.name}</span>
+              <span className="font-mono text-[11px] opacity-80">{remSec}s</span>
             </button>
           );
         })}

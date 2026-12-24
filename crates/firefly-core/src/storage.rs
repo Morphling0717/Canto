@@ -828,11 +828,11 @@ mod tests {
             server_port: 30123,
             ..Default::default()
         };
-        cfg.overlay.theme = "vinyl".into();
+        cfg.overlay.theme = "velvet_lace".into();
         db.save_config(&cfg).unwrap();
         let loaded_cfg = db.load_config();
         assert_eq!(loaded_cfg.server_port, 30123);
-        assert_eq!(loaded_cfg.overlay.theme, "vinyl");
+        assert_eq!(loaded_cfg.overlay.theme, "velvet_lace");
 
         let item = QueueItem::new(
             MediaInfo {

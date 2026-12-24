@@ -102,6 +102,9 @@ pub fn shutdown_desktop_subsystems(app: &tauri::AppHandle, state: &AppState) {
     if let Some(smtc) = app.try_state::<Arc<crate::smtc::SmtcController>>() {
         smtc.shutdown();
     }
+    if let Some(douyin) = app.try_state::<Arc<crate::douyin_webview::TauriDouyinWebviewDriver>>() {
+        douyin.shutdown();
+    }
     state.remote_hub.shutdown();
     if let Some(w) = app.get_webview_window(DESKTOP_DANMAKU_LABEL) {
         let _ = w.destroy();

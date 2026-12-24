@@ -1,0 +1,701 @@
+/*
+ * Velvet Lace · 绒缎蕾丝 — Independent Couture Burgundy & Cream-Lace Atelier Stylesheet
+ * Structurally distinct from Nocturne & Morpho:
+ * - Cream-ribbon stitched atelier frame vs frameless `ribbon_whisper` variant
+ * - Floating stitched-pill nameplates over airy velvet copy (Governor flips to porcelain-cream silk!)
+ * - Scalloped cream-eyelet lace SC banner, circular doily + velvet rose brooch Guard medallion,
+ *   keepsake cross-ribbon BlindBox, embroidered crimson silk sachet RedPocket, and stitched bottom ribbon bar.
+ */
+
+.velvet-stage {
+  --vl-plum-top: rgba(54, 15, 36, var(--vl-surface-opacity, 0.84));
+  --vl-plum-bot: rgba(31, 9, 23, calc(var(--vl-surface-opacity, 0.84) * 1.04));
+  --vl-cream: #fff5f7;
+  --vl-rose: #f9a8d4;
+  --vl-blush: #fda4af;
+  --vl-wine: #881337;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--vl-cream);
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Burgundy Velvet Interior (0% surfaceOpacity = pure transparent interior) */
+.velvet-backdrop {
+  position: absolute;
+  inset: 26px 20px 24px 20px;
+  border-radius: 22px;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(88% 45% at 50% 0%, rgba(244, 114, 182, calc(0.22 * var(--vl-surface-opacity, 0.84))), transparent 72%),
+    radial-gradient(60% 35% at 85% 92%, rgba(251, 113, 133, calc(0.16 * var(--vl-surface-opacity, 0.84))), transparent 70%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 241, 245, calc(0.025 * var(--vl-surface-opacity, 0.84))) 0px,
+      rgba(255, 241, 245, calc(0.025 * var(--vl-surface-opacity, 0.84))) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, var(--vl-plum-top) 0%, var(--vl-plum-bot) 100%);
+}
+
+/* Layer 1: Width-Independent Cream-Ribbon Stitched Outer Frame (locked 1:1 to .velvet-backdrop!) */
+.velvet-frame-rails {
+  position: absolute;
+  inset: 26px 20px 24px 20px;
+  border-radius: 22px;
+  border: 2px solid rgba(255, 241, 245, 0.88);
+  box-shadow:
+    0 0 10px rgba(249, 168, 212, 0.28),
+    inset 0 0 0 5px rgba(48, 12, 30, 0.56),
+    inset 0 0 0 6.2px rgba(251, 207, 232, 0.44);
+  pointer-events: none;
+}
+.velvet-frame-rails::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 15px;
+  border: 1.1px dashed rgba(251, 207, 232, 0.48);
+  pointer-events: none;
+}
+
+.velvet-frame-scallop {
+  position: absolute;
+  left: 42px;
+  right: 42px;
+  bottom: 24px;
+  width: calc(100% - 84px);
+  height: 11px;
+  object-fit: cover;
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+/* Layer 3: Header Crest & Pinned Couture Satin Bows */
+.velvet-top-header {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "Georgia", "Songti SC", serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #ffe4ec;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 6px rgba(38, 7, 22, 0.85);
+}
+
+.velvet-header-dots {
+  letter-spacing: 0.28em;
+  color: rgba(253, 164, 175, 0.78);
+  font-size: 11px;
+}
+
+.velvet-top-bow {
+  position: absolute;
+  top: 15px;
+  right: 18px;
+  width: clamp(54px, 14cqw, 66px);
+  height: auto;
+  aspect-ratio: 322 / 340;
+  object-fit: contain;
+  pointer-events: none;
+  transform: rotate(10deg) scale(var(--couture-ornament-scale, 1));
+  filter: drop-shadow(0 2px 4px rgba(32, 6, 18, 0.52)) var(--couture-ornament-filter, none);
+}
+
+/* Decoupled Enlarged 13px+ Status Footer (Works in both Framed & Frameless!) */
+.velvet-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.velvet-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(88, 18, 50, 0.96), rgba(131, 24, 67, 0.94));
+  border: 1.2px solid rgba(251, 207, 232, 0.78);
+  color: #fff5f7;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(28, 4, 16, 0.45);
+}
+
+.velvet-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(58, 12, 34, 0.96);
+  border: 1.2px solid rgba(253, 230, 138, 0.72);
+  color: #fff5f7;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(28, 4, 16, 0.45);
+}
+
+.velvet-bottom-bow {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  width: 34px;
+  height: auto;
+  aspect-ratio: 322 / 340;
+  object-fit: contain;
+  pointer-events: none;
+  transform: rotate(-12deg) scale(var(--couture-ornament-scale, 1));
+  filter: drop-shadow(0 2px 4px rgba(32, 6, 18, 0.5)) var(--couture-ornament-filter, none);
+}
+
+/* Layer 2: Safe-Padded Atelier Stream Viewport */
+.velvet-content {
+  --vl-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --vl-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(52px + var(--vl-pad-v)) calc(27px + var(--vl-pad-side))
+    calc(36px + var(--vl-pad-v)) calc(27px + var(--vl-pad-side));
+}
+
+.velvet-content-frameless {
+  padding: 14px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .velvet-backdrop,
+  .velvet-frame-rails {
+    inset: 24px 14px 20px 14px;
+    border-radius: 18px;
+  }
+  .velvet-content {
+    --vl-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(48px + var(--vl-pad-v)) calc(21px + var(--vl-pad-side))
+      calc(32px + var(--vl-pad-v)) calc(21px + var(--vl-pad-side));
+  }
+}
+
+.velvet-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.velvet-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.velvet-pinned-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 207, 232, 0.78);
+  background: linear-gradient(90deg, rgba(131, 24, 67, 0.92), rgba(76, 15, 44, 0.94));
+  color: #fff5f7;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.velvet-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.velvet-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.velvet-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes velvetPetalIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.velvet-enter {
+  animation: velvetPetalIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── 1. Ordinary Chat: Floating Stitched Pill + Airy Velvet Copy (NOT heavy boxes!) ── */
+.velvet-note-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.velvet-note-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .velvet-note-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .velvet-note-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .velvet-note-row {
+  justify-content: center;
+}
+[data-message-align="right"] .velvet-note-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .velvet-scallop-sc,
+[data-bubble-width-mode="custom"] .velvet-rose-guard,
+[data-bubble-width-mode="custom"] .velvet-keepsake-box,
+[data-bubble-width-mode="custom"] .velvet-paid-favor,
+[data-bubble-width-mode="custom"] .velvet-sachet-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .velvet-scallop-sc,
+[data-message-align="center"] .velvet-rose-guard,
+[data-message-align="center"] .velvet-keepsake-box,
+[data-message-align="center"] .velvet-free-whisper,
+[data-message-align="center"] .velvet-paid-favor,
+[data-message-align="center"] .velvet-sachet-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .velvet-scallop-sc,
+[data-message-align="right"] .velvet-rose-guard,
+[data-message-align="right"] .velvet-keepsake-box,
+[data-message-align="right"] .velvet-free-whisper,
+[data-message-align="right"] .velvet-paid-favor,
+[data-message-align="right"] .velvet-sachet-pocket {
+  align-self: flex-end;
+}
+
+.velvet-pill-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.velvet-stitched-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 11px;
+  border-radius: 999px;
+  border: 1.2px solid rgba(251, 207, 232, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 241, 245, 0.16),
+    0 2px 8px rgba(28, 5, 16, 0.42);
+  font-size: calc(0.84em * var(--canto-name-scale, 1));
+  font-weight: 800;
+  line-height: 1.25;
+  color: #fff5f7;
+}
+
+.velvet-pill-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.velvet-pill-normal {
+  background: linear-gradient(90deg, rgba(112, 26, 66, 0.94), rgba(76, 15, 44, 0.94));
+}
+.velvet-pill-fan {
+  background: linear-gradient(90deg, rgba(157, 23, 77, 0.95), rgba(112, 26, 66, 0.95));
+  border-color: rgba(249, 168, 212, 0.88);
+}
+.velvet-pill-captain {
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.92), rgba(88, 28, 135, 0.92));
+  border-color: rgba(186, 230, 253, 0.88);
+}
+.velvet-pill-admiral {
+  background: linear-gradient(90deg, rgba(162, 28, 175, 0.94), rgba(131, 24, 67, 0.94));
+  border-color: rgba(245, 208, 254, 0.92);
+}
+.velvet-pill-governor {
+  background: linear-gradient(90deg, #581232, #881337);
+  border-color: #fde68a;
+  color: #fffbeb;
+}
+
+.velvet-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.velvet-medal {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  overflow: hidden;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.32;
+  border: 1px solid rgba(249, 168, 212, 0.65);
+  background: rgba(58, 14, 38, 0.92);
+  color: #fff5f7;
+}
+
+.velvet-copy-cushion {
+  position: relative;
+  padding: 6px 12px 7px 14px;
+  border-radius: 4px 12px 12px 12px;
+  border-left: 2px dotted rgba(249, 168, 212, 0.62);
+  border-bottom: 1px dotted rgba(251, 207, 232, 0.24);
+  background: linear-gradient(115deg, rgba(46, 12, 32, 0.84) 0%, rgba(30, 8, 22, 0.78) 100%);
+}
+
+.velvet-copy-cushion-latest {
+  border-left-color: #fda4af;
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.2);
+}
+
+/* SIGNATURE DRAMA: Governor flips to Porcelain-Cream Silk Invitation with Scalloped Lace Bottom! */
+.velvet-governor-silk {
+  position: relative;
+  padding: 8px 14px 16px 14px;
+  border-radius: 10px 10px 4px 4px;
+  border: 1.4px solid rgba(251, 191, 36, 0.85);
+  background: linear-gradient(120deg, rgba(255, 245, 247, 0.97) 0%, rgba(252, 231, 243, 0.96) 100%);
+  color: #4c0519;
+  box-shadow: 0 6px 18px rgba(28, 4, 16, 0.42);
+  overflow: hidden;
+}
+
+.velvet-scallop-hem {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 11px;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.velvet-body-text {
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.45;
+  color: #fff5f7;
+  overflow-wrap: anywhere;
+}
+
+.velvet-body-text-governor {
+  color: #4c0519;
+  font-weight: 700;
+}
+
+.velvet-time {
+  margin-top: 2px;
+  text-align: right;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(252, 231, 243, 0.78);
+}
+
+/* ── 2. Bespoke SC: Scalloped Cream-Lace Satin Alert Ribbon ── */
+.velvet-scallop-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding: 9px 14px 18px 14px;
+  border-radius: 10px 10px 4px 4px;
+  border: 1.4px solid rgba(255, 241, 245, 0.88);
+  background: linear-gradient(112deg, rgba(131, 24, 67, 0.96) 0%, rgba(76, 13, 42, 0.98) 64%, rgba(112, 26, 66, 0.96) 100%);
+  box-shadow: 0 8px 20px rgba(24, 4, 14, 0.48);
+  opacity: var(--canto-text-opacity, 1);
+  overflow: visible;
+}
+
+.velvet-sc-bow {
+  position: absolute;
+  right: -4px;
+  top: -12px;
+  width: 38px;
+  height: auto;
+  aspect-ratio: 322 / 340;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 25;
+  filter: drop-shadow(0 3px 5px rgba(28, 4, 14, 0.65));
+}
+
+.velvet-couture-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.velvet-amount-gold {
+  background: linear-gradient(135deg, rgba(253, 230, 138, 0.24), rgba(244, 114, 182, 0.28), rgba(64, 12, 36, 0.92));
+  border: 1px solid rgba(253, 230, 138, 0.85);
+  color: #fef3c7;
+}
+
+.velvet-amount-rose {
+  background: linear-gradient(135deg, rgba(251, 207, 232, 0.24), rgba(157, 23, 77, 0.68));
+  border: 1px solid rgba(251, 207, 232, 0.8);
+  color: #fff1f5;
+}
+
+/* ── 3. Bespoke Guard: Circular Lace Doily & Rose Cameo Brooch Medallion ── */
+.velvet-rose-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.velvet-doily-stage {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.velvet-doily-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: velvetSlowSpin 28s linear infinite;
+}
+
+@keyframes velvetSlowSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.velvet-brooch-img {
+  position: relative;
+  z-index: 5;
+  width: 56px;
+  height: auto;
+  aspect-ratio: 203 / 300;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 7px rgba(24, 4, 14, 0.68));
+}
+
+.velvet-guard-ribbon {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(88, 18, 50, 0.96), rgba(131, 24, 67, 0.96), rgba(88, 18, 50, 0.96));
+  border: 1.2px solid var(--vl-guard-accent, #f9a8d4);
+  color: #fff5f7;
+  font-size: 0.9em;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(28, 4, 16, 0.45);
+}
+
+/* ── 4. Bespoke BlindBox: Satin Keepsake Box Reveal + Crisp Ledger Chips ── */
+.velvet-keepsake-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1.3px dashed rgba(251, 207, 232, 0.78);
+  background:
+    linear-gradient(90deg, transparent 48%, rgba(251, 207, 232, 0.08) 49%, rgba(251, 207, 232, 0.08) 51%, transparent 52%),
+    linear-gradient(125deg, rgba(94, 20, 56, 0.95) 0%, rgba(44, 10, 30, 0.97) 100%);
+  box-shadow: 0 6px 16px rgba(24, 4, 14, 0.42);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.velvet-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.velvet-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(30, 6, 18, 0.76);
+  border: 1px solid rgba(251, 207, 232, 0.4);
+  color: #fff1f5;
+  white-space: nowrap;
+}
+
+.velvet-ledger-profit {
+  background: rgba(6, 78, 59, 0.62);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #a7f3d0;
+}
+
+.velvet-ledger-loss {
+  background: rgba(136, 19, 55, 0.62);
+  border-color: rgba(253, 164, 175, 0.72);
+  color: #fecdd3;
+}
+
+/* ── 5. Bespoke Gift: Heart Whisper vs Burgundy Satin Favor ── */
+.velvet-free-whisper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(251, 207, 232, 0.5);
+  background: rgba(54, 14, 36, 0.9);
+  font-size: 0.88em;
+  color: #ffe4ec;
+  flex-shrink: 0;
+}
+
+.velvet-paid-favor {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1.2px solid rgba(249, 168, 212, 0.72);
+  background: linear-gradient(108deg, rgba(131, 24, 67, 0.66), rgba(42, 10, 28, 0.96) 66%);
+  box-shadow: 0 5px 14px rgba(24, 4, 14, 0.36);
+}
+
+/* ── 6. Bespoke RedPocket: Hanging Embroidered Silk Perfume Sachet (`velvet-sachet.png`) ── */
+.velvet-sachet-pocket {
+  position: relative;
+  flex-shrink: 0;
+  margin: 6px 4px 6px 26px;
+  padding: 8px 12px 8px 34px;
+  border-radius: 6px 14px 14px 6px;
+  border: 1.3px solid rgba(253, 186, 116, 0.78);
+  background: linear-gradient(108deg, rgba(136, 19, 55, 0.95), rgba(62, 12, 34, 0.96));
+  box-shadow: 0 6px 16px rgba(28, 4, 14, 0.44);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.velvet-sachet-img {
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: auto;
+  aspect-ratio: 91 / 260;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(24, 4, 12, 0.65));
+}
+
+.velvet-entry-ribbon {
+  flex-shrink: 0;
+  text-align: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(253, 230, 138, 0.62);
+  background: rgba(76, 14, 44, 0.9);
+  font-size: 0.88em;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.canto-flood .velvet-enter,
+.canto-motion-off .velvet-enter,
+.canto-flood .velvet-doily-bg,
+.canto-motion-off .velvet-doily-bg,
+[data-canto-ambient="off"] .velvet-doily-bg {
+  animation: none !important;
+}

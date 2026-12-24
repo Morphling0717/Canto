@@ -539,7 +539,7 @@ pub struct SpoutRuntimeConfig {
 }
 
 fn default_runtime_danmaku() -> SpoutChannelRuntimeConfig {
-    SpoutChannelRuntimeConfig::preset("Canto - Danmaku", 480, 720, false)
+    SpoutChannelRuntimeConfig::preset("Canto - Danmaku", 960, 1440, false)
 }
 
 impl Default for SpoutRuntimeConfig {

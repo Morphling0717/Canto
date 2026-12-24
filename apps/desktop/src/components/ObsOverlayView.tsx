@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Film, User } from "lucide-react";
 import { LyricStage } from "./LyricStage";
+import { OverflowAutoScroller } from "./danmaku/platform/primitives/OverflowAutoScroller";
 import { ScaledStageBox } from "./ScaledStageBox";
 import { SpectrumStage } from "./SpectrumStage";
 import { SongBoardDispatcher } from "./boards/SongBoardDispatcher";
@@ -450,7 +451,8 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   const needCoverPalette =
     (effectiveWidget === "spectrum" && spectrumCfg.color_mode === "cover_auto") ||
     (effectiveWidget === "lyrics" && lyricsCfg.color_mode === "cover_auto") ||
-    ((effectiveWidget === "board" || effectiveWidget === "all") && coverAmbientEnabled);
+    ((effectiveWidget === "board" || effectiveWidget === "all") &&
+      (coverAmbientEnabled || overlay.color_mode === "cover_auto"));
   const coverPalette = useCoverColors(
     resolvedCoverUrl,
     needCoverPalette,
@@ -770,17 +772,20 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
                     </span>
                     {vShowRequester && nowPlaying.item.requester.name.trim() && (
                       <span
-                        className="inline-flex max-w-[160px] items-center gap-1 truncate rounded-full bg-white/15 px-2 py-0.5 text-slate-100"
+                        className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-slate-100"
                         style={{ fontSize: vHudFs(11) }}
                       >
                         <User className="h-3 w-3 shrink-0 opacity-85" />
-                        <span className="truncate">{nowPlaying.item.requester.name}</span>
+                        <OverflowAutoScroller axis="x" disabled={!vAnim} className="min-w-0 flex-1">
+                          <span>{nowPlaying.item.requester.name}</span>
+                        </OverflowAutoScroller>
                       </span>
                     )}
                     {(() => {
                       const prioBadge = getPriorityBadge(
                         nowPlaying.item.priority,
                         nowPlaying.item.sc_price_cny,
+                        nowPlaying.item.requester,
                       );
                       if (!prioBadge) return null;
                       return (
@@ -793,12 +798,25 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
                       );
                     })()}
                   </div>
-                  <div className="truncate font-bold text-white drop-shadow" style={{ fontSize: vHudFs(18) }}>
-                    {nowPlaying.item.media.title}
-                  </div>
-                  <div className="truncate text-slate-300" style={{ fontSize: vHudFs(13) }}>
-                    UP主：{nowPlaying.item.media.artist || "Bilibili"} · {nowPlaying.item.media.meta.identifier}
-                  </div>
+                  <OverflowAutoScroller
+                    axis="x"
+                    disabled={!vAnim}
+                    className="w-full font-bold text-white drop-shadow"
+                    style={{ fontSize: vHudFs(18) }}
+                  >
+                    <span>{nowPlaying.item.media.title}</span>
+                  </OverflowAutoScroller>
+                  <OverflowAutoScroller
+                    axis="x"
+                    disabled={!vAnim}
+                    className="w-full text-slate-300"
+                    style={{ fontSize: vHudFs(13) }}
+                  >
+                    <span>
+                      UP主：{nowPlaying.item.media.artist || "Bilibili"} ·{" "}
+                      {nowPlaying.item.media.meta.identifier}
+                    </span>
+                  </OverflowAutoScroller>
                 </div>
                 <div
                   className="shrink-0 font-mono tabular-nums text-slate-200"
@@ -828,7 +846,13 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
             <span className="shrink-0 font-semibold" style={{ color: accent }}>
               下一首
             </span>
-            <span className="min-w-0 flex-1 truncate font-medium text-white">{visibleQueue[0].media.title}</span>
+            <OverflowAutoScroller
+              axis="x"
+              disabled={!vAnim}
+              className="min-w-0 flex-1 font-medium text-white"
+            >
+              <span>{visibleQueue[0].media.title}</span>
+            </OverflowAutoScroller>
             <span className="ml-auto shrink-0 text-slate-400" style={{ fontSize: fs(12) }}>
               待播 {queue.length} 项
             </span>

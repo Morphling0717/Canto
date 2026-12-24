@@ -433,13 +433,49 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
     };
   }, [drivesFrontier, frontierRef, hasWordTimings, pieces, positionSecs, lineProgress, lineSeq, vertical]);
 
-  const rubyFontSize = Math.max(10, Math.round(fontSizePx * 0.37));
+  const rubyFontSize = Math.max(11, Math.round(fontSizePx * 0.38));
   const effGlow = activeGlow ? clamp(glowIntensity, 0, 2.0) : 0;
   const effMotion = enableAnimations ? clamp(motionIntensity, 0.2, 1.8) : 0;
   const gradAngle = vertical ? "180deg" : "90deg";
   const strokeCss = strokeWidth > 0.05 ? `${strokeWidth}px ${strokeColor}` : "0px transparent";
+  const outerBackingStrokeCss =
+    strokeWidth > 0.05
+      ? `${Math.min(5.5, strokeWidth * 1.85).toFixed(2)}px ${strokeColor}`
+      : "0px transparent";
+  const rubyStrokeCss =
+    strokeWidth > 0.05
+      ? `${Math.max(1.0, Math.min(2.4, strokeWidth * 0.9)).toFixed(1)}px ${strokeColor}`
+      : "0px transparent";
   const baseShadow = buildTextShadow(strokeColor, textShadowStrength);
   const neonCore = mixHex(secondaryColor, "#ffffff", 0.55);
+
+  const renderPieceContent = (
+    seg: { text: string; ruby?: string | null },
+    isPendingPiece: boolean,
+    isBackingStrokeLayer: boolean,
+  ) =>
+    seg.ruby ? (
+      <ruby className="inline-ruby">
+        {seg.text}
+        <rt
+          style={{
+            fontSize: `${rubyFontSize}px`,
+            color: isBackingStrokeLayer ? "transparent" : romaColor,
+            opacity: isBackingStrokeLayer ? 0 : isPendingPiece ? 0.72 : 0.98,
+            fontWeight: 600,
+            lineHeight: 1.05,
+            WebkitTextFillColor: isBackingStrokeLayer ? "transparent" : romaColor,
+            paintOrder: "stroke fill",
+            WebkitTextStroke: isBackingStrokeLayer ? "0px transparent" : rubyStrokeCss,
+            textShadow: isBackingStrokeLayer ? "none" : baseShadow,
+          }}
+        >
+          {seg.ruby}
+        </rt>
+      </ruby>
+    ) : (
+      seg.text
+    );
 
   const lineBaseStyle: React.CSSProperties = {
     fontSize: `${fontSizePx}px`,
@@ -476,16 +512,56 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
     };
 
     if (wordMotion === "sweep" && enableAnimations) {
-      textStyle = {
-        ...lineBaseStyle,
+      const gradFillStyle: React.CSSProperties = {
         backgroundImage: `linear-gradient(${gradAngle}, ${accentColor} 0%, ${secondaryColor} ${pct}%, ${unfilledColor} ${featherEnd}%, ${unfilledColor} 100%)`,
         WebkitBackgroundClip: "text",
         WebkitTextFillColor: "transparent",
+        WebkitTextStroke: "0px transparent",
         filter:
           effGlow > 0.02
             ? `drop-shadow(0 0 ${Math.round(9 * effGlow)}px ${hexToRgba(accentColor, clamp(0.45 * effGlow, 0, 0.85))})`
             : undefined,
       };
+      const renderNodes = (backing: boolean) =>
+        pieces.length > 0
+          ? pieces.map((seg) => (
+              <React.Fragment key={`${backing ? "b" : "f"}-${seg.key}`}>
+                {renderPieceContent(seg, false, backing)}
+              </React.Fragment>
+            ))
+          : line.text;
+
+      return (
+        <div
+          ref={containerRef}
+          className={`relative ${vertical ? "inline-block" : "break-words"} ${className}`}
+          style={{
+            ...lineBaseStyle,
+            WebkitTextStroke: "0px transparent",
+          }}
+        >
+          {strokeWidth > 0.05 || textShadowStrength > 0.01 ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none select-none"
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 0,
+                color: strokeColor,
+                paintOrder: "stroke fill",
+                WebkitTextStroke: outerBackingStrokeCss,
+                textShadow: baseShadow,
+              }}
+            >
+              {renderNodes(true)}
+            </span>
+          ) : null}
+          <span className="relative z-[1]" style={gradFillStyle}>
+            {renderNodes(false)}
+          </span>
+        </div>
+      );
     } else if (wordMotion === "neon") {
       textStyle = {
         ...lineBaseStyle,
@@ -579,6 +655,8 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
           WebkitTextStroke: strokeCss,
           transition: wordMotion === "none" ? "color 90ms linear" : undefined,
         };
+        let dualGradientImage: string | null = null;
+        let dualGradientFilter: string | undefined;
 
         const activeGlowFilter =
           effGlow > 0.02
@@ -590,18 +668,14 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
             const pct = (p * 100).toFixed(1);
             const feather = Math.min(100, p * 100 + 12).toFixed(1);
             if (isSung) {
-              spanStyle.backgroundImage = `linear-gradient(${gradAngle}, ${accentColor}, ${secondaryColor})`;
-              spanStyle.WebkitBackgroundClip = "text";
-              spanStyle.WebkitTextFillColor = "transparent";
-              spanStyle.filter =
+              dualGradientImage = `linear-gradient(${gradAngle}, ${accentColor}, ${secondaryColor})`;
+              dualGradientFilter =
                 effGlow > 0.02
                   ? `drop-shadow(0 0 ${Math.round(7 * effGlow)}px ${hexToRgba(accentColor, clamp(0.38 * effGlow, 0, 0.78))})`
                   : undefined;
             } else if (isCurrent) {
-              spanStyle.backgroundImage = `linear-gradient(${gradAngle}, ${accentColor} 0%, ${secondaryColor} ${pct}%, ${unfilledColor} ${feather}%, ${unfilledColor} 100%)`;
-              spanStyle.WebkitBackgroundClip = "text";
-              spanStyle.WebkitTextFillColor = "transparent";
-              spanStyle.filter = activeGlowFilter;
+              dualGradientImage = `linear-gradient(${gradAngle}, ${accentColor} 0%, ${secondaryColor} ${pct}%, ${unfilledColor} ${feather}%, ${unfilledColor} 100%)`;
+              dualGradientFilter = activeGlowFilter;
             } else {
               spanStyle.color = unfilledColor;
               spanStyle.textShadow = baseShadow;
@@ -620,12 +694,10 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
               : `translate3d(0, ${(-lift).toFixed(2)}px, 0) scale(${scale.toFixed(3)}) rotate(${tilt.toFixed(2)}deg)`;
             if (isSung || isCurrent) {
               const pct = (p * 100).toFixed(1);
-              spanStyle.backgroundImage = isSung
+              dualGradientImage = isSung
                 ? `linear-gradient(${gradAngle}, ${accentColor}, ${secondaryColor})`
                 : `linear-gradient(${gradAngle}, ${accentColor} 0%, ${secondaryColor} ${pct}%, ${unfilledColor} ${Math.min(100, p * 100 + 10).toFixed(1)}%)`;
-              spanStyle.WebkitBackgroundClip = "text";
-              spanStyle.WebkitTextFillColor = "transparent";
-              spanStyle.filter = activeGlowFilter;
+              dualGradientFilter = activeGlowFilter;
             } else {
               spanStyle.color = unfilledColor;
               spanStyle.textShadow = baseShadow;
@@ -787,26 +859,56 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
           }
         }
 
-        const innerNode = w.ruby ? (
-          <ruby className="inline-ruby">
-            {w.text}
-            <rt
-              style={{
-                fontSize: `${rubyFontSize}px`,
-                color: romaColor,
-                opacity: isPending ? 0.55 : 0.96,
-                fontWeight: 500,
-                lineHeight: 1.05,
-                WebkitTextFillColor: romaColor,
-                WebkitTextStroke: "0px transparent",
+        if (dualGradientImage) {
+          const outerDualStyle: React.CSSProperties = {
+            display: "inline-block",
+            whiteSpace: "pre-wrap",
+            position: "relative",
+            transform: spanStyle.transform,
+            WebkitTextStroke: "0px transparent",
+          };
+          return (
+            <span
+              key={w.key}
+              ref={(el) => {
+                pieceSpanRefs.current[idx] = el;
               }}
+              style={outerDualStyle}
             >
-              {w.ruby}
-            </rt>
-          </ruby>
-        ) : (
-          w.text
-        );
+              {strokeWidth > 0.05 || textShadowStrength > 0.01 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none select-none"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    zIndex: 0,
+                    color: strokeColor,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: outerBackingStrokeCss,
+                    textShadow: baseShadow,
+                  }}
+                >
+                  {renderPieceContent(w, isPending, true)}
+                </span>
+              ) : null}
+              <span
+                className="relative z-[1]"
+                style={{
+                  backgroundImage: dualGradientImage,
+                  WebkitBackgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
+                  WebkitTextStroke: "0px transparent",
+                  filter: dualGradientFilter,
+                }}
+              >
+                {renderPieceContent(w, isPending, false)}
+              </span>
+            </span>
+          );
+        }
+
+        const innerNode = renderPieceContent(w, isPending, false);
 
         return (
           <span

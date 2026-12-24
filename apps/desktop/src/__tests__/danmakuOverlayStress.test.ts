@@ -60,8 +60,8 @@ test("Legacy SpoutConfig & DanmakuAssistantConfig without Phase 2 fields resolve
     },
   });
   assert.equal(legacySpout.danmaku.sender_name, "Canto - Danmaku");
-  assert.equal(legacySpout.danmaku.width, 480);
-  assert.equal(legacySpout.danmaku.height, 720);
+  assert.equal(legacySpout.danmaku.width, 960);
+  assert.equal(legacySpout.danmaku.height, 1440);
   assert.equal(legacySpout.danmaku.enabled, false);
   assert.equal(legacySpout.composite_options.include_danmaku, false);
   assert.equal(
@@ -73,11 +73,12 @@ test("Legacy SpoutConfig & DanmakuAssistantConfig without Phase 2 fields resolve
   assert.ok(layout.danmaku.z_index >= 20);
   assert.equal(DEFAULT_SPOUT_CONFIG.danmaku.sender_name, "Canto - Danmaku");
 
-  const dm = resolveDanmakuConfig({ skin: "vtuber_pastel" });
+  const dm = resolveDanmakuConfig({ skin: "vtuber_pastel", spout_static_stickers: true });
   assert.equal(dm.skin, "vtuber_pastel");
   assert.equal(dm.overlay_width, 480);
   assert.equal(dm.overlay_height, 720);
   assert.equal(dm.spout_static_stickers, true);
+  assert.equal(dm.spout_freeze_stickers, false);
   assert.equal(DEFAULT_DANMAKU_CONFIG.overlay_max_items, 24);
 });
 

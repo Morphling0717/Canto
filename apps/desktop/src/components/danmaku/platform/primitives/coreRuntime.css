@@ -1,0 +1,78 @@
+/*
+ * Scoped Core Runtime CSS for Production Danmaku Platform StageRoot (Phase 1).
+ * Strictly scoped under `.canto-platform-stage-root` so it NEVER pollutes Canto's desktop shell!
+ */
+
+.canto-platform-stage-root {
+  background: transparent !important;
+  isolation: isolate;
+  contain: layout style paint;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.canto-platform-stage-root *,
+.canto-platform-stage-root *::before,
+.canto-platform-stage-root *::after {
+  box-sizing: border-box;
+}
+
+.canto-inline-emot,
+.canto-platform-stage-root .canto-inline-emot {
+  display: inline-block;
+  height: 1.38em;
+  width: auto;
+  margin: 0 0.08em;
+  vertical-align: -0.28em;
+  object-fit: contain;
+}
+
+.canto-inline-emot[data-emot-size="large"],
+.canto-platform-stage-root .canto-inline-emot[data-emot-size="large"] {
+  height: 1.82em;
+  vertical-align: -0.42em;
+  margin: 0 0.12em;
+}
+
+.canto-bottom-pinned-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* OBS-safe 8-direction CJK text outline helper (zero stroke-eating in CEF / WebView2) */
+.canto-platform-stage-root .canto-cjk-outline {
+  --outline-c: rgba(12, 8, 28, 0.88);
+  text-shadow:
+    0.06em 0 0 var(--outline-c),
+    -0.06em 0 0 var(--outline-c),
+    0 0.06em 0 var(--outline-c),
+    0 -0.06em 0 var(--outline-c),
+    0.045em 0.045em 0 var(--outline-c),
+    -0.045em 0.045em 0 var(--outline-c),
+    0.045em -0.045em 0 var(--outline-c),
+    -0.045em -0.045em 0 var(--outline-c),
+    0 0.12em 0.35em rgba(6, 4, 18, 0.62);
+}
+
+/* Flood protection & Motion-off universal kill switch (never drops data, only degrades motion) */
+.canto-platform-stage-root.canto-flood *,
+.canto-platform-stage-root.canto-flood *::before,
+.canto-platform-stage-root.canto-flood *::after,
+.canto-platform-stage-root.canto-motion-off *,
+.canto-platform-stage-root.canto-motion-off *::before,
+.canto-platform-stage-root.canto-motion-off *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canto-platform-stage-root *,
+  .canto-platform-stage-root *::before,
+  .canto-platform-stage-root *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

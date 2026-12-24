@@ -3,6 +3,23 @@ import { ScaledStageBox } from "./ScaledStageBox";
 import { LyricPlaqueSkin } from "./lyrics/LyricPlaqueSkin";
 import { LyricStageFxCanvas } from "./lyrics/LyricStageFxCanvas";
 import { MiniHiFiTurntable } from "./lyrics/MiniHiFiTurntable";
+import { OverflowAutoScroller } from "./danmaku/platform/primitives/OverflowAutoScroller";
+import {
+  CantoStageFxHost,
+  useSharedStageFx,
+  type CantoStageFxHandle,
+} from "./theme/CantoStageFxHost";
+import {
+  computeRelativeLuminance,
+  getThemeSuiteMeta,
+  hexToRgbTuple,
+  isExternalCantoThemeId,
+  isLightSurface,
+  normalizeCantoThemeId,
+  normalizeFxQuality,
+} from "./theme/cantoThemeSuites";
+import { isCoutureSuiteTheme } from "./lyrics/platform/lyricsThemeContract";
+import { hasCustomPackTopCrest, useExternalThemePack } from "./theme/externalThemePacks";
 import {
   buildTextShadow,
   createEmptyFrontier,
@@ -98,8 +115,13 @@ export const LyricStage: React.FC<LyricStageProps> = ({
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const vinylDiscRef = useRef<HTMLDivElement | null>(null);
   const vinylAnchorRef = useRef<{ cx: number; cy: number; radius: number } | null>(null);
+  const horizonBandRef = useRef<HTMLDivElement | null>(null);
+  const horizonAnchorYRef = useRef<number | null>(null);
   const frontierRef = useRef<LyricFrontierState>(createEmptyFrontier());
+  const localFxRef = useRef<CantoStageFxHandle | null>(null);
+  const sharedFx = useSharedStageFx();
   const prevKeyRef = useRef<string>("");
+  const prevTrackIdRef = useRef<string | null>(null);
   const prevTextRef = useRef<string>("");
   const lineSeqRef = useRef<number>(1);
   const [exitedLine, setExitedLine] = useState<{ key: string; text: string } | null>(null);
@@ -109,51 +131,123 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     [lyricsCfg.effect_style, lyricsCfg.word_motion],
   );
 
-  const lTheme = isDesktopTeleprompter ? "transparent" : lyricsCfg.theme || "transparent";
-  const isLightPlaque = lTheme === "playbill" && (lyricsCfg.bg_opacity ?? 0.78) > 0.35;
+  const lTheme = isDesktopTeleprompter
+    ? "morpho"
+    : normalizeCantoThemeId(lyricsCfg.theme, "morpho");
+  const extPack = useExternalThemePack(lTheme, serverPort);
+  const themeMeta = getThemeSuiteMeta(lTheme);
+  const fxQuality = normalizeFxQuality(lyricsCfg.fx_quality);
+  const bgOpacity = isDesktopTeleprompter ? 0 : clamp(lyricsCfg.bg_opacity ?? 0.78, 0.0, 1.0);
+  const isHollowSurface = !isDesktopTeleprompter && bgOpacity <= 0.12;
+  const showStageFrame =
+    !isDesktopTeleprompter &&
+    lyricsCfg.show_stage_frame !== false &&
+    clamp(lyricsCfg.frame_opacity ?? 0.95, 0.0, 1.0) > 0.01;
+  const frameOpacity = isDesktopTeleprompter ? 0 : clamp(lyricsCfg.frame_opacity ?? 0.95, 0.0, 1.0);
+  const showOrnaments = !isDesktopTeleprompter && lyricsCfg.show_ornaments !== false;
+  const ornamentScale = clamp(lyricsCfg.ornament_scale ?? 1.0, 0.6, 1.4);
+  const showStageHeader = !isDesktopTeleprompter && Boolean(lyricsCfg.show_stage_header);
+  const stageTitle = (lyricsCfg.stage_title ?? "").trim();
+  const ambientMotionEnabled = lyricsCfg.ambient_motion_enabled !== false;
+  const ornamentHueSync = Boolean(lyricsCfg.ornament_hue_sync);
+  const isLightPlaque =
+    bgOpacity > 0.35 && isLightSurface(lTheme, lyricsCfg.bg_color);
 
-  const colorMode = lyricsCfg.color_mode || "custom";
+  const colorMode = lTheme === "simple" ? "custom" : "theme_native";
   const lAccent =
-    colorMode === "cover_auto" && coverAccent ? coverAccent : lyricsCfg.accent_color || "#f5b95f";
+    colorMode === "theme_native"
+      ? isLightPlaque
+        ? lTheme === "pastel"
+          ? "#be185d"
+          : "#8f1d32"
+        : themeMeta.accent
+      : lyricsCfg.accent_color || themeMeta.accent;
   const lSecondary =
-    colorMode === "cover_auto" && coverSecondary
-      ? coverSecondary
+    colorMode === "theme_native"
+      ? isLightPlaque
+        ? lTheme === "pastel"
+          ? "#0284c7"
+          : "#b45309"
+        : themeMeta.secondary
       : lyricsCfg.accent_secondary_color?.trim()
         ? lyricsCfg.accent_secondary_color.trim()
         : mixHex(lAccent, "#ffffff", 0.42);
-  const lUnfilled = lyricsCfg.unfilled_color?.trim()
-    ? lyricsCfg.unfilled_color.trim()
-    : isLightPlaque
-      ? "rgba(42, 33, 24, 0.56)"
-      : "rgba(241, 245, 249, 0.62)";
-  const lText = lyricsCfg.text_color || (isLightPlaque ? "#2c231a" : "#ffffff");
-  const lRoma = lyricsCfg.roma_color?.trim()
-    ? lyricsCfg.roma_color.trim()
-    : mixHex(lAccent, isLightPlaque ? "#5a3d1a" : "#e2f2ff", 0.36);
-  const lStrokeColor = lyricsCfg.stroke_color?.trim() || "#000000";
 
-  // Decoupled independent opacities!
+  // Auto-contrast guard: prevent unreadable dark ink saved from light themes on dark couture shells (and vice versa)
+  const rawUnfilled = (lyricsCfg.unfilled_color || "").trim();
+  const rawUnfilledLum =
+    rawUnfilled && hexToRgbTuple(rawUnfilled) ? computeRelativeLuminance(rawUnfilled) : null;
+  const isUnfilledUnreadable =
+    rawUnfilledLum !== null &&
+    ((!isLightPlaque && rawUnfilledLum < 0.16) || (isLightPlaque && rawUnfilledLum > 0.76));
+  // Use OPAQUE muted ink for unfilled karaoke text so `paint-order: stroke fill` never bleeds dark outline through!
+  const lUnfilled =
+    colorMode === "custom" && rawUnfilled && !isUnfilledUnreadable
+      ? rawUnfilled
+      : isLightPlaque
+        ? "#5c4d3e"
+        : "#dbe5f3";
+
+  const rawText = (lyricsCfg.text_color || "").trim();
+  const rawTextLum = rawText && hexToRgbTuple(rawText) ? computeRelativeLuminance(rawText) : null;
+  const isTextUnreadable =
+    rawTextLum !== null &&
+    ((!isLightPlaque && rawTextLum < 0.24) || (isLightPlaque && rawTextLum > 0.68));
+  const lText =
+    colorMode === "custom" && rawText && !isTextUnreadable
+      ? rawText
+      : isLightPlaque
+        ? "#2c231a"
+        : "#ffffff";
+
+  const lRoma =
+    colorMode === "custom" && lyricsCfg.roma_color?.trim()
+      ? lyricsCfg.roma_color.trim()
+      : mixHex(lAccent, isLightPlaque ? "#5a3d1a" : "#e2f2ff", 0.36);
+  const lStrokeColor =
+    (colorMode === "custom" && lyricsCfg.stroke_color?.trim()) ||
+    (isLightPlaque ? "#ffffff" : "#000000");
+
+  // Decoupled independent opacities & hollow-frame Couture awareness!
   const textOpacity = clamp(lyricsCfg.text_opacity ?? 1.0, 0.2, 1.0);
-  const bgOpacity = isDesktopTeleprompter ? 0 : clamp(lyricsCfg.bg_opacity ?? 0.78, 0.0, 1.0);
+  const isCoutureFramed =
+    !isDesktopTeleprompter &&
+    (showStageFrame || bgOpacity > 0.01) &&
+    (isCoutureSuiteTheme(lTheme) || isExternalCantoThemeId(lTheme));
   const stageFxIntensity = isDesktopTeleprompter
     ? 0
     : clamp(lyricsCfg.stage_fx_intensity ?? 1.0, 0.0, 1.8);
   const audioReactive = lyricsCfg.audio_reactive !== false;
 
-  const backdropBlur = Math.round(clamp(lyricsCfg.backdrop_blur ?? 12, 0, 24));
+  const backdropBlur = 0;
   const cardPadding = clamp(lyricsCfg.card_padding ?? 1.0, 0.6, 1.6);
   const cornerRadius = Math.round(clamp(lyricsCfg.corner_radius ?? 18, 0, 48));
   const lScale = clamp(lyricsCfg.scale ?? 1.0, 0.5, 2.0);
   const lFontScale = clamp(lyricsCfg.font_scale ?? 1.2, 0.65, 2.4);
   const subFontScale = clamp(lyricsCfg.sub_font_scale ?? 0.85, 0.55, 1.35);
+  const transFontScale = clamp(lyricsCfg.trans_font_scale ?? subFontScale, 0.55, 1.5);
+  const romaFontScale = clamp(lyricsCfg.roma_font_scale ?? subFontScale, 0.55, 1.5);
+  const contextFontScale = clamp(
+    lyricsCfg.context_font_scale ?? Math.max(0.75, subFontScale),
+    0.55,
+    1.5,
+  );
   const letterSpacing = clamp(lyricsCfg.letter_spacing ?? 1.0, -2, 16);
   const lineHeight = clamp(lyricsCfg.line_height ?? 1.45, 1.0, 2.2);
   const contextLineGap = Math.round(clamp(lyricsCfg.context_line_gap ?? 6, 0, 24));
   const fontWeight = Math.round(clamp(lyricsCfg.font_weight ?? 800, 300, 900));
-  const strokeWidth = clamp(lyricsCfg.stroke_width ?? 2.0, 0, 6);
-  const textShadowStrength = clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5);
+  const rawStrokeWidth = clamp(lyricsCfg.stroke_width ?? 2.0, 0, 6);
+  const strokeWidth = isHollowSurface
+    ? Math.max(rawStrokeWidth, 1.9)
+    : isLightPlaque && colorMode === "theme_native"
+      ? Math.min(rawStrokeWidth, 0.85)
+      : rawStrokeWidth;
+  const textShadowStrength = isHollowSurface
+    ? Math.max(clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5), 1.0)
+    : clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5);
   const activeGlow = lyricsCfg.active_glow !== false;
-  const glowIntensity = clamp(lyricsCfg.glow_intensity ?? 1.0, 0, 2.0);
+  const glowIntensity =
+    clamp(lyricsCfg.glow_intensity ?? 1.0, 0, 2.0) * (isLightPlaque ? 0.28 : 1.0);
   const motionIntensity = clamp(lyricsCfg.motion_intensity ?? 1.0, 0.2, 1.8);
   const enableAnimations = lyricsCfg.enable_animations !== false;
   const showPrevNext = isDesktopTeleprompter ? true : lyricsCfg.show_prev_next !== false;
@@ -170,9 +264,11 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     : Math.round(clamp(lyricsCfg.width ?? 780, 360, 1400));
 
   const mainFontPx = Math.round(28 * lFontScale);
-  const subFontPx = Math.max(11, Math.round(15 * lFontScale * subFontScale));
-  const romaFontPx = Math.max(10, Math.round(13.5 * lFontScale * subFontScale));
-  const contextFontPx = Math.max(12, Math.round(17 * lFontScale * Math.max(0.75, subFontScale)));
+  const subFontPx = Math.max(13, Math.round(15.5 * lFontScale * transFontScale));
+  const romaFontPx = Math.max(12, Math.round(13.8 * lFontScale * romaFontScale));
+  const contextFontPx = Math.max(13.5, Math.round(17 * lFontScale * contextFontScale));
+  const coverPaletteObj =
+    coverAccent && coverSecondary ? { primary: coverAccent, secondary: coverSecondary } : null;
 
   const { primaryTrack, transTrack, romaTrack } = useMemo(() => {
     const list = nowPlaying?.lyrics ?? [];
@@ -232,6 +328,36 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     stageSource,
   );
 
+  // Publish zero-JS throttled audio-reactive CSS custom properties (`--canto-audio-level`, `--canto-audio-bass`)
+  // onto `stageRootRef` so declarative v2 theme pack CSS can drive breathing glows & rims!
+  useEffect(() => {
+    const el = stageRootRef.current;
+    if (!el) return;
+    if (!audioReactive || isDesktopTeleprompter || (!isPlaying && !demoClockLoop)) {
+      el.style.setProperty("--canto-audio-level", "0");
+      el.style.setProperty("--canto-audio-bass", "0");
+      return;
+    }
+    const id = window.setInterval(() => {
+      const fr = spectrumFrameRef.current;
+      const fresh = performance.now() - lastRecvPerfRef.current < 450;
+      let lvl = fresh && fr ? Math.max(0, Math.min(1, fr.rms * 2.2)) : 0;
+      let bass = fresh && fr ? Math.max(0, Math.min(1, fr.bass ?? lvl)) : 0;
+      if (!fresh && demoClockLoop) {
+        const t = performance.now() * 0.004;
+        lvl = 0.28 + 0.22 * Math.sin(t);
+        bass = 0.32 + 0.28 * Math.max(0, Math.sin(t * 1.4));
+      }
+      el.style.setProperty("--canto-audio-level", lvl.toFixed(3));
+      el.style.setProperty("--canto-audio-bass", bass.toFixed(3));
+    }, 36);
+    return () => {
+      window.clearInterval(id);
+      el.style.setProperty("--canto-audio-level", "0");
+      el.style.setProperty("--canto-audio-bass", "0");
+    };
+  }, [audioReactive, isDesktopTeleprompter, isPlaying, demoClockLoop, spectrumFrameRef, lastRecvPerfRef]);
+
   // Resolve active, prev, next, translation, and roma lines
   const activeIdx = hasFullLines ? findActiveIndex(primaryLines, livePos) : -1;
   const activeLine: LyricLine | null =
@@ -271,8 +397,11 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     ? `${trackId ?? "demo"}:${activeIdx}:${activeLine.time.toFixed(2)}`
     : "idle";
 
-  // Track line transitions for Canvas 2D shockwaves/slashes & K-02 ghost-exit float-up
+  // Track line transitions for Canvas 2D shockwaves/slashes, K-02 ghost-exit, & subtle demand-driven theme FX bursts
   useEffect(() => {
+    const trackChanged = Boolean(trackId && prevTrackIdRef.current && prevTrackIdRef.current !== trackId);
+    prevTrackIdRef.current = trackId;
+
     if (activeLineKey !== prevKeyRef.current) {
       if (prevTextRef.current && prevKeyRef.current && prevKeyRef.current !== "idle") {
         setExitedLine({ key: `${prevKeyRef.current}-${lineSeqRef.current}`, text: prevTextRef.current });
@@ -280,8 +409,53 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       prevKeyRef.current = activeLineKey;
       prevTextRef.current = activeLine?.text ?? "";
       lineSeqRef.current += 1;
+
+      const isCouture =
+        lTheme === "nocturne" ||
+        lTheme === "astral" ||
+        lTheme === "morpho" ||
+        lTheme === "velvet_lace" ||
+        lTheme === "sakura" ||
+        lTheme === "cyber";
+      if (
+        !isDesktopTeleprompter &&
+        enableAnimations &&
+        stageFxIntensity > 0.05 &&
+        fxQuality !== "minimal" &&
+        (trackChanged || (isCouture && lineSeqRef.current % 3 === 0))
+      ) {
+        const payload = {
+          id: `lyric-${lineSeqRef.current}`,
+          theme: lTheme,
+          accent: lAccent,
+          secondary: lSecondary,
+          priority: (trackChanged ? "normal" : "low") as "normal" | "low",
+          intensity: Math.min(1.15, (trackChanged ? 0.85 : 0.55) * stageFxIntensity),
+          originX: align === "left" ? 0.25 : align === "right" ? 0.75 : 0.5,
+          originY: 0.5,
+          coalesceKey: `lyric:${lTheme}`,
+        };
+        if (sharedFx) {
+          sharedFx.submitBurst(payload);
+        } else {
+          localFxRef.current?.triggerBurst(payload);
+        }
+      }
     }
-  }, [activeLineKey, activeLine?.text]);
+  }, [
+    activeLineKey,
+    activeLine?.text,
+    trackId,
+    lTheme,
+    lAccent,
+    lSecondary,
+    align,
+    enableAnimations,
+    stageFxIntensity,
+    fxQuality,
+    isDesktopTeleprompter,
+    sharedFx,
+  ]);
 
   useEffect(() => {
     if (!exitedLine) return;
@@ -324,6 +498,36 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     };
   }, [effectStyle, lTheme, cardPadding, lWidth, lFontScale, activeLineKey]);
 
+  // Measure K-07 waveform_horizon dedicated acoustic band exact center Y so FFT wave never cuts across roma text
+  useEffect(() => {
+    if (effectStyle !== "waveform_horizon") {
+      horizonAnchorYRef.current = null;
+      return;
+    }
+    const measureHorizon = () => {
+      const rootEl = stageRootRef.current;
+      const bandEl = horizonBandRef.current;
+      if (!rootEl || !bandEl) return;
+      const rr = rootEl.getBoundingClientRect();
+      const br = bandEl.getBoundingClientRect();
+      if (rr.height <= 0 || br.height <= 0) return;
+      const invY = rootEl.offsetHeight > 0 ? rootEl.offsetHeight / rr.height : 1;
+      horizonAnchorYRef.current = (br.top + br.height * 0.5 - rr.top) * invY;
+    };
+    measureHorizon();
+    const rafId = window.requestAnimationFrame(measureHorizon);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && stageRootRef.current) {
+      ro = new ResizeObserver(measureHorizon);
+      ro.observe(stageRootRef.current);
+      if (horizonBandRef.current) ro.observe(horizonBandRef.current);
+    }
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [effectStyle, lTheme, cardPadding, lWidth, lFontScale, showRoma, showPrevNext, activeLineKey]);
+
   // Compute overall line progress 0..1
   const lineProgress = useMemo(() => {
     if (!activeLine) return 0;
@@ -357,13 +561,25 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             accentColor={lAccent}
             secondaryColor={lSecondary}
             bgColor={lyricsCfg.bg_color}
+            colorMode={colorMode}
+            coverPalette={coverPaletteObj}
             bgOpacity={bgOpacity}
+            showStageFrame={showStageFrame}
+            frameOpacity={frameOpacity}
+            showOrnaments={showOrnaments}
+            ornamentScale={ornamentScale}
+            showStageHeader={showStageHeader}
+            stageTitle={stageTitle}
+            ambientMotionEnabled={ambientMotionEnabled}
+            ornamentHueSync={ornamentHueSync}
             backdropBlur={backdropBlur}
             cornerRadius={cornerRadius}
             cardPadding={cardPadding}
             enableAnimations={enableAnimations}
             isLiveObs={isLiveObs}
             align={align}
+            orientation={isVerticalLayout ? "portrait" : "landscape"}
+            layoutId={effectStyle}
           >
             <div
               className="py-6 text-center text-sm"
@@ -377,10 +593,17 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     );
   }
 
-  const subShadow = buildTextShadow(lStrokeColor, textShadowStrength * 0.85);
-  const auxStrokeCss =
-    strokeWidth > 0.05 ? `${Math.max(0.5, strokeWidth * 0.55).toFixed(1)}px ${lStrokeColor}` : "0px transparent";
-  const contextColor = isLightPlaque ? "rgba(42, 33, 24, 0.55)" : hexToRgba(lText, 0.52);
+  const subShadow = buildTextShadow(lStrokeColor, isHollowSurface ? Math.max(1.0, textShadowStrength) : textShadowStrength * 0.85);
+  const auxStrokeCss = isHollowSurface
+    ? `${Math.max(2.6, strokeWidth * 1.45).toFixed(1)}px ${lStrokeColor}`
+    : strokeWidth > 0.05
+      ? `${Math.max(1.2, strokeWidth * 0.85).toFixed(1)}px ${lStrokeColor}`
+      : "0px transparent";
+  const contextColor = isLightPlaque
+    ? "#4a3c2f"
+    : isHollowSurface
+      ? "#e2e8f0"
+      : "#cbd5e1";
 
   // Shared roma + translation sub-tracks renderer
   const renderRomaTrack = (overrideAlign?: "left" | "center" | "right", compact = false) => {
@@ -391,7 +614,8 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       <div
         className="leading-snug"
         style={{
-          fontSize: `${compact ? Math.max(10, romaFontPx - 1) : romaFontPx}px`,
+          fontSize: `${compact ? Math.max(11.5, romaFontPx - 0.5) : romaFontPx}px`,
+          fontWeight: 600,
           textAlign: targetAlign,
           letterSpacing: `${Math.max(0, letterSpacing * 0.45)}px`,
           paintOrder: "stroke fill",
@@ -406,7 +630,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
               <span
                 key={idx}
                 style={{
-                  color: p > 0.15 ? lRoma : hexToRgba(lRoma, 0.55),
+                  color: p > 0.15 ? lRoma : isLightPlaque ? "#6b5848" : "#cbd5e1",
                   transition: "color 120ms linear",
                 }}
               >
@@ -415,7 +639,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             );
           })
         ) : (
-          <span style={{ color: lRoma, opacity: 0.88 }}>{romaLine.text}</span>
+          <span style={{ color: lRoma }}>{romaLine.text}</span>
         )}
       </div>
     );
@@ -431,8 +655,8 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         className="leading-snug"
         style={{
           fontSize: `${subFontPx}px`,
-          fontWeight: Math.min(600, Math.max(400, fontWeight - 200)),
-          color: hexToRgba(lText, 0.88),
+          fontWeight: Math.min(700, Math.max(600, fontWeight - 100)),
+          color: lText,
           textAlign: overrideAlign ?? align,
           letterSpacing: `${Math.max(0, letterSpacing * 0.4)}px`,
           paintOrder: "stroke fill",
@@ -453,14 +677,15 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     extraStyle?: React.CSSProperties,
   ) => {
     if (!line || !line.text.trim()) return null;
+    const safeOp = isHollowSurface ? Math.max(0.84, opacityMul) : Math.max(0.58, opacityMul);
     return (
       <div
-        className="truncate leading-snug transition-all duration-300"
+        className="whitespace-normal break-words leading-snug transition-all duration-300"
         style={{
           fontSize: `${contextFontPx}px`,
-          fontWeight: Math.max(400, fontWeight - 200),
+          fontWeight: Math.max(600, fontWeight - 100),
           color: contextColor,
-          opacity: opacityMul,
+          opacity: safeOp,
           textAlign: overrideAlign ?? align,
           letterSpacing: `${Math.max(0, letterSpacing * 0.5)}px`,
           paintOrder: "stroke fill",
@@ -535,18 +760,29 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       // K-01: 蓝闪舞台 (Blue Morpho Stage Main)
       case "morpho_stage": {
         return (
-          <div className="relative flex flex-col pt-9 pb-3" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+          <div className="relative flex flex-col pt-3 pb-2" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
             {/* Minimal architectural top telemetry bar */}
             {stageFxIntensity > 0.01 && (
               <div
-                className="canto-mono flex items-center justify-between px-3 text-[10px] tracking-[0.16em]"
-                style={{ color: hexToRgba(lAccent, 0.78) }}
+                className="canto-mono flex items-center justify-between gap-2 px-3 text-[11.5px] font-semibold tracking-[0.14em]"
+                style={{
+                  color: isLightPlaque ? contextColor : lAccent,
+                  paintOrder: "stroke fill",
+                  WebkitTextStroke: auxStrokeCss,
+                  textShadow: subShadow,
+                }}
               >
-                <span className="max-w-[60%] truncate uppercase">
-                  {songTitle}
-                  {songArtist ? ` // ${songArtist}` : ""}
-                </span>
-                <span className="tabular-nums opacity-85">
+                <OverflowAutoScroller
+                  axis="x"
+                  disabled={!enableAnimations}
+                  className="min-w-0 flex-1 uppercase"
+                >
+                  <span>
+                    {songTitle}
+                    {songArtist ? ` // ${songArtist}` : ""}
+                  </span>
+                </OverflowAutoScroller>
+                <span className="shrink-0 tabular-nums opacity-85">
                   {formatTime(livePos)}
                   {durationSecs > 0 ? ` / ${formatTime(durationSecs)}` : ""}
                 </span>
@@ -607,13 +843,13 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       // K-02: 蝶影逐字 (Blue Morpho Origami Drift + Floating Ghost Exit)
       case "morpho_drift": {
         return (
-          <div className="relative flex flex-col pt-12 pb-4" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
+          <div className="relative flex flex-col pt-7 pb-3" style={{ gap: `${Math.max(4, contextLineGap)}px` }}>
             {/* Exiting ghost lyric drifting upward */}
             {enableAnimations && exitedLine && (
               <div
                 key={exitedLine.key}
                 aria-hidden="true"
-                className="canto-lyric-ghost-exit pointer-events-none absolute inset-x-4 top-4 truncate"
+                className="canto-lyric-ghost-exit pointer-events-none absolute inset-x-4 top-4 whitespace-normal break-words"
                 style={{
                   fontSize: `${Math.round(mainFontPx * 0.74)}px`,
                   fontWeight: Math.max(500, fontWeight - 100),
@@ -659,7 +895,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                 </>
               ) : (
                 <div
-                  className="max-w-full truncate"
+                  className="max-w-full whitespace-normal break-words"
                   style={{
                     fontSize: `${Math.round(mainFontPx * 0.84)}px`,
                     fontWeight: Math.max(500, fontWeight - 100),
@@ -688,7 +924,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                 </>
               ) : (
                 <div
-                  className="max-w-full truncate"
+                  className="max-w-full whitespace-normal break-words text-right"
                   style={{
                     fontSize: `${Math.round(mainFontPx * 0.84)}px`,
                     fontWeight: Math.max(500, fontWeight - 100),
@@ -710,25 +946,34 @@ export const LyricStage: React.FC<LyricStageProps> = ({
 
       // K-04: 竖排诗笺 (True Vertical Calligraphy Scroll `writing-mode: vertical-rl`)
       case "vertical_scroll": {
-        const scrollMaxH = Math.round(clamp(380 * Math.max(0.85, lFontScale * 0.82), 300, 560));
+        const scrollMaxH = Math.round(clamp(430 * Math.max(0.9, lFontScale * 0.84), 380, 560));
+        const vMainPx =
+          activeLine.text.length > 18
+            ? Math.max(20, Math.round(mainFontPx * 0.8))
+            : Math.round(mainFontPx * 0.92);
+        const vSubPx = Math.max(12, Math.round(subFontPx * 0.88));
+        const vContextPx = Math.max(12, Math.round(contextFontPx * 0.86));
         return (
           <div
-            className="relative flex flex-row-reverse items-start justify-center gap-4 px-3 py-4"
-            style={{ minHeight: `${Math.min(scrollMaxH, 340)}px`, maxHeight: `${scrollMaxH}px` }}
+            className={`relative flex max-w-full flex-row-reverse items-start justify-center gap-2.5 ${
+              isCoutureFramed ? "px-2 pt-5 pb-3" : "px-2 py-3"
+            }`}
+            style={{ minHeight: `${Math.min(scrollMaxH, 360)}px` }}
           >
             {/* Rightmost: Previous faded vertical column */}
             {showPrevNext && prev1 && prev1.text.trim() && (
               <div
-                className="overflow-hidden"
+                className="overflow-visible"
                 style={{
                   writingMode: "vertical-rl",
                   textOrientation: "mixed",
-                  maxHeight: `${scrollMaxH - 36}px`,
-                  fontSize: `${contextFontPx}px`,
+                  maxHeight: `${scrollMaxH - 24}px`,
+                  overflowWrap: "anywhere",
+                  fontSize: `${vContextPx}px`,
                   fontWeight: Math.max(400, fontWeight - 200),
                   color: contextColor,
-                  opacity: 0.56,
-                  letterSpacing: `${Math.max(1, letterSpacing * 0.8)}px`,
+                  opacity: 0.62,
+                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.6)}px`,
                   textShadow: subShadow,
                 }}
               >
@@ -737,26 +982,28 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             )}
 
             {/* Center Hero: Active Vertical Calligraphy Track (sweeps top -> bottom!) */}
-            <div className="flex shrink-0 items-start" style={{ maxHeight: `${scrollMaxH - 28}px` }}>
+            <div className="flex shrink-0 items-start" style={{ maxHeight: `${scrollMaxH - 18}px` }}>
               <LyricWordTrack
                 {...sharedWordProps}
+                fontSizePx={vMainPx}
                 vertical={true}
-                letterSpacingPx={Math.max(1.5, letterSpacing)}
-                lineHeight={Math.max(1.3, lineHeight)}
+                letterSpacingPx={Math.max(1, letterSpacing * 0.8)}
+                lineHeight={Math.max(1.22, Math.min(1.42, lineHeight))}
               />
             </div>
 
             {/* Translation Vertical Sub-Column */}
             {showTranslation && transLine && transLine.text.trim() && (
               <div
-                className="overflow-hidden pt-5"
+                className="overflow-visible pt-3"
                 style={{
                   writingMode: "vertical-rl",
                   textOrientation: "mixed",
-                  maxHeight: `${scrollMaxH - 52}px`,
-                  fontSize: `${subFontPx}px`,
-                  color: hexToRgba(lText, 0.82),
-                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.5)}px`,
+                  maxHeight: `${scrollMaxH - 36}px`,
+                  overflowWrap: "anywhere",
+                  fontSize: `${vSubPx}px`,
+                  color: hexToRgba(lText, 0.84),
+                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.4)}px`,
                   textShadow: subShadow,
                   WebkitTextStroke: auxStrokeCss,
                   paintOrder: "stroke fill",
@@ -769,16 +1016,17 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             {/* Next Vertical Whisper Column */}
             {showPrevNext && next1 && next1.text.trim() && (
               <div
-                className="overflow-hidden pt-3"
+                className="overflow-visible pt-2"
                 style={{
                   writingMode: "vertical-rl",
                   textOrientation: "mixed",
-                  maxHeight: `${scrollMaxH - 44}px`,
-                  fontSize: `${contextFontPx}px`,
+                  maxHeight: `${scrollMaxH - 30}px`,
+                  overflowWrap: "anywhere",
+                  fontSize: `${vContextPx}px`,
                   fontWeight: Math.max(400, fontWeight - 200),
                   color: contextColor,
-                  opacity: 0.62,
-                  letterSpacing: `${Math.max(1, letterSpacing * 0.75)}px`,
+                  opacity: 0.66,
+                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.6)}px`,
                   textShadow: subShadow,
                 }}
               >
@@ -787,7 +1035,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             )}
 
             {/* Far Left: Traditional Vertical Title Colophon & Seal Stamp */}
-            <div className="flex shrink-0 flex-col items-center gap-2.5 self-end pb-1 pl-1">
+            <div className="flex shrink-0 flex-col items-center gap-2 self-end pb-1">
               <span
                 className="rounded-[4px] border px-1 py-0.5 text-[10px] font-bold leading-none"
                 style={{
@@ -798,16 +1046,37 @@ export const LyricStage: React.FC<LyricStageProps> = ({
               >
                 歌
               </span>
-              <div
-                className="max-h-[160px] overflow-hidden text-[11px] tracking-[0.22em]"
-                style={{
-                  writingMode: "vertical-rl",
-                  color: hexToRgba(lText, 0.68),
-                  textShadow: subShadow,
-                }}
-              >
-                {songTitle}
-              </div>
+              {enableAnimations ? (
+                <OverflowAutoScroller
+                  axis="y"
+                  disabled={false}
+                  style={{ maxHeight: "160px" }}
+                >
+                  <div
+                    className="whitespace-nowrap text-[10.5px] tracking-[0.18em]"
+                    style={{
+                      writingMode: "vertical-rl",
+                      color: hexToRgba(lText, 0.72),
+                      textShadow: subShadow,
+                    }}
+                  >
+                    {songTitle}
+                  </div>
+                </OverflowAutoScroller>
+              ) : (
+                <div
+                  className="overflow-visible text-[10.5px] tracking-[0.18em]"
+                  style={{
+                    writingMode: "vertical-rl",
+                    maxHeight: `${scrollMaxH - 72}px`,
+                    overflowWrap: "anywhere",
+                    color: hexToRgba(lText, 0.72),
+                    textShadow: subShadow,
+                  }}
+                >
+                  {songTitle}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -817,7 +1086,11 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       case "editorial_split": {
         const lineNum = String(Math.max(1, activeIdx + 1)).padStart(2, "0");
         return (
-          <div className="relative grid grid-cols-[minmax(0,1.45fr)_1px_minmax(0,0.95fr)] items-center gap-4 pl-6 pr-2 py-2.5">
+          <div
+            className={`relative grid grid-cols-[minmax(0,1.45fr)_1px_minmax(0,0.95fr)] items-center gap-4 py-2.5 ${
+              isCoutureFramed ? "pl-8 pr-3" : "pl-6 pr-2"
+            }`}
+          >
             {/* Left Primary Headline Column */}
             <div className="relative flex min-w-0 flex-col gap-1.5">
               <div className="flex items-baseline gap-2.5">
@@ -827,12 +1100,19 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                 >
                   {lineNum}
                 </span>
-                <span
-                  className="canto-mono truncate text-[9.5px] uppercase tracking-[0.18em]"
-                  style={{ color: hexToRgba(lText, 0.52) }}
+                <OverflowAutoScroller
+                  axis="x"
+                  disabled={!enableAnimations}
+                  className="canto-mono min-w-0 flex-1 text-[11.5px] font-semibold uppercase tracking-[0.14em]"
+                  style={{
+                    color: contextColor,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: auxStrokeCss,
+                    textShadow: subShadow,
+                  }}
                 >
-                  {songTitle}
-                </span>
+                  <span>{songTitle}</span>
+                </OverflowAutoScroller>
               </div>
               <LyricWordTrack {...sharedWordProps} align="left" />
               {renderRomaTrack("left", true)}
@@ -850,14 +1130,26 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             {/* Right Editorial Companion Rail */}
             <div className="flex min-w-0 flex-col justify-center gap-1.5">
               <div
-                className="canto-mono text-[9px] uppercase tracking-[0.2em]"
-                style={{ color: hexToRgba(lSecondary, 0.72) }}
+                className="canto-mono text-[11px] font-semibold uppercase tracking-[0.16em]"
+                style={{
+                  color: lSecondary,
+                  paintOrder: "stroke fill",
+                  WebkitTextStroke: auxStrokeCss,
+                  textShadow: subShadow,
+                }}
               >
                 {songArtist || "CANTO EDITORIAL"}
               </div>
               {renderTransTrack("left", { fontStyle: "italic" })}
               {showPrevNext && next1 && (
-                <div className="mt-1 border-t border-white/10 pt-1">
+                <div
+                  className="mt-1 border-t pt-1"
+                  style={{
+                    borderColor: isLightPlaque
+                      ? "rgba(42, 33, 24, 0.16)"
+                      : "rgba(255, 255, 255, 0.12)",
+                  }}
+                >
                   {renderContextText(next1, 0.64, "left")}
                 </div>
               )}
@@ -885,12 +1177,24 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             {/* Widescreen Timecode & Micro Progress Needle */}
             <div className="mt-1.5 flex items-center gap-3 pt-1">
               <span
-                className="canto-mono shrink-0 text-[9.5px] tabular-nums tracking-wider"
-                style={{ color: hexToRgba(lText, 0.6) }}
+                className="canto-mono shrink-0 text-[11.5px] font-semibold tabular-nums tracking-wider"
+                style={{
+                  color: contextColor,
+                  paintOrder: "stroke fill",
+                  WebkitTextStroke: auxStrokeCss,
+                  textShadow: subShadow,
+                }}
               >
                 {formatTime(livePos)}
               </span>
-              <div className="relative h-[2px] flex-1 overflow-hidden rounded-full bg-white/15">
+              <div
+                className="relative h-[2.5px] flex-1 overflow-hidden rounded-full"
+                style={{
+                  backgroundColor: isLightPlaque
+                    ? "rgba(42, 33, 24, 0.22)"
+                    : "rgba(255, 255, 255, 0.22)",
+                }}
+              >
                 <div
                   className="h-full rounded-full"
                   style={{
@@ -899,12 +1203,19 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                   }}
                 />
               </div>
-              <span
-                className="canto-mono max-w-[160px] shrink-0 truncate text-[9.5px] tracking-wider"
-                style={{ color: hexToRgba(lAccent, 0.78) }}
+              <OverflowAutoScroller
+                axis="x"
+                disabled={!enableAnimations}
+                className="canto-mono max-w-[240px] shrink-0 text-[11.5px] font-semibold tracking-wider"
+                style={{
+                  color: lAccent,
+                  paintOrder: "stroke fill",
+                  WebkitTextStroke: auxStrokeCss,
+                  textShadow: subShadow,
+                }}
               >
-                {songTitle}
-              </span>
+                <span>{songTitle}</span>
+              </OverflowAutoScroller>
             </div>
           </div>
         );
@@ -921,10 +1232,11 @@ export const LyricStage: React.FC<LyricStageProps> = ({
               {renderRomaTrack(align, true)}
             </div>
 
-            {/* Dedicated 44px Acoustic Horizon Band (painted live by LyricStageFxCanvas) */}
+            {/* Dedicated 40px Acoustic Horizon Band (painted live by LyricStageFxCanvas locked to center Y) */}
             <div
+              ref={horizonBandRef}
               aria-hidden="true"
-              className="relative my-0.5 flex h-[38px] items-center justify-center"
+              className="relative my-0.5 flex h-[40px] items-center justify-center"
             >
               <div
                 className="h-[1px] w-full opacity-35"
@@ -984,7 +1296,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         const slantPadY = Math.max(22, Math.round(watermarkPx * 0.28));
         return (
           <div
-            className="relative overflow-visible px-7"
+            className="relative overflow-hidden px-7"
             style={{ paddingTop: `${slantPadY}px`, paddingBottom: `${slantPadY}px` }}
           >
             {/* Giant offset translucent echo watermark — single clean transform (no Tailwind
@@ -1072,18 +1384,32 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                   }}
                 />
                 <span
-                  className="canto-mono shrink-0 text-[9px] uppercase tracking-[0.18em]"
-                  style={{ color: hexToRgba(lAccent, 0.72) }}
+                  className="canto-mono shrink-0 text-[11px] font-bold uppercase tracking-[0.14em]"
+                  style={{
+                    color: lAccent,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: auxStrokeCss,
+                    textShadow: subShadow,
+                  }}
                 >
                   33⅓ RPM
                 </span>
-                <span
-                  className="canto-mono truncate text-[10px] tracking-[0.1em]"
-                  style={{ color: hexToRgba(lText, 0.72) }}
+                <OverflowAutoScroller
+                  axis="x"
+                  disabled={!enableAnimations}
+                  className="canto-mono min-w-0 flex-1 text-[11.5px] font-semibold tracking-[0.08em]"
+                  style={{
+                    color: contextColor,
+                    paintOrder: "stroke fill",
+                    WebkitTextStroke: auxStrokeCss,
+                    textShadow: subShadow,
+                  }}
                 >
-                  {songTitle}
-                  {songArtist ? ` · ${songArtist}` : ""}
-                </span>
+                  <span>
+                    {songTitle}
+                    {songArtist ? ` · ${songArtist}` : ""}
+                  </span>
+                </OverflowAutoScroller>
               </div>
               <LyricWordTrack {...sharedWordProps} align="left" />
               {renderRomaTrack("left", true)}
@@ -1107,6 +1433,8 @@ export const LyricStage: React.FC<LyricStageProps> = ({
       <div
         ref={stageRootRef}
         className="relative select-none"
+        data-canto-lyric-effect={effectStyle}
+        data-canto-playing={isPlaying ? "true" : "false"}
         style={{ width: `${lWidth}px`, fontFamily }}
       >
         <LyricPlaqueSkin
@@ -1114,19 +1442,44 @@ export const LyricStage: React.FC<LyricStageProps> = ({
           accentColor={lAccent}
           secondaryColor={lSecondary}
           bgColor={lyricsCfg.bg_color}
+          frameBorderColor={lyricsCfg.frame_border_color}
+          colorMode={colorMode}
+          coverPalette={coverPaletteObj}
           bgOpacity={bgOpacity}
+          showStageFrame={showStageFrame}
+          frameOpacity={frameOpacity}
+          showOrnaments={showOrnaments}
+          ornamentScale={ornamentScale}
+          showStageHeader={showStageHeader}
+          stageTitle={stageTitle}
+          ambientMotionEnabled={ambientMotionEnabled}
+          ornamentHueSync={ornamentHueSync}
           backdropBlur={backdropBlur}
           cornerRadius={cornerRadius}
           cardPadding={cardPadding}
           enableAnimations={enableAnimations}
           isLiveObs={isLiveObs}
           align={align}
+          orientation={isVerticalLayout ? "portrait" : "landscape"}
+          layoutId={effectStyle}
         >
           {/* Independent typography opacity wrapper (never affects plaque bgOpacity!) */}
           <div className="relative z-20" style={{ opacity: textOpacity }}>
             {renderStageComposition()}
           </div>
         </LyricPlaqueSkin>
+
+        {/* Demand-driven PixiJS 8 / Canvas 2D theme accent FX layer (0 WebGL contexts until triggered; skipped when shared StageFxProvider exists) */}
+        {!sharedFx && !isDesktopTeleprompter && (
+          <CantoStageFxHost
+            hostRef={localFxRef}
+            theme={lTheme}
+            quality={fxQuality}
+            enabled={enableAnimations && stageFxIntensity > 0.02}
+            fxIntensity={stageFxIntensity}
+            className="z-[25]"
+          />
+        )}
 
         {/* 60fps Hardware-Accelerated Canvas 2D Live Stage FX Layer */}
         <LyricStageFxCanvas
@@ -1137,16 +1490,30 @@ export const LyricStage: React.FC<LyricStageProps> = ({
           glowIntensity={glowIntensity}
           audioReactive={audioReactive}
           isPlayingOrDemo={isPlaying || demoClockLoop}
+          isCoutureSurface={isCoutureFramed}
+          suppressCenterCrestEmblem={
+            (showStageFrame &&
+              showOrnaments &&
+              (lTheme === "nocturne" ||
+                lTheme === "astral" ||
+                lTheme === "cyber" ||
+                lTheme === "playbill")) ||
+            hasCustomPackTopCrest(extPack, "lyrics", {
+              orientation: isVerticalLayout ? "portrait" : "landscape",
+              layoutId: effectStyle,
+            })
+          }
           frontierRef={frontierRef}
           spectrumFrameRef={spectrumFrameRef}
           lastSpectrumPerfRef={lastRecvPerfRef}
           vinylAnchorRef={vinylAnchorRef}
+          horizonAnchorYRef={horizonAnchorYRef}
           layerClassName={
             effectStyle === "depth_cascade" ||
             effectStyle === "waveform_horizon" ||
             effectStyle === "editorial_split" ||
             effectStyle === "vinyl_marquee"
-              ? "z-[5]"
+              ? "z-[12]"
               : "z-30"
           }
         />

@@ -99,17 +99,7 @@ fn bytes_to_str(b: &[u8]) -> Option<String> {
 }
 
 fn normalize_https_url(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some(rest) = trimmed.strip_prefix("http://") {
-        Some(format!("https://{rest}"))
-    } else if trimmed.starts_with("https://") {
-        Some(trimmed.to_string())
-    } else {
-        None
-    }
+    crate::emoticon_catalog::normalize_bili_https_url(Some(raw))
 }
 
 #[derive(Default)]
@@ -326,9 +316,11 @@ pub fn decode_interact_word_v2(
             avatar_url: uinfo.face,
             wealth_level: uinfo.wealth_level,
             name_color: uinfo.name_color,
+            ..LiveUser::default()
         },
         action,
         timestamp_ms: ts_ms,
+        ..InteractEvent::default()
     })
 }
 
@@ -478,6 +470,7 @@ pub fn decode_send_gift_v2(bytes: &[u8], room_id: u64, anchor_uid: u64) -> Vec<G
         avatar_url: face.or(uinfo.face),
         wealth_level: eff_wealth,
         name_color: name_color.or(uinfo.name_color),
+        ..LiveUser::default()
     };
 
     let mut events = Vec::with_capacity(gift_slices.len());
@@ -583,11 +576,14 @@ pub fn decode_send_gift_v2(bytes: &[u8], room_id: u64, anchor_uid: u64) -> Vec<G
             total_coin,
             is_paid,
             timestamp_ms: ts_ms,
-            gift_icon: gift_icon.or(gift_webp),
+            gift_icon: gift_icon.or_else(|| gift_webp.clone()),
+            gift_webp,
+            official_effect_id: None,
             batch_combo_id,
             event_id: rnd,
             money,
             blind_gift: blind_info,
+            ..GiftEvent::default()
         });
     }
     events

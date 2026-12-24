@@ -1,10 +1,13 @@
 //! Multi-room live connection management and music provider authentication
 //! (QR login, Cookie management, session persistence).
 
-use super::recompute_aggregate_room;
+use super::{ordered_room_statuses, recompute_aggregate_room};
 use crate::FireflyEngine;
 use anyhow::{anyhow, Result};
-use firefly_liveroom::{ConnectionState, RoomConnectionKind, RoomStatusInfo, SavedRoomProfile};
+use firefly_liveroom::{
+    ConnectionState, DouyinCollectorDiagnostics, DouyinWebviewDriver, LivePlatform,
+    RoomConnectionKind, RoomStatusInfo, SavedRoomProfile,
+};
 use firefly_miaosic::{ProviderAuthStatus, QrLoginPollResult, QrLoginSession, QrLoginStatus};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,6 +23,12 @@ impl FireflyEngine {
             profile.label = match &profile.target {
                 RoomConnectionKind::BilibiliDirect { room_id, .. } => format!("房间 {room_id}"),
                 RoomConnectionKind::BilibiliOpenLive { .. } => "OpenBLive 官方身份码".into(),
+                RoomConnectionKind::DouyinWebview { web_rid, .. } => format!("抖音 {web_rid}"),
+                RoomConnectionKind::DouyinRelay { web_rid, .. } => web_rid
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|r| format!("抖音转发 {r}"))
+                    .unwrap_or_else(|| "抖音本地转发".into()),
             };
         }
         let default_cookie = self
@@ -27,9 +36,8 @@ impl FireflyEngine {
             .get("bilibili-video")
             .and_then(|p| p.save_session());
 
-        let (updated_cfg, prev_room_id, next_room_id) = {
+        let (updated_cfg, next_room_id, rooms_list) = {
             let mut st = self.state.write();
-            let prev = st.room_id;
             // P0 security/integrity guard: if a browser/LAN client echoes redacted credentials
             // (e.g. clicking "重连" on an OpenBLive or custom-cookie room), restore the real stored
             // credentials instead of overwriting SQLite with `REDACTED_OBS_PASSWORD`!
@@ -55,7 +63,9 @@ impl FireflyEngine {
                     id: profile.id.clone(),
                     label: profile.label.clone(),
                     kind: profile.target.kind_name().into(),
+                    platform: profile.target.platform(),
                     room_id: profile.target.initial_room_id(),
+                    display_room_id: profile.target.display_room_id(),
                     state: ConnectionState::Connecting,
                     message: Some("正在建立连接...".into()),
                 },
@@ -64,10 +74,18 @@ impl FireflyEngine {
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-            (st.config.clone(), prev, rid)
+            let list = ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses);
+            (st.config.clone(), rid, list)
         };
-        if next_room_id.is_some() && next_room_id != prev_room_id {
-            self.chat_feed.notify_room_changed(next_room_id);
+        // Slot-aware coexistence sync (NEVER wipes other active platform when adding/reconnecting a room!)
+        self.chat_feed.sync_active_slots(&rooms_list);
+        if profile.target.platform() == LivePlatform::Bilibili {
+            if let Some(rid) = next_room_id {
+                self.official_fx
+                    .catalog()
+                    .spawn_background_refresh(&self.rt_handle, rid, false);
+                self.official_fx.spawn_prewarm_guards(&self.rt_handle);
+            }
         }
         self.storage.enqueue_save_config(updated_cfg);
 
@@ -79,7 +97,7 @@ impl FireflyEngine {
 
     pub fn disconnect_room_slot(&self, slot_id: &str) {
         self.liveroom.lock().disconnect_slot(slot_id);
-        {
+        let rooms_list = {
             let mut st = self.state.write();
             if let Some(entry) = st.room_statuses.get_mut(slot_id) {
                 entry.state = ConnectionState::Disconnected;
@@ -89,25 +107,36 @@ impl FireflyEngine {
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-        }
+            ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses)
+        };
+        self.chat_feed.sync_active_slots(&rooms_list);
         self.publish_full_snapshot();
     }
 
     pub fn remove_room_profile(&self, slot_id: &str) {
         self.liveroom.lock().disconnect_slot(slot_id);
-        let (updated_cfg, prev_room_id, next_room_id) = {
+        let (updated_cfg, next_room_id, rooms_list) = {
             let mut st = self.state.write();
-            let prev = st.room_id;
             st.config.saved_rooms.retain(|r| r.id != slot_id);
             st.room_statuses.remove(slot_id);
             let (rid, st_agg, msg_agg) = recompute_aggregate_room(&st.room_statuses);
             st.room_id = rid;
             st.room_state = st_agg;
             st.room_message = msg_agg;
-            (st.config.clone(), prev, rid)
+            let list = ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses);
+            (st.config.clone(), rid, list)
         };
-        if next_room_id.is_some() && next_room_id != prev_room_id {
-            self.chat_feed.notify_room_changed(next_room_id);
+        self.chat_feed.sync_active_slots(&rooms_list);
+        if rooms_list
+            .iter()
+            .any(|r| r.platform == LivePlatform::Bilibili && r.state != ConnectionState::Disconnected)
+        {
+            if let Some(rid) = next_room_id {
+                self.official_fx
+                    .catalog()
+                    .spawn_background_refresh(&self.rt_handle, rid, false);
+                self.official_fx.spawn_prewarm_guards(&self.rt_handle);
+            }
         }
         self.storage.enqueue_save_config(updated_cfg);
         self.publish_full_snapshot();
@@ -138,6 +167,76 @@ impl FireflyEngine {
             st.room_message = Some("已断开全部直播间".into());
         }
         self.publish_full_snapshot();
+    }
+
+    pub fn set_douyin_webview_driver(&self, driver: Arc<dyn DouyinWebviewDriver>) {
+        self.liveroom.lock().set_douyin_webview_driver(driver);
+        // Auto-connect any saved DouyinWebview profiles that were deferred during startup
+        let deferred_douyin: Vec<SavedRoomProfile> = {
+            let st = self.state.read();
+            st.config
+                .saved_rooms
+                .iter()
+                .filter(|r| {
+                    r.auto_connect && matches!(r.target, RoomConnectionKind::DouyinWebview { .. })
+                })
+                .cloned()
+                .collect()
+        };
+        for prof in deferred_douyin {
+            self.connect_room_profile(prof);
+        }
+    }
+
+    pub async fn replay_douyin_jsonl(&self, path: std::path::PathBuf, speed: f64) -> Result<usize> {
+        let records = firefly_liveroom::douyin::relay_and_recorder::load_jsonl_records(&path)
+            .map_err(|e| anyhow!(e))?;
+        let mut prev_ts: Option<i64> = None;
+        let mut count = 0usize;
+        for rec in records {
+            if speed > 0.0 {
+                if let Some(prev) = prev_ts {
+                    let delta_ms = (rec.recorded_at_ms - prev).clamp(0, 5_000);
+                    let sleep_ms = ((delta_ms as f64) / speed).round() as u64;
+                    if sleep_ms > 0 {
+                        tokio::time::sleep(std::time::Duration::from_millis(sleep_ms)).await;
+                    }
+                }
+            }
+            prev_ts = Some(rec.recorded_at_ms);
+            self.liveroom.lock().inject_event(rec.event);
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn show_douyin_companion_window(&self, slot_id: Option<&str>) -> Result<()> {
+        self.liveroom
+            .lock()
+            .show_douyin_companion_window(slot_id)
+            .map_err(|e| anyhow!(e))
+    }
+
+    pub fn hide_douyin_companion_window(&self, slot_id: Option<&str>) -> Result<()> {
+        self.liveroom
+            .lock()
+            .hide_douyin_companion_window(slot_id)
+            .map_err(|e| anyhow!(e))
+    }
+
+    pub fn set_douyin_recording_path(
+        &self,
+        slot_id: Option<&str>,
+        path: Option<std::path::PathBuf>,
+    ) -> Result<()> {
+        self.liveroom
+            .lock()
+            .set_douyin_recording_path(slot_id, path)
+            .map_err(|e| anyhow!(e))
+    }
+
+    pub fn douyin_diagnostics(&self, slot_id: Option<&str>) -> Vec<DouyinCollectorDiagnostics> {
+        self.liveroom.lock().douyin_diagnostics(slot_id)
     }
 
 

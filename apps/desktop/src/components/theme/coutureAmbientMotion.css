@@ -1,0 +1,598 @@
+/*
+ * Canto Unified 3-Source Continuous Ambient Living Motion Library (`coutureAmbientMotion.css`)
+ *
+ * Shared across `01 点歌板`, `03 逐字歌词`, and `07 弹幕姬` for all 8 Built-in High-Couture Suites
+ * (and reusable as safe presets by Phase E external declarative theme packs!).
+ *
+ * Performance & Alpha Hygiene Invariants:
+ * 1. Strictly GPU-composited (`transform` & `opacity` only — zero layout thrash, zero paint).
+ * 2. Gated by `[data-canto-ambient="on"]` (automatically paused when `ambient_motion_enabled=false`,
+ *    `enable_animations=false`, `floodActive=true`, or `prefers-reduced-motion: reduce`).
+ * 3. Every motion amplitude stays comfortably inset so outer canvas edges maintain `0/255` alpha.
+ */
+
+/* ── 1. MORPHO · 星蝶浮光 (Dual-frequency 3D wing flutter + crescent float + star twinkle) ── */
+@keyframes canto-amb-butterfly-hero {
+  0%,
+  100% {
+    transform: rotate(-14deg) scale(var(--couture-ornament-scale, 1)) scaleX(1) translate3d(0, 0, 0);
+  }
+  26% {
+    transform: rotate(-11deg) scale(var(--couture-ornament-scale, 1)) scaleX(0.84) translate3d(1.5px, -2.5px, 0);
+  }
+  52% {
+    transform: rotate(-16deg) scale(var(--couture-ornament-scale, 1)) scaleX(0.96) translate3d(0, -1px, 0);
+  }
+  76% {
+    transform: rotate(-12deg) scale(var(--couture-ornament-scale, 1)) scaleX(0.8) translate3d(-1px, -2px, 0);
+  }
+}
+
+@keyframes canto-amb-butterfly-mini {
+  0%,
+  100% {
+    transform: rotate(12deg) scale(var(--couture-ornament-scale, 1)) scaleX(1) translate3d(0, 0, 0);
+  }
+  35% {
+    transform: rotate(16deg) scale(var(--couture-ornament-scale, 1)) scaleX(0.82) translate3d(-1.5px, -2px, 0);
+  }
+  68% {
+    transform: rotate(9deg) scale(var(--couture-ornament-scale, 1)) scaleX(0.95) translate3d(1px, 1px, 0);
+  }
+}
+
+@keyframes canto-amb-starlight-twinkle {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+/* ── 2. NOCTURNE · 夜曲乐章 (Bat-wing crown gentle levitation + floating staff notes + bow sway) ── */
+@keyframes canto-amb-crown-levitate {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(var(--couture-ornament-scale, 1)) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translateX(-50%) scale(var(--couture-ornament-scale, 1)) translate3d(0, -2.5px, 0);
+  }
+}
+
+@keyframes canto-amb-note-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) rotate(-6deg) scale(0.85);
+  }
+  20% {
+    opacity: 0.85;
+  }
+  78% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, -22px, 0) rotate(10deg) scale(1.06);
+  }
+}
+
+/* ── 3. VELVET LACE · 绒缎蕾丝 (Pendulum silk bow breeze sway + pearl lace shimmer) ── */
+@keyframes canto-amb-bow-sway-tr {
+  0%,
+  100% {
+    transform: rotate(10deg) scale(var(--couture-ornament-scale, 1));
+  }
+  50% {
+    transform: rotate(13.2deg) scale(var(--couture-ornament-scale, 1));
+  }
+}
+
+@keyframes canto-amb-bow-sway-bl {
+  0%,
+  100% {
+    transform: rotate(-14deg) scale(var(--couture-ornament-scale, 1));
+  }
+  50% {
+    transform: rotate(-10.8deg) scale(var(--couture-ornament-scale, 1));
+  }
+}
+
+@keyframes canto-amb-lace-shimmer {
+  0%,
+  100% {
+    opacity: 0.86;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ── 4. ASTRAL · 月蚀星图 (Clockwork eclipse gentle orbit + corona breath + constellation pulse) ── */
+@keyframes canto-amb-eclipse-breath {
+  0%,
+  100% {
+    transform: scale(var(--couture-ornament-scale, 1)) translate3d(0, 0, 0);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(calc(var(--couture-ornament-scale, 1) * 1.02)) translate3d(0, -1.8px, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes canto-amb-orbit-slow {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes canto-amb-constellation-pulse {
+  0%,
+  100% {
+    opacity: 0.34;
+  }
+  50% {
+    opacity: 0.58;
+  }
+}
+
+/* ── 5. SAKURA · 宣纸花笺 (Hanging branch gentle wind sway + continuous falling sakura petals) ── */
+@keyframes canto-amb-branch-sway {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(var(--couture-ornament-scale, 1));
+  }
+  50% {
+    transform: rotate(-2.2deg) scale(var(--couture-ornament-scale, 1));
+  }
+}
+
+@keyframes canto-amb-petal-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.78);
+  }
+  16% {
+    opacity: 0.82;
+  }
+  82% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-52px, 76px, 0) rotate(145deg) scale(0.95);
+  }
+}
+
+/* ── 6. CYBER · 赛博战术仪 (Optical visor laser patrol sweep + tactical beacon pulse) ── */
+@keyframes canto-amb-visor-pulse {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+    opacity: 0.95;
+  }
+  50% {
+    transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+    opacity: 1;
+  }
+}
+
+@keyframes canto-amb-cyber-laser {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0);
+  }
+  18%,
+  82% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(44px, 0, 0);
+  }
+}
+
+@keyframes canto-amb-beacon-blink {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ── 7. PLAYBILL · 鎏金暖笺 (Brass quill / theater tassel pendulum + gold-foil glints) ── */
+@keyframes canto-amb-tassel-sway {
+  0%,
+  100% {
+    transform: rotate(-2.4deg) scale(var(--couture-ornament-scale, 1));
+  }
+  50% {
+    transform: rotate(2.4deg) scale(var(--couture-ornament-scale, 1));
+  }
+}
+
+@keyframes canto-amb-gold-glint {
+  0%,
+  100% {
+    opacity: 0.18;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.15);
+  }
+}
+
+/* ── 8. PASTEL · 云朵茶会 (Winged sugar-star bob + pastel macaron bubble sparkle) ── */
+@keyframes canto-amb-sugar-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg) scale(var(--couture-ornament-scale, 1));
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) rotate(2.8deg) scale(var(--couture-ornament-scale, 1));
+  }
+}
+
+@keyframes canto-amb-bubble-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.75);
+  }
+  25% {
+    opacity: 0.82;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(6px, -20px, 0) scale(1.08);
+  }
+}
+
+/* ── Shared Ambient Decorative Micro-Elements (strictly pointer-events: none) ── */
+.canto-amb-note {
+  position: absolute;
+  pointer-events: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--couture-secondary, #f5d0fe);
+  text-shadow: 0 0 6px var(--couture-accent, rgba(217, 70, 239, 0.72));
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.canto-amb-petal {
+  position: absolute;
+  pointer-events: none;
+  width: 9px;
+  height: 6px;
+  border-radius: 75% 25% 75% 25% / 65% 35% 65% 35%;
+  background: linear-gradient(135deg, #fff1f5 0%, var(--couture-accent, #fda4af) 70%, #fb7185 100%);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.canto-amb-laser {
+  position: absolute;
+  pointer-events: none;
+  width: 28px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--couture-accent, #22d3ee), #ffffff, var(--couture-accent, #22d3ee), transparent);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.canto-amb-glint {
+  position: absolute;
+  pointer-events: none;
+  width: 7px;
+  height: 7px;
+  background: var(--couture-accent, #d4a052);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.canto-amb-bubble {
+  position: absolute;
+  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, var(--couture-accent, #f9a8d4) 70%, transparent 100%);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* ── Active Gating: only animate when `[data-canto-ambient="on"]` and not flooded ── */
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-butterfly-hero {
+  transform-origin: center center;
+  animation: canto-amb-butterfly-hero 5.4s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-butterfly-mini {
+  transform-origin: center center;
+  animation: canto-amb-butterfly-mini 6.6s ease-in-out infinite 0.9s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-twinkle {
+  animation: canto-amb-starlight-twinkle 4.2s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-crown {
+  transform-origin: center bottom;
+  animation: canto-amb-crown-levitate 4.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-bow-tr {
+  transform-origin: 42% 36%;
+  animation: canto-amb-bow-sway-tr 5.2s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-bow-bl {
+  transform-origin: 50% 42%;
+  animation: canto-amb-bow-sway-bl 6.1s ease-in-out infinite 1.1s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-lace {
+  animation: canto-amb-lace-shimmer 4.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-eclipse {
+  transform-origin: center center;
+  animation: canto-amb-eclipse-breath 5.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-orbit {
+  transform-origin: center center;
+  animation: canto-amb-orbit-slow 28s linear infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-grid {
+  animation: canto-amb-constellation-pulse 5.2s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-branch {
+  transform-origin: 84% 18%;
+  animation: canto-amb-branch-sway 5.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-visor {
+  transform-origin: center center;
+  animation: canto-amb-visor-pulse 3.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-beacon {
+  animation: canto-amb-beacon-blink 2.4s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-tassel {
+  transform-origin: 50% 10%;
+  animation: canto-amb-tassel-sway 5.0s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-is-sugar {
+  transform-origin: center center;
+  animation: canto-amb-sugar-bob 4.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-note-1 {
+  animation: canto-amb-note-drift 4.6s ease-out infinite 0s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-note-2 {
+  animation: canto-amb-note-drift 5.2s ease-out infinite 1.6s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-note-3 {
+  animation: canto-amb-note-drift 4.9s ease-out infinite 3.1s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-petal-1 {
+  animation: canto-amb-petal-fall 5.4s linear infinite 0s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-petal-2 {
+  animation: canto-amb-petal-fall 6.2s linear infinite 1.5s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-petal-3 {
+  animation: canto-amb-petal-fall 5.8s linear infinite 2.9s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-petal-4 {
+  animation: canto-amb-petal-fall 6.6s linear infinite 4.1s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-laser {
+  animation: canto-amb-cyber-laser 3.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-glint-1 {
+  animation: canto-amb-gold-glint 3.4s ease-in-out infinite 0s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-glint-2 {
+  animation: canto-amb-gold-glint 4.1s ease-in-out infinite 1.3s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-glint-3 {
+  animation: canto-amb-gold-glint 3.8s ease-in-out infinite 2.4s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-bubble-1 {
+  animation: canto-amb-bubble-rise 4.4s ease-out infinite 0s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-bubble-2 {
+  animation: canto-amb-bubble-rise 5.1s ease-out infinite 1.6s;
+}
+[data-canto-ambient="on"]:not(.canto-flood) .canto-amb-bubble-3 {
+  animation: canto-amb-bubble-rise 4.8s ease-out infinite 3.0s;
+}
+
+/* Ornament Hue Sync opt-in filter (only active when user enables `ornament_hue_sync`) */
+.canto-ornament-hue-target {
+  filter: var(--couture-ornament-filter, none);
+}
+
+/* ==========================================================================
+   Pure-Relative External Theme Pack Layer Motion Keyframes (`declarative:v1/v2`)
+   Applied strictly to the inner `<img>` inside `<div data-canto-pack-layer>` so:
+   - Outer anchor positioning (`translate: -50% 0px` for `top-center`) NEVER double-stacks!
+   - Pack-authored `rotateDeg`, `flipX`, `flipY`, and `--couture-ornament-scale` NEVER collide!
+   ========================================================================== */
+
+@keyframes canto-pack-motion-crown {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+@keyframes canto-pack-motion-butterfly-hero {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scaleX(1);
+  }
+  26% {
+    transform: translate3d(1.5px, -2.5px, 0) rotate(3deg) scaleX(0.84);
+  }
+  52% {
+    transform: translate3d(0, -1px, 0) rotate(-2deg) scaleX(0.96);
+  }
+  76% {
+    transform: translate3d(-1px, -2px, 0) rotate(2deg) scaleX(0.8);
+  }
+}
+
+@keyframes canto-pack-motion-butterfly-mini {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scaleX(1);
+  }
+  35% {
+    transform: translate3d(-1.5px, -2px, 0) rotate(4deg) scaleX(0.82);
+  }
+  68% {
+    transform: translate3d(1px, 1px, 0) rotate(-3deg) scaleX(0.95);
+  }
+}
+
+@keyframes canto-pack-motion-bow {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes canto-pack-motion-branch {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-2.2deg);
+  }
+}
+
+@keyframes canto-pack-motion-tassel {
+  0%,
+  100% {
+    transform: rotate(-2.4deg);
+  }
+  50% {
+    transform: rotate(2.4deg);
+  }
+}
+
+@keyframes canto-pack-motion-sugar {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2.8deg);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) rotate(2.8deg);
+  }
+}
+
+@keyframes canto-pack-motion-visor {
+  0%,
+  100% {
+    opacity: 0.94;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-crown {
+  transform-origin: center bottom;
+  animation: canto-pack-motion-crown 4.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-butterfly-hero {
+  transform-origin: center center;
+  animation: canto-pack-motion-butterfly-hero 5.4s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-butterfly-mini {
+  transform-origin: center center;
+  animation: canto-pack-motion-butterfly-mini 6.6s ease-in-out infinite 0.9s;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-bow {
+  transform-origin: 48% 42%;
+  animation: canto-pack-motion-bow 5.2s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-branch {
+  transform-origin: 84% 18%;
+  animation: canto-pack-motion-branch 5.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-tassel {
+  transform-origin: 50% 10%;
+  animation: canto-pack-motion-tassel 5.0s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-sugar {
+  transform-origin: center center;
+  animation: canto-pack-motion-sugar 4.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-twinkle {
+  animation: canto-amb-starlight-twinkle 4.2s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-lace {
+  animation: canto-amb-lace-shimmer 4.6s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-visor {
+  transform-origin: center center;
+  animation: canto-pack-motion-visor 3.8s ease-in-out infinite;
+}
+
+[data-canto-ambient="on"]:not(.canto-flood) .canto-pack-anim-laser {
+  animation: canto-amb-cyber-laser 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-canto-ambient="on"] * {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 720" fill="none" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="pbGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3d89b"/>
+      <stop offset="35%" stop-color="#c9933c"/>
+      <stop offset="68%" stop-color="#ebd08c"/>
+      <stop offset="100%" stop-color="#9e6d24"/>
+    </linearGradient>
+    <linearGradient id="pbCrimson" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c1d2e" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#8f1d32" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#d4a052" stop-opacity="0.95"/>
+      <stop offset="78%" stop-color="#8f1d32" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#7c1d2e" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer gilded theater playbill border (strictly inset >= 22px for 0/255 edge alpha) -->
+  <rect x="24" y="34" width="412" height="656" rx="14" stroke="url(#pbGold)" stroke-width="2.2"/>
+  <rect x="31" y="41" width="398" height="642" rx="9" stroke="#b58334" stroke-opacity="0.62" stroke-width="1"/>
+  <rect x="36" y="46" width="388" height="632" rx="6" stroke="#7c1d2e" stroke-opacity="0.24" stroke-width="0.9" stroke-dasharray="3 4"/>
+  <!-- Top & bottom theatrical hairline ornament bars -->
+  <line x1="76" y1="56" x2="384" y2="56" stroke="url(#pbCrimson)" stroke-width="1.2"/>
+  <line x1="76" y1="670" x2="384" y2="670" stroke="url(#pbCrimson)" stroke-width="1.2"/>
+  <!-- Mid-rail engraved diamond finials -->
+  <path d="M 24 352 L 30 362 L 24 372 L 18 362 Z" fill="#d4a052" stroke="#7c1d2e" stroke-width="1"/>
+  <path d="M 436 352 L 442 362 L 436 372 L 430 362 Z" fill="#d4a052" stroke="#7c1d2e" stroke-width="1"/>
+</svg>

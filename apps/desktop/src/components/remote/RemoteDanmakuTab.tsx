@@ -34,9 +34,11 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
       ? formatMilliCny(feed.sessionStats.confirmed_spend_milli_cny)
       : null;
   const estText =
-    feed.sessionStats.estimated_spend_milli_cny > 0
-      ? `约 ${formatMilliCny(feed.sessionStats.estimated_spend_milli_cny)}`
-      : null;
+    (feed.sessionStats.douyin_diamonds_total ?? 0) > 0
+      ? `${(feed.sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻 · 约 ${formatMilliCny(feed.sessionStats.estimated_spend_milli_cny)}`
+      : feed.sessionStats.estimated_spend_milli_cny > 0
+        ? `约 ${formatMilliCny(feed.sessionStats.estimated_spend_milli_cny)}`
+        : null;
 
   const handleClear = async () => {
     try {
@@ -80,12 +82,21 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
             <span className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
               实时弹幕姬
             </span>
-            {feed.roomState.online_rank_count != null && (
+            {(feed.roomState.bilibili_online != null &&
+              feed.roomState.douyin_online != null) ? (
+              <span
+                title="各平台在线人数简单相加，不代表跨平台去重"
+                className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]"
+              >
+                <Radio className="h-2.5 w-2.5 text-emerald-400" />
+                B站 {feed.roomState.bilibili_online} · 抖音 {feed.roomState.douyin_online}
+              </span>
+            ) : feed.roomState.online_rank_count != null ? (
               <span className="canto-mono inline-flex items-center gap-0.5 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
                 <Radio className="h-2.5 w-2.5 text-emerald-400" />
                 {feed.roomState.online_rank_count}
               </span>
-            )}
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">

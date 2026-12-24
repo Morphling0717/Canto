@@ -20,12 +20,49 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
-pub const SOURCE_NAME_BOARD: &str = "萤幕 · 点歌板";
-pub const SOURCE_NAME_VIDEO: &str = "萤幕 · 独立视频源";
-pub const SOURCE_NAME_LYRICS: &str = "萤幕 · 独立歌词源";
-pub const SOURCE_NAME_SPECTRUM: &str = "萤幕 · 音频频谱";
-pub const SOURCE_NAME_EFFECT: &str = "萤幕 · 特效字幕源";
-pub const SOURCE_NAME_DANMAKU: &str = "萤幕 · 弹幕姬";
+pub const SOURCE_NAME_BOARD: &str = "歌匣 · 点歌板";
+pub const SOURCE_NAME_VIDEO: &str = "歌匣 · 独立视频源";
+pub const SOURCE_NAME_LYRICS: &str = "歌匣 · 独立歌词源";
+pub const SOURCE_NAME_SPECTRUM: &str = "歌匣 · 音频频谱";
+pub const SOURCE_NAME_EFFECT: &str = "歌匣 · 特效字幕源";
+pub const SOURCE_NAME_DANMAKU: &str = "歌匣 · 弹幕姬";
+
+const LEGACY_SOURCE_NAME_BOARD: &str = "萤幕 · 点歌板";
+const LEGACY_SOURCE_NAME_VIDEO: &str = "萤幕 · 独立视频源";
+const LEGACY_SOURCE_NAME_LYRICS: &str = "萤幕 · 独立歌词源";
+const LEGACY_SOURCE_NAME_SPECTRUM: &str = "萤幕 · 音频频谱";
+const LEGACY_SOURCE_NAME_EFFECT: &str = "萤幕 · 特效字幕源";
+const LEGACY_SOURCE_NAME_DANMAKU: &str = "萤幕 · 弹幕姬";
+
+fn is_known_canto_obs_source(name: &str) -> bool {
+    matches!(
+        name,
+        SOURCE_NAME_BOARD
+            | SOURCE_NAME_VIDEO
+            | SOURCE_NAME_LYRICS
+            | SOURCE_NAME_SPECTRUM
+            | SOURCE_NAME_EFFECT
+            | SOURCE_NAME_DANMAKU
+            | LEGACY_SOURCE_NAME_BOARD
+            | LEGACY_SOURCE_NAME_VIDEO
+            | LEGACY_SOURCE_NAME_LYRICS
+            | LEGACY_SOURCE_NAME_SPECTRUM
+            | LEGACY_SOURCE_NAME_EFFECT
+            | LEGACY_SOURCE_NAME_DANMAKU
+    )
+}
+
+fn legacy_alias_for(canonical: &'static str) -> Option<&'static str> {
+    match canonical {
+        SOURCE_NAME_BOARD => Some(LEGACY_SOURCE_NAME_BOARD),
+        SOURCE_NAME_VIDEO => Some(LEGACY_SOURCE_NAME_VIDEO),
+        SOURCE_NAME_LYRICS => Some(LEGACY_SOURCE_NAME_LYRICS),
+        SOURCE_NAME_SPECTRUM => Some(LEGACY_SOURCE_NAME_SPECTRUM),
+        SOURCE_NAME_EFFECT => Some(LEGACY_SOURCE_NAME_EFFECT),
+        SOURCE_NAME_DANMAKU => Some(LEGACY_SOURCE_NAME_DANMAKU),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObsProbeStatus {
@@ -375,14 +412,7 @@ pub async fn probe_obs_status(host: &str, port: u16, password: &str) -> ObsProbe
                 .map(|arr| {
                     arr.into_iter()
                         .filter_map(|i| i["inputName"].as_str().map(|s| s.to_string()))
-                        .filter(|name| {
-                            name == SOURCE_NAME_BOARD
-                                || name == SOURCE_NAME_VIDEO
-                                || name == SOURCE_NAME_LYRICS
-                                || name == SOURCE_NAME_SPECTRUM
-                                || name == SOURCE_NAME_EFFECT
-                                || name == SOURCE_NAME_DANMAKU
-                        })
+                        .filter(|name| is_known_canto_obs_source(name))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -826,15 +856,30 @@ pub async fn inject_firefly_sources(
     let mut refreshed = Vec::new();
 
     for src in planned {
+        // Seamless upgrade compatibility: if the user already has a legacy `萤幕 · ...` source
+        // (and no `歌匣 · ...` counterpart), update that existing source in place so upgrading
+        // never creates duplicate OBS browser sources; brand-new installs get `歌匣 · ...`.
+        let effective_name: &'static str = if existing_inputs.contains(src.input_name) {
+            src.input_name
+        } else if let Some(legacy) = legacy_alias_for(src.input_name) {
+            if existing_inputs.contains(legacy) {
+                legacy
+            } else {
+                src.input_name
+            }
+        } else {
+            src.input_name
+        };
+
         // When updating an existing source without an explicit `source_opt`, preserve any custom
         // `?source=wesing` / `?source=internal` query parameter already configured in OBS!
         let mut final_url = src.url.clone();
         if explicit_source.is_none()
-            && existing_inputs.contains(src.input_name)
+            && existing_inputs.contains(effective_name)
             && src.input_name != SOURCE_NAME_VIDEO
         {
             if let Ok(cur) = client
-                .call("GetInputSettings", Some(json!({ "inputName": src.input_name })))
+                .call("GetInputSettings", Some(json!({ "inputName": effective_name })))
                 .await
             {
                 if let Some(cur_url) = cur["inputSettings"]["url"].as_str() {
@@ -878,13 +923,13 @@ pub async fn inject_firefly_sources(
             }
         };
 
-        if !existing_inputs.contains(src.input_name) {
+        if !existing_inputs.contains(effective_name) {
             let res = client
                 .call(
                     "CreateInput",
                     Some(json!({
                         "sceneName": target_scene,
-                        "inputName": src.input_name,
+                        "inputName": effective_name,
                         "inputKind": "browser_source",
                         "inputSettings": settings,
                         "sceneItemEnabled": true,
@@ -903,20 +948,20 @@ pub async fn inject_firefly_sources(
                     )
                     .await;
             }
-            created.push(src.input_name.to_string());
+            created.push(effective_name.to_string());
         } else {
             client
                 .call(
                     "SetInputSettings",
                     Some(json!({
-                        "inputName": src.input_name,
+                        "inputName": effective_name,
                         "inputSettings": settings,
                         "overlay": true,
                     })),
                 )
                 .await?;
 
-            if let Some(&existing_item_id) = scene_item_ids.get(src.input_name) {
+            if let Some(&existing_item_id) = scene_item_ids.get(effective_name) {
                 if src.fit_canvas_bounds {
                     let _ = client
                         .call(
@@ -935,7 +980,7 @@ pub async fn inject_firefly_sources(
                         "CreateSceneItem",
                         Some(json!({
                             "sceneName": target_scene,
-                            "sourceName": src.input_name,
+                            "sourceName": effective_name,
                             "sceneItemEnabled": true,
                         })),
                     )
@@ -957,16 +1002,16 @@ pub async fn inject_firefly_sources(
                 .call(
                     "PressInputPropertiesButton",
                     Some(json!({
-                        "inputName": src.input_name,
+                        "inputName": effective_name,
                         "propertyName": "refreshnocache",
                     })),
                 )
                 .await
                 .is_ok()
             {
-                refreshed.push(src.input_name.to_string());
+                refreshed.push(effective_name.to_string());
             }
-            updated.push(src.input_name.to_string());
+            updated.push(effective_name.to_string());
         }
 
         // For OBS-routed video audio (`reroute_audio: true`), OBS defaults newly created browser sources
@@ -977,7 +1022,7 @@ pub async fn inject_firefly_sources(
                 .call(
                     "SetInputMute",
                     Some(json!({
-                        "inputName": src.input_name,
+                        "inputName": effective_name,
                         "inputMuted": false,
                     })),
                 )
@@ -986,7 +1031,7 @@ pub async fn inject_firefly_sources(
                 .call(
                     "SetInputAudioMonitorType",
                     Some(json!({
-                        "inputName": src.input_name,
+                        "inputName": effective_name,
                         "monitorType": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT",
                     })),
                 )
@@ -1047,12 +1092,7 @@ pub async fn refresh_firefly_sources(
         let Some(name) = inp["inputName"].as_str() else {
             continue;
         };
-        let is_named = name == SOURCE_NAME_BOARD
-            || name == SOURCE_NAME_VIDEO
-            || name == SOURCE_NAME_LYRICS
-            || name == SOURCE_NAME_SPECTRUM
-            || name == SOURCE_NAME_EFFECT
-            || name == SOURCE_NAME_DANMAKU;
+        let is_named = is_known_canto_obs_source(name);
         let mut is_firefly_url = false;
         if !is_named {
             if let Ok(settings) = client

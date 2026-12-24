@@ -3616,12 +3616,12 @@ mod tests {
             .unwrap()
             .contains("\"widget\":\"danmaku\""));
 
-        // Also verify 4K single-stage + all standalone HUD channels + danmaku fits in 1 single <=4096 bin!
+        // Also verify 4K single-stage + all standalone HUD channels + 2x Retina danmaku (960x1440) fits in 1 single <=4096 bin!
         let bins_4k = pack_hud_atlas_bins(
             vec![
                 AtlasPackInput { id: "stage_composite".into(), width: 3840, height: 2160 },
                 AtlasPackInput { id: "board".into(), width: 960, height: 960 },
-                AtlasPackInput { id: "danmaku".into(), width: 480, height: 720 },
+                AtlasPackInput { id: "danmaku".into(), width: 960, height: 1440 },
                 AtlasPackInput { id: "lyrics".into(), width: 1920, height: 480 },
                 AtlasPackInput { id: "spectrum".into(), width: 1920, height: 360 },
             ],

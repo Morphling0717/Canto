@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="laurelG" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7df9d"/>
+      <stop offset="50%" stop-color="#c9933c"/>
+      <stop offset="100%" stop-color="#8b5d19"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="52" stroke="url(#laurelG)" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <circle cx="60" cy="60" r="45" stroke="#8f1d32" stroke-opacity="0.55" stroke-width="1"/>
+  <!-- Stylized symmetrical gold laurel dots & petals -->
+  <g fill="url(#laurelG)">
+    <ellipse cx="14" cy="60" rx="5.5" ry="2.4" transform="rotate(-15 14 60)"/>
+    <ellipse cx="17" cy="44" rx="5.5" ry="2.4" transform="rotate(-38 17 44)"/>
+    <ellipse cx="26" cy="30" rx="5.5" ry="2.4" transform="rotate(-58 26 30)"/>
+    <ellipse cx="40" cy="19" rx="5.2" ry="2.2" transform="rotate(-76 40 19)"/>
+    <ellipse cx="17" cy="76" rx="5.5" ry="2.4" transform="rotate(18 17 76)"/>
+    <ellipse cx="26" cy="90" rx="5.5" ry="2.4" transform="rotate(42 26 90)"/>
+    <ellipse cx="40" cy="101" rx="5.2" ry="2.2" transform="rotate(64 40 101)"/>
+
+    <ellipse cx="106" cy="60" rx="5.5" ry="2.4" transform="rotate(15 106 60)"/>
+    <ellipse cx="103" cy="44" rx="5.5" ry="2.4" transform="rotate(38 103 44)"/>
+    <ellipse cx="94" cy="30" rx="5.5" ry="2.4" transform="rotate(58 94 30)"/>
+    <ellipse cx="80" cy="19" rx="5.2" ry="2.2" transform="rotate(76 80 19)"/>
+    <ellipse cx="103" cy="76" rx="5.5" ry="2.4" transform="rotate(-18 103 76)"/>
+    <ellipse cx="94" cy="90" rx="5.5" ry="2.4" transform="rotate(-42 94 90)"/>
+    <ellipse cx="80" cy="101" rx="5.2" ry="2.2" transform="rotate(-64 80 101)"/>
+  </g>
+  <path d="M 60 6 L 62.5 12.5 L 69 15 L 62.5 17.5 L 60 24 L 57.5 17.5 L 51 15 L 57.5 12.5 Z" fill="#f7df9d" stroke="#8b5d19" stroke-width="0.7"/>
+</svg>

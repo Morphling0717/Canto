@@ -2,33 +2,42 @@ import React from "react";
 import { Film, Music2 } from "lucide-react";
 import { CoverImage } from "../CoverImage";
 import { formatTime, getPriorityBadge, type QueueItem } from "../../types";
+import { OverflowAutoScroller } from "../danmaku/platform/primitives/OverflowAutoScroller";
+import { CantoPlaqueSurface } from "../theme/CantoPlaqueSurface";
 import { BoardFxCanvas } from "./BoardFxCanvas";
 import {
   BoardMarqueeStrip,
+  BoardSongTitle,
+  getAdaptiveBadgeProps,
   hexToRgba,
   type SongBoardProps,
 } from "./boardTypes";
 
+const CONVEYOR_EDGE_MASK =
+  "linear-gradient(90deg, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%)";
+
 /**
- * 03. 演播流光带 · Broadcast Ribbon (`theme === "bar"`)
- * Ultra-slim horizontal broadcast/gaming lower-third dock:
- * - Left 360° SVG circular progress ring hugging the album cover + LIVE jewel
- * - Center dual-track stage with embedded Canvas 2D mirrored micro-waveform
- * - Horizontal conveyor pill queue (NEVER stacks tall vertically!)
- * - Cleanly adapts whether embedded lyrics are ON or OFF with zero empty rows
+ * BRD-04 · 演播底栏带 (`board_layout === "broadcast_bar"`)
+ * Ultra-slim horizontal broadcast/gaming lower-third dock — 100% ZERO TRUNCATION:
+ * - Left 360° SVG circular progress ring hugging album cover
+ * - Center clean multi-lane readout: compact badge/title meta lane, full-width auto-scrolling
+ *   song+artist lane, auto-scrolling embedded lyric+translation lane
+ * - Full-text horizontal queue conveyor (zero `max-w` / `truncate` on queue pills!)
+ * - Right Canvas 2D micro-waveform + timecode + bottom progress lip
  */
 export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   status,
   nowPlaying,
   queue,
   overlay,
+  resolvedCfg,
+  tokens,
   coverPalette,
   coverAmbientEnabled,
   resolvedCoverUrl,
   badge,
   requesterName,
   boardTitle,
-  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -36,12 +45,15 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   showEmbeddedLyrics,
   queueAutoScroll,
   animOn,
-  accent,
-  radius,
+  showFxCanvas,
   cardWidth,
-  titleFontScale,
   pct,
-  fs,
+  fsTitle,
+  fsSong,
+  fsMeta,
+  fsQueue,
+  fsLyric,
+  boardTextStyle,
   isLiveObs,
   demoClockLoop,
   serverPort,
@@ -49,54 +61,62 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const barWidth = Math.max(cardWidth, 640);
-  const primaryGlow = coverAmbientEnabled && coverPalette ? coverPalette.primary : accent;
-  const secondaryGlow =
-    coverAmbientEnabled && coverPalette ? coverPalette.secondary : "#38bdf8";
+  const primaryGlow = tokens.accent;
+  const secondaryGlow = tokens.secondary;
 
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now?.now.text);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
   const showQueueStrip = overlay.show_queue && queue.length > 0;
-  const shouldScrollHorizontal = queueAutoScroll && queue.length > Math.min(3, maxVisible);
+  const shouldScrollHorizontal = animOn && queueAutoScroll && queue.length > 1;
   const conveyorItems = shouldScrollHorizontal ? queue : queue.slice(0, maxVisible);
-  const conveyorDuration = Math.max(12, queue.length * 4);
+  const conveyorDuration = Math.max(14, queue.length * 5.2);
+  const isTrans = tokens.isTransparent;
+  const padX = Math.round(16 * resolvedCfg.card_padding);
+  const padY = Math.round(11 * resolvedCfg.card_padding);
 
-  // SVG Circular Progress Ring geometry (r=27, circumference=169.65)
   const ringR = 27;
   const ringC = 2 * Math.PI * ringR;
   const ringOffset = ringC * (1 - Math.max(0, Math.min(100, pct)) / 100);
 
   const renderQueuePill = (item: QueueItem, idx: number, keyPrefix: string) => {
     const isNext = idx === 0;
-    const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+    const prio = getPriorityBadge(item.priority, item.sc_price_cny, item.requester);
+    const pa = prio ? getAdaptiveBadgeProps(prio.className, tokens, primaryGlow) : null;
     return (
       <span
         key={`${keyPrefix}-${item.id}-${idx}`}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5"
+        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5"
         style={{
-          fontSize: fs(11.5),
-          borderColor: isNext ? hexToRgba(primaryGlow, 0.5) : "rgba(255,255,255,0.12)",
-          backgroundColor: isNext ? hexToRgba(primaryGlow, 0.16) : "rgba(255,255,255,0.05)",
+          fontSize: fsQueue(11.5),
+          borderColor: isNext ? tokens.innerCardBorderStrong : tokens.innerCardBorder,
+          backgroundColor: isNext ? tokens.innerCardBgStrong : tokens.innerCardBg,
         }}
       >
         <span
-          className="canto-mono font-bold"
-          style={{ color: isNext ? primaryGlow : "#94a3b8", fontSize: fs(10.5) }}
+          className="canto-mono shrink-0 font-bold"
+          style={{ color: isNext ? primaryGlow : tokens.textMuted, fontSize: fsQueue(10.5) }}
         >
           {String(idx + 1).padStart(2, "0")}
         </span>
         {item.playback_mode === "video_stage" && (
-          <Film className="h-3 w-3 shrink-0 text-sky-300" />
+          <Film className="h-3 w-3 shrink-0" style={{ color: secondaryGlow }} />
         )}
-        {prio && (
+        {prio && pa && (
           <span
-            className={`rounded-full border px-1 py-0 text-[9px] font-semibold ${prio.className}`}
+            className={`shrink-0 rounded-full border px-1.5 py-0 text-[10.5px] font-bold ${pa.className}`}
+            style={pa.style}
           >
             {prio.shortLabel}
           </span>
         )}
-        <span className="max-w-[140px] truncate font-medium text-white">{item.media.title}</span>
+        <span className="shrink-0 font-medium" style={{ color: tokens.textPrimary }}>
+          {item.media.title}
+        </span>
         {overlay.show_requester && item.requester.name.trim() && (
-          <span className="max-w-[70px] truncate text-slate-400" style={{ fontSize: fs(10.5) }}>
+          <span
+            className="shrink-0"
+            style={{ fontSize: fsQueue(10.5), color: tokens.textMuted }}
+          >
             · {item.requester.name}
           </span>
         )}
@@ -107,11 +127,12 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   const renderConveyorRow = (compactInline: boolean) => (
     <div
       className={`flex items-center gap-2 overflow-hidden ${
-        compactInline ? "mt-1" : "mt-2 border-t border-white/10 pt-1.5"
+        compactInline ? "mt-1.5" : "mt-2 border-t pt-1.5"
       }`}
+      style={!compactInline ? { borderColor: tokens.dividerColor } : undefined}
     >
       <span
-        className="canto-mono shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider"
+        className="canto-mono shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold tracking-wider"
         style={{
           borderColor: hexToRgba(primaryGlow, 0.42),
           backgroundColor: hexToRgba(primaryGlow, 0.14),
@@ -120,7 +141,17 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
       >
         NEXT {queue.length}
       </span>
-      <div className="min-w-0 flex-1 overflow-hidden">
+      <div
+        className="min-w-0 flex-1 overflow-hidden"
+        style={
+          shouldScrollHorizontal
+            ? {
+                maskImage: CONVEYOR_EDGE_MASK,
+                WebkitMaskImage: CONVEYOR_EDGE_MASK,
+              }
+            : undefined
+        }
+      >
         {shouldScrollHorizontal ? (
           <div
             className="firefly-marquee-track gap-2"
@@ -134,201 +165,257 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 overflow-hidden">
-            {conveyorItems.map((item, idx) => renderQueuePill(item, idx, "s"))}
-          </div>
+          <OverflowAutoScroller axis="x" disabled={!animOn} className="w-full">
+            <div className="flex items-center gap-1.5">
+              {conveyorItems.map((item, idx) => renderQueuePill(item, idx, "s"))}
+            </div>
+          </OverflowAutoScroller>
         )}
       </div>
     </div>
   );
 
+  const providerAdaptive = badge ? getAdaptiveBadgeProps(badge.color, tokens, primaryGlow) : null;
+  const hasTopMetaLane =
+    (resolvedCfg.show_board_header && Boolean(boardTitle)) ||
+    (resolvedCfg.show_badges && Boolean(badge && providerAdaptive)) ||
+    (resolvedCfg.show_badges && overlay.show_requester && Boolean(nowPlaying && requesterName));
+  const fullTrackHeading = nowPlaying
+    ? nowPlaying.item.media.artist
+      ? `${nowPlaying.item.media.title}  ·  ${nowPlaying.item.media.artist}`
+      : nowPlaying.item.media.title
+    : "等待弹幕点歌中...";
+
   return (
     <div
-      className="relative select-none text-slate-100"
+      className="relative select-none"
       style={{
         width: `${barWidth}px`,
-        opacity: overlay.opacity ?? 0.93,
-        fontFamily: boardFontFamily,
+        ...boardTextStyle,
       }}
     >
-      <div
-        className={`relative overflow-hidden border px-4 pb-3 pt-2.5 transition-all duration-500 ${
-          isLiveObs
-            ? "bg-[#0a0e18]/90 border-white/18"
-            : "bg-[#0a0e18]/84 border-white/18 backdrop-blur-xl"
-        }`}
-        style={{
-          borderRadius: radius,
-          borderColor: hexToRgba(primaryGlow, 0.3),
-          boxShadow: isLiveObs
-            ? `inset 0 1px 0 rgba(255,255,255,0.12)`
-            : `0 14px 36px -12px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.12)`,
-        }}
+      <CantoPlaqueSurface
+        mode="board"
+        layoutId={resolvedCfg.board_layout}
+        orientation="ribbon"
+        theme={resolvedCfg.theme}
+        accentColor={primaryGlow}
+        secondaryColor={secondaryGlow}
+        bgColor={resolvedCfg.bg_color}
+        frameBorderColor={resolvedCfg.frame_border_color}
+        cornerRadius={resolvedCfg.corner_radius}
+        colorMode={resolvedCfg.color_mode}
+        coverPalette={coverPalette}
+        bgOpacity={resolvedCfg.bg_opacity}
+        textOpacity={resolvedCfg.text_opacity}
+        showStageFrame={resolvedCfg.show_stage_frame}
+        frameOpacity={resolvedCfg.frame_opacity}
+        showOrnaments={resolvedCfg.show_ornaments}
+        ornamentScale={resolvedCfg.ornament_scale}
+        ambientMotionEnabled={resolvedCfg.ambient_motion_enabled}
+        ornamentHueSync={resolvedCfg.ornament_hue_sync}
+        cardPadding={resolvedCfg.card_padding}
+        paddingCss={`${padY}px ${padX}px ${padY + 2}px`}
+        enableAnimations={animOn}
+        isLiveObs={isLiveObs}
       >
-        {/* Subtle horizontal cover glow */}
-        {coverAmbientEnabled && coverPalette && (
+        {!isTrans && coverAmbientEnabled && coverPalette && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -left-8 top-0 h-28 w-44 rounded-full opacity-28 blur-3xl transition-colors duration-700"
+            className="pointer-events-none absolute -left-8 top-0 h-28 w-44 rounded-full opacity-22 blur-3xl transition-colors duration-700"
             style={{ backgroundColor: coverPalette.primary }}
           />
         )}
 
-        {/* Primary Horizontal Row: Circular Ring Cover + Center Stage + Waveform + Timecode */}
+        {/* Primary Horizontal Row */}
         <div
           key={nowPlaying?.item.id ?? "idle"}
           className={`relative flex items-center gap-3.5 ${animOn ? "animate-track-enter" : ""}`}
         >
-          {/* Circular Cover Wrapped in 360° Conic SVG Progress Ring */}
-          <div className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center">
-            <svg
-              viewBox="0 0 60 60"
-              className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-              aria-hidden="true"
-            >
-              <circle
-                cx="30"
-                cy="30"
-                r={ringR}
-                fill="none"
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth="2.5"
-              />
-              {nowPlaying && (
+          {/* Circular Cover Wrapped in 360° SVG Progress Ring */}
+          {resolvedCfg.show_cover && (
+            <div className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center">
+              <svg
+                viewBox="0 0 60 60"
+                className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+                aria-hidden="true"
+              >
                 <circle
                   cx="30"
                   cy="30"
                   r={ringR}
                   fill="none"
-                  stroke={primaryGlow}
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeDasharray={ringC}
-                  strokeDashoffset={ringOffset}
-                  className="transition-[stroke-dashoffset] duration-300"
+                  stroke={tokens.isLight ? "rgba(42,33,25,0.16)" : "rgba(255,255,255,0.16)"}
+                  strokeWidth="2.5"
                 />
-              )}
-            </svg>
-            <div className="h-[48px] w-[48px] overflow-hidden rounded-full border border-white/15 bg-slate-900">
-              <CoverImage
-                src={resolvedCoverUrl}
-                alt={nowPlaying?.item.media.title || ""}
-                className="h-full w-full object-cover"
-                serverPort={serverPort}
-                fallback={
-                  <div className="flex h-full w-full items-center justify-center text-slate-400">
-                    <Music2 className="h-5 w-5" />
-                  </div>
-                }
+                {nowPlaying && (
+                  <circle
+                    cx="30"
+                    cy="30"
+                    r={ringR}
+                    fill="none"
+                    stroke={primaryGlow}
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringC}
+                    strokeDashoffset={ringOffset}
+                    className="transition-[stroke-dashoffset] duration-300"
+                  />
+                )}
+              </svg>
+              <div
+                className="h-[48px] w-[48px] overflow-hidden rounded-full border"
+                style={{
+                  borderColor: tokens.innerCardBorderStrong,
+                  backgroundColor: tokens.isLight ? "rgba(0,0,0,0.06)" : "rgba(15,23,42,0.85)",
+                }}
+              >
+                <CoverImage
+                  src={resolvedCoverUrl}
+                  alt={nowPlaying?.item.media.title || ""}
+                  className="h-full w-full object-cover"
+                  serverPort={serverPort}
+                  fallback={
+                    <div
+                      className="flex h-full w-full items-center justify-center"
+                      style={{ color: tokens.textMuted }}
+                    >
+                      <Music2 className="h-5 w-5" />
+                    </div>
+                  }
+                />
+              </div>
+              <span
+                className={`absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border ${
+                  isPlaying && animOn ? "animate-pulse" : ""
+                }`}
+                style={{
+                  borderColor: tokens.isLight ? "#f6f0e3" : "#0a0e18",
+                  backgroundColor: isPlaying ? primaryGlow : tokens.textMuted,
+                  boxShadow: isPlaying && !isLiveObs ? `0 0 8px ${primaryGlow}` : undefined,
+                }}
               />
             </div>
-            {/* Pulsing LIVE jewel */}
-            <span
-              className={`absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border border-[#0a0e18] ${
-                isPlaying && animOn ? "animate-pulse" : ""
-              }`}
-              style={{
-                backgroundColor: isPlaying ? primaryGlow : "#64748b",
-                boxShadow: isPlaying ? `0 0 8px ${primaryGlow}` : undefined,
-              }}
-            />
-          </div>
+          )}
 
-          {/* Center Dual-Track Readout */}
+          {/* Center Multi-Lane Zero-Truncation Readout */}
           <div className="min-w-0 flex-1 overflow-hidden">
-            {/* Top Track Line */}
-            <div className="flex min-w-0 items-center gap-2">
-              {boardTitle && (
-                <span
-                  className="max-w-[24%] shrink truncate rounded-md border px-2 py-0.5 font-bold tracking-wide"
-                  style={{
-                    borderColor: hexToRgba(primaryGlow, 0.38),
-                    backgroundColor: hexToRgba(primaryGlow, 0.14),
-                    color: primaryGlow,
-                    fontSize: fs(12 * Math.min(1.35, titleFontScale)),
-                  }}
-                >
-                  {boardTitle}
-                </span>
-              )}
-              {badge && (
-                <span
-                  className={`shrink-0 rounded border px-1.5 py-0.5 font-medium ${badge.color}`}
-                  style={{ fontSize: fs(10.5) }}
-                >
-                  {badge.label}
-                </span>
-              )}
-              <span
-                className="min-w-[90px] flex-1 truncate font-bold text-white"
-                style={{ fontSize: fs(16.5) }}
-              >
-                {nowPlaying ? nowPlaying.item.media.title : "等待弹幕点歌中..."}
-              </span>
-              {nowPlaying?.item.media.artist && (
-                <span
-                  className="max-w-[20%] shrink truncate text-slate-300/80"
-                  style={{ fontSize: fs(12.5) }}
-                >
-                  · {nowPlaying.item.media.artist}
-                </span>
-              )}
-              {overlay.show_requester && nowPlaying && requesterName && (
-                <span
-                  className="max-w-[100px] shrink truncate rounded-full bg-white/[0.08] px-2 py-0.5 text-slate-200"
-                  style={{ fontSize: fs(11) }}
-                >
-                  {requesterName}
-                </span>
-              )}
-            </div>
+            {resolvedCfg.show_now_playing && hasTopMetaLane && (
+              <OverflowAutoScroller axis="x" disabled={!animOn} className="mb-1 w-full">
+                <div className="inline-flex items-center gap-1.5">
+                  {resolvedCfg.show_board_header && boardTitle && (
+                    <span
+                      className="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 font-bold tracking-wide"
+                      style={{
+                        borderColor: hexToRgba(primaryGlow, 0.38),
+                        backgroundColor: hexToRgba(primaryGlow, 0.14),
+                        color: primaryGlow,
+                        fontSize: fsTitle(10.5),
+                      }}
+                    >
+                      {boardTitle}
+                    </span>
+                  )}
+                  {resolvedCfg.show_badges && badge && providerAdaptive && (
+                    <span
+                      className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-medium ${providerAdaptive.className}`}
+                      style={{ fontSize: fsMeta(10.5), ...providerAdaptive.style }}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
+                  {resolvedCfg.show_badges &&
+                    overlay.show_requester &&
+                    nowPlaying &&
+                    requesterName && (
+                      <span
+                        className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5"
+                        style={{
+                          fontSize: fsMeta(10.5),
+                          backgroundColor: tokens.badgeNeutralBg,
+                          color: tokens.badgeNeutralText,
+                        }}
+                      >
+                        点播 · {requesterName}
+                      </span>
+                    )}
+                </div>
+              </OverflowAutoScroller>
+            )}
 
-            {/* Bottom Track Line: Synced Lyrics (if ON) OR Inline Horizontal Queue Conveyor (if Lyrics OFF!) */}
+            {resolvedCfg.show_now_playing && (
+              <BoardSongTitle
+                text={fullTrackHeading}
+                animOn={animOn}
+                className="font-bold leading-snug"
+                style={{ fontSize: fsSong(16.5), color: tokens.textPrimary }}
+              />
+            )}
+
             {hasLyrics && nowPlaying?.lyric_now ? (
-              <div className="mt-1 flex items-center gap-2.5 truncate" style={{ fontSize: fs(13.5) }}>
+              <OverflowAutoScroller
+                axis="x"
+                disabled={!animOn}
+                className="mt-1 w-full"
+                style={{ fontSize: fsLyric(13.5) }}
+              >
                 <span
-                  className="truncate font-semibold"
+                  className="font-semibold"
                   style={{
                     color: primaryGlow,
-                    textShadow: `0 0 10px ${hexToRgba(primaryGlow, 0.45)}`,
+                    textShadow: tokens.isLight
+                      ? undefined
+                      : `0 0 10px ${hexToRgba(primaryGlow, 0.45)}`,
                   }}
                 >
                   ♪ {nowPlaying.lyric_now.now.text}
                 </span>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
-                  <span className="truncate text-slate-300/80" style={{ fontSize: fs(12) }}>
+                  <span
+                    className="ml-2.5"
+                    style={{ fontSize: fsLyric(12), color: tokens.textMuted }}
+                  >
                     · {nowPlaying.lyric_trans.text}
                   </span>
                 )}
-              </div>
+              </OverflowAutoScroller>
             ) : showQueueStrip ? (
               renderConveyorRow(true)
             ) : (
-              <div className="mt-1 truncate text-slate-400" style={{ fontSize: fs(12) }}>
-                {overlay.show_queue
-                  ? "待播队列空置 · 发送「点歌 歌名」即刻加入"
-                  : nowPlaying?.item.media.album || "歌匣 · Canto 演播流光带"}
-              </div>
+              <OverflowAutoScroller
+                axis="x"
+                disabled={!animOn}
+                className="mt-1 w-full"
+                style={{ fontSize: fsMeta(12), color: tokens.textMuted }}
+              >
+                <span>
+                  {overlay.show_queue
+                    ? "待播队列空置 · 发送「点歌 歌名」即刻加入"
+                    : nowPlaying?.item.media.album || "歌匣 · 演播底栏带"}
+                </span>
+              </OverflowAutoScroller>
             )}
           </div>
 
           {/* Right: Live Canvas 2D Micro-Waveform + Timecode */}
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <div className="relative h-[22px] w-[76px] overflow-hidden">
-              <BoardFxCanvas
-                mode="bar_wave"
-                primary={primaryGlow}
-                secondary={secondaryGlow}
-                isPlaying={isPlaying}
-                animOn={animOn}
-                demoClockLoop={demoClockLoop}
-                audioRef={audioRef}
-              />
-            </div>
+            {showFxCanvas && (
+              <div className="relative h-[22px] w-[76px] overflow-hidden">
+                <BoardFxCanvas
+                  mode="bar_wave"
+                  primary={primaryGlow}
+                  secondary={secondaryGlow}
+                  isPlaying={isPlaying}
+                  animOn={animOn}
+                  demoClockLoop={demoClockLoop}
+                  audioRef={audioRef}
+                />
+              </div>
+            )}
             {nowPlaying && (
               <div
-                className="canto-mono text-slate-300/90"
-                style={{ fontSize: fs(11.5) }}
+                className="canto-mono whitespace-nowrap"
+                style={{ fontSize: fsMeta(11.5), color: tokens.textSecondary }}
               >
                 {formatTime(nowPlaying.position_secs)} / {formatTime(nowPlaying.duration_secs)}
               </div>
@@ -345,7 +432,8 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
             text={marqueeText}
             speedSecs={marqueeSpeed}
             fontSizePx={marqueeFontSize}
-            className="mt-2 border-t border-white/10 pt-1.5 text-slate-300/90"
+            className="mt-2 border-t pt-1.5"
+            style={{ borderColor: tokens.dividerColor, color: tokens.textSecondary }}
             prefix={
               <span
                 className="canto-mono shrink-0 text-[10px] font-bold tracking-widest"
@@ -357,19 +445,26 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
           />
         )}
 
-        {/* Bottom Razor-Sharp Laser Progress Lip */}
-        {nowPlaying && (
-          <div className="absolute inset-x-0 bottom-0 h-[2.5px] bg-white/10">
+        {/* Bottom Razor-Sharp Progress Lip */}
+        {resolvedCfg.show_progress && nowPlaying && (
+          <div
+            className="mt-2 h-[2.5px] w-full overflow-hidden rounded-full"
+            style={{
+              backgroundColor: tokens.isLight
+                ? "rgba(42,33,25,0.12)"
+                : "rgba(255,255,255,0.12)",
+            }}
+          >
             <div
               className="relative h-full transition-[width] duration-300"
               style={{
                 width: `${pct}%`,
-                backgroundImage: `linear-gradient(90deg, ${hexToRgba(primaryGlow, 0.55)}, ${primaryGlow}, #ffffff)`,
+                backgroundImage: `linear-gradient(90deg, ${hexToRgba(primaryGlow, 0.6)}, ${primaryGlow}, ${secondaryGlow})`,
               }}
             />
           </div>
         )}
-      </div>
+      </CantoPlaqueSurface>
     </div>
   );
 };

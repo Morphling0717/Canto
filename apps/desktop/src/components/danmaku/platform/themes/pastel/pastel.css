@@ -1,0 +1,624 @@
+/*
+ * Pastel · 云朵茶会 — Light-Mode Milk-Porcelain & Strawberry-Cream Cloud Tea Party Stylesheet
+ * Structurally distinct sweet-light VTuber overlay:
+ * - Rounded pearl-sugar cloud frame + overhanging winged sugar bell & double strawberry/sky lace ribbon bow
+ * - Deep cocoa-plum ink (#3b2434) for high contrast on cream/macaron surfaces
+ * - Scalloped lace Tea Party Invitation SC, Winged Sugar Bell Guard Medallion, Porcelain Teapot BlindBox,
+ *   and Satin Ribbon Candy Pouch RedPocket
+ * - Zero truncation / zero ellipsis / zero line-clamp across all elements
+ */
+
+.pastel-stage {
+  --ps-bg-top: rgba(255, 250, 253, var(--ps-surface-opacity, 0.94));
+  --ps-bg-bot: rgba(253, 240, 247, calc(var(--ps-surface-opacity, 0.94) * 1.02));
+  --ps-ink: #3b2434;
+  --ps-muted: #7b516e;
+  --ps-pink: #ec4899;
+  --ps-sky: #38bdf8;
+  --ps-gold: #d97706;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--ps-ink);
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Milk-White & Strawberry-Sky Porcelain Backdrop */
+.pastel-backdrop {
+  position: absolute;
+  inset: 26px 20px 24px 20px;
+  border-radius: 28px;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(66% 40% at 16% 8%, rgba(251, 207, 232, calc(0.5 * var(--ps-surface-opacity, 0.94))), transparent 64%),
+    radial-gradient(64% 42% at 86% 90%, rgba(186, 230, 253, calc(0.48 * var(--ps-surface-opacity, 0.94))), transparent 66%),
+    linear-gradient(162deg, var(--ps-bg-top) 0%, var(--ps-bg-bot) 100%);
+}
+
+/* Layer 1: Width-Independent Pearl-Sugar Double-Piped Cloud Frame (locked 1:1 to .pastel-backdrop!) */
+.pastel-frame-rails {
+  position: absolute;
+  inset: 26px 20px 24px 20px;
+  border-radius: 28px;
+  border: 2.2px solid rgba(236, 72, 153, 0.78);
+  box-shadow:
+    0 3px 10px rgba(190, 24, 93, 0.14),
+    inset 0 0 0 4px rgba(255, 255, 255, 0.94),
+    inset 0 0 0 5.5px rgba(56, 189, 248, 0.58);
+  pointer-events: none;
+}
+
+/* Layer 3: Break-out Winged Sugar Bell, Double Lace Bow, Scalloped Hem & Bubbles */
+.pastel-bell-hero {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: clamp(46px, 13cqw, 58px);
+  height: auto;
+  aspect-ratio: 164 / 320;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(157, 23, 77, 0.22)) var(--couture-ornament-filter, none);
+}
+
+.pastel-bow-hero {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: clamp(64px, 18cqw, 82px);
+  height: auto;
+  aspect-ratio: 320 / 305;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(157, 23, 77, 0.22)) var(--couture-ornament-filter, none);
+}
+
+.pastel-lace-hem {
+  position: absolute;
+  left: 44px;
+  right: 44px;
+  bottom: 24px;
+  width: calc(100% - 88px);
+  height: 13px;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0.94;
+}
+
+.pastel-top-plaque {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fffafd, #fff0f7, #f0f9ff);
+  border: 1.6px solid #f472b6;
+  color: #5b1f4c;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(236, 72, 153, 0.2);
+}
+
+/* Layer 2: Safe-Padded Stream Viewport */
+.pastel-content {
+  --ps-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --ps-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(52px + var(--ps-pad-v)) calc(26px + var(--ps-pad-side))
+    calc(34px + var(--ps-pad-v)) calc(26px + var(--ps-pad-side));
+}
+
+.pastel-content-frameless {
+  padding: 16px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .pastel-backdrop,
+  .pastel-frame-rails {
+    inset: 24px 14px 20px 14px;
+    border-radius: 24px;
+  }
+  .pastel-content {
+    --ps-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(48px + var(--ps-pad-v)) calc(20px + var(--ps-pad-side))
+      calc(30px + var(--ps-pad-v)) calc(20px + var(--ps-pad-side));
+  }
+}
+
+.pastel-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  padding-left: 28px;
+  flex-shrink: 0;
+}
+.pastel-content-frameless .pastel-pinned-bar {
+  padding-left: 0;
+}
+.pastel-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.pastel-pinned-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1.4px solid #f472b6;
+  background: linear-gradient(90deg, #fff0f7, #f0f9ff);
+  color: #5b1f4c;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.pastel-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.pastel-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.pastel-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes pastelCloudPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pastel-enter {
+  animation: pastelCloudPop 330ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Status Footer (13px+ broadcast legible Welcome + Online Count) */
+.pastel-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.pastel-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 252, 254, 0.96);
+  border: 1.4px solid #f472b6;
+  color: #3b2434;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 2px 8px rgba(236, 72, 153, 0.16);
+}
+
+.pastel-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fce7f3, #e0f2fe);
+  border: 1.4px solid #38bdf8;
+  color: #3b2434;
+  font-family: ui-monospace, SFMono-Regular, sans-serif;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.2);
+}
+
+/* ── 1. Ordinary Chat: Milk-Meringue Cloud Bubble ── */
+.pastel-bubble-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.pastel-bubble-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .pastel-bubble-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .pastel-bubble-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .pastel-bubble-row {
+  justify-content: center;
+}
+[data-message-align="right"] .pastel-bubble-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .pastel-lace-sc,
+[data-bubble-width-mode="custom"] .pastel-bell-guard,
+[data-bubble-width-mode="custom"] .pastel-teapot-box,
+[data-bubble-width-mode="custom"] .pastel-paid-tribute,
+[data-bubble-width-mode="custom"] .pastel-candy-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .pastel-lace-sc,
+[data-message-align="center"] .pastel-bell-guard,
+[data-message-align="center"] .pastel-teapot-box,
+[data-message-align="center"] .pastel-free-whisper,
+[data-message-align="center"] .pastel-paid-tribute,
+[data-message-align="center"] .pastel-candy-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .pastel-lace-sc,
+[data-message-align="right"] .pastel-bell-guard,
+[data-message-align="right"] .pastel-teapot-box,
+[data-message-align="right"] .pastel-free-whisper,
+[data-message-align="right"] .pastel-paid-tribute,
+[data-message-align="right"] .pastel-candy-pocket {
+  align-self: flex-end;
+}
+
+.pastel-bubble-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 13px;
+  border-radius: 16px;
+  border: 1.4px solid var(--ps-bubble-border, rgba(244, 114, 182, 0.56));
+  background: linear-gradient(120deg, rgba(255, 253, 255, 0.97) 0%, rgba(253, 244, 250, 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 3px 10px rgba(190, 24, 93, 0.1);
+}
+
+.pastel-bubble-latest {
+  border-color: #ec4899;
+  box-shadow:
+    inset 0 0 0 1px rgba(251, 207, 232, 0.7),
+    0 4px 12px rgba(236, 72, 153, 0.2);
+}
+
+/* SIGNATURE DRAMA: Governor Rose-Gold Lace Macaron Cushion */
+.pastel-bubble-governor {
+  padding-bottom: 14px;
+  border-radius: 16px 16px 8px 8px;
+  border: 1.8px solid #d97706;
+  background:
+    radial-gradient(64% 96% at 95% 12%, rgba(250, 204, 21, 0.25), transparent 65%),
+    linear-gradient(122deg, rgba(255, 238, 248, 0.98) 0%, rgba(240, 249, 255, 0.98) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.85),
+    0 6px 16px rgba(190, 24, 93, 0.2);
+  overflow: hidden;
+}
+
+.pastel-charm-circle {
+  width: 25px;
+  height: 25px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(190, 24, 93, 0.2);
+  margin-top: 1px;
+}
+
+.pastel-bubble-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.pastel-name {
+  font-weight: 800;
+  font-size: calc(0.86em * var(--canto-name-scale, 1));
+  color: #9d174d;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.pastel-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.pastel-medal {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  overflow: hidden;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid rgba(244, 114, 182, 0.6);
+  background: #fff0f7;
+  color: #831843;
+}
+
+.pastel-body-text {
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.46;
+  color: #3b2434;
+  overflow-wrap: anywhere;
+}
+
+.pastel-time {
+  margin-top: 2px;
+  text-align: right;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(123, 81, 110, 0.78);
+}
+
+/* ── 2. Bespoke SC: Scalloped Tea Party Lace Invitation Card ── */
+.pastel-lace-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin: 4px 2px 2px;
+  padding: 10px 15px 18px 15px;
+  border-radius: 16px 16px 6px 6px;
+  border: 1.6px solid #ec4899;
+  background: linear-gradient(125deg, rgba(255, 240, 248, 0.98) 0%, rgba(240, 249, 255, 0.98) 100%);
+  box-shadow: 0 6px 16px rgba(190, 24, 93, 0.18);
+  color: #3b2434;
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.pastel-berry-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #db2777, #ec4899);
+  border: 1.2px solid #ffffff;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, sans-serif;
+  flex-shrink: 0;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(219, 39, 119, 0.28);
+}
+
+/* ── 3. Bespoke Guard: Winged Sugar Bell Medallion ── */
+.pastel-bell-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.pastel-bell-ring {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.98) 45%, rgba(252, 231, 243, 0.92) 100%);
+  border: 2px dashed #f472b6;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.88), 0 4px 14px rgba(236, 72, 153, 0.22);
+  margin-bottom: 5px;
+}
+
+.pastel-guard-ribbon {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fce7f3, #ffffff, #e0f2fe);
+  border: 1.5px solid #ec4899;
+  color: #5b1f4c;
+  font-size: 0.9em;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.18);
+}
+
+/* ── 4. Bespoke BlindBox: Porcelain Teapot Macaron Box + Crisp Ledger ── */
+.pastel-teapot-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1.5px solid #f59e0b;
+  background: linear-gradient(122deg, rgba(255, 252, 246, 0.98) 0%, rgba(253, 242, 248, 0.98) 100%);
+  box-shadow: 0 5px 14px rgba(190, 24, 93, 0.14);
+  color: #3b2434;
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.pastel-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.pastel-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(244, 114, 182, 0.55);
+  color: #5b1f4c;
+  white-space: nowrap;
+}
+
+.pastel-ledger-profit {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #14532d;
+}
+
+.pastel-ledger-loss {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #881337;
+}
+
+/* ── 5. Bespoke Gift: Sugar Pill Whisper vs Macaron Tray Tribute ── */
+.pastel-free-whisper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1.2px solid rgba(244, 114, 182, 0.56);
+  background: rgba(255, 252, 254, 0.95);
+  font-size: 0.88em;
+  color: #5b1f4c;
+  flex-shrink: 0;
+}
+
+.pastel-paid-tribute {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 13px;
+  border-radius: 16px;
+  border: 1.5px solid #f472b6;
+  background: linear-gradient(108deg, rgba(255, 240, 247, 0.98), rgba(240, 249, 255, 0.98));
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.14);
+  color: #3b2434;
+}
+
+/* ── 6. Bespoke RedPocket: Satin Ribbon Candy Pouch ── */
+.pastel-candy-pocket {
+  position: relative;
+  flex-shrink: 0;
+  margin: 8px 4px 4px 16px;
+  padding: 9px 14px 9px 36px;
+  border-radius: 16px;
+  border: 1.6px solid #ec4899;
+  background: linear-gradient(110deg, #ffe4f1, #fff7ed 58%, #e0f2fe);
+  box-shadow: 0 5px 15px rgba(236, 72, 153, 0.2);
+  color: #4a154b;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.pastel-pocket-bow-img {
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  transform: translateY(-50%) rotate(-10deg);
+  width: 44px;
+  height: auto;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(190, 24, 93, 0.26));
+}
+
+.pastel-entry-banner {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 3px 14px;
+  border-radius: 999px;
+  border: 1.2px solid #f472b6;
+  background: rgba(255, 250, 253, 0.96);
+  font-size: 0.86em;
+  font-weight: 700;
+  color: #9d174d;
+}
+
+.canto-flood .pastel-enter,
+.canto-motion-off .pastel-enter {
+  animation: none !important;
+}

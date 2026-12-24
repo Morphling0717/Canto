@@ -1,0 +1,100 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-cyber",
+  "name": "赛博战术仪 · 官方参考包",
+  "subtitle": "45° 装甲切角战术目镜 · 扫描线网格、激光巡检光束与双霓虹告警",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #6：展示机甲 45° 大切角视窗、CRT 扫描线纹理、常驻激光扫描光束层 (plane: ambient) 与能量核心高反差卡片。",
+  "emblemLabel": "CYBER // TACTICAL HUD",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "tokens": {
+    "accent": "#22d3ee",
+    "secondary": "#f43f5e",
+    "bgColor": "#050b16",
+    "textColor": "#ecfeff",
+    "mutedColor": "#7dd3fc",
+    "strokeColor": "#02060d",
+    "cardBg": "rgba(8, 18, 34, 0.93)",
+    "borderColor": "rgba(34, 211, 238, 0.56)",
+    "headerBg": "rgba(4, 12, 24, 0.96)",
+    "headerText": "#67e8f9",
+    "monumentBg": "linear-gradient(135deg, rgba(136, 19, 55, 0.92) 0%, rgba(8, 20, 38, 0.96) 62%, rgba(8, 145, 178, 0.88) 100%)",
+    "monumentBorder": "#22d3ee",
+    "monumentText": "#f0fdfa",
+    "governorBg": "linear-gradient(135deg, rgba(225, 29, 72, 0.94) 0%, rgba(12, 24, 44, 0.96) 100%)",
+    "governorText": "#fef08a",
+    "governorBorder": "#f43f5e",
+    "amountBg": "linear-gradient(90deg, #e11d48, #be123c)",
+    "amountText": "#ffffff",
+    "karaokeFill": "#22d3ee",
+    "karaokeGlow": "#f43f5e"
+  },
+  "layers": [
+    {
+      "id": "tactical-grid",
+      "plane": "backdrop",
+      "src": "./assets/cyber-grid-overlay.svg",
+      "anchor": "inset",
+      "inset": "28px 14px 14px 14px",
+      "objectFit": "cover",
+      "opacity": 0.38
+    },
+    {
+      "id": "laser-scan-beam",
+      "plane": "ambient",
+      "anchor": "inset",
+      "inset": "28px 16px auto 16px",
+      "height": "2px",
+      "motion": "laser_sweep",
+      "className": "cyber-pack-laser"
+    },
+    {
+      "id": "visor-crest",
+      "plane": "breakout",
+      "src": "./assets/cyber-visor-crest.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-center",
+      "y": "9px",
+      "width": "148px",
+      "motion": "visor_pulse"
+    },
+    {
+      "id": "visor-crest-ribbon",
+      "plane": "breakout",
+      "src": "./assets/cyber-visor-crest.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "88px",
+      "motion": "visor_pulse"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/cyber-core-emblem.png",
+    "governorCrest": "./assets/cyber-visor-crest.png",
+    "superChatSeal": "./assets/cyber-energy-cell.png",
+    "giftSeal": "./assets/cyber-energy-cell.png",
+    "guardSeal": "./assets/cyber-core-emblem.png",
+    "blindBoxSeal": "./assets/cyber-energy-cell.png",
+    "boardHeroOrnament": "./assets/cyber-core-emblem.png",
+    "vinylCenterLabel": "./assets/cyber-core-emblem.png"
+  },
+  "typography": {
+    "displayFont": "ui-monospace, \"Cascadia Mono\", \"Consolas\", \"Microsoft YaHei UI\", monospace"
+  },
+  "fx": {
+    "sprites": ["prism", "star4", "ring"],
+    "choreography": "radial_firework",
+    "colors": ["#22d3ee", "#f43f5e", "#fde047", "#ffffff"],
+    "shockwaveRing": true,
+    "speedScale": 1.25
+  },
+  "styleCss": "./theme.css"
+}

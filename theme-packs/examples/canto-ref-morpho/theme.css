@@ -1,0 +1,80 @@
+/* ==========================================================================
+   星蝶浮光 (Morpho Sanctuary) · 官方 declarative:v2 三源独立参考样式表
+   ========================================================================== */
+
+:root {
+  --canto-stage-inset: 18px 16px 16px 16px;
+  --canto-board-inset: 18px 16px 16px 16px;
+  --canto-lyric-inset: 18px 16px 16px 16px;
+  --canto-stage-radius: 22px;
+  --canto-board-radius: 22px;
+  --canto-lyric-radius: 22px;
+  --canto-shell-padding: 25px 23px 23px 23px;
+  --canto-cavity-radius: 16px;
+  --canto-card-radius: 14px;
+  --canto-viewport-padding:
+    calc(46px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(24px + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]) {
+  --canto-viewport-padding:
+    calc(46px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(24px + (10px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(20px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+:root[data-canto-orientation="ribbon"] {
+  --canto-stage-inset: 14px 16px 14px 16px;
+  --canto-board-inset: 14px 16px 14px 16px;
+  --canto-stage-radius: 18px;
+  --canto-board-radius: 18px;
+  --canto-shell-padding: 20px 22px 20px 22px;
+  --canto-cavity-radius: 13px;
+}
+
+[data-canto-part="stage-backdrop"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="lyric-backdrop"] {
+  background-image:
+    radial-gradient(66% 52% at 14% 12%, rgba(192, 132, 252, 0.26), transparent 64%),
+    radial-gradient(62% 52% at 88% 88%, rgba(56, 189, 248, 0.24), transparent 64%),
+    linear-gradient(155deg, rgba(24, 18, 52, 0.94) 0%, rgba(13, 18, 42, 0.96) 100%);
+}
+
+/* 三源与全宽度通用暮紫冰青双环外框（配合顶部不拉伸尖拱顶徽，零宽度漂移） */
+[data-canto-part="stage-frame"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-frame"] {
+  border: 1.5px solid rgba(192, 132, 252, 0.78);
+  box-shadow:
+    inset 0 0 0 4px rgba(12, 14, 34, 0.44),
+    inset 0 0 0 5px rgba(125, 211, 252, 0.48);
+}
+
+[data-canto-part="chat-card"] {
+  background: linear-gradient(145deg, rgba(30, 26, 68, 0.9) 0%, rgba(16, 22, 52, 0.92) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+}
+
+[data-canto-part="card-ornament"] {
+  top: -7px;
+  left: -7px;
+  right: auto;
+  width: 22px;
+  height: 22px;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] {
+  border: 1.6px solid #fde68a;
+  box-shadow:
+    0 0 16px rgba(103, 232, 249, 0.28),
+    inset 0 0 14px rgba(192, 132, 252, 0.24);
+}

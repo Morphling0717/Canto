@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 14" fill="none" preserveAspectRatio="none">
+  <path d="M 0 0 Q 10 13 20 0 Q 30 13 40 0 Q 50 13 60 0 Q 70 13 80 0 Q 90 13 100 0 Q 110 13 120 0 Q 130 13 140 0 Q 150 13 160 0 Q 170 13 180 0 Q 190 13 200 0 Q 210 13 220 0 Q 230 13 240 0 Q 250 13 260 0 Q 270 13 280 0 Q 290 13 300 0 Q 310 13 320 0 Q 330 13 340 0 Q 350 13 360 0 L 360 0 L 0 0 Z" fill="#fff9fc" stroke="#f472b6" stroke-opacity="0.65" stroke-width="1"/>
+  <g fill="#f9a8d4">
+    <circle cx="10" cy="4" r="1.4"/>
+    <circle cx="30" cy="4" r="1.4"/>
+    <circle cx="50" cy="4" r="1.4"/>
+    <circle cx="70" cy="4" r="1.4"/>
+    <circle cx="90" cy="4" r="1.4"/>
+    <circle cx="110" cy="4" r="1.4"/>
+    <circle cx="130" cy="4" r="1.4"/>
+    <circle cx="150" cy="4" r="1.4"/>
+    <circle cx="170" cy="4" r="1.4"/>
+    <circle cx="190" cy="4" r="1.4"/>
+    <circle cx="210" cy="4" r="1.4"/>
+    <circle cx="230" cy="4" r="1.4"/>
+    <circle cx="250" cy="4" r="1.4"/>
+    <circle cx="270" cy="4" r="1.4"/>
+    <circle cx="290" cy="4" r="1.4"/>
+    <circle cx="310" cy="4" r="1.4"/>
+    <circle cx="330" cy="4" r="1.4"/>
+    <circle cx="350" cy="4" r="1.4"/>
+  </g>
+</svg>

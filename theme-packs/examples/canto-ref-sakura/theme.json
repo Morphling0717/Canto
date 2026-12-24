@@ -1,0 +1,112 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-sakura",
+  "name": "宣纸花笺 · 官方参考包",
+  "subtitle": "暗梅描金画轴 · 双侧朱漆鎏金轴柱、工笔垂樱微摇、洒金宣纸与折扇朱印",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #5：展示纯 CSS 无图声明层 (layers 无 src 打造左右对称朱漆鎏金画轴立柱)、洒金宣纸底纹、工笔垂樱微摇与折扇朱砂印章。",
+  "emblemLabel": "宣纸花笺",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "tokens": {
+    "accent": "#fda4af",
+    "secondary": "#fde68a",
+    "bgColor": "#280f20",
+    "textColor": "#fff7f2",
+    "mutedColor": "#fed7aa",
+    "strokeColor": "#160711",
+    "cardBg": "rgba(52, 18, 38, 0.92)",
+    "borderColor": "rgba(253, 230, 138, 0.56)",
+    "headerBg": "rgba(44, 14, 30, 0.96)",
+    "headerText": "#fef3c7",
+    "monumentBg": "linear-gradient(135deg, rgba(136, 19, 55, 0.94) 0%, rgba(56, 18, 36, 0.96) 72%)",
+    "monumentBorder": "#fde68a",
+    "monumentText": "#fff7ed",
+    "governorBg": "linear-gradient(135deg, #fef3c7 0%, #fde68a 100%)",
+    "governorText": "#450a0a",
+    "governorBorder": "#b45309",
+    "amountBg": "linear-gradient(135deg, #9f1239, #881337)",
+    "amountText": "#fde68a",
+    "karaokeFill": "#fde68a",
+    "karaokeGlow": "#fda4af"
+  },
+  "layers": [
+    {
+      "id": "gold-foil-dust",
+      "plane": "backdrop",
+      "src": "./assets/sakura-gold-dust.svg",
+      "anchor": "bottom-right",
+      "x": "24px",
+      "y": "18px",
+      "width": "172px",
+      "height": "78px",
+      "objectFit": "cover",
+      "opacity": 0.48
+    },
+    {
+      "id": "lacquer-dowel-left",
+      "plane": "frame",
+      "anchor": "inset",
+      "inset": "11px auto 11px 14px",
+      "width": "8px",
+      "className": "sakura-pack-dowel"
+    },
+    {
+      "id": "lacquer-dowel-right",
+      "plane": "frame",
+      "anchor": "inset",
+      "inset": "11px 14px 11px auto",
+      "width": "8px",
+      "className": "sakura-pack-dowel"
+    },
+    {
+      "id": "sakura-branch",
+      "plane": "breakout",
+      "src": "./assets/sakura-branch-hero.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-right",
+      "x": "11px",
+      "y": "9px",
+      "width": "90px",
+      "motion": "branch_sway"
+    },
+    {
+      "id": "sakura-branch-ribbon",
+      "plane": "breakout",
+      "src": "./assets/sakura-branch-hero.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-right",
+      "x": "11px",
+      "y": "8px",
+      "width": "64px",
+      "motion": "branch_sway"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/sakura-lantern-charm.png",
+    "governorCrest": "./assets/sakura-fan-crest.png",
+    "superChatSeal": "./assets/sakura-fan-crest.png",
+    "giftSeal": "./assets/sakura-lantern-charm.png",
+    "guardSeal": "./assets/sakura-fan-crest.png",
+    "blindBoxSeal": "./assets/sakura-lantern-charm.png",
+    "boardHeroOrnament": "./assets/sakura-fan-crest.png",
+    "vinylCenterLabel": "./assets/sakura-fan-crest.png"
+  },
+  "typography": {
+    "displayFont": "\"Songti SC\", \"STSong\", \"Noto Serif SC\", serif"
+  },
+  "fx": {
+    "sprites": ["petal", "orb", "star4"],
+    "choreography": "petal_fall",
+    "colors": ["#fda4af", "#fbcfe8", "#fde68a", "#ffffff"],
+    "shockwaveRing": false,
+    "gravityScale": 0.9
+  },
+  "styleCss": "./theme.css"
+}

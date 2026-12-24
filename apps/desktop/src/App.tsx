@@ -198,11 +198,15 @@ const BreathingSpineSlot = React.memo(
     onSelect,
     stageView,
     onToggleStageView,
+    pinned,
+    onTogglePinned,
   }: {
     active: NavTab;
     onSelect: (t: NavTab) => void;
     stageView: StageViewMode;
     onToggleStageView: () => void;
+    pinned: boolean;
+    onTogglePinned: () => void;
   }) => {
     const snap = useStageStableSnapshot();
     if (!snap) return null;
@@ -215,6 +219,8 @@ const BreathingSpineSlot = React.memo(
         stageView={stageView}
         onToggleStageView={onToggleStageView}
         stageViewShortcut={getActionShortcutLabel(snap.config, "toggle_stage_view")}
+        pinned={pinned}
+        onTogglePinned={onTogglePinned}
       />
     );
   },
@@ -616,6 +622,24 @@ MobileRemoteModalSlot.displayName = "MobileRemoteModalSlot";
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<NavTab>("stage");
+  const [spinePinned, setSpinePinned] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("canto.spine.pinned") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleToggleSpinePinned = useCallback(() => {
+    setSpinePinned((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("canto.spine.pinned", next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   // Subscribe ONLY to coarse shell-level slices so App.tsx does 0 re-renders on 4Hz ticks/danmaku!
   const shellMeta = useShallowStageStore((s) => {
     const snap = s.stableSnapshot;
@@ -1745,7 +1769,14 @@ export const App: React.FC = () => {
   const isPlayingLive = shellMeta.isPlayingLive;
 
   return (
-    <div className="canto-grain relative h-screen w-screen overflow-hidden">
+    <div
+      className="canto-grain relative h-screen w-screen overflow-hidden"
+      style={
+        {
+          "--canto-spine-edge": spinePinned ? "176px" : "56px",
+        } as React.CSSProperties
+      }
+    >
       {/* Full-Bleed 100vw × 100vh Living Cover Atmosphere Backdrop */}
       <LivingBackdropCanvas
         coverUrl={activeCoverUrl}
@@ -1782,11 +1813,16 @@ export const App: React.FC = () => {
             onSelect={setTab}
             stageView={stageView}
             onToggleStageView={handleToggleStageView}
+            pinned={spinePinned}
+            onTogglePinned={handleToggleSpinePinned}
           />
 
           {/* Floating Developer Privilege Disclosure Pill (if unacknowledged) */}
           {shellMeta.showPrivilegeBanner && (
-            <div className="canto-glass-sheet fixed left-16 top-12 z-40 flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-xs text-[var(--canto-ink)]">
+            <div
+              className="canto-glass-sheet fixed top-12 z-40 flex max-w-[680px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2 text-xs text-[var(--canto-ink)] transition-[left] duration-300 ease-out"
+              style={{ left: "var(--canto-spine-edge, 64px)" }}
+            >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
                 <span className="truncate">
@@ -1819,8 +1855,12 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* FULL-BLEED 100vw × 100vh MAIN THEATER VIEWPORT (no z-index so fixed view toolbars can layer above drag strip) */}
-          <main className="relative h-full w-full overflow-hidden">
+          {/* FULL-BLEED 100vw × 100vh MAIN THEATER VIEWPORT (shifts cleanly when left spine is pinned) */}
+          <main
+            className={`relative h-full w-full overflow-hidden transition-[padding-left] duration-300 ease-out ${
+              spinePinned ? "pl-[118px]" : "pl-0"
+            }`}
+          >
             {/* Keep StageDashboard mounted underneath so backstage BV <video> never stops across transitions */}
             <div
               className={

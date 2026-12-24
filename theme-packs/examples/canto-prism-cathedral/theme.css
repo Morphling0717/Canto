@@ -1,0 +1,339 @@
+/* ==========================================================================
+   棱镜圣咏 v2.3 (canto-prism-cathedral) — 全 23 种排版自适应异形花窗样式表
+   技术要点：
+   1. 彻底移除默认矩形底板与矩形线框，按画幅自动切换四种法线对齐 SVG 镂空蕾丝花窗：
+      - 竖屏超椭圆花窗 (DM-01..04/07 + K-04)
+      - 正圆星穹玫瑰盘 (BRD-01)
+      - 宽画幅哥特圆拱软垫花窗 (BRD-02/03/05/06 + DM-05)
+      - 两端圆弧胶囊花窗 (BRD-04 + K-01..03/05..10)
+   2. 严格保证顶部安全留白大于星芒缎带垂珠底边，底部状态条与内圈蕾丝留出清晰呼吸间距，
+      且绝不在底部添加渐隐遮罩吃掉最新弹幕。
+   ========================================================================== */
+
+@property --canto-prism-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes prismRotateBeam {
+  to {
+    --canto-prism-angle: 360deg;
+  }
+}
+
+/* 1. 关闭三源默认矩形底板与矩形线框（由各画幅专属 SVG 穹顶与镂空蕾丝环完全接管） */
+[data-canto-part="stage-backdrop"],
+[data-canto-part="stage-frame"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-backdrop"],
+[data-canto-part="lyric-frame"],
+.canto-couture-layer-bg,
+.canto-couture-layer-frame {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 2. 超椭圆/正圆内圈 @property 60fps 旋转流光环 */
+.prism-medallion-halo {
+  border-radius: 44%;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--canto-prism-angle),
+    rgba(129, 140, 248, 0.08),
+    rgba(103, 232, 249, 0.85),
+    rgba(233, 213, 255, 0.9),
+    rgba(253, 230, 138, 0.75),
+    rgba(129, 140, 248, 0.08)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: prismRotateBeam 8s linear infinite;
+}
+
+/* ==========================================================================
+   07 弹幕姬 — 竖屏超椭圆花窗 (DM-01..04 / 07) & 竖排横卷拱窗 (DM-05) & 无框流 (DM-08)
+   ========================================================================== */
+
+/* DM-01 (主剧场)：顶部留足 124px 彻底避开 106px 蝴蝶结垂珠，底部稳收于下弧内侧 */
+:root[data-canto-source="danmaku"][data-canto-layout="signature"]:not([data-canto-variant="seraph_air"]) {
+  --canto-viewport-padding:
+    max(124px, calc(18.2cqh + (6px * var(--canto-stage-pad-scale, 1))))
+    calc(13.2cqw + (8px * var(--canto-stage-pad-scale, 1)))
+    max(66px, calc(10.6cqh + (8px * var(--canto-stage-pad-scale, 1))))
+    calc(13.2cqw + (8px * var(--canto-stage-pad-scale, 1)));
+}
+
+/* DM-02 / 03 / 04 / 07 (空间竖屏引擎)：底部额外叠加 --canto-status-reserve 避开底部欢迎条与下弧白线 */
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]):not([data-canto-variant="seraph_air"]) {
+  --canto-viewport-padding:
+    max(124px, calc(18.2cqh + (6px * var(--canto-stage-pad-scale, 1))))
+    calc(13.2cqw + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(max(72px, 11.4cqh) + (8px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(13.2cqw + (8px * var(--canto-stage-pad-scale, 1)));
+  --canto-status-left: 19cqw;
+  --canto-status-right: 19cqw;
+  --canto-status-bottom: max(54px, 8.6cqh);
+  --canto-status-justify: center;
+}
+
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"]:not([data-canto-layout="floating_stream"]):not([data-canto-variant="seraph_air"]) [data-canto-part="status-bar"] {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  column-gap: 6px;
+}
+
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"]:not([data-canto-layout="floating_stream"]):not([data-canto-variant="seraph_air"]) [data-canto-part="online-pill"],
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"]:not([data-canto-layout="floating_stream"]):not([data-canto-variant="seraph_air"]) [data-canto-part="welcome-pill"] {
+  font-size: 11px !important;
+  padding: 2px 8px !important;
+}
+
+/* DM-02 荣光双区台：上半区大 SC 卡片微收左右边距以贴合超椭圆上肩弦宽 */
+:root[data-canto-source="danmaku"][data-canto-layout="spotlight_split"]:not([data-canto-variant="seraph_air"]) [data-dm-engine="spotlight_split"] > div:first-child {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* 隐藏默认顶部胶丸文字头，将 12 点钟位置完全留给星芒缎带与青玉垂坠 */
+:root[data-canto-source="danmaku"]:not([data-canto-variant="seraph_air"]) [data-canto-part="stage-header"] {
+  display: none;
+}
+
+/* 顶部置顶 SC 胶囊居中收窄，顺应上弧弦宽 */
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"] [data-canto-part="pinned-bar"] {
+  justify-content: center;
+  padding: 0 12px;
+}
+
+/* DM-01 底部进房/在线状态栏居中收拢于弧心 */
+:root[data-canto-source="danmaku"][data-canto-layout="signature"] [data-canto-part="status-bar"] {
+  justify-content: center;
+  padding: 0 10px;
+  margin-bottom: 4px;
+}
+
+:root[data-canto-source="danmaku"][data-canto-orientation="portrait"] [data-canto-part="welcome-pill"],
+:root[data-canto-source="danmaku"][data-canto-orientation="handscroll"] [data-canto-part="welcome-pill"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 999px;
+  background: rgba(15, 17, 46, 0.92);
+  border: 1px solid rgba(165, 180, 252, 0.6);
+}
+
+/* DM-05 (东方长歌横卷)：适配 640x440 哥特圆拱软垫花窗，顶部避开 66px 蝴蝶结，底部居中避开左下玫瑰 */
+:root[data-canto-source="danmaku"][data-canto-orientation="handscroll"]:not([data-canto-variant="seraph_air"]) {
+  --canto-viewport-padding:
+    max(78px, calc(17.5cqh + (4px * var(--canto-stage-pad-scale, 1))))
+    calc(7.8cqw + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(max(46px, 11cqh) + var(--canto-status-reserve, 0px))
+    calc(7.8cqw + (10px * var(--canto-stage-pad-scale, 1)));
+  --canto-status-left: 86px;
+  --canto-status-right: 86px;
+  --canto-status-bottom: 36px;
+  --canto-status-justify: center;
+}
+
+/* DM-08 (极净透明悬浮流) 或纯无框变体：恢复轻盈无框视口边距 */
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"],
+:root[data-canto-source="danmaku"][data-canto-variant="seraph_air"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+/* ==========================================================================
+   弹幕气泡与付费事件卡片（圆润星云琉璃胶囊）
+   ========================================================================== */
+
+[data-canto-part="chat-card"] {
+  border-radius: 18px;
+  padding: 9px 14px;
+  background: linear-gradient(
+    140deg,
+    rgba(24, 27, 74, 0.88) 0%,
+    rgba(15, 18, 48, 0.92) 62%,
+    rgba(42, 34, 92, 0.86) 100%
+  );
+  border: 1px solid rgba(165, 180, 252, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(8, 9, 28, 0.34);
+}
+
+[data-canto-part="card-ornament"] {
+  width: 19px;
+  height: 19px;
+  top: -5px;
+  right: 8px;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="captain"] {
+  border-color: rgba(103, 232, 249, 0.7);
+}
+
+[data-canto-part="chat-card"][data-canto-tier="admiral"] {
+  border-color: rgba(196, 181, 253, 0.84);
+  background: linear-gradient(135deg, rgba(49, 46, 129, 0.90), rgba(20, 24, 64, 0.93));
+}
+
+/* 总督反色珠光星钻卡 */
+[data-canto-part="chat-card"][data-canto-tier="governor"] {
+  border-radius: 20px;
+  border: 1.5px solid #fde68a;
+  background: linear-gradient(132deg, #eef2ff 0%, #e0f2fe 50%, #fae8ff 100%);
+  color: #1e1b4b;
+  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35);
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="nameplate"],
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="message-body"] {
+  color: #1e1b4b;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="timestamp"] {
+  color: rgba(30, 27, 75, 0.68);
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="tier-badge"] {
+  background: linear-gradient(135deg, #4338ca, #0891b2);
+  color: #fef9c3;
+}
+
+[data-canto-part="monument"] {
+  border-radius: 20px;
+  border: 1.2px solid rgba(165, 180, 252, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 6px 16px rgba(10, 11, 32, 0.42);
+}
+
+/* ==========================================================================
+   01 点歌板 — 分版式精准贴合（正圆星盘 BRD-01 / 哥特圆拱窗 BRD-02..06 / 胶囊横条 BRD-04）
+   ========================================================================== */
+
+/* BRD-01 (主舞台)：正圆星穹玫瑰圆盘，上中下严格内切于镂空蕾丝圆环并避开 82px 蝴蝶结 */
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"]:not([data-canto-variant="seraph_air"]) .canto-canvas-board {
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"]:not([data-canto-variant="seraph_air"]) [data-canto-part="board-viewport"] {
+  padding: 96px 14% 78px 14% !important;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="hero-card"] {
+  width: 78%;
+  margin: 0 auto;
+  border-radius: 24px;
+  padding: 9px 13px;
+  background: linear-gradient(135deg, rgba(30, 34, 92, 0.9), rgba(16, 20, 54, 0.93));
+  border: 1.2px solid rgba(165, 180, 252, 0.65);
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="cover-frame"] {
+  width: 52px !important;
+  height: 52px !important;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="embedded-lyrics"] {
+  margin-top: 6px;
+  padding: 4px 10px;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="queue-section"] {
+  width: 82%;
+  margin: 6px auto 0;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="queue-header"] {
+  margin-bottom: 4px !important;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="queue-row"] {
+  border-radius: 999px;
+  padding: 3.5px 10px;
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="marquee-bar"] {
+  width: 54%;
+  margin: 8px auto 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+/* BRD-02 / 03 / 05 / 06：哥特圆拱软垫花窗（640x440 rx=46），顶部 76px 完整避开 64px 蝴蝶结垂珠，四角零越界 */
+:root[data-canto-source="board"]:not([data-canto-layout="orbital_timeline"]):not([data-canto-layout="broadcast_bar"]):not([data-canto-variant="seraph_air"]) {
+  --canto-shell-padding: 76px 46px 46px 46px;
+  --canto-cavity-radius: 26px;
+}
+
+/* BRD-04 (演播底栏带)：两端圆弧胶囊花窗，顶部避开 44px 小蝴蝶结，左右避开圆弧让 LIVE ▸ 完整可见 */
+:root[data-canto-source="board"][data-canto-layout="broadcast_bar"]:not([data-canto-variant="seraph_air"]) {
+  --canto-shell-padding: 40px 64px 32px 64px;
+  --canto-cavity-radius: 54px;
+}
+
+/* 点歌板封面随 --canto-audio-bass 低音脉冲发光 */
+:root[data-canto-source="board"] [data-canto-part="cover-frame"] {
+  border-radius: 50% !important;
+  border: 2px solid #a5f3fc;
+  scale: calc(1 + var(--canto-audio-bass, 0) * 0.045);
+  box-shadow:
+    0 0 calc(10px + var(--canto-audio-bass, 0) * 22px) rgba(103, 232, 249, 0.55),
+    0 0 calc(6px + var(--canto-audio-level, 0) * 14px) rgba(129, 140, 248, 0.48);
+  transition: box-shadow 60ms linear, scale 60ms linear;
+}
+
+/* ==========================================================================
+   03 逐字歌词 — 横版胶囊花窗 (K-01..03 / 05..10) & 竖版超椭圆玫瑰窗 (K-04)
+   ========================================================================== */
+
+:root[data-canto-source="lyrics"][data-canto-orientation="landscape"]:not([data-canto-variant="seraph_air"]) {
+  --canto-shell-padding: 46px 74px 40px 74px;
+  --canto-cavity-radius: 56px;
+}
+
+:root[data-canto-source="lyrics"][data-canto-orientation="landscape"]:not([data-canto-variant="seraph_air"]) .canto-couture-shell {
+  min-height: 214px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+:root[data-canto-source="lyrics"][data-canto-orientation="portrait"]:not([data-canto-variant="seraph_air"]) {
+  --canto-shell-padding: 108px 50px 74px 50px;
+  --canto-cavity-radius: 68px;
+}
+
+:root[data-canto-source="lyrics"][data-canto-orientation="portrait"]:not([data-canto-variant="seraph_air"]) .canto-couture-shell {
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+:root[data-canto-source="lyrics"][data-canto-playing="true"] [data-canto-pack-plane="frame"] {
+  filter: drop-shadow(
+    0 0 calc(3px + var(--canto-audio-bass, 0) * 12px) rgba(129, 140, 248, 0.45)
+  );
+}
+
+:root[data-canto-motion="off"] * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

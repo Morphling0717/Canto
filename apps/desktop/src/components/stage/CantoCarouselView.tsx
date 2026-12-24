@@ -115,7 +115,7 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
       // Center Playhead: Now Playing (internal or external)
       playheadIndex = out.length;
       if (extOut || np) {
-        const prio = np ? getPriorityBadge(np.item.priority, np.item.sc_price_cny) : null;
+        const prio = np ? getPriorityBadge(np.item.priority, np.item.sc_price_cny, np.item.requester) : null;
         out.push({
           key: `now-${extOut ? extOut.title : np?.item.id}`,
           kind: "now",
@@ -140,7 +140,7 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
 
       // Right Wing: Upcoming Audience Queue
       snapshot.queue.forEach((item, idx) => {
-        const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+        const prio = getPriorityBadge(item.priority, item.sc_price_cny, item.requester);
         out.push({
           key: `q-${item.id}-${idx}`,
           kind: "queue",
@@ -157,8 +157,19 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
         });
       });
 
-      // Right Wing Tail: Idle Playlist Continuation so the arc is always lush
-      snapshot.idle_playlist.slice(0, 10).forEach((item, idx) => {
+      // Right Wing Tail: Idle Playlist Continuation (rotated past currently playing idle track so I01 != NOW)
+      const idleTail = (() => {
+        const list = snapshot.idle_playlist;
+        if (list.length <= 1 || !np?.item.is_idle) return list;
+        const curKey = `${np.item.media.meta.provider}:${np.item.media.meta.identifier}`;
+        const idx = list.findIndex(
+          (it) =>
+            it.id === np.item.id ||
+            `${it.media.meta.provider}:${it.media.meta.identifier}` === curKey,
+        );
+        return idx >= 0 ? [...list.slice(idx + 1), ...list.slice(0, idx)] : list;
+      })();
+      idleTail.slice(0, 10).forEach((item, idx) => {
         out.push({
           key: `idle-${item.id}-${idx}`,
           kind: "idle",
@@ -176,7 +187,7 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
       });
     } else if (scope === "queue") {
       snapshot.queue.forEach((item, idx) => {
-        const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+        const prio = getPriorityBadge(item.priority, item.sc_price_cny, item.requester);
         out.push({
           key: `qonly-${item.id}-${idx}`,
           kind: "queue",
@@ -299,8 +310,11 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
       onWheel={handleWheel}
       className="relative flex h-full w-full flex-col justify-between overflow-y-auto overflow-x-hidden pl-[54px] pr-6 pb-[80px] pt-11 select-none"
     >
-      {/* Top-Left Floating Back & Timeline Scope Switcher (above FramelessWindowChrome z-50 drag strip) */}
-      <div className="pointer-events-none fixed left-14 top-2.5 z-[55] flex items-center gap-2">
+      {/* Top-Left Floating Back & Timeline Scope Switcher (shifts cleanly when left spine is pinned) */}
+      <div
+        className="pointer-events-none fixed top-2.5 z-[55] flex items-center gap-2 transition-[left] duration-300 ease-out"
+        style={{ left: "var(--canto-spine-edge, 56px)" }}
+      >
         <button
           type="button"
           onClick={onReturnCinema}

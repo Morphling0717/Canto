@@ -1,0 +1,81 @@
+/* ==========================================================================
+   绒缎蕾丝 (Velvet Lace) · 官方 declarative:v2 三源独立参考样式表
+   ========================================================================== */
+
+:root {
+  --canto-stage-inset: 16px 16px 14px 16px;
+  --canto-board-inset: 16px 16px 14px 16px;
+  --canto-lyric-inset: 16px 16px 14px 16px;
+  --canto-stage-radius: 18px;
+  --canto-board-radius: 18px;
+  --canto-lyric-radius: 18px;
+  --canto-shell-padding: 25px 25px 23px 25px;
+  --canto-cavity-radius: 11px;
+  --canto-card-radius: 14px;
+  --canto-viewport-padding:
+    calc(44px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(21px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(21px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]) {
+  --canto-viewport-padding:
+    calc(44px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(21px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(21px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+:root[data-canto-orientation="ribbon"] {
+  --canto-stage-inset: 12px 16px 12px 16px;
+  --canto-board-inset: 12px 16px 12px 16px;
+  --canto-shell-padding: 20px 24px 20px 24px;
+}
+
+[data-canto-part="stage-backdrop"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="lyric-backdrop"] {
+  background-image:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 228, 230, 0.036) 0px,
+      rgba(255, 228, 230, 0.036) 2px,
+      transparent 2px,
+      transparent 16px
+    ),
+    radial-gradient(74% 48% at 50% 0%, rgba(244, 114, 182, 0.22), transparent 68%),
+    linear-gradient(180deg, rgba(64, 18, 40, 0.95) 0%, rgba(36, 10, 24, 0.97) 100%);
+}
+
+[data-canto-part="stage-frame"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-frame"] {
+  border: 2px solid rgba(255, 241, 242, 0.86);
+  box-shadow:
+    inset 0 0 0 5px rgba(52, 14, 34, 0.56),
+    inset 0 0 0 6.5px rgba(251, 207, 232, 0.46);
+}
+
+[data-canto-part="stage-frame"]::before,
+[data-canto-part="board-frame"]::before,
+[data-canto-part="lyric-frame"]::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 11px;
+  border: 1px dashed rgba(251, 207, 232, 0.44);
+  pointer-events: none;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="nameplate"] {
+  color: #9f1239;
+}
+
+[data-canto-part="monument"] {
+  border: 1.5px dashed rgba(255, 228, 230, 0.82);
+}

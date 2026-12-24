@@ -4,8 +4,8 @@
 
 【关于本软件与升级数据保留说明】
 
-- 歌匣 · Canto 是一款面向 B 站主播、唱见与虚拟主播打造的桌面直播点歌、
-  点专辑、点视频与文字 PV 特效舞台工作台（安装包约 17 MB，开箱即用）。
+- 歌匣 · Canto 是一款面向 B 站与抖音双平台主播、唱见与虚拟主播打造的桌面
+  直播点歌、点专辑、点视频、透明弹幕姬与文字 PV 特效舞台工作台（开箱即用）。
 - 本软件采用系统级安装（Program Files）并请求管理员权限，以确保
   「全民K歌伴奏接管」与「进程树独占音频频谱采集」开箱即用。
 - 老版本无损升级：您的所有本地歌单、黑名单、弹幕规则、OBS 视觉布局与
@@ -65,6 +65,8 @@ https://www.gnu.org/licenses/agpl-3.0.html
 - VTB-LINK/Metabox-Nexus-PlayerCap — MIT License
 - AynaLivePlayer / miaosic — MIT License
 - SardineFish (nebbiaRaindrop.png) — MIT License
+- Douyin Live Public Protobuf Wire-Format Reference (详见源码根目录
+  THIRD_PARTY_NOTICES.md，歌匣的抖音原生静音采集与协议解码为独立 Rust 实现)
 
 本软件按「现状」提供，不作任何明示或暗示的担保。源码地址：
 https://github.com/Morphling0717/Canto

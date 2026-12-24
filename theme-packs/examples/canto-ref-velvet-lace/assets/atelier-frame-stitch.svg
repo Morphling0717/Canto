@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 720" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="vlCreamRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff7f9" stop-opacity="0.98"/>
+      <stop offset="50%" stop-color="#fde2eb" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#fbcfe8" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="vlRoseSeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f9a8d4" stop-opacity="0.82"/>
+      <stop offset="50%" stop-color="#fff1f2" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#fda4af" stop-opacity="0.82"/>
+    </linearGradient>
+  </defs>
+  <!-- Couture Cream Ribbon Outer Frame (kept >=24px from all 4 canvas borders for zero glow clip) -->
+  <rect x="24" y="28" width="412" height="664" rx="22" stroke="url(#vlCreamRim)" stroke-width="4.2" vector-effect="non-scaling-stroke"/>
+  <!-- Delicate Dotted Couture Stitch Inner Seam -->
+  <rect x="33" y="37" width="394" height="646" rx="15" stroke="url(#vlRoseSeam)" stroke-width="1.35" stroke-dasharray="3.5 5.5" vector-effect="non-scaling-stroke"/>
+  <!-- Hairline Inner Satin Trim -->
+  <rect x="39" y="43" width="382" height="634" rx="11" stroke="#f9a8d4" stroke-opacity="0.28" stroke-width="0.9" vector-effect="non-scaling-stroke"/>
+  <!-- Corner Pearl Pins -->
+  <g fill="#fff5f7" stroke="#f472b6" stroke-width="0.9">
+    <circle cx="38" cy="42" r="3"/><circle cx="422" cy="42" r="3"/>
+    <circle cx="38" cy="678" r="3"/><circle cx="422" cy="678" r="3"/>
+  </g>
+</svg>

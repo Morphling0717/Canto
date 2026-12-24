@@ -1,0 +1,98 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-astral",
+  "name": "月蚀星图 · 官方参考包",
+  "subtitle": "冷曜石 45° 切角天文台 · 机械日蚀顶徽、星象网格底纹与五相月轨",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #4：示范使用 CSS clip-path 打造不拉伸 45° 八角天文台视窗、底层星象坐标网格 (plane: backdrop) 与五相月蚀底栏。",
+  "emblemLabel": "ASTRAL · OBSERVATORY",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "tokens": {
+    "accent": "#818cf8",
+    "secondary": "#e2e8f0",
+    "bgColor": "#0a0e1c",
+    "textColor": "#f8fafc",
+    "mutedColor": "#cbd5e1",
+    "strokeColor": "#050711",
+    "cardBg": "rgba(14, 19, 36, 0.93)",
+    "borderColor": "rgba(165, 180, 252, 0.5)",
+    "headerBg": "rgba(10, 14, 28, 0.96)",
+    "headerText": "#e2e8f0",
+    "monumentBg": "linear-gradient(135deg, rgba(49, 46, 129, 0.94) 0%, rgba(15, 23, 42, 0.96) 70%)",
+    "monumentBorder": "#cbd5e1",
+    "monumentText": "#f8fafc",
+    "governorBg": "linear-gradient(135deg, rgba(67, 56, 202, 0.95) 0%, rgba(30, 41, 59, 0.96) 100%)",
+    "governorText": "#fef3c7",
+    "governorBorder": "#fcd34d",
+    "amountBg": "linear-gradient(135deg, #4f46e5, #3730a3)",
+    "amountText": "#fef3c7",
+    "karaokeFill": "#c7d2fe",
+    "karaokeGlow": "#818cf8"
+  },
+  "layers": [
+    {
+      "id": "constellation-grid",
+      "plane": "backdrop",
+      "src": "./assets/astral-constellation-grid.svg",
+      "anchor": "inset",
+      "inset": "28px 16px 16px 16px",
+      "objectFit": "cover",
+      "opacity": 0.42
+    },
+    {
+      "id": "eclipse-crest",
+      "plane": "breakout",
+      "src": "./assets/astral-eclipse-emblem.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "140px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "eclipse-crest-ribbon",
+      "plane": "breakout",
+      "src": "./assets/astral-eclipse-emblem.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "84px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "moon-phases",
+      "plane": "breakout",
+      "src": "./assets/astral-moon-phases.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-center",
+      "y": "16px",
+      "width": "162px",
+      "height": "12px",
+      "motion": "twinkle"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/astral-comet-gem.png",
+    "governorCrest": "./assets/astral-eclipse-emblem.png",
+    "superChatSeal": "./assets/astral-compass-seal.png",
+    "giftSeal": "./assets/astral-comet-gem.png",
+    "guardSeal": "./assets/astral-compass-seal.png",
+    "blindBoxSeal": "./assets/astral-compass-seal.png",
+    "boardHeroOrnament": "./assets/astral-comet-gem.png",
+    "vinylCenterLabel": "./assets/astral-compass-seal.png"
+  },
+  "fx": {
+    "sprites": ["star4", "orb", "ring"],
+    "choreography": "radial_firework",
+    "colors": ["#818cf8", "#e2e8f0", "#fcd34d", "#ffffff"],
+    "shockwaveRing": true
+  },
+  "styleCss": "./theme.css"
+}

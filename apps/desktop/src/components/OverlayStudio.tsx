@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   Minimize2,
   Music2,
+  Palette,
   Radio,
   Sparkles,
   Zap,
@@ -23,7 +24,13 @@ import {
   type StageSnapshot,
 } from "../types";
 import { ObsOverlayView, type ObsWidgetMode } from "./ObsOverlayView";
-import { DanmakuOverlayWidget } from "./danmaku/DanmakuOverlayWidget";
+import {
+  DanmakuOverlayWidget,
+  type DanmakuAuditionFxSignal,
+} from "./danmaku/DanmakuOverlayWidget";
+import { normalizeCantoThemeId } from "./theme/cantoThemeSuites";
+import { useCoverColors } from "../utils/coverColor";
+import { resolveLocalAssetUrl } from "../utils/videoFade";
 import type { CompositeWidgetId } from "./StageCompositeView";
 import {
   DEMO_AUDIO_NOW_PLAYING,
@@ -44,6 +51,9 @@ import { getActionShortcutLabel } from "../utils/shortcuts";
 
 const StageOutputModal = React.lazy(() =>
   import("./darkroom/StageOutputModal").then((m) => ({ default: m.StageOutputModal })),
+);
+const ThemeSuiteSyncModal = React.lazy(() =>
+  import("./darkroom/ThemeSuiteSyncModal").then((m) => ({ default: m.ThemeSuiteSyncModal })),
 );
 
 export interface OverlayFocusRequest {
@@ -114,7 +124,27 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   const [outputModalTab, setOutputModalTab] = useState<StageOutputTab | null>(
     focusRequest?.outputModal ?? null,
   );
+  const [suiteModalOpen, setSuiteModalOpen] = useState(false);
+  const [danmakuAuditionFx, setDanmakuAuditionFx] = useState<DanmakuAuditionFxSignal | null>(null);
+  const [danmakuArrivalSeq, setDanmakuArrivalSeq] = useState(0);
+  const auditionCountRef = useRef(0);
   const lastFocusSeqRef = useRef<number>(focusRequest?.seq ?? 0);
+
+  const triggerDanmakuAuditionFx = (
+    opts?: Omit<DanmakuAuditionFxSignal, "seq">,
+  ) => {
+    const kinds: readonly ("gift" | "guard" | "super_chat")[] = ["gift", "guard", "super_chat"];
+    const nextSeq = auditionCountRef.current + 1;
+    auditionCountRef.current = nextSeq;
+    if (opts) {
+      setDanmakuAuditionFx({ seq: nextSeq, ...opts });
+    } else {
+      setDanmakuAuditionFx({ seq: nextSeq, kind: kinds[(nextSeq - 1) % kinds.length] });
+    }
+  };
+  const triggerDanmakuArrival = () => {
+    setDanmakuArrivalSeq((v) => v + 1);
+  };
 
   useEffect(() => {
     if (!focusRequest || focusRequest.seq === lastFocusSeqRef.current) return;
@@ -217,6 +247,12 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   const previewQueue = useDemoData && snapshot.queue.length === 0 ? DEMO_QUEUE : snapshot.queue;
   const previewStatus: PlayerStatus =
     (useDemoData && !routedLiveNp) || needVideoDemoFallback ? "playing" : routedLiveStatus;
+  const danmakuPreviewCoverUrl = resolveLocalAssetUrl(previewNowPlaying?.item.media.cover.url);
+  const danmakuPreviewCoverPalette = useCoverColors(
+    danmakuPreviewCoverUrl,
+    activeChannel === "danmaku" && studio.danmakuCfg.color_mode === "cover_auto",
+    snapshot.config.server_port,
+  );
   const effectivePreviewWidget: ObsWidgetMode =
     activeChannel === "effect" || activeChannel === "composite" || activeChannel === "danmaku"
       ? "lyrics"
@@ -296,7 +332,11 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                           : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-muted)]"
                       }`}
                     >
-                      {18 + studio.modVisualizers.length}
+                      {studio.modVisualizers.length > 0
+                        ? 18 + studio.modVisualizers.length
+                        : studio.effectMods.some((m) => m.enabled)
+                          ? "18+"
+                          : 18}
                     </span>
                   )}
                 </button>
@@ -368,6 +408,16 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                 </button>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => setSuiteModalOpen(true)}
+              title="将内置主题或工坊主题包一键同步到点歌板 / 逐字歌词 / 弹幕姬（保留各自排版与字号）"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-3 text-[11px] font-semibold text-[var(--canto-accent)] transition-all hover:bg-[var(--canto-accent)] hover:text-black"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span>主题套装</span>
+            </button>
 
             <button
               type="button"
@@ -604,14 +654,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                       }
                     >
                       {activeChannel === "danmaku" ? (
-                        <div className="rounded-xl border border-white/15 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
-                          <DanmakuOverlayWidget
-                            serverPort={snapshot.config.server_port}
-                            config={studio.danmakuCfg}
-                            forceDemoOnly={useDemoData}
-                            demoWhenIdle={useDemoData}
-                          />
-                        </div>
+                        <DanmakuOverlayWidget
+                          serverPort={snapshot.config.server_port}
+                          config={studio.danmakuCfg}
+                          forceDemoOnly={useDemoData}
+                          demoWhenIdle={useDemoData}
+                          coverPalette={danmakuPreviewCoverPalette}
+                          auditionFxSignal={danmakuAuditionFx}
+                          auditionArrivalSeq={danmakuArrivalSeq}
+                        />
                       ) : (
                         <ObsOverlayView
                           widget={effectivePreviewWidget}
@@ -721,12 +772,40 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   onDeleteEffectMod={(id) => void studio.handleDeleteEffectMod(id)}
                   onRefreshMods={() => void studio.loadEffectMods(true)}
                   onUpdatePlayerCapConfig={studio.handleUpdatePlayerCap}
+                  onAuditionDanmakuFx={triggerDanmakuAuditionFx}
+                  onAuditionDanmakuArrival={triggerDanmakuArrival}
+                  onOpenSuiteSync={() => setSuiteModalOpen(true)}
                 />
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* LAZY 3-CHANNEL ONE-CLICK THEME SUITE SYNC MODAL */}
+      {suiteModalOpen && (
+        <Suspense fallback={null}>
+          <ThemeSuiteSyncModal
+            initialTheme={normalizeCantoThemeId(
+              activeChannel === "lyrics"
+                ? studio.lyricsCfg.theme
+                : activeChannel === "danmaku"
+                  ? studio.danmakuCfg.theme
+                  : studio.overlay.theme,
+              "nocturne",
+            )}
+            currentFontFamily={
+              activeChannel === "lyrics"
+                ? studio.lyricsCfg.font_family
+                : activeChannel === "danmaku"
+                  ? studio.danmakuCfg.font_family
+                  : studio.overlay.font_family
+            }
+            onApply={studio.applyThemeSuiteToCoreStages}
+            onClose={() => setSuiteModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* UNIFIED CANTO STAGE OUTPUT STUDIO (OBS / LIVE + SPOUT2) — mounted only when open */}
       {outputModalTab !== null && (

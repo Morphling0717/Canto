@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 20" fill="none">
+  <defs>
+    <linearGradient id="vlLaceFill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff5f7" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#f9d5e2" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <!-- Crisp scalloped cream eyelet lace strip (12 scallops × 20px) -->
+  <path d="M0 0 H240 V6 Q230 18 220 6 Q210 18 200 6 Q190 18 180 6 Q170 18 160 6 Q150 18 140 6 Q130 18 120 6 Q110 18 100 6 Q90 18 80 6 Q70 18 60 6 Q50 18 40 6 Q30 18 20 6 Q10 18 0 6 Z"
+        fill="url(#vlLaceFill)"/>
+  <path d="M0 6 Q10 18 20 6 Q30 18 40 6 Q50 18 60 6 Q70 18 80 6 Q90 18 100 6 Q110 18 120 6 Q130 18 140 6 Q150 18 160 6 Q170 18 180 6 Q190 18 200 6 Q210 18 220 6 Q230 18 240 6"
+        stroke="#fda4af" stroke-width="0.9" stroke-opacity="0.72"/>
+  <g fill="#5b1734" fill-opacity="0.72">
+    <circle cx="10" cy="7.5" r="1.5"/><circle cx="30" cy="7.5" r="1.5"/><circle cx="50" cy="7.5" r="1.5"/>
+    <circle cx="70" cy="7.5" r="1.5"/><circle cx="90" cy="7.5" r="1.5"/><circle cx="110" cy="7.5" r="1.5"/>
+    <circle cx="130" cy="7.5" r="1.5"/><circle cx="150" cy="7.5" r="1.5"/><circle cx="170" cy="7.5" r="1.5"/>
+    <circle cx="190" cy="7.5" r="1.5"/><circle cx="210" cy="7.5" r="1.5"/><circle cx="230" cy="7.5" r="1.5"/>
+  </g>
+</svg>

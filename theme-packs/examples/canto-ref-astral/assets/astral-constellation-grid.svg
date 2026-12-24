@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 96" fill="none">
+  <!-- Fine Astronomical Reticle & Constellation Arcs -->
+  <circle cx="198" cy="48" r="34" stroke="#818cf8" stroke-opacity="0.28" stroke-width="0.9" stroke-dasharray="2 3"/>
+  <circle cx="198" cy="48" r="22" stroke="#e2e8f0" stroke-opacity="0.22" stroke-width="0.8"/>
+  <line x1="154" y1="48" x2="236" y2="48" stroke="#a5b4fc" stroke-opacity="0.22" stroke-width="0.7"/>
+  <line x1="198" y1="8" x2="198" y2="88" stroke="#a5b4fc" stroke-opacity="0.22" stroke-width="0.7"/>
+  <path d="M 16 74 L 68 38 L 122 52 L 176 22" stroke="#a5b4fc" stroke-opacity="0.32" stroke-width="0.9"/>
+  <g fill="#f8fafc" fill-opacity="0.75">
+    <circle cx="16" cy="74" r="1.8"/><circle cx="68" cy="38" r="2.2"/><circle cx="122" cy="52" r="1.6"/><circle cx="176" cy="22" r="2.4"/>
+  </g>
+</svg>

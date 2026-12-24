@@ -3,6 +3,8 @@
 //! 20s `/v2/app/heartbeat`, graceful `/v2/app/end`, and WSS `LIVE_OPEN_PLATFORM_*` event parsing.
 
 use crate::bilibili::parse_bilibili_command_with_anchor;
+use crate::emoticon_catalog::{normalize_bili_https_url, DynamicEmoticonCatalog};
+use crate::gift_catalog::DynamicGiftCatalog;
 use crate::money::{
     assess_gift_money, assess_guard_money, assess_super_chat_money, CurrencyStatus,
     RawGiftMoneyInput,
@@ -193,22 +195,17 @@ pub fn parse_openblive_command_with_anchor(
                 .as_i64()
                 .map(|s| s * 1000)
                 .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
-            let avatar_url = data["uface"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| s.starts_with("http"))
-                .map(|s| s.replacen("http://", "https://", 1));
-            let sticker = data["emoji_img_url"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| s.starts_with("http"))
-                .map(|s| DanmakuEmot {
+            let avatar_url = normalize_bili_https_url(data["uface"].as_str());
+            let sticker = normalize_bili_https_url(data["emoji_img_url"].as_str()).map(|url| {
+                DanmakuEmot {
                     token: text.clone(),
-                    url: s.replacen("http://", "https://", 1),
-                    width: 100,
-                    height: 100,
+                    url,
+                    width: 120,
+                    height: 120,
                     is_dynamic: false,
-                });
+                    ..DanmakuEmot::default()
+                }
+            });
             let reply_uname = data["reply_uname"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
@@ -278,16 +275,8 @@ pub fn parse_openblive_command_with_anchor(
             let is_paid = money.currency_status == CurrencyStatus::Paid;
             let guard_level = data["guard_level"].as_u64().unwrap_or(0) as u8;
             let is_anchor = check_anchor(&uid, raw_uid);
-            let avatar_url = data["uface"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| s.starts_with("http"))
-                .map(|s| s.replacen("http://", "https://", 1));
-            let gift_icon = data["gift_icon"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| s.starts_with("http"))
-                .map(|s| s.replacen("http://", "https://", 1));
+            let avatar_url = normalize_bili_https_url(data["uface"].as_str());
+            let gift_icon = normalize_bili_https_url(data["gift_icon"].as_str());
             let msg_id = data["msg_id"]
                 .as_str()
                 .filter(|s| !s.is_empty())
@@ -316,6 +305,8 @@ pub fn parse_openblive_command_with_anchor(
                 is_paid,
                 timestamp_ms: ts,
                 gift_icon,
+                gift_webp: None,
+                official_effect_id: None,
                 batch_combo_id: data["combo_info"]["combo_id"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -323,6 +314,7 @@ pub fn parse_openblive_command_with_anchor(
                 event_id: msg_id,
                 money,
                 blind_gift,
+                ..GiftEvent::default()
             }))
         }
         "LIVE_OPEN_PLATFORM_GUARD" => {
@@ -491,6 +483,7 @@ pub fn parse_openblive_command_with_anchor(
                 },
                 like_text,
                 timestamp_ms: chrono::Utc::now().timestamp_millis(),
+                ..LikeClickEvent::default()
             }))
         }
         "LIVE_OPEN_PLATFORM_LIVE_ROOM_ENTER" => {
@@ -518,6 +511,7 @@ pub fn parse_openblive_command_with_anchor(
                     .as_i64()
                     .map(|s| s * 1000)
                     .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
+                ..InteractEvent::default()
             }))
         }
         _ => parse_bilibili_command_with_anchor(room_id, anchor_uid, val),
@@ -619,6 +613,8 @@ pub fn spawn_openblive_room_task(
     let shared_room_id = Arc::new(AtomicU64::new(0));
     let rt = tokio::runtime::Handle::current();
     let telemetry = Arc::new(LiveRoomTelemetry::new());
+    let gift_catalog = DynamicGiftCatalog::new();
+    let emot_catalog = DynamicEmoticonCatalog::new();
     spawn_openblive_room_task_with_meta(
         &rt,
         target,
@@ -628,6 +624,8 @@ pub fn spawn_openblive_room_task(
         1,
         shared_room_id,
         telemetry,
+        gift_catalog,
+        emot_catalog,
     )
 }
 
@@ -650,7 +648,10 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
     my_gen: u64,
     shared_room_id: Arc<AtomicU64>,
     telemetry: Arc<LiveRoomTelemetry>,
+    gift_catalog: DynamicGiftCatalog,
+    emoticon_catalog: DynamicEmoticonCatalog,
 ) -> tokio::task::JoinHandle<()> {
+    let worker_rt = rt_handle.clone();
     rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
@@ -710,6 +711,15 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
             last_room_id = sess.room_id;
             if sess.room_id > 0 {
                 shared_room_id.store(sess.room_id, Ordering::Release);
+            }
+            emoticon_catalog.ensure_background_sync_started(&worker_rt);
+            if sess.room_id > 0 {
+                let gcat = gift_catalog.clone();
+                let http = client.clone();
+                let rid = sess.room_id;
+                tokio::spawn(async move {
+                    let _ = gcat.refresh_for_room(&http, rid, 0, 0, true).await;
+                });
             }
 
             // Try connecting across returned wss_links (interruptible by stop_rx!)
@@ -885,12 +895,30 @@ pub(crate) fn spawn_openblive_room_task_with_meta(
                                                 break;
                                             }
                                             telemetry.record_rx();
-                                            if let Some(ev) = parse_openblive_command_with_anchor(
+                                            if let Some(mut ev) = parse_openblive_command_with_anchor(
                                                 sess.room_id,
                                                 sess.anchor_uid,
                                                 &sess.anchor_open_id,
                                                 &json,
                                             ) {
+                                                if let LiveRoomEvent::Gift(ref mut g) = ev {
+                                                    if (g.gift_icon.is_none() || g.gift_webp.is_none())
+                                                        && g.gift_id > 0
+                                                    {
+                                                        if let Some(entry) =
+                                                            gift_catalog.lookup_entry_sync(g.gift_id)
+                                                        {
+                                                            if g.gift_icon.is_none() {
+                                                                g.gift_icon = entry
+                                                                    .img_basic
+                                                                    .or_else(|| entry.webp.clone());
+                                                            }
+                                                            if g.gift_webp.is_none() {
+                                                                g.gift_webp = entry.webp;
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 telemetry.record_parsed(1);
                                                 let _ = tx.send(ev);
                                             } else if let Some(cmd) =

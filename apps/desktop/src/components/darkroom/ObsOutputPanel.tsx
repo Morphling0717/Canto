@@ -82,7 +82,7 @@ const INJECT_ITEMS: { key: DarkroomChannel; label: string; hint: string }[] = [
   { key: "video", label: "点播视频", hint: "点 B 站视频出画面" },
   { key: "lyrics", label: "逐字歌词", hint: "轻量卡拉 OK" },
   { key: "spectrum", label: "音频频谱", hint: "实时声波律动" },
-  { key: "danmaku", label: "弹幕姬", hint: "5 套透明皮肤" },
+  { key: "danmaku", label: "弹幕姬", hint: "10 套内置主题 + 工坊包" },
 ];
 
 /**
@@ -398,9 +398,27 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
 
           {/* Contextual error / feedback toast */}
           {!obsStatus?.ws_authenticated && obsStatus?.message && !obsActionMsg && (
-            <p className="text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
-              {obsStatus.message}
-            </p>
+            <div className="space-y-2">
+              <p className="text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
+                {obsStatus.message}
+              </p>
+              {obsStatus.obs_running &&
+                obsHost.trim() !== "" &&
+                obsHost.trim() !== "127.0.0.1" &&
+                obsHost.trim().toLowerCase() !== "localhost" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeObsHost("127.0.0.1");
+                      window.setTimeout(() => onProbeObs(), 40);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
+                  >
+                    <Plug className="h-3 w-3" />
+                    <span>当前填的是 {obsHost.trim()} · 改回本机 127.0.0.1 重试</span>
+                  </button>
+                )}
+            </div>
           )}
 
           {obsActionMsg && (

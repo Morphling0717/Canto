@@ -497,9 +497,15 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     }`}
                   />
                   弹幕 {chatFeed.sessionStats.danmaku_count}
-                  {chatFeed.roomState.online_rank_count != null && (
+                  {chatFeed.roomState.bilibili_online != null &&
+                  chatFeed.roomState.douyin_online != null ? (
+                    <span title="各平台在线人数简单相加，不代表跨平台去重">
+                      · B站 {chatFeed.roomState.bilibili_online} · 抖音{" "}
+                      {chatFeed.roomState.douyin_online}
+                    </span>
+                  ) : chatFeed.roomState.online_rank_count != null ? (
                     <span>· 在线 {chatFeed.roomState.online_rank_count}</span>
-                  )}
+                  ) : null}
                 </span>
                 <span className="flex items-center gap-2">
                   {chatFeed.sessionStats.confirmed_spend_milli_cny > 0 && (
@@ -510,14 +516,24 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       实付 {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
                     </span>
                   )}
-                  {chatFeed.sessionStats.estimated_spend_milli_cny > 0 && (
+                  {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0 ? (
+                    <span
+                      className="text-sky-400"
+                      title="抖音钻数按公开参考折算（10 钻 ≈ ¥1.00），不等于确认现金或主播收益"
+                    >
+                      {(chatFeed.sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻
+                      {chatFeed.sessionStats.estimated_spend_milli_cny > 0
+                        ? ` · 约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
+                        : ""}
+                    </span>
+                  ) : chatFeed.sessionStats.estimated_spend_milli_cny > 0 ? (
                     <span
                       className="text-sky-400"
                       title="估算观众侧金额（与已核验实付严格分离）"
                     >
                       约 {formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}
                     </span>
-                  )}
+                  ) : null}
                   <ChevronDown
                     className={`h-3 w-3 transition-transform ${recapOpen ? "rotate-180" : ""}`}
                   />
@@ -535,11 +551,17 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       </div>
                     </div>
                     <div className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1">
-                      <div className="text-[9px] text-[var(--canto-ink-muted)]">未实包估算（独立）</div>
+                      <div className="text-[9px] text-[var(--canto-ink-muted)]">
+                        {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0
+                          ? "抖音钻数 / 估算参考（独立）"
+                          : "未实付估算（独立）"}
+                      </div>
                       <div className="font-bold text-sky-400">
-                        {chatFeed.sessionStats.estimated_spend_milli_cny > 0
-                          ? `约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
-                          : "¥0"}
+                        {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0
+                          ? `${(chatFeed.sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻 · 约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
+                          : chatFeed.sessionStats.estimated_spend_milli_cny > 0
+                            ? `约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
+                            : "¥0"}
                       </div>
                     </div>
                   </div>

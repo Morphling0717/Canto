@@ -270,8 +270,16 @@ impl FireflyEngine {
     ) {
         let engine = Arc::clone(self);
         self.rt_handle.spawn(async move {
+            let mut settle_tick = tokio::time::interval(Duration::from_millis(700));
+            settle_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                match rx.recv().await {
+                tokio::select! {
+                    _ = settle_tick.tick() => {
+                        engine
+                            .chat_feed
+                            .flush_settled_douyin_combos(chrono::Utc::now().timestamp_millis());
+                    }
+                    recv_res = rx.recv() => match recv_res {
                     Ok(ev) => match ev {
                         LiveRoomEvent::Danmaku(dm) => {
                             let is_song_cmd = {
@@ -313,9 +321,8 @@ impl FireflyEngine {
                             state,
                             message,
                         } => {
-                            let (prev_room_id, agg_room_id, agg_state, agg_msg, rooms_list) = {
+                            let (agg_room_id, agg_state, agg_msg, rooms_list) = {
                                 let mut st = engine.state.write();
-                                let prev = st.room_id;
                                 let key = if slot_id.is_empty() {
                                     "primary".to_string()
                                 } else {
@@ -330,7 +337,13 @@ impl FireflyEngine {
                                             "直播间".into()
                                         },
                                         kind: "bilibili_direct".into(),
+                                        platform: firefly_liveroom::LivePlatform::Bilibili,
                                         room_id: if room_id > 0 { Some(room_id) } else { None },
+                                        display_room_id: if room_id > 0 {
+                                            Some(room_id.to_string())
+                                        } else {
+                                            None
+                                        },
                                         state,
                                         message: message.clone(),
                                     }
@@ -346,11 +359,9 @@ impl FireflyEngine {
                                 st.room_state = st_agg;
                                 st.room_message = msg_agg.clone();
                                 let list = ordered_room_statuses(&st.config.saved_rooms, &st.room_statuses);
-                                (prev, rid, st_agg, msg_agg, list)
+                                (rid, st_agg, msg_agg, list)
                             };
-                            if agg_room_id.is_some() && agg_room_id != prev_room_id {
-                                engine.chat_feed.notify_room_changed(agg_room_id);
-                            }
+                            engine.chat_feed.sync_active_slots(&rooms_list);
                             engine.events.publish(EngineEvent::RoomsUpdated(rooms_list));
                             engine.events.publish(EngineEvent::RoomStatusChanged {
                                 room_id: agg_room_id,
@@ -360,7 +371,11 @@ impl FireflyEngine {
                         }
                         LiveRoomEvent::Gift(g) => {
                             engine.chat_feed.ingest_event(&LiveRoomEvent::Gift(g.clone()), false);
-                            if g.is_paid {
+                            let is_douyin_mid_combo = g.platform
+                                == firefly_liveroom::LivePlatform::Douyin
+                                && g.is_combo_gift
+                                && !g.is_combo_end;
+                            if g.is_paid && !is_douyin_mid_combo {
                                 engine.emit_toast(
                                     "info",
                                     format!("感谢 {} 投喂", g.user.name),
@@ -415,6 +430,15 @@ impl FireflyEngine {
                             message,
                             slot_id,
                         } => {
+                            let is_douyin = message.contains("抖音")
+                                || engine
+                                    .state
+                                    .read()
+                                    .room_statuses
+                                    .get(&slot_id)
+                                    .is_some_and(|s| {
+                                        s.platform == firefly_liveroom::LivePlatform::Douyin
+                                    });
                             engine.chat_feed.ingest_event(
                                 &LiveRoomEvent::LoginNotice {
                                     slot_id,
@@ -423,13 +447,17 @@ impl FireflyEngine {
                                 },
                                 false,
                             );
-                            engine.emit_toast(
-                                "warning",
-                                "B站弹幕未登录脱敏提醒",
-                                format!(
-                                    "直播间 {room_id}：{message}。请前往「直播间与账号」扫码登录 B站账号，即可获取完整昵称、UID 与粉丝牌"
-                                ),
-                            );
+                            if is_douyin {
+                                engine.emit_toast("warning", "抖音直播间提醒", message);
+                            } else {
+                                engine.emit_toast(
+                                    "warning",
+                                    "B站弹幕未登录脱敏提醒",
+                                    format!(
+                                        "直播间 {room_id}：{message}。请前往「直播间与账号」扫码登录 B站账号，即可获取完整昵称、UID 与粉丝牌"
+                                    ),
+                                );
+                            }
                         }
                         other @ (LiveRoomEvent::GiftCombo(_)
                         | LiveRoomEvent::RedPocket(_)
@@ -448,6 +476,7 @@ impl FireflyEngine {
                         continue;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
                 }
             }
         });

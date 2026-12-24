@@ -1,5 +1,6 @@
 pub mod chat_feed;
 pub mod config;
+pub mod custom_emotes;
 pub mod decoder;
 pub mod effect_mods;
 pub mod event;
@@ -9,10 +10,12 @@ pub mod loudness;
 pub mod model;
 pub mod mpv;
 pub mod obs;
+pub mod official_fx_store;
 pub mod player;
 pub mod plugins;
 pub mod stage_router;
 pub mod storage;
+pub mod theme_packs;
 pub mod updater;
 
 mod engine;
@@ -213,6 +216,8 @@ pub struct FireflyEngine {
     pub proxy_store: Arc<MediaProxyStore>,
     pub capture_covers: Arc<CaptureCoverStore>,
     pub chat_feed: Arc<chat_feed::LiveChatFeed>,
+    pub custom_emotes: custom_emotes::CustomEmotesStore,
+    pub official_fx: Arc<official_fx_store::OfficialFxStore>,
     pub events: EventBus,
     pub spectrum: Arc<firefly_audiocap::SpectrumHub>,
     pub external_spectrum: Arc<firefly_audiocap::SpectrumHub>,
@@ -328,7 +333,9 @@ impl FireflyEngine {
                     id: prof.id.clone(),
                     label: prof.label.clone(),
                     kind: prof.target.kind_name().into(),
+                    platform: prof.target.platform(),
                     room_id: prof.target.initial_room_id(),
+                    display_room_id: prof.target.display_room_id(),
                     state: ConnectionState::Disconnected,
                     message: Some("未连接".into()),
                 },
@@ -336,6 +343,13 @@ impl FireflyEngine {
         }
 
         let liveroom = LiveRoomManager::new_with_handle(rt_handle.clone());
+        liveroom.set_emoticon_cache_path(base_dir.join("bilibili_emoticon_index.json"));
+        if start_capture {
+            liveroom
+                .emoticon_catalog()
+                .ensure_background_sync_started(&rt_handle);
+        }
+        let emoticon_catalog = liveroom.emoticon_catalog().clone();
         let liveroom_rx = liveroom.subscribe();
 
         let initial_capture_settings = CaptureRuntimeSettings {
@@ -357,9 +371,54 @@ impl FireflyEngine {
             updater::UpdaterConfig::production(env!("CARGO_PKG_VERSION"), &base_dir),
         ));
 
-        let chat_feed = Arc::new(chat_feed::LiveChatFeed::new(config.danmaku.clone()));
+        let official_fx_catalog = firefly_liveroom::DynamicOfficialFxCatalog::load_or_new(&base_dir);
+        let official_fx = Arc::new(official_fx_store::OfficialFxStore::new(
+            &base_dir,
+            official_fx_catalog.clone(),
+        ));
+        if start_capture {
+            official_fx_catalog.spawn_background_refresh(
+                &rt_handle,
+                config.room_id.unwrap_or(1),
+                false,
+            );
+            official_fx.spawn_prewarm_guards(&rt_handle);
+        }
+
+        let custom_emotes = custom_emotes::CustomEmotesStore::new(&base_dir);
+        let emoticon_updates_rx = emoticon_catalog.subscribe_updates();
+
+        let chat_feed = Arc::new(chat_feed::LiveChatFeed::with_catalogs_and_custom_emotes(
+            config.danmaku.clone(),
+            emoticon_catalog,
+            official_fx_catalog,
+            custom_emotes.clone(),
+            start_capture.then(|| rt_handle.clone()),
+        ));
         if let Some(rid) = config.room_id {
             chat_feed.notify_room_changed(Some(rid));
+        }
+
+        // Background watcher: whenever Bilibili's animated emote catalog loads a new batch
+        // (initial 4s reverse crawl OR real-time discovery of a newly launched pack), retroactively
+        // upgrade any already-displayed static stickers/emots on screen into live animations!
+        if start_capture {
+            let cf = Arc::clone(&chat_feed);
+            let mut rx = emoticon_updates_rx;
+            rt_handle.spawn(async move {
+                while rx.changed().await.is_ok() {
+                    // Coalesce burst updates from concurrent sync workers
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    let _ = rx.borrow_and_update();
+                    let upgraded = cf.re_enrich_cached_items();
+                    if upgraded > 0 {
+                        tracing::debug!(
+                            upgraded,
+                            "Retroactively upgraded cached live danmaku stickers to animated WebP/GIF"
+                        );
+                    }
+                }
+            });
         }
 
         let engine = Arc::new(Self {
@@ -367,6 +426,8 @@ impl FireflyEngine {
             proxy_store: Arc::new(MediaProxyStore::default()),
             capture_covers: Arc::new(CaptureCoverStore::default()),
             chat_feed,
+            custom_emotes,
+            official_fx,
             events: EventBus::new(2048),
             spectrum,
             external_spectrum,
@@ -447,6 +508,13 @@ impl FireflyEngine {
         let mut connected_any = false;
         for prof in saved_profiles {
             if prof.auto_connect {
+                // Defer DouyinWebview auto-connect until the desktop host attaches `DouyinWebviewDriver`.
+                if matches!(
+                    prof.target,
+                    firefly_liveroom::RoomConnectionKind::DouyinWebview { .. }
+                ) {
+                    continue;
+                }
                 engine.connect_room_profile(prof);
                 connected_any = true;
             }
@@ -526,6 +594,13 @@ impl FireflyEngine {
 
     pub fn liveroom_diagnostics(&self) -> firefly_liveroom::LiveRoomDiagnosticsSnapshot {
         self.liveroom.lock().diagnostics_snapshot()
+    }
+
+    /// Rescan `{data_dir}/custom-emotes/` and immediately re-enrich currently displayed danmaku.
+    pub fn reload_custom_emotes(&self) -> usize {
+        let count = self.custom_emotes.reload();
+        let _ = self.chat_feed.re_enrich_cached_items();
+        count
     }
 
     pub(crate) fn cancel_active_lyric_task(&self) {

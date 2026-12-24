@@ -1,3 +1,4 @@
+use crate::emoticon_catalog::{normalize_bili_https_url, DynamicEmoticonCatalog};
 use crate::gift_catalog::DynamicGiftCatalog;
 use crate::money::{
     assess_gift_money, assess_guard_money, assess_red_pocket_money, assess_super_chat_money,
@@ -46,17 +47,7 @@ struct DanmuServerInfo {
 }
 
 fn normalize_https_url(raw: Option<&str>) -> Option<String> {
-    let trimmed = raw?.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some(rest) = trimmed.strip_prefix("http://") {
-        Some(format!("https://{rest}"))
-    } else if trimmed.starts_with("https://") {
-        Some(trimmed.to_string())
-    } else {
-        None
-    }
+    normalize_bili_https_url(raw)
 }
 
 fn extract_cookie_value(cookie: &str, key: &str) -> Option<String> {
@@ -530,6 +521,7 @@ pub fn parse_bilibili_command_with_recognition(
                 is_live: true,
                 title: None,
                 area_name: None,
+                ..RoomLiveStateEvent::default()
             })],
             true,
         ),
@@ -539,6 +531,7 @@ pub fn parse_bilibili_command_with_recognition(
                 is_live: false,
                 title: None,
                 area_name: None,
+                ..RoomLiveStateEvent::default()
             })],
             true,
         ),
@@ -551,6 +544,7 @@ pub fn parse_bilibili_command_with_recognition(
                     is_live: true,
                     title,
                     area_name,
+                    ..RoomLiveStateEvent::default()
                 })]
             } else {
                 Vec::new()
@@ -772,24 +766,55 @@ fn parse_danmu_msg(
                     width: ev["width"].as_u64().unwrap_or(24) as u32,
                     height: ev["height"].as_u64().unwrap_or(24) as u32,
                     is_dynamic: parse_bool_or_u64(&ev["is_dynamic"]).unwrap_or(false),
+                    ..DanmakuEmot::default()
                 });
             }
         }
     }
 
-    // Room / general sticker (`info[0][13]` when object with `url`, paired with `dm_type == 1`)
-    let sticker = meta_arr.and_then(|a| a.get(13)).and_then(|v| {
-        if !v.is_object() {
+    // Room / general / Garb / UPOWER sticker (`info[0][13]` as Object OR stringified JSON)
+    let sticker = meta_arr.and_then(|a| a.get(13)).and_then(|raw_v| {
+        let parsed_str_obj;
+        let v = if raw_v.is_object() {
+            raw_v
+        } else if let Some(s) = raw_v.as_str() {
+            let trimmed = s.trim();
+            if trimmed.starts_with('{') && trimmed != "{}" {
+                parsed_str_obj = serde_json::from_str::<serde_json::Value>(trimmed).ok()?;
+                &parsed_str_obj
+            } else {
+                return None;
+            }
+        } else {
             return None;
+        };
+
+        let url = normalize_https_url(v["url"].as_str())
+            .or_else(|| normalize_https_url(v["img_url"].as_str()));
+        let unique = v["emoticon_unique"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        match (url, unique) {
+            (Some(u), uq) => Some(DanmakuEmot {
+                token: uq.unwrap_or(text.as_str()).to_string(),
+                url: u,
+                width: v["width"].as_u64().unwrap_or(120) as u32,
+                height: v["height"].as_u64().unwrap_or(120) as u32,
+                is_dynamic: parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false),
+                ..DanmakuEmot::default()
+            }),
+            (None, Some(uq)) => Some(DanmakuEmot {
+                token: uq.to_string(),
+                url: String::new(),
+                width: v["width"].as_u64().unwrap_or(120) as u32,
+                height: v["height"].as_u64().unwrap_or(120) as u32,
+                is_dynamic: parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false),
+                ..DanmakuEmot::default()
+            }),
+            (None, None) => None,
         }
-        let url = normalize_https_url(v["url"].as_str())?;
-        Some(DanmakuEmot {
-            token: text.clone(),
-            url,
-            width: v["width"].as_u64().unwrap_or(100) as u32,
-            height: v["height"].as_u64().unwrap_or(100) as u32,
-            is_dynamic: parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false),
-        })
     });
 
     let reply_uname = extra_json["reply_uname"]
@@ -827,6 +852,7 @@ fn parse_danmu_msg(
             avatar_url,
             wealth_level,
             name_color,
+            ..LiveUser::default()
         },
         timestamp_ms: ts_ms,
         sc_price_cny: None,
@@ -837,6 +863,7 @@ fn parse_danmu_msg(
         reply_uname_color,
         color,
         is_lottery_danmaku,
+        ..DanmakuMessage::default()
     }))
 }
 
@@ -872,8 +899,11 @@ fn parse_send_gift_json(
         .filter(|s| s.starts_with('#'))
         .map(|s| s.to_string());
     let wealth_level = data["wealth_level"].as_u64().unwrap_or(0).min(255) as u8;
+    let gift_webp = normalize_https_url(data["gift_info"]["webp"].as_str())
+        .or_else(|| normalize_https_url(data["webp"].as_str()));
     let gift_icon = normalize_https_url(data["gift_info"]["img_basic"].as_str())
-        .or_else(|| normalize_https_url(data["gift_info"]["webp"].as_str()));
+        .or_else(|| normalize_https_url(data["img_basic"].as_str()))
+        .or_else(|| gift_webp.clone());
     let batch_combo_id = data["batch_combo_id"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -931,6 +961,7 @@ fn parse_send_gift_json(
             avatar_url,
             wealth_level,
             name_color,
+            ..LiveUser::default()
         },
         gift_id,
         gift_name,
@@ -940,10 +971,13 @@ fn parse_send_gift_json(
         is_paid,
         timestamp_ms: ts_ms,
         gift_icon,
+        gift_webp,
+        official_effect_id: None,
         batch_combo_id,
         event_id,
         money,
         blind_gift,
+        ..GiftEvent::default()
     }))
 }
 
@@ -998,6 +1032,8 @@ fn parse_combo_send_json(
         batch_combo_id,
         total_coin,
         gift_icon: None,
+        gift_webp: None,
+        official_effect_id: None,
         money,
         timestamp_ms: chrono::Utc::now().timestamp_millis(),
     }))
@@ -1275,6 +1311,7 @@ fn parse_super_chat_json(
             avatar_url,
             wealth_level: 0,
             name_color,
+            ..LiveUser::default()
         },
         message,
         price_cny,
@@ -1332,6 +1369,7 @@ fn parse_interact_word_json(
         },
         action,
         timestamp_ms: ts_ms,
+        ..InteractEvent::default()
     }))
 }
 
@@ -1386,6 +1424,7 @@ fn parse_like_click_json(
         },
         like_text,
         timestamp_ms: chrono::Utc::now().timestamp_millis(),
+        ..LikeClickEvent::default()
     }))
 }
 
@@ -1400,6 +1439,7 @@ pub fn spawn_bilibili_room_task(
     let rt = tokio::runtime::Handle::current();
     let telemetry = Arc::new(LiveRoomTelemetry::new());
     let catalog = DynamicGiftCatalog::new();
+    let emot_catalog = DynamicEmoticonCatalog::new();
     spawn_bilibili_room_task_with_meta(
         &rt,
         target,
@@ -1410,6 +1450,7 @@ pub fn spawn_bilibili_room_task(
         shared_room_id,
         telemetry,
         catalog,
+        emot_catalog,
     )
 }
 
@@ -1434,7 +1475,9 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
     shared_room_id: Arc<AtomicU64>,
     telemetry: Arc<LiveRoomTelemetry>,
     gift_catalog: DynamicGiftCatalog,
+    emoticon_catalog: DynamicEmoticonCatalog,
 ) -> tokio::task::JoinHandle<()> {
+    let worker_rt = rt_handle.clone();
     rt_handle.spawn(async move {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
@@ -1493,17 +1536,29 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
             };
             shared_room_id.store(info.real_room_id, Ordering::Release);
 
-            // Spawn non-blocking dynamic room+area gift catalog preload (never blocks WS handshake!)
+            // Spawn non-blocking dynamic room+area gift catalog & room/global emoticon catalog preload
+            emoticon_catalog.ensure_background_sync_started(&worker_rt);
             {
                 let cat = gift_catalog.clone();
+                let ecat = emoticon_catalog.clone();
                 let http = client.clone();
                 let rid = info.real_room_id;
                 let aid = info.area_id;
                 let paid = info.parent_area_id;
+                let ck = target.cookie.clone();
                 tokio::spawn(async move {
                     let loaded = cat.refresh_for_room(&http, rid, aid, paid, true).await;
-                    if loaded > 0 {
-                        tracing::debug!(room_id = rid, area_id = aid, loaded, "Preloaded dynamic Bilibili gift catalog");
+                    let room_emots = ecat
+                        .refresh_room_emoticons(&http, rid, ck.as_deref(), true)
+                        .await;
+                    if loaded > 0 || room_emots > 0 {
+                        tracing::debug!(
+                            room_id = rid,
+                            area_id = aid,
+                            loaded_gifts = loaded,
+                            room_emots,
+                            "Preloaded dynamic Bilibili gift & room emoticon catalogs"
+                        );
                     }
                 });
             }
@@ -1678,12 +1733,20 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                                                 telemetry.record_parsed(events.len() as u64);
                                             }
                                             for mut ev in events {
-                                                // Enrich missing gift icon from dynamic room catalog (or trigger lazy refresh)
+                                                // Enrich missing gift icon / animated webp from dynamic room catalog
                                                 match &mut ev {
-                                                    LiveRoomEvent::Gift(g) if g.gift_icon.is_none() && g.gift_id > 0 => {
-                                                        if let Some(icon) = gift_catalog.lookup_icon_sync(g.gift_id) {
-                                                            g.gift_icon = Some(icon);
-                                                        } else {
+                                                    LiveRoomEvent::Gift(g) if g.gift_id > 0 => {
+                                                        if let Some(entry) = gift_catalog.lookup_entry_sync(g.gift_id) {
+                                                            if g.gift_icon.is_none() {
+                                                                g.gift_icon = entry.img_basic.or_else(|| entry.webp.clone());
+                                                            }
+                                                            if g.gift_webp.is_none() {
+                                                                g.gift_webp = entry.webp;
+                                                            }
+                                                            if g.official_effect_id.is_none() {
+                                                                g.official_effect_id = entry.effect_id;
+                                                            }
+                                                        } else if g.gift_icon.is_none() {
                                                             let cat = gift_catalog.clone();
                                                             let http = client.clone();
                                                             let rid = info.real_room_id;
@@ -1694,9 +1757,17 @@ pub(crate) fn spawn_bilibili_room_task_with_meta(
                                                             });
                                                         }
                                                     }
-                                                    LiveRoomEvent::GiftCombo(c) if c.gift_icon.is_none() && c.gift_id > 0 => {
-                                                        if let Some(icon) = gift_catalog.lookup_icon_sync(c.gift_id) {
-                                                            c.gift_icon = Some(icon);
+                                                    LiveRoomEvent::GiftCombo(c) if c.gift_id > 0 => {
+                                                        if let Some(entry) = gift_catalog.lookup_entry_sync(c.gift_id) {
+                                                            if c.gift_icon.is_none() {
+                                                                c.gift_icon = entry.img_basic.or_else(|| entry.webp.clone());
+                                                            }
+                                                            if c.gift_webp.is_none() {
+                                                                c.gift_webp = entry.webp;
+                                                            }
+                                                            if c.official_effect_id.is_none() {
+                                                                c.official_effect_id = entry.effect_id;
+                                                            }
                                                         }
                                                     }
                                                     _ => {}

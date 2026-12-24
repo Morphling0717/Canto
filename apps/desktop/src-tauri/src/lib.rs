@@ -1,6 +1,7 @@
 mod commands;
 pub mod crash;
 mod diagnostics;
+pub mod douyin_webview;
 mod hotkeys;
 mod single_instance;
 mod smtc;
@@ -112,6 +113,56 @@ pub fn run() {
             let engine = tauri::async_runtime::block_on(async {
                 FireflyEngine::new(None).expect("failed to initialize FireflyEngine")
             });
+
+            // Non-destructively refresh installed official example packs when app bundles updates
+            {
+                let mut example_candidates: Vec<std::path::PathBuf> = Vec::new();
+                #[cfg(debug_assertions)]
+                {
+                    example_candidates.push(
+                        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../../theme-packs/examples"),
+                    );
+                }
+                if let Ok(rdir) = app.path().resource_dir() {
+                    example_candidates.push(rdir.join("theme-packs/examples"));
+                    example_candidates.push(rdir.join("examples"));
+                }
+                #[cfg(not(debug_assertions))]
+                {
+                    if let Ok(exe_path) = std::env::current_exe() {
+                        if let Some(exe_dir) = exe_path.parent() {
+                            example_candidates.push(exe_dir.join("theme-packs/examples"));
+                        }
+                    }
+                    example_candidates.push(
+                        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../../theme-packs/examples"),
+                    );
+                }
+                if let Some(examples_dir) = example_candidates.into_iter().find(|p| p.is_dir()) {
+                    let synced = firefly_core::theme_packs::sync_bundled_official_theme_packs(
+                        &engine.data_dir(),
+                        &examples_dir,
+                    );
+                    if synced > 0 {
+                        tracing::info!(
+                            synced,
+                            dir = %examples_dir.display(),
+                            "Synced updated bundled official theme packs"
+                        );
+                    }
+                }
+            }
+
+            // Register lazy native Windows WebView2 Douyin collector driver (zero processes spawned
+            // until a DouyinWebview room slot actually connects!).
+            let douyin_driver = Arc::new(douyin_webview::TauriDouyinWebviewDriver::new(
+                app.handle().clone(),
+                engine.data_dir(),
+            ));
+            engine.set_douyin_webview_driver(Arc::clone(&douyin_driver) as Arc<dyn firefly_liveroom::DouyinWebviewDriver>);
+            app.manage(douyin_driver);
 
             let snap = engine.snapshot();
             let audio_devices = firefly_core::player::list_audio_output_devices();
@@ -831,6 +882,9 @@ pub fn run() {
             commands::rescan_local_library,
             commands::set_play_order_mode,
             commands::create_playlist,
+            commands::reorder_playlists,
+            commands::duplicate_playlist_as_local,
+            commands::detach_playlist_source,
             commands::rename_playlist,
             commands::delete_playlist,
             commands::set_active_playlist,
@@ -869,12 +923,30 @@ pub fn run() {
             commands::clear_chat_feed,
             commands::reset_chat_stats,
             commands::inject_mock_chat_event,
+            commands::resolve_douyin_room_input,
+            commands::open_douyin_companion_window,
+            commands::hide_douyin_companion_window,
+            commands::get_douyin_diagnostics,
+            commands::set_douyin_recording_path,
+            commands::replay_douyin_jsonl,
             commands::restart_as_admin,
             commands::get_playercap_status,
             commands::list_effect_mods,
             commands::import_effect_mod_zip,
             commands::toggle_effect_mod,
             commands::delete_effect_mod,
+            commands::list_theme_packs,
+            commands::inspect_theme_pack_zip,
+            commands::import_theme_pack_zip,
+            commands::import_theme_pack_dir,
+            commands::reload_dev_theme_pack,
+            commands::export_theme_pack_zip,
+            commands::open_theme_workshop_dir,
+            commands::scaffold_reference_theme_pack,
+            commands::open_custom_emotes_dir,
+            commands::reload_custom_emotes,
+            commands::toggle_theme_pack,
+            commands::delete_theme_pack,
             commands::clear_album_queue,
             commands::reset_developer_priority,
             commands::resync_video_now,

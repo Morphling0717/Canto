@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 44" fill="none">
+  <defs>
+    <linearGradient id="wingGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7"/>
+      <stop offset="48%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="shieldCore" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b1654"/>
+      <stop offset="100%" stop-color="#140924"/>
+    </linearGradient>
+  </defs>
+  <!-- Symmetrical Baroque Opera Box Wings -->
+  <path d="M60 22 C46 10, 26 6, 4 14 C16 18, 22 24, 18 32 C30 28, 42 30, 50 34" fill="url(#shieldCore)" stroke="url(#wingGold)" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M60 22 C74 10, 94 6, 116 14 C104 18, 98 24, 102 32 C90 28, 78 30, 70 34" fill="url(#shieldCore)" stroke="url(#wingGold)" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M16 16 C30 14, 42 18, 52 24 M104 16 C90 14, 78 18, 68 24" stroke="#fef3c7" stroke-opacity="0.58" stroke-width="0.9" stroke-linecap="round"/>
+  <!-- Central Faceted Royal Diamond Shield -->
+  <path d="M60 4 L73 16 L69 34 L60 40 L51 34 L47 16 Z" fill="url(#shieldCore)" stroke="url(#wingGold)" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M60 9 L66 19 L60 33 L54 19 Z" fill="#e879f9" fill-opacity="0.88" stroke="#fef3c7" stroke-width="0.9"/>
+  <circle cx="60" cy="19" r="2.2" fill="#ffffff"/>
+</svg>

@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { AudioDeviceInfo, DanmakuMessage, StageSnapshot } from "../../types";
-import { getGuardBadge } from "../../types";
+import { getDouyinVipBadge, getGuardBadge } from "../../types";
 
 interface RemoteStagePatchbaySubViewProps {
   mode: "teletype" | "patchbay";
@@ -170,7 +170,9 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
           </div>
         ) : (
           danmakuNewest.map(({ msg, origIdx }) => {
-            const guard = getGuardBadge(msg.user.guard_level);
+            const isDouyin = msg.user.platform === "douyin";
+            const guard = isDouyin ? null : getGuardBadge(msg.user.guard_level);
+            const dyVip = getDouyinVipBadge(msg.user.douyin_vip);
             const isSc = Boolean(msg.sc_price_cny && msg.sc_price_cny > 0);
             return (
               <div
@@ -186,9 +188,19 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
                 )}
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
+                    {isDouyin && (
+                      <span className="shrink-0 rounded border border-cyan-400/40 bg-cyan-500/20 px-1 py-0 text-[9px] font-semibold text-cyan-200">
+                        抖音
+                      </span>
+                    )}
                     {guard && (
                       <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${guard.className}`}>
                         {guard.label}
+                      </span>
+                    )}
+                    {dyVip && (
+                      <span className={`shrink-0 rounded border px-1 py-0 text-[9px] ${dyVip.className}`}>
+                        {dyVip.label}
                       </span>
                     )}
                     {msg.user.is_admin && (

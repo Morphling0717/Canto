@@ -1507,7 +1507,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 {
                   key: "danmaku" as const,
                   label: "实时弹幕姬",
-                  hint: "5 套透明皮肤弹幕流",
+                  hint: "10 套内置主题弹幕流",
                   icon: MessageSquareText,
                   enabled: Boolean(comp.include_danmaku),
                   plane: planes.danmaku,

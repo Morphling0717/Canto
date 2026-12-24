@@ -21,6 +21,8 @@ interface BreathingStageSpineProps {
   stageView: "cinema" | "carousel";
   onToggleStageView: () => void;
   stageViewShortcut?: string;
+  pinned?: boolean;
+  onTogglePinned?: () => void;
 }
 
 const REALMS: Array<{
@@ -53,9 +55,13 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
   stageView,
   onToggleStageView,
   stageViewShortcut,
+  pinned: pinnedProp,
+  onTogglePinned,
 }) => {
   const [hovered, setHovered] = useState(false);
-  const [pinned, setPinned] = useState(false);
+  const [localPinned, setLocalPinned] = useState(false);
+  const pinned = pinnedProp ?? localPinned;
+  const togglePinned = onTogglePinned ?? (() => setLocalPinned((v) => !v));
   const expanded = hovered || pinned;
 
   return (
@@ -63,7 +69,7 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
       aria-label="歌匣空间导航竖脊"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className={`fixed bottom-0 left-0 top-0 z-40 flex flex-col justify-between py-4 transition-[width,background-color,box-shadow] duration-300 ease-out select-none ${
+      className={`fixed bottom-0 left-0 top-0 z-[56] flex flex-col justify-between py-4 transition-[width,background-color,box-shadow] duration-300 ease-out select-none ${
         expanded
           ? "canto-glass-sheet w-[164px] border-r border-[var(--canto-glass-border)]"
           : "canto-spine-rest w-[46px]"
@@ -97,7 +103,7 @@ export const BreathingStageSpine: React.FC<BreathingStageSpineProps> = ({
         {expanded && (
           <button
             type="button"
-            onClick={() => setPinned((v) => !v)}
+            onClick={togglePinned}
             title={pinned ? "取消固定导航脊（移开自动隐退）" : "固定展开导航脊"}
             className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors ${
               pinned

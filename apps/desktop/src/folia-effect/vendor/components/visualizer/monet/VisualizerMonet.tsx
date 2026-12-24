@@ -265,14 +265,11 @@ const VisualizerMonet: React.FC<VisualizerMonetProps> = (props) => {
                                     initial={{ opacity: 0, x: -30 * side, y: -10 }}
                                     animate={{ opacity: 1, x: 0, y: 0 }}
                                     transition={{ duration: 1.2, ease: [0.25, 1, 0.5, 1], delay: 0.15 }}
-                                    className={`truncate italic ${mirrored ? 'max-w-full' : ''}`}
+                                    className={`whitespace-normal break-words italic ${mirrored ? 'max-w-full' : ''}`}
                                     style={{
                                         color: colorWithAlpha(theme.primaryColor, 0.96),
                                         fontSize: `clamp(1rem, 1.8vw, ${artistMaxRem}rem)`,
                                         letterSpacing: 0,
-                                        // The slant leans past the last glyph's box: flush right, the clip of
-                                        // `truncate` would cut its top-right corner off. Room for it inside the
-                                        // box, pulled back out so the text still ends on the column's edge.
                                         ...(mirrored ? { paddingRight: '0.3em', marginRight: '-0.3em' } : null),
                                     }}
                                 >
@@ -301,19 +298,9 @@ const VisualizerMonet: React.FC<VisualizerMonetProps> = (props) => {
                                 {/* Flex column so the title's negative top margin below stays local instead of
                                     collapsing through this wrapper and shifting the whole centered text column. */}
                                 <div className="mb-6 flex flex-col space-y-1">
-                                    {/* `line-clamp-2` needs `overflow: hidden`, and the poster line-height (1.06) is
-                                        tighter than the em box of most serif faces, so half-leading goes negative and
-                                        the clip box cuts into the glyphs — descenders (g, j, p, y, CJK) at the bottom,
-                                        accented caps at the top. Grow the padding box on both sides to hold them.
-                                        The top is pulled back in full; the bottom only most of the way, so the
-                                        ~0.13em left over keeps a descender from crowding the album line below.
-                                        The shadow is the wrapper's filter, not a text-shadow: a text-shadow is painted
-                                        inside the clamp's clip box, which cut its soft edge off square (#1301); the
-                                        filter shadows the clipped result from outside it. Its blur is half the old 36px:
-                                        drop-shadow takes the Gaussian's deviation, text-shadow twice that. */}
                                     <div style={{ filter: `drop-shadow(0 14px 18px ${colorWithAlpha(theme.backgroundColor, 0.28)})` }}>
                                         <div
-                                            className="line-clamp-2 font-semibold leading-[1.06]"
+                                            className="whitespace-normal break-words font-semibold leading-[1.06]"
                                             style={{
                                                 color: theme.primaryColor,
                                                 fontSize: `clamp(1.45rem, 3.3vw, ${titleMaxRem}rem)`,
@@ -328,7 +315,7 @@ const VisualizerMonet: React.FC<VisualizerMonetProps> = (props) => {
                                         </div>
                                     </div>
                                     <div
-                                        className="truncate text-sm uppercase"
+                                        className="whitespace-normal break-words text-sm uppercase"
                                         style={{ color: colorWithAlpha(theme.secondaryColor, 0.84), letterSpacing: 0 }}
                                     >
                                         {secondaryMetaLabel}

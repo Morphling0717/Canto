@@ -387,7 +387,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           ) : (
             snapshot.queue.map((item, idx) => {
               const pBadge = providerBadge(item.media.meta.provider);
-              const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+              const prio = getPriorityBadge(item.priority, item.sc_price_cny, item.requester);
               const cover = resolveRemoteCoverUrl(item.media.cover.url, 200);
               const canVideo =
                 item.media.media_kind === "video" ||

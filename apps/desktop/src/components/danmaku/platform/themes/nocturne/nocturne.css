@@ -1,0 +1,740 @@
+/*
+ * Nocturne · 夜曲乐章 — Independent Gothic Opera Theater Theme Stylesheet
+ * Self-contained styling scoped strictly under `.nocturne-stage`.
+ */
+
+.nocturne-stage {
+  --noc-accent: #e879f9;
+  --noc-magenta: #d946ef;
+  --noc-ivory: #f5f3ff;
+  --noc-gold: #fbbf24;
+  --noc-gold-soft: #fde68a;
+  --noc-velvet-top: rgba(20, 10, 38, var(--noc-surface-opacity, 0.72));
+  --noc-velvet-bot: rgba(10, 6, 22, calc(var(--noc-surface-opacity, 0.72) * 1.06));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--noc-ivory);
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Velvet Damask Interior (0% surfaceOpacity = 100% pure transparent interior) */
+.nocturne-velvet-bg {
+  position: absolute;
+  inset: 50px 22px 24px 22px;
+  border-radius: 18px;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(85% 42% at 50% 0%, rgba(217, 70, 239, calc(0.24 * var(--noc-surface-opacity, 0.72))), transparent 72%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, calc(0.032 * var(--noc-surface-opacity, 0.72))) 0px,
+      rgba(255, 255, 255, calc(0.032 * var(--noc-surface-opacity, 0.72))) 12px,
+      transparent 12px,
+      transparent 28px
+    ),
+    linear-gradient(180deg, var(--noc-velvet-top) 0%, var(--noc-velvet-bot) 100%);
+}
+
+/* Layer 1: Independent Sculptural Gothic Opera Outer Frame */
+.nocturne-frame-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.nocturne-rail-outer {
+  position: absolute;
+  inset: 50px 22px 24px 22px;
+  border-radius: 18px;
+  border: 1.8px solid var(--couture-accent, rgba(232, 121, 249, 0.85));
+  box-shadow:
+    0 0 11px rgba(217, 70, 239, 0.3),
+    inset 0 0 16px rgba(217, 70, 239, 0.14);
+}
+
+.nocturne-rail-inner {
+  position: absolute;
+  inset: 56px 28px 30px 28px;
+  border-radius: 13px;
+  border: 1px solid rgba(245, 208, 254, 0.35);
+}
+
+.nocturne-crown-wrap {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+  width: clamp(180px, 53cqw, 248px);
+  aspect-ratio: 560 / 222;
+  z-index: 25;
+  filter: drop-shadow(0 4px 7px rgba(18, 6, 36, 0.68)) drop-shadow(0 0 6px rgba(217, 70, 239, 0.4));
+}
+
+.nocturne-crown-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 4 Sculpted Wrought-Iron Corner Filigree Brackets (mirrored cleanly with exact aspect ratio!) */
+.nocturne-corner {
+  position: absolute;
+  width: clamp(60px, 17cqw, 82px);
+  height: auto;
+  aspect-ratio: 280 / 278;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(10, 4, 22, 0.65));
+}
+.nocturne-corner-tl { top: 38px; left: 11px; }
+.nocturne-corner-tr { top: 38px; right: 11px; transform: scaleX(-1); }
+.nocturne-corner-bl { bottom: 13px; left: 11px; transform: scaleY(-1); }
+.nocturne-corner-br { bottom: 13px; right: 11px; transform: scale(-1); }
+
+/* Left Gothic × × × Vertical Accent Pins */
+.nocturne-side-pins {
+  position: absolute;
+  left: 9px;
+  top: 44%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #e879f9;
+  text-shadow: 0 0 4px rgba(217, 70, 239, 0.7);
+}
+
+.nocturne-bottom-staff {
+  position: absolute;
+  right: 24px;
+  left: auto;
+  bottom: 10px;
+  height: 52px;
+  width: min(260px, calc(100% - 64px));
+  object-fit: contain;
+  object-position: right bottom;
+}
+
+.nocturne-stage-plaque {
+  position: absolute;
+  bottom: 16px;
+  left: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f8f5ff, #e9d5ff);
+  color: #160a2a;
+  border: 1.5px solid var(--couture-accent, #d946ef);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  box-shadow: 0 3px 9px rgba(217, 70, 239, 0.34);
+}
+
+.nocturne-room-pill-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(16, 8, 34, 0.94);
+  border: 1.2px solid rgba(232, 121, 249, 0.68);
+  color: #f8fafc;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(8, 3, 18, 0.46);
+  white-space: nowrap;
+}
+
+/* Layer 2: Safe-Padded Opera Stream Content */
+.nocturne-content {
+  --noc-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --noc-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: calc(84px + var(--noc-pad-v)) calc(28px + var(--noc-pad-side))
+    calc(50px + var(--noc-pad-v)) calc(28px + var(--noc-pad-side));
+  overflow: hidden;
+}
+
+@container (max-width: 390px) {
+  .nocturne-velvet-bg {
+    inset: 46px 14px 20px 14px;
+  }
+  .nocturne-rail-outer {
+    inset: 46px 14px 20px 14px;
+    box-shadow:
+      0 0 7px rgba(217, 70, 239, 0.28),
+      inset 0 0 14px rgba(217, 70, 239, 0.14);
+  }
+  .nocturne-rail-inner {
+    inset: 51px 19px 25px 19px;
+  }
+  .nocturne-content {
+    --noc-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(78px + var(--noc-pad-v)) calc(19px + var(--noc-pad-side))
+      calc(46px + var(--noc-pad-v)) calc(19px + var(--noc-pad-side));
+  }
+  .nocturne-stage-plaque {
+    left: 20px;
+    padding: 2px 9px;
+    font-size: 9px;
+  }
+}
+
+/* Pinned SuperChat Opera Ribbon Bar */
+.nocturne-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.nocturne-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.nocturne-pinned-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(112, 26, 117, 0.94), rgba(162, 28, 175, 0.9));
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  color: #fff;
+  font-size: max(11px, calc(0.8em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.nocturne-pinned-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #fde68a, #f59e0b);
+  transition: width 0.4s linear;
+}
+
+/* Stream Viewport with top soft dissolve (inner wrapper preserves bottom padding & ResizeObserver keeps bottom unclipped!) */
+.nocturne-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.nocturne-stream::-webkit-scrollbar {
+  display: none;
+}
+.nocturne-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* Bespoke Opera Entrance Motion (zero downward overshoot so bottom edge never clips!) */
+@keyframes nocturnePierceIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-12px, 3px, 0) scale(0.98);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(2px, -1px, 0) scale(1.003);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes nocturneSheen {
+  0% { transform: translateX(-140%) skewX(-18deg); }
+  100% { transform: translateX(340%) skewX(-18deg); }
+}
+
+@keyframes nocturneComboPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.nocturne-enter {
+  animation: nocturnePierceIn 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── 1. Ordinary Chat: Octagonal Chamfered Opera Plaque + Unclipped Left-Piercing Capsule ── */
+.nocturne-chat-row {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  padding-top: 2px;
+}
+
+[data-bubble-width-mode="fit"] .nocturne-chat-row {
+  width: fit-content;
+  min-width: 56%;
+  max-width: var(--canto-bubble-width-pct, 100%);
+}
+
+[data-bubble-width-mode="custom"] .nocturne-chat-row,
+[data-bubble-width-mode="custom"] .nocturne-paid-gift,
+[data-bubble-width-mode="custom"] .nocturne-curtain-reveal,
+[data-bubble-width-mode="custom"] .nocturne-red-pocket,
+[data-bubble-width-mode="custom"] .nocturne-royal-guard {
+  width: var(--canto-bubble-width-pct, 88%);
+  max-width: 100%;
+}
+
+[data-bubble-width-mode="custom"] .nocturne-wax-letter {
+  width: min(calc(100% - 10px), var(--canto-bubble-width-pct, 88%));
+}
+
+[data-message-align="center"] .nocturne-chat-row,
+[data-message-align="center"] .nocturne-free-gift,
+[data-message-align="center"] .nocturne-paid-gift,
+[data-message-align="center"] .nocturne-wax-letter,
+[data-message-align="center"] .nocturne-curtain-reveal,
+[data-message-align="center"] .nocturne-red-pocket,
+[data-message-align="center"] .nocturne-royal-guard {
+  align-self: center;
+}
+
+[data-message-align="right"] .nocturne-chat-row,
+[data-message-align="right"] .nocturne-free-gift,
+[data-message-align="right"] .nocturne-paid-gift,
+[data-message-align="right"] .nocturne-wax-letter,
+[data-message-align="right"] .nocturne-curtain-reveal,
+[data-message-align="right"] .nocturne-red-pocket,
+[data-message-align="right"] .nocturne-royal-guard {
+  align-self: flex-end;
+}
+
+.nocturne-plaque-backdrop {
+  position: absolute;
+  inset: 0 0 0 14px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.nocturne-plaque-normal {
+  background: linear-gradient(125deg, rgba(24, 14, 46, 0.9), rgba(14, 9, 28, 0.92));
+}
+
+.nocturne-plaque-fan {
+  background: linear-gradient(120deg, rgba(162, 28, 175, 0.24), rgba(18, 11, 38, 0.94) 62%), linear-gradient(rgba(14, 9, 28, 0.95), rgba(14, 9, 28, 0.95));
+}
+
+.nocturne-plaque-captain {
+  background: linear-gradient(120deg, rgba(56, 189, 248, 0.25), rgba(14, 15, 36, 0.94) 60%), linear-gradient(rgba(12, 12, 32, 0.96), rgba(12, 12, 32, 0.96));
+}
+
+.nocturne-plaque-admiral {
+  background: linear-gradient(120deg, rgba(217, 70, 239, 0.3), rgba(20, 11, 42, 0.94) 62%), linear-gradient(rgba(16, 10, 34, 0.96), rgba(16, 10, 34, 0.96));
+}
+
+/* SIGNATURE DRAMA: Governor flips polarity to Luminous Ice-Ivory Sheet-Music Parchment! */
+.nocturne-plaque-governor {
+  background: linear-gradient(112deg, rgba(250, 246, 255, 0.97) 0%, rgba(226, 234, 255, 0.96) 100%);
+}
+
+.nocturne-governor-sheen {
+  position: absolute;
+  inset: 0 auto 0 -45%;
+  width: 45%;
+  background: linear-gradient(105deg, transparent 20%, rgba(217, 70, 239, 0.22) 50%, transparent 80%);
+  animation: nocturneSheen 5.2s ease-in-out infinite;
+}
+
+.nocturne-bow-ornament {
+  position: absolute;
+  top: -12px;
+  right: -7px;
+  width: 28px;
+  height: 30px;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(12, 4, 24, 0.72));
+}
+
+.nocturne-chat-fg {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 14px 7px 0;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.nocturne-identity-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: min(46%, 220px);
+}
+
+.nocturne-name-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 14px;
+  font-size: 0.84em;
+  font-weight: 800;
+  line-height: 1.2;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+}
+
+.nocturne-name-text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nocturne-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-left: 18px;
+}
+
+.nocturne-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.nocturne-medal {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.35;
+  border: 1px solid rgba(232, 121, 249, 0.6);
+  background: rgba(24, 12, 46, 0.9);
+  color: #f5f3ff;
+}
+.nocturne-medal-light {
+  border-color: rgba(162, 28, 175, 0.45);
+  background: rgba(233, 213, 255, 0.65);
+  color: #2e1065;
+}
+.nocturne-medal-lvl {
+  padding: 0 4px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  background: rgba(0, 0, 0, 0.34);
+}
+.nocturne-medal-light .nocturne-medal-lvl {
+  background: rgba(46, 16, 101, 0.14);
+}
+
+.nocturne-body-col {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.nocturne-reply-quote {
+  font-size: max(11px, 0.8em);
+  font-weight: 600;
+  color: #e9d5ff;
+  margin-bottom: 2px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nocturne-body-text {
+  font-size: 1em;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  color: #f8f5ff;
+}
+
+.nocturne-body-text-governor {
+  color: #160a2a;
+  font-weight: 700;
+}
+
+.nocturne-time {
+  flex-shrink: 0;
+  align-self: flex-end;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(233, 213, 255, 0.72);
+  padding-bottom: 1px;
+}
+
+/* ── 2. Bespoke SC: Wax-Sealed Gothic Opera Letter (NOT a generic SC box!) ── */
+.nocturne-wax-letter {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 4px;
+  margin-left: 8px;
+  border-radius: 6px 12px 12px 6px;
+  background:
+    linear-gradient(135deg, rgba(64, 15, 58, 0.96) 0%, rgba(28, 11, 46, 0.98) 65%, rgba(56, 18, 52, 0.96) 100%);
+  border: 1.5px solid rgba(251, 191, 36, 0.82);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(245, 208, 254, 0.2);
+  overflow: visible;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.nocturne-wax-seal-img {
+  position: absolute;
+  left: -14px;
+  top: -12px;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+
+.nocturne-letter-flap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 6px 36px;
+  border-bottom: 1px dashed rgba(251, 191, 36, 0.48);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.16), rgba(217, 70, 239, 0.22));
+  border-radius: 5px 11px 0 0;
+}
+
+.nocturne-letter-body {
+  padding: 8px 14px 10px 18px;
+  font-family: "Georgia", "Songti SC", "Microsoft YaHei UI", serif;
+  font-size: 1.02em;
+  line-height: 1.48;
+  color: #fffbeb;
+  overflow-wrap: anywhere;
+}
+
+/* ── 3. Bespoke Guard: Royal Opera Box-Seat Celebration ── */
+.nocturne-royal-guard {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 14px;
+  padding: 16px 14px 10px;
+  text-align: center;
+  border-radius: 10px;
+  border: 1.6px solid var(--guard-accent, #38bdf8);
+  background:
+    radial-gradient(80% 90% at 50% 0%, var(--guard-glow, rgba(56, 189, 248, 0.3)), transparent 75%),
+    linear-gradient(180deg, rgba(18, 12, 38, 0.96), rgba(12, 8, 26, 0.98));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.nocturne-guard-crest {
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 96px;
+  height: 35px;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.7));
+}
+
+/* ── 4. Bespoke BlindBox: Velvet Theater Curtain Reveal Playbill ── */
+.nocturne-curtain-reveal {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(232, 121, 249, 0.85);
+  background:
+    linear-gradient(90deg, rgba(134, 25, 143, 0.52) 0%, transparent 18%, transparent 82%, rgba(134, 25, 143, 0.52) 100%),
+    radial-gradient(56% 90% at 50% 50%, rgba(251, 191, 36, 0.08), rgba(20, 9, 38, 0.96) 78%),
+    linear-gradient(rgba(16, 8, 34, 0.96), rgba(16, 8, 34, 0.96));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.nocturne-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.nocturne-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(12, 6, 26, 0.72);
+  border: 1px solid rgba(232, 121, 249, 0.36);
+  color: #f5f3ff;
+  white-space: nowrap;
+}
+
+.nocturne-ledger-profit {
+  background: rgba(6, 78, 59, 0.56);
+  border-color: rgba(110, 231, 183, 0.7);
+  color: #a7f3d0;
+}
+
+.nocturne-ledger-loss {
+  background: rgba(136, 19, 55, 0.54);
+  border-color: rgba(253, 164, 175, 0.7);
+  color: #fecdd3;
+}
+
+/* ── 5. Bespoke Gift: Musical Encore Strip (Free Whisper vs Paid Encore + Combo Pulse) ── */
+.nocturne-free-gift {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(18, 11, 36, 0.88);
+  border: 1px solid rgba(233, 213, 255, 0.32);
+  font-size: 0.88em;
+  color: #e9d5ff;
+  flex-shrink: 0;
+}
+
+.nocturne-paid-gift {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1.4px solid rgba(232, 121, 249, 0.72);
+  background: linear-gradient(108deg, rgba(112, 26, 117, 0.56), rgba(18, 10, 36, 0.95) 68%);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.35);
+}
+
+.nocturne-combo-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fde68a, #f59e0b);
+  color: #1c0d04;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-weight: 900;
+  font-size: 0.92em;
+  animation: nocturneComboPop 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── 6. Bespoke RedPocket: Notched Crimson Ticket Stub (Danmist radial-gradient craft!) ── */
+.nocturne-red-pocket {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: linear-gradient(105deg, rgba(159, 18, 57, 0.94), rgba(88, 12, 42, 0.96));
+  border: 1.4px solid rgba(253, 164, 175, 0.85);
+  -webkit-mask-image:
+    radial-gradient(circle 6px at 0 50%, transparent 98%, #000),
+    radial-gradient(circle 6px at 100% 50%, transparent 98%, #000);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 6px at 0 50%, transparent 98%, #000),
+    radial-gradient(circle 6px at 100% 50%, transparent 98%, #000);
+  mask-composite: intersect;
+}
+
+/* ── 7. Privilege Entry Effect & System Notice ── */
+.nocturne-entry-effect {
+  flex-shrink: 0;
+  text-align: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(217, 70, 239, 0.32) 20%, rgba(251, 191, 36, 0.28) 50%, rgba(217, 70, 239, 0.32) 80%, transparent);
+  border-top: 1px solid rgba(251, 191, 36, 0.55);
+  border-bottom: 1px solid rgba(232, 121, 249, 0.45);
+  font-size: 0.88em;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.nocturne-system-notice {
+  flex-shrink: 0;
+  text-align: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(30, 16, 48, 0.85);
+  border: 1px dashed rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  font-size: 0.85em;
+}
+
+.nocturne-activity-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.nocturne-activity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(16, 9, 34, 0.94);
+  border: 1.2px solid rgba(232, 121, 249, 0.65);
+  color: #f8f5ff;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(8, 3, 18, 0.45);
+}

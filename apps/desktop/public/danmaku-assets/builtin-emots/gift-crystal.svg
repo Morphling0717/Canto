@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="crHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#C084FC" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="crTop" x1="30" y1="22" x2="98" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#A5F3FC"/>
+      <stop offset="100%" stop-color="#C084FC"/>
+    </linearGradient>
+    <linearGradient id="crBot" x1="32" y1="48" x2="96" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="52%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="58" fill="url(#crHalo)"/>
+  <g>
+    <animateTransform attributeName="transform" type="translate" values="0,2; 0,-3; 0,2" dur="2.4s" repeatCount="indefinite"/>
+    <polygon points="40,28 88,28 108,52 64,108 20,52" fill="url(#crBot)" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+    <polygon points="40,28 88,28 108,52 20,52" fill="url(#crTop)" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+    <polyline points="40,28 52,52 64,108 76,52 88,28" stroke="#FFFFFF" stroke-opacity="0.82" stroke-width="2" fill="none"/>
+    <polygon points="52,52 76,52 64,28" fill="#FFFFFF" fill-opacity="0.55"/>
+    <path d="M98 18L100.5 25L107.5 27.5L100.5 30L98 37L95.5 30L88.5 27.5L95.5 25L98 18Z" fill="#FEF08A">
+      <animate attributeName="opacity" values="0.4;1;0.4" dur="1.5s" repeatCount="indefinite"/>
+    </path>
+    <path d="M26 24L27.8 29L32.8 30.8L27.8 32.6L26 37.6L24.2 32.6L19.2 30.8L24.2 29L26 24Z" fill="#A5F3FC"/>
+  </g>
+</svg>

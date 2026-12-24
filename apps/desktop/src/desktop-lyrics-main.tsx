@@ -20,6 +20,7 @@ import { applyEngineEvent } from "./utils/engineEvents";
 import { useCoverColors } from "./utils/coverColor";
 import { TeleprompterFxCanvas } from "./components/teleprompter/TeleprompterFxCanvas";
 import { TeleprompterStage } from "./components/teleprompter/TeleprompterStage";
+import { OverflowAutoScroller } from "./components/danmaku/platform/primitives/OverflowAutoScroller";
 import { useTeleprompterSpectrum } from "./components/teleprompter/useTeleprompterSpectrum";
 import {
   hexToRgba,
@@ -68,7 +69,7 @@ class TeleprompterErrorBoundary extends React.Component<
       return (
         <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-[#0b0d13]/95 p-4 text-center text-xs text-rose-200">
           <div className="font-semibold">歌匣 · 桌面提词台渲染异常</div>
-          <div className="mt-1 max-w-full truncate text-[11px] text-rose-300/80">
+          <div className="mt-1 max-w-full whitespace-normal break-words text-[11px] text-rose-300/80">
             {this.state.error}
           </div>
           <button
@@ -541,14 +542,14 @@ const DesktopLyricsApp: React.FC = () => {
             title="按住空白区域拖拽提词台，拖边角缩放；点击「锁定穿透」后隐去窗框且鼠标穿透"
           >
             <GripHorizontal className="h-3.5 w-3.5 opacity-85" />
-            <span className="hidden max-w-[120px] truncate text-[11px] font-semibold tracking-wide xl:inline">
-              {np ? np.item.media.title : "歌匣提词台"}
-            </span>
+            <OverflowAutoScroller axis="x" className="hidden max-w-[160px] text-[11px] font-semibold tracking-wide xl:block">
+              <span>{np ? np.item.media.title : "歌匣提词台"}</span>
+            </OverflowAutoScroller>
           </span>
 
           {externalActiveView && (
             <span
-              className="hidden shrink-0 truncate rounded-full border px-1.5 py-[1px] text-[9.5px] font-semibold sm:inline-flex"
+              className="hidden shrink-0 whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[9.5px] font-semibold sm:inline-flex"
               style={{
                 borderColor: hexToRgba(palette.primary, 0.42),
                 backgroundColor: hexToRgba(palette.primary, 0.14),
@@ -945,7 +946,7 @@ const DesktopLyricsApp: React.FC = () => {
           {np && !lyricCapability.hasLyrics ? (
             <div className="px-4 py-2 text-center select-none">
               <div
-                className="truncate text-lg font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
+                className="whitespace-normal break-words text-lg font-bold drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
                 style={{ color: palette.primary }}
               >
                 ♪ {np.item.media.title}
@@ -972,14 +973,15 @@ const DesktopLyricsApp: React.FC = () => {
       </div>
 
       {/* Subtle Bottom Whisper Hint (zero vertical shift when locked; hidden on ultra-short windows) */}
-      <div
-        aria-hidden={locked}
-        className={`pointer-events-none relative z-20 shrink-0 truncate px-2 text-center text-[10px] leading-4 text-slate-400/85 transition-opacity duration-200 [@media(max-height:175px)]:hidden ${
+      <OverflowAutoScroller
+        axis="x"
+        disabled={locked}
+        className={`pointer-events-none relative z-20 shrink-0 px-2 text-center text-[10px] leading-4 text-slate-400/85 transition-opacity duration-200 [@media(max-height:175px)]:hidden ${
           locked ? "select-none opacity-0" : "opacity-100"
         }`}
       >
-        {activePresetMeta.name} · {activePresetMeta.desc} · 点「锁定穿透」隐框穿透鼠标
-      </div>
+        <span>{activePresetMeta.name} · {activePresetMeta.desc} · 点「锁定穿透」隐框穿透鼠标</span>
+      </OverflowAutoScroller>
     </div>
   );
 };

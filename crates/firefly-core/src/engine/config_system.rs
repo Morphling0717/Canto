@@ -10,6 +10,7 @@ use crate::model::{FireflyBackupBundle, PlaybackMode, PlayerStatus};
 use crate::mpv::{self, MpvProbeResult};
 use crate::obs;
 use crate::player::{self, AudioDeviceInfo};
+use crate::theme_packs;
 use crate::updater::UpdateCheckResult;
 use crate::FireflyEngine;
 use anyhow::Result;
@@ -84,6 +85,97 @@ impl FireflyEngine {
         rel_path: &str,
     ) -> Result<(PathBuf, &'static str)> {
         effect_mods::resolve_effect_mod_file(&self.data_dir, mod_id, rel_path)
+    }
+
+    pub fn list_theme_packs(&self) -> Vec<theme_packs::ThemePackInfo> {
+        theme_packs::list_theme_packs(&self.data_dir)
+    }
+
+    pub fn list_theme_packs_public(&self) -> Vec<theme_packs::ThemePackInfo> {
+        theme_packs::list_theme_packs_public_redacted(&self.data_dir)
+    }
+
+    pub fn inspect_theme_pack_zip(&self, zip_bytes: &[u8]) -> Result<theme_packs::ThemePackInfo> {
+        theme_packs::inspect_theme_pack_zip_bytes(zip_bytes)
+    }
+
+    pub fn import_theme_pack_zip(&self, zip_bytes: &[u8]) -> Result<theme_packs::ThemePackInfo> {
+        let info = theme_packs::import_theme_pack_zip_bytes(&self.data_dir, zip_bytes)?;
+        let cfg = self.state.read().config.clone();
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        Ok(info)
+    }
+
+    pub fn import_theme_pack_dir(
+        &self,
+        source_dir: &std::path::Path,
+    ) -> Result<theme_packs::ThemePackInfo> {
+        let info = theme_packs::import_or_reload_theme_pack_dir(&self.data_dir, source_dir)?;
+        let cfg = self.state.read().config.clone();
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        Ok(info)
+    }
+
+    pub fn reload_dev_theme_pack(&self, id: &str) -> Result<theme_packs::ThemePackInfo> {
+        let info = theme_packs::reload_dev_theme_pack(&self.data_dir, id)?;
+        let cfg = self.state.read().config.clone();
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        Ok(info)
+    }
+
+    pub fn export_installed_theme_pack_zip(&self, id: &str) -> Result<PathBuf> {
+        theme_packs::export_installed_theme_pack_zip(&self.data_dir, id)
+    }
+
+    pub fn toggle_theme_pack(&self, id: &str, enabled: bool) -> Result<theme_packs::ThemePackInfo> {
+        let info = theme_packs::set_theme_pack_enabled(&self.data_dir, id, enabled)?;
+        if !enabled {
+            let safe_base =
+                theme_packs::safe_fallback_builtin_suite(&info.base_suite, &info.polarity);
+            self.fallback_disabled_theme_pack(id, &safe_base);
+            return Ok(info);
+        }
+        let cfg = self.state.read().config.clone();
+        self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        Ok(info)
+    }
+
+    pub fn delete_theme_pack(&self, id: &str) -> Result<()> {
+        let fallback_base = theme_packs::delete_theme_pack(&self.data_dir, id)?
+            .unwrap_or_else(|| "nocturne".to_string());
+        self.fallback_disabled_theme_pack(id, &fallback_base);
+        Ok(())
+    }
+
+    fn fallback_disabled_theme_pack(&self, id: &str, fallback_suite: &str) {
+        let ext_id = format!("ext:{id}");
+        let mut cfg = self.state.read().config.clone();
+        let mut changed = false;
+        if cfg.overlay.theme.eq_ignore_ascii_case(&ext_id) {
+            cfg.overlay.theme = fallback_suite.to_string();
+            changed = true;
+        }
+        if cfg.overlay.lyrics.theme.eq_ignore_ascii_case(&ext_id) {
+            cfg.overlay.lyrics.theme = fallback_suite.to_string();
+            changed = true;
+        }
+        if cfg.danmaku.theme.eq_ignore_ascii_case(&ext_id) {
+            cfg.danmaku.theme = fallback_suite.to_string();
+            changed = true;
+        }
+        if changed {
+            let _ = self.update_config(cfg);
+        } else {
+            self.events.publish(EngineEvent::ConfigUpdated(cfg));
+        }
+    }
+
+    pub fn resolve_theme_pack_file(
+        &self,
+        pack_id: &str,
+        rel_path: &str,
+    ) -> Result<(PathBuf, &'static str)> {
+        theme_packs::resolve_theme_pack_file(&self.data_dir, pack_id, rel_path)
     }
 
     pub fn request_focus_main_window(&self) {
@@ -565,7 +657,9 @@ impl FireflyEngine {
                         id: prof.id.clone(),
                         label: prof.label.clone(),
                         kind: prof.target.kind_name().into(),
+                        platform: prof.target.platform(),
                         room_id: prof.target.initial_room_id(),
+                        display_room_id: prof.target.display_room_id(),
                         state: ConnectionState::Disconnected,
                         message: Some("未连接".into()),
                     },

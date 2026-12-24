@@ -21,6 +21,10 @@ pub struct GiftCatalogEntry {
     pub coin_type: String,
     pub img_basic: Option<String>,
     pub webp: Option<String>,
+    #[serde(default)]
+    pub gif: Option<String>,
+    #[serde(default)]
+    pub effect_id: Option<u64>,
 }
 
 #[derive(Default)]
@@ -100,17 +104,7 @@ impl DynamicGiftCatalog {
 }
 
 fn normalize_https(raw: Option<&str>) -> Option<String> {
-    let s = raw?.trim();
-    if s.is_empty() {
-        return None;
-    }
-    if let Some(rest) = s.strip_prefix("http://") {
-        Some(format!("https://{rest}"))
-    } else if s.starts_with("https://") {
-        Some(s.to_string())
-    } else {
-        None
-    }
+    crate::emoticon_catalog::normalize_bili_https_url(raw)
 }
 
 pub fn parse_room_gift_list_json(val: &serde_json::Value) -> Vec<GiftCatalogEntry> {
@@ -133,6 +127,8 @@ pub fn parse_room_gift_list_json(val: &serde_json::Value) -> Vec<GiftCatalogEntr
             let coin_type = item["coin_type"].as_str().unwrap_or_default().to_string();
             let img_basic = normalize_https(item["img_basic"].as_str());
             let webp = normalize_https(item["webp"].as_str());
+            let gif = normalize_https(item["gif"].as_str());
+            let effect_id = item["effect_id"].as_u64().filter(|&eid| eid > 0);
             out.push(GiftCatalogEntry {
                 id,
                 name,
@@ -140,6 +136,8 @@ pub fn parse_room_gift_list_json(val: &serde_json::Value) -> Vec<GiftCatalogEntr
                 coin_type,
                 img_basic,
                 webp,
+                gif,
+                effect_id,
             });
         }
     }

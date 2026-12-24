@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
+  <defs>
+    <radialGradient id="vlDoilyCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3f1127" stop-opacity="0.92"/>
+      <stop offset="72%" stop-color="#581838" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#fce7f3" stop-opacity="0.22"/>
+    </radialGradient>
+  </defs>
+  <circle cx="90" cy="90" r="72" fill="url(#vlDoilyCore)"/>
+  <!-- Outer 16-lobe cream lace doily ring -->
+  <g stroke="#fff1f5" stroke-width="1.5" stroke-opacity="0.85">
+    <circle cx="90" cy="90" r="76" stroke-dasharray="10 5"/>
+    <circle cx="90" cy="90" r="68" stroke-width="1" stroke-opacity="0.6"/>
+    <circle cx="90" cy="90" r="59" stroke="#fda4af" stroke-width="1.1" stroke-dasharray="3 4"/>
+  </g>
+  <!-- 12 Lace Eyelet Pearls around the doily -->
+  <g fill="#fff5f7" stroke="#f9a8d4" stroke-width="0.8">
+    <circle cx="90" cy="14" r="3.2"/><circle cx="128" cy="24.2" r="3.2"/><circle cx="155.8" cy="52" r="3.2"/>
+    <circle cx="166" cy="90" r="3.2"/><circle cx="155.8" cy="128" r="3.2"/><circle cx="128" cy="155.8" r="3.2"/>
+    <circle cx="90" cy="166" r="3.2"/><circle cx="52" cy="155.8" r="3.2"/><circle cx="24.2" cy="128" r="3.2"/>
+    <circle cx="14" cy="90" r="3.2"/><circle cx="24.2" cy="52" r="3.2"/><circle cx="52" cy="24.2" r="3.2"/>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Ban, Copy, Gift, Shield, Sparkles } from "lucide-react";
 import {
+  getDouyinVipBadge,
   getGuardBadge,
   type ChatFeedItem,
   type DanmakuEmot,
@@ -68,12 +69,15 @@ function renderTextWithEmots(
   emots: DanmakuEmot[] | undefined,
   serverPort: number,
 ): React.ReactNode {
-  if (!emots || emots.length === 0) return text;
+  const cleanText = text.includes("[UPOWER_")
+    ? text.replace(/\[UPOWER_\d+_([^[\]]{1,32})\]/g, "[$1]")
+    : text;
+  if (!Array.isArray(emots) || emots.length === 0) return cleanText;
   const emotMap = new Map<string, DanmakuEmot>();
   for (const em of emots) {
-    if (em.token && em.url) emotMap.set(em.token, em);
+    if (em.token && (em.animated_url || em.url)) emotMap.set(em.token, em);
   }
-  if (emotMap.size === 0) return text;
+  if (emotMap.size === 0) return cleanText;
 
   const escapedTokens = [...emotMap.keys()]
     .sort((a, b) => b.length - a.length)
@@ -83,8 +87,17 @@ function renderTextWithEmots(
 
   return parts.map((part, idx) => {
     const em = emotMap.get(part);
-    if (!em) return <React.Fragment key={idx}>{part}</React.Fragment>;
-    const src = buildChatImageProxyUrl(em.url, serverPort);
+    if (!em) {
+      const humanized = part.includes("[UPOWER_")
+        ? part.replace(/\[UPOWER_\d+_([^[\]]{1,32})\]/g, "[$1]")
+        : part;
+      return <React.Fragment key={idx}>{humanized}</React.Fragment>;
+    }
+    const src = buildChatImageProxyUrl(em.animated_url || em.url, serverPort);
+    const fallbackSrc =
+      em.static_url && em.static_url !== (em.animated_url || em.url)
+        ? buildChatImageProxyUrl(em.static_url, serverPort)
+        : null;
     if (!src) return <React.Fragment key={idx}>{part}</React.Fragment>;
     return (
       <img
@@ -96,6 +109,11 @@ function renderTextWithEmots(
         className="mx-0.5 inline-block h-[1.35em] w-auto align-text-bottom"
         onError={(e) => {
           const img = e.currentTarget as HTMLImageElement;
+          if (fallbackSrc && img.dataset.fallbackTried !== "1") {
+            img.dataset.fallbackTried = "1";
+            img.src = fallbackSrc;
+            return;
+          }
           img.replaceWith(document.createTextNode(em.token));
         }}
       />
@@ -111,12 +129,25 @@ const UserIdentityLine: React.FC<{
   isFloating: boolean;
 }> = ({ user, showMedal, timestampMs, showTimestamp, isFloating }) => {
   if (!user) return null;
-  const gb = getGuardBadge(user.guard_level);
+  const isDouyin = user.platform === "douyin";
+  const gb = isDouyin ? null : getGuardBadge(user.guard_level);
+  const dyVip = getDouyinVipBadge(user.douyin_vip);
   const medal = user.medal;
   const nameColor = user.name_color && /^#[0-9a-fA-F]{6}$/.test(user.name_color) ? user.name_color : undefined;
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1 leading-tight">
+      {isDouyin && (
+        <span
+          className={`rounded px-1 py-px text-[9px] font-bold ${
+            isFloating
+              ? "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/45"
+              : "bg-cyan-500/15 text-cyan-700 ring-1 ring-cyan-500/35 dark:text-cyan-300"
+          }`}
+        >
+          抖音
+        </span>
+      )}
       {user.is_anchor && (
         <span className="rounded bg-amber-400/90 px-1 py-px text-[9px] font-bold text-black">
           主播
@@ -140,6 +171,17 @@ const UserIdentityLine: React.FC<{
           {gb.label}
         </span>
       )}
+      {dyVip && (
+        <span
+          className={`rounded px-1 py-px text-[9px] font-semibold ${
+            user.douyin_vip === "yearly"
+              ? "bg-amber-500/30 text-amber-200 ring-1 ring-amber-400/50"
+              : "bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/45"
+          }`}
+        >
+          {dyVip.label}
+        </span>
+      )}
       {showMedal && medal && medal.name && (
         <span
           className={`inline-flex items-center overflow-hidden rounded text-[9px] font-medium leading-none ${
@@ -156,10 +198,21 @@ const UserIdentityLine: React.FC<{
           <span className="bg-black/20 px-1 py-0.5 font-mono">{medal.level}</span>
         </span>
       )}
+      {isDouyin && (user.wealth_level ?? 0) > 0 && (
+        <span
+          className={`rounded px-1 py-px font-mono text-[9px] font-semibold ${
+            isFloating
+              ? "bg-amber-400/15 text-amber-200 ring-1 ring-amber-400/35"
+              : "bg-amber-500/12 text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-300"
+          }`}
+        >
+          荣誉 Lv.{user.wealth_level}
+        </span>
+      )}
       <span
         style={nameColor ? { color: nameColor } : undefined}
-        className={`truncate font-semibold ${
-          isFloating ? "text-white/90" : "text-[var(--canto-ink-secondary)]"
+        className={`break-all font-semibold ${
+          isFloating ? "text-white/95" : "text-[var(--canto-ink-secondary)]"
         }`}
       >
         {user.name}
@@ -224,9 +277,14 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
 
     // ── 1. Normal / Rich Danmaku ────────────────────────────────────────────
     if (item.kind === "danmaku") {
-      const stickerUrl = item.sticker
-        ? buildChatImageProxyUrl(item.sticker.url, serverPort)
+      const primaryStickerRaw = item.sticker?.animated_url || item.sticker?.url;
+      const stickerUrl = primaryStickerRaw
+        ? buildChatImageProxyUrl(primaryStickerRaw, serverPort)
         : null;
+      const stickerFallbackUrl =
+        item.sticker?.static_url && item.sticker.static_url !== primaryStickerRaw
+          ? buildChatImageProxyUrl(item.sticker.static_url, serverPort)
+          : null;
       return (
         <div
           style={textStyle}
@@ -256,9 +314,15 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
                   src={stickerUrl}
                   alt={item.text}
                   loading="lazy"
-                  className="max-h-16 max-w-[120px] rounded-md object-contain"
+                  className="max-h-16 max-w-[144px] w-auto rounded-md object-contain"
                   onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = "none";
+                    const img = e.currentTarget as HTMLImageElement;
+                    if (stickerFallbackUrl && img.dataset.fallbackTried !== "1") {
+                      img.dataset.fallbackTried = "1";
+                      img.src = stickerFallbackUrl;
+                      return;
+                    }
+                    img.style.display = "none";
                   }}
                 />
               </div>
@@ -288,8 +352,8 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
           >
             {showAvatar && <AvatarBadge user={item.user} serverPort={serverPort} />}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[12px] font-bold">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all text-[12px] font-bold">
                   {item.user?.name || "SC 观众"}
                 </span>
                 <span
@@ -315,7 +379,10 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
     // ── 3. Gift & Blind-Box Card ────────────────────────────────────────────
     if (item.kind === "gift") {
       const moneyTag = formatMonetaryTag(item.money);
-      const giftIconUrl = buildChatImageProxyUrl(item.gift_icon, serverPort);
+      const giftIconUrl = buildChatImageProxyUrl(
+        item.gift_webp || item.gift_icon,
+        serverPort,
+      );
       const isPaid = item.money.currency_status === "paid";
       return (
         <div
@@ -423,13 +490,13 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
             <Shield className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1">
-              <span className="truncate font-bold">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="break-words font-bold">
                 {item.user?.name || "大航海"} 开通了 {item.num} {item.unit} {item.gift_name}
               </span>
               <span
                 title={moneyTag.tooltip}
-                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
                   isFloating ? "bg-sky-400/25 text-sky-100" : "bg-sky-500/20 text-sky-600 dark:text-sky-300"
                 }`}
               >
@@ -437,7 +504,7 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
               </span>
             </div>
             {item.toast_msg && (
-              <div className="mt-0.5 truncate text-[11px] opacity-80">{item.toast_msg}</div>
+              <div className="mt-0.5 break-words text-[11px] opacity-85">{item.toast_msg}</div>
             )}
           </div>
           {actionButtons}
@@ -457,9 +524,9 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
               : "border-rose-500/40 bg-rose-500/15 text-[var(--canto-ink)]"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span className="truncate font-semibold">
+            <span className="break-words font-semibold">
               {item.user?.name || "老板"} 发起了 {item.gift_name}
             </span>
             <span

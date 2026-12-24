@@ -519,10 +519,15 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
         {/* Center Track Meta + Integrated Optical Progress Thread */}
         <div className="flex w-[150px] min-w-[120px] flex-col justify-center sm:w-[190px] lg:w-[250px] xl:w-[310px]">
           <div className="flex items-baseline justify-between gap-2">
-            <div className="min-w-0 truncate text-[12px] font-medium text-[var(--canto-ink)]">
-              {displayTitle}
+            <div className="flex min-w-0 items-center gap-1.5 truncate text-[12px] font-medium text-[var(--canto-ink)]">
+              {snapshot.status === "loading" && !extOut && (
+                <span className="inline-flex shrink-0 animate-pulse items-center gap-1 rounded-full bg-[var(--canto-accent-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--canto-accent)]">
+                  缓冲音频…
+                </span>
+              )}
+              <span className="truncate">{displayTitle}</span>
               {displayArtist && (
-                <span className="ml-1.5 text-[10px] font-normal text-[var(--canto-ink-muted)]">
+                <span className="ml-0.5 shrink-0 truncate text-[10px] font-normal text-[var(--canto-ink-muted)]">
                   {displayArtist}
                 </span>
               )}

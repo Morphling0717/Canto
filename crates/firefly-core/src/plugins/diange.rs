@@ -1,6 +1,6 @@
 use crate::config::DiangeConfig;
 use crate::model::{BlacklistEntry, BlacklistKind, PlaybackMode, QueueItem, RequestPriority};
-use firefly_liveroom::LiveUser;
+use firefly_liveroom::{DouyinVipTier, LivePlatform, LiveUser};
 use firefly_miaosic::MediaInfo;
 use std::collections::HashMap;
 
@@ -30,13 +30,56 @@ pub enum DeveloperPriorityCommand {
     },
 }
 
-/// Stable per-user identity key for cooldowns and per-user queue limits.
-/// Prevents masked anonymous Bilibili viewers (`uid == "0"`) from all colliding on a single key.
-pub fn user_tracking_key(user: &LiveUser) -> String {
-    if !user.uid.is_empty() && user.uid != "0" {
-        user.uid.clone()
+/// Decoupled song-request privilege evaluation derived strictly from `DiangeConfig` + objective
+/// `LiveUser` identity facts (`guard_level` on Douyin ALWAYS remains `0` and is never mutated).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SongRequestPrivilege {
+    /// Guard-equivalent tier for song-request permission & priority (`0` = none, `1` = Governor,
+    /// `2` = Admiral / Douyin `V年`, `3` = Captain / Douyin `V`).
+    pub effective_guard_tier: u8,
+    pub has_qualifying_medal: bool,
+}
+
+pub fn evaluate_song_request_privilege(
+    cfg: &DiangeConfig,
+    user: &LiveUser,
+) -> SongRequestPrivilege {
+    let effective_guard_tier = if user.guard_level >= 1 && user.guard_level <= 3 {
+        user.guard_level
+    } else if user.platform == LivePlatform::Douyin && cfg.douyin_vip_as_guard {
+        match user.douyin_vip {
+            Some(DouyinVipTier::Yearly) => 2,  // V年 -> 提督级点歌插队
+            Some(DouyinVipTier::Monthly) => 3, // V  -> 舰长级点歌插队
+            None => 0,
+        }
     } else {
-        format!("anon:{}", user.name)
+        0
+    };
+    let medal_name = cfg.medal_name.trim();
+    let has_qualifying_medal = if !medal_name.is_empty() {
+        user.has_lighted_fan_medal(medal_name, cfg.medal_min_level)
+    } else {
+        user.has_lighted_fan_medal("", cfg.medal_min_level)
+    };
+    SongRequestPrivilege {
+        effective_guard_tier,
+        has_qualifying_medal,
+    }
+}
+
+/// Stable platform-namespaced per-user identity key for cooldowns, vote-skip, and per-user queue limits.
+/// - Bilibili retains bare `uid` (100% backward compatible with existing Bilibili keys).
+/// - Douyin namespaces as `dy:{uid}` so identical numeric UIDs across platforms NEVER collide.
+/// - Masked anonymous viewers (`uid == "0"`) fall back to `anon:{name}` / `dy:anon:{name}`.
+pub fn user_tracking_key(user: &LiveUser) -> String {
+    let prefix = match user.platform {
+        LivePlatform::Bilibili => "",
+        LivePlatform::Douyin => "dy:",
+    };
+    if !user.uid.is_empty() && user.uid != "0" {
+        format!("{prefix}{}", user.uid)
+    } else {
+        format!("{prefix}anon:{}", user.name)
     }
 }
 
@@ -215,7 +258,8 @@ pub fn check_album_permission(
         return Ok(());
     }
     let min_guard = cfg.album_min_guard_level.clamp(1, 3);
-    if user.guard_level >= 1 && user.guard_level <= min_guard {
+    let priv_eval = evaluate_song_request_privilege(cfg, user);
+    if priv_eval.effective_guard_tier >= 1 && priv_eval.effective_guard_tier <= min_guard {
         return Ok(());
     }
     if cfg.album_allow_admin && user.is_admin {
@@ -431,25 +475,22 @@ pub fn check_permission(cfg: &DiangeConfig, user: &LiveUser) -> Result<(), Strin
     if user.is_host_or_anchor() {
         return Ok(());
     }
+    let priv_eval = evaluate_song_request_privilege(cfg, user);
     let mut allowed = cfg.allow_everyone;
-    if cfg.allow_guard && user.is_guard() {
+    if cfg.allow_guard && priv_eval.effective_guard_tier > 0 {
         allowed = true;
     }
     if cfg.allow_admin && user.is_admin {
         allowed = true;
     }
     let medal_name = cfg.medal_name.trim();
-    if !medal_name.is_empty() {
-        if user.has_lighted_fan_medal(medal_name, cfg.medal_min_level) {
-            allowed = true;
-        }
-    } else if cfg.medal_min_level > 0 && user.has_lighted_fan_medal("", cfg.medal_min_level) {
+    if (!medal_name.is_empty() || cfg.medal_min_level > 0) && priv_eval.has_qualifying_medal {
         allowed = true;
     }
     if allowed {
         Ok(())
     } else {
-        Err("无点歌权限（未满足舰长/房管/粉丝牌等级要求）".into())
+        Err("无点歌权限（未满足舰长/抖音会员/房管/粉丝牌等级要求）".into())
     }
 }
 
@@ -679,15 +720,16 @@ pub fn compute_priority_with_dev_override(
     if user.is_admin {
         return RequestPriority::Admin;
     }
-    // 5. 总督 > 6. 提督 > 7. 舰长 (Bilibili guard_level: 1=总督, 2=提督, 3=舰长)
-    match user.guard_level {
+    let priv_eval = evaluate_song_request_privilege(cfg, user);
+    // 5. 总督 > 6. 提督 (含抖音 V年) > 7. 舰长 (含抖音 V)
+    match priv_eval.effective_guard_tier {
         1 => return RequestPriority::Governor,
         2 => return RequestPriority::Admiral,
         3 => return RequestPriority::Captain,
         _ => {}
     }
     // 8. 粉丝团灯牌粉丝（本直播间已点亮粉丝牌，或匹配主播配置的粉丝牌）
-    if user.has_lighted_fan_medal(&cfg.medal_name, cfg.medal_min_level) {
+    if priv_eval.has_qualifying_medal {
         return RequestPriority::Medal;
     }
     // 9. 无粉丝牌用户
@@ -1352,5 +1394,71 @@ mod tests {
         let g_cmd = parse_request_command(&cfg, "点歌 BV1xx411c7mD").unwrap();
         assert!(!g_cmd.explicit_video_command);
         assert!(!g_cmd.explicit_audio_command);
+    }
+
+    #[test]
+    fn phase3_douyin_vip_policy_and_platform_isolated_cooldown_never_mutate_guard_level() {
+        let mut cfg = DiangeConfig {
+            allow_everyone: false,
+            allow_guard: true,
+            douyin_vip_as_guard: true,
+            medal_min_level: 5,
+            ..DiangeConfig::default()
+        };
+
+        let dy_yearly = LiveUser {
+            platform: LivePlatform::Douyin,
+            uid: "10086".into(),
+            name: "抖音V年".into(),
+            guard_level: 0,
+            douyin_vip: Some(DouyinVipTier::Yearly),
+            ..LiveUser::default()
+        };
+        let dy_monthly = LiveUser {
+            platform: LivePlatform::Douyin,
+            uid: "10087".into(),
+            name: "抖音V月".into(),
+            guard_level: 0,
+            douyin_vip: Some(DouyinVipTier::Monthly),
+            ..LiveUser::default()
+        };
+        let dy_fan = LiveUser {
+            platform: LivePlatform::Douyin,
+            uid: "10088".into(),
+            name: "抖音灯牌".into(),
+            guard_level: 0,
+            medal: Some(firefly_liveroom::FanMedal::current_room("音符团", 8)),
+            ..LiveUser::default()
+        };
+        let bili_same_uid = LiveUser {
+            platform: LivePlatform::Bilibili,
+            uid: "10086".into(),
+            name: "B站同UID观众".into(),
+            guard_level: 0,
+            ..LiveUser::default()
+        };
+
+        // Platform-namespaced tracking keys prevent (Bilibili, "10086") and (Douyin, "10086") cooldown collision
+        assert_eq!(user_tracking_key(&bili_same_uid), "10086");
+        assert_eq!(user_tracking_key(&dy_yearly), "dy:10086");
+
+        // With `douyin_vip_as_guard = true`: V年 -> Admiral, V -> Captain, lighted FansClub -> Medal
+        assert!(check_permission(&cfg, &dy_yearly).is_ok());
+        assert!(check_permission(&cfg, &dy_monthly).is_ok());
+        assert!(check_permission(&cfg, &dy_fan).is_ok());
+        assert!(check_album_permission(&cfg, &dy_yearly, false, None).is_ok());
+        assert!(check_album_permission(&cfg, &dy_monthly, false, None).is_ok());
+        assert_eq!(compute_priority(&cfg, &dy_yearly), RequestPriority::Admiral);
+        assert_eq!(compute_priority(&cfg, &dy_monthly), RequestPriority::Captain);
+        assert_eq!(compute_priority(&cfg, &dy_fan), RequestPriority::Medal);
+        assert_eq!(dy_yearly.guard_level, 0, "Douyin guard_level must always remain 0");
+
+        // Turning off `douyin_vip_as_guard` immediately revokes VIP guard-equivalence
+        cfg.douyin_vip_as_guard = false;
+        assert!(check_permission(&cfg, &dy_yearly).is_err());
+        assert!(check_permission(&cfg, &dy_monthly).is_err());
+        assert!(check_permission(&cfg, &dy_fan).is_ok(), "lighted fans club still works");
+        assert_eq!(compute_priority(&cfg, &dy_yearly), RequestPriority::Normal);
+        assert_eq!(compute_priority(&cfg, &dy_monthly), RequestPriority::Normal);
     }
 }

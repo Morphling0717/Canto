@@ -1,0 +1,142 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-morpho",
+  "name": "星蝶浮光 · 官方参考包",
+  "subtitle": "暮紫冰青尖拱圣殿 · 振翅双蓝闪蝶、星月珠链与全框/无框双变体",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #2：示范如何在同一主题包内声明「圣殿全画框」与「蝶影纯无框」两套构图变体、左上/右下双蝴蝶常驻振翅动效以及单条弹幕停栖微蝶。",
+  "emblemLabel": "MORPHO · SANCTUARY",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "variants": [
+    {
+      "id": "morpho_sanctuary",
+      "label": "星蝶圣殿全框",
+      "description": "完整暮紫冰青圆拱双线框 + 振翅双蓝闪蝶 + 星月珠链底饰",
+      "frameless": false
+    },
+    {
+      "id": "morpho_air",
+      "label": "蝶影纯无框流",
+      "description": "零外框零底幕纯透明空气悬浮，保留停栖微蝶与幻彩光边气泡",
+      "frameless": true
+    }
+  ],
+  "tokens": {
+    "accent": "#c084fc",
+    "secondary": "#67e8f9",
+    "bgColor": "#12102a",
+    "textColor": "#f5f3ff",
+    "mutedColor": "#bae6fd",
+    "strokeColor": "#080b1c",
+    "cardBg": "rgba(22, 24, 58, 0.9)",
+    "borderColor": "rgba(103, 232, 249, 0.52)",
+    "headerBg": "rgba(18, 16, 44, 0.95)",
+    "headerText": "#f3e8ff",
+    "monumentBg": "linear-gradient(135deg, rgba(76, 29, 149, 0.92) 0%, rgba(15, 23, 58, 0.95) 55%, rgba(14, 116, 144, 0.88) 100%)",
+    "monumentBorder": "#67e8f9",
+    "monumentText": "#f8fafc",
+    "governorBg": "linear-gradient(135deg, rgba(109, 40, 217, 0.95) 0%, rgba(14, 116, 144, 0.92) 100%)",
+    "governorText": "#ffffff",
+    "governorBorder": "#fde68a",
+    "amountBg": "linear-gradient(90deg, #8b5cf6, #06b6d4)",
+    "amountText": "#ffffff",
+    "karaokeFill": "#67e8f9",
+    "karaokeGlow": "#c084fc"
+  },
+  "layers": [
+    {
+      "id": "ogee-arch",
+      "plane": "frame",
+      "src": "./assets/ogee-arch-frame.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-center",
+      "y": "4px",
+      "width": "212px",
+      "height": "26px",
+      "objectFit": "contain",
+      "opacity": 0.94
+    },
+    {
+      "id": "crescent-moon",
+      "plane": "ambient",
+      "src": "./assets/starlight-crescent.svg",
+      "orientations": ["portrait", "handscroll"],
+      "anchor": "top-right",
+      "x": "24px",
+      "y": "24px",
+      "width": "18px",
+      "height": "36px",
+      "motion": "twinkle"
+    },
+    {
+      "id": "hero-butterfly",
+      "plane": "breakout",
+      "src": "./assets/morpho-butterfly-hero.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-left",
+      "x": "10px",
+      "y": "10px",
+      "width": "62px",
+      "motion": "butterfly_hero"
+    },
+    {
+      "id": "hero-butterfly-ribbon",
+      "plane": "breakout",
+      "src": "./assets/morpho-butterfly-hero.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-left",
+      "x": "10px",
+      "y": "9px",
+      "width": "44px",
+      "motion": "butterfly_hero"
+    },
+    {
+      "id": "mini-butterfly-br",
+      "plane": "breakout",
+      "src": "./assets/morpho-butterfly-mini.png",
+      "anchor": "bottom-right",
+      "x": "10px",
+      "y": "10px",
+      "width": "42px",
+      "rotateDeg": -12,
+      "motion": "butterfly_mini"
+    },
+    {
+      "id": "pearl-garland",
+      "plane": "breakout",
+      "src": "./assets/moon-pearl-garland.svg",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-center",
+      "y": "10px",
+      "width": "240px",
+      "height": "22px",
+      "motion": "twinkle"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/morpho-butterfly-mini.png",
+    "governorCrest": "./assets/morpho-butterfly-hero.png",
+    "superChatSeal": "./assets/moon-lantern.png",
+    "giftSeal": "./assets/moon-lantern.png",
+    "guardSeal": "./assets/morpho-butterfly-hero.png",
+    "blindBoxSeal": "./assets/moon-lantern.png",
+    "boardHeroOrnament": "./assets/morpho-butterfly-mini.png",
+    "vinylCenterLabel": "./assets/moon-lantern.png"
+  },
+  "fx": {
+    "sprites": ["butterfly", "star4", "orb"],
+    "choreography": "float_up",
+    "colors": ["#c084fc", "#67e8f9", "#e9d5ff", "#ffffff"],
+    "shockwaveRing": true,
+    "gravityScale": 0.75,
+    "speedScale": 1.1
+  },
+  "styleCss": "./theme.css"
+}

@@ -80,7 +80,7 @@ class DanmakuWindowErrorBoundary extends React.Component<
       return (
         <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-[#0b0d13]/95 p-4 text-center text-xs text-rose-200">
           <div className="font-semibold">歌匣 · 桌面弹幕窗渲染异常</div>
-          <div className="mt-1 max-w-full truncate text-[11px] text-rose-300/80">
+          <div className="mt-1 max-w-full whitespace-normal break-words text-[11px] text-rose-300/80">
             {this.state.error}
           </div>
           <button
@@ -196,20 +196,40 @@ const DesktopDanmakuApp: React.FC = () => {
   };
 
   const { sessionStats, roomState, config } = feed;
+  const customFontStack =
+    config.font_family && config.font_family.trim()
+      ? `"${config.font_family.trim().replace(/"/g, '\\"')}", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif`
+      : undefined;
+  const subtleAccent =
+    config.accent_color && /^#[0-9a-fA-F]{6}$/.test(config.accent_color.trim())
+      ? config.accent_color.trim()
+      : undefined;
   const confirmedText =
     sessionStats.confirmed_spend_milli_cny > 0
       ? formatMilliCny(sessionStats.confirmed_spend_milli_cny)
       : null;
   const estText =
-    sessionStats.estimated_spend_milli_cny > 0
-      ? `约 ${formatMilliCny(sessionStats.estimated_spend_milli_cny)}`
-      : null;
+    (sessionStats.douyin_diamonds_total ?? 0) > 0
+      ? `${(sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻 · 约 ${formatMilliCny(sessionStats.estimated_spend_milli_cny)}`
+      : sessionStats.estimated_spend_milli_cny > 0
+        ? `约 ${formatMilliCny(sessionStats.estimated_spend_milli_cny)}`
+        : null;
+  const onlineBadgeText =
+    roomState.bilibili_online != null && roomState.douyin_online != null
+      ? `B站 ${roomState.bilibili_online} · 抖音 ${roomState.douyin_online}`
+      : roomState.online_rank_count != null
+        ? `${roomState.online_rank_count}`
+        : null;
 
   return (
-    <div className="h-screen w-screen overflow-hidden p-1.5 select-none">
+    <div
+      className="h-screen w-screen overflow-hidden p-1.5 select-none"
+      style={{ fontFamily: customFontStack }}
+    >
       <div
         style={{
           backgroundColor: `rgba(11, 13, 19, ${prefs.opacity})`,
+          borderColor: !winState.click_through && subtleAccent ? `${subtleAccent}55` : undefined,
         }}
         className={`flex h-full w-full flex-col overflow-hidden rounded-2xl border text-white shadow-[0_14px_38px_rgba(0,0,0,0.45)] backdrop-blur-md transition-colors ${
           winState.click_through ? "border-white/10" : "border-white/18"
@@ -233,13 +253,20 @@ const DesktopDanmakuApp: React.FC = () => {
                       : "bg-amber-400"
                   }`}
                 />
-                <span className="truncate text-[11px] font-semibold tracking-wide text-white/90">
+                <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold tracking-wide text-white/90">
                   歌匣弹幕姬
                 </span>
-                {roomState.online_rank_count != null && (
-                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-white/70">
+                {onlineBadgeText && (
+                  <span
+                    title={
+                      roomState.bilibili_online != null && roomState.douyin_online != null
+                        ? "双平台各平台在线人数（未跨平台去重）"
+                        : undefined
+                    }
+                    className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-white/70"
+                  >
                     <Radio className="mr-0.5 inline h-2.5 w-2.5 text-emerald-300" />
-                    {roomState.online_rank_count}
+                    {onlineBadgeText}
                   </span>
                 )}
               </div>
@@ -349,8 +376,12 @@ const DesktopDanmakuApp: React.FC = () => {
               <Lock className="h-2.5 w-2.5 text-amber-300" />
               鼠标穿透已锁定 · 右键托盘或按 Alt+Shift+J 解锁
             </span>
-            {roomState.online_rank_count != null && (
-              <span className="font-mono">{roomState.online_rank_count} 人在线</span>
+            {onlineBadgeText && (
+              <span className="font-mono">
+                {roomState.bilibili_online != null && roomState.douyin_online != null
+                  ? onlineBadgeText
+                  : `${onlineBadgeText} 人在线`}
+              </span>
             )}
           </div>
         )}

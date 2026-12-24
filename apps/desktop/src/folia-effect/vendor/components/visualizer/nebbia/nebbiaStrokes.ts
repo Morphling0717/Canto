@@ -6,21 +6,13 @@
 
 export type NebbiaStrokeData = Record<string, [number, number][][]>;
 
-// 在产物根目录：网页版 BASE_URL 是 /，Electron 是 ./（相对 index.html）
-const STROKES_URL = `${import.meta.env.BASE_URL}nebbia-strokes.json`;
 let loading: Promise<NebbiaStrokeData | null> | null = null;
-let loaded: NebbiaStrokeData | null = null;
+const loaded: NebbiaStrokeData | null = null;
 
-/** 读笔顺数据，只读一次；失败不重试，整个会话都用骨架。 */
+/** 读笔顺数据：Canto 发行版不附带 APL 授权的 AnimCJK nebbia-strokes.json，直接走本地骨架追踪，避免无意义的 404 控制台报错。 */
 export const loadNebbiaStrokes = (): Promise<NebbiaStrokeData | null> => {
     if (!loading) {
-        loading = fetch(STROKES_URL)
-            .then(response => (response.ok ? response.json() as Promise<NebbiaStrokeData> : null))
-            .catch(() => null)
-            .then(data => {
-                loaded = data && typeof data === 'object' ? data : null;
-                return loaded;
-            });
+        loading = Promise.resolve(null);
     }
     return loading;
 };

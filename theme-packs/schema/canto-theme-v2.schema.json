@@ -1,0 +1,471 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://canto.fireflystage.local/schemas/canto-theme-v2.schema.json",
+  "title": "歌匣 Canto 高定三源声明式主题包清单 (declarative:v2)",
+  "description": "歌匣 Canto 零 JS 声明式三源（01 点歌板 / 03 逐字歌词 / 07 弹幕姬）高定主题包配置文件规范，兼容 declarative:v1 与 declarative:v2。",
+  "type": "object",
+  "required": ["themeApiVersion", "renderMode", "id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema 引用路径（推荐填 ../../schema/canto-theme-v2.schema.json 以获得 VS Code 中文智能补全）"
+    },
+    "themeApiVersion": {
+      "type": "integer",
+      "enum": [1, 2],
+      "default": 2,
+      "description": "主题 API 版本号：推荐使用 2（解锁 canvas 纯净底盘、24 层四平面场景图、九宫格画框、多变体与 12 精灵自定义粒子）。"
+    },
+    "renderMode": {
+      "type": "string",
+      "enum": ["declarative:v1", "declarative:v2"],
+      "default": "declarative:v2",
+      "description": "零 JS 声明式渲染协议标识。"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,31}$",
+      "description": "主题包全局唯一短 ID（2~32 位小写字母、数字、连字符或下划线，不可与 8 套内置主题名或 canvas 重名；安装后运行时 ID 自动变为 ext:<id>）。"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "description": "显示在暗房调色台与主题工坊中的中文/双语主题名称。"
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "显示在暗房主题卡片下方的精炼副标题卖点。"
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0",
+      "description": "语义化版本号，例如 1.0.0。"
+    },
+    "author": {
+      "type": "string",
+      "description": "创作者署名或工作室名称。"
+    },
+    "license": {
+      "type": "string",
+      "description": "开源/商业授权协议说明。"
+    },
+    "description": {
+      "type": "string",
+      "description": "主题设计理念、包含组件与视觉特色介绍。"
+    },
+    "emblemLabel": {
+      "type": "string",
+      "maxLength": 48,
+      "description": "当用户未手动填写自定义顶标文字时，舞台顶部徽牌默认展示的铭文（如 NOCTURNE · OPERA）。"
+    },
+    "polarity": {
+      "type": "string",
+      "enum": ["dark", "light"],
+      "default": "dark",
+      "description": "主题明暗极性：dark（暗底浅字）或 light（亮底深墨字，自动启用 WCAG >= 4.5:1 对比度保护与象牙白轮廓光晕）。"
+    },
+    "baseSuite": {
+      "type": "string",
+      "enum": [
+        "canvas",
+        "nocturne",
+        "morpho",
+        "velvet_lace",
+        "astral",
+        "sakura",
+        "cyber",
+        "playbill",
+        "pastel"
+      ],
+      "default": "canvas",
+      "description": "底层结构基座：强烈推荐填 \"canvas\"（100% 零预设纯净语义化底盘，彻底杜绝内置皮肤底纹残留）；仅在希望快速基于某套原厂皮肤微调时填写对应内置 ID。"
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["danmaku", "board", "lyrics"]
+      },
+      "default": ["danmaku", "board", "lyrics"],
+      "description": "声明该主题包适配的直播源（推荐三源全开实现一键套装同步）。"
+    },
+    "ambientPreset": {
+      "type": "string",
+      "enum": [
+        "none",
+        "custom",
+        "morpho_flutter",
+        "nocturne_notes",
+        "velvet_sway",
+        "astral_orbit",
+        "sakura_petals",
+        "cyber_laser",
+        "playbill_tassel",
+        "pastel_sugar"
+      ],
+      "default": "custom",
+      "description": "预设常驻氛围标识（v2 推荐使用 layers[].motion 或自定义 @keyframes，搭配 fx 自定义粒子配置）。"
+    },
+    "variants": {
+      "type": "array",
+      "maxItems": 6,
+      "description": "主题专属构图变体（最多 6 个），自动渲染在暗房调色台并同步注入 :root[data-canto-variant=\"<id>\"]。",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,23}$",
+            "description": "变体 ID（用于 :root[data-canto-variant=\"...\"] 选择器与 layers[].variants 过滤）。"
+          },
+          "label": {
+            "type": "string",
+            "description": "暗房变体切换按钮标题。"
+          },
+          "description": {
+            "type": "string",
+            "description": "暗房变体切换按钮副文案。"
+          },
+          "frameless": {
+            "type": "boolean",
+            "default": false,
+            "description": "若为 true，切换到该变体时自动隐藏舞台外框与底板（实现如无框空气流变体）。"
+          }
+        }
+      }
+    },
+    "tokens": {
+      "type": "object",
+      "description": "三源共享色彩与材质设计令牌（自动注入为 --canto-pack-* CSS 变量并驱动 DM-02..08 空间布局与逐字扫光）。",
+      "additionalProperties": false,
+      "properties": {
+        "accent": { "type": "string", "description": "主强调色（#RRGGBB）" },
+        "secondary": { "type": "string", "description": "次强调色/伴生色（#RRGGBB）" },
+        "bgColor": { "type": "string", "description": "舞台内底板基准色（#RRGGBB 或渐变）" },
+        "textColor": { "type": "string", "description": "正文主文字色" },
+        "mutedColor": { "type": "string", "description": "次要元数据/时间戳色" },
+        "strokeColor": { "type": "string", "description": "文字描边保护色" },
+        "cardBg": { "type": "string", "description": "普通弹幕气泡/队列行背景（支持 rgba 或 linear-gradient）" },
+        "borderColor": { "type": "string", "description": "普通卡片与默认舞台描边色" },
+        "headerBg": { "type": "string", "description": "顶部铭牌、置顶 SC 胶囊与底部状态胶囊背景" },
+        "headerText": { "type": "string", "description": "顶部铭牌与状态胶囊文字色" },
+        "monumentBg": { "type": "string", "description": "SC / 上舰 / 盲盒 / 礼物特殊事件巨作卡与点歌主卡背景" },
+        "monumentBorder": { "type": "string", "description": "特殊事件巨作卡边框色" },
+        "monumentText": { "type": "string", "description": "特殊事件巨作卡正文色" },
+        "governorBg": { "type": "string", "description": "总督最高身份专属背景（可用于极性反转羊皮/丝绒卡！）" },
+        "governorText": { "type": "string", "description": "总督专属正文色" },
+        "governorBorder": { "type": "string", "description": "总督专属鎏金边框色" },
+        "amountBg": { "type": "string", "description": "付费金额胶囊背景" },
+        "amountText": { "type": "string", "description": "付费金额胶囊文字色" },
+        "karaokeFill": { "type": "string", "description": "逐字歌词已唱扫光颜色或渐变" },
+        "karaokeGlow": { "type": "string", "description": "逐字歌词发光色" }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "24 层四平面响应式装饰场景图：支持底纹（backdrop）、外框（frame）、常驻氛围（ambient）与破框精绘饰件（breakout）。",
+      "items": {
+        "type": "object",
+        "required": ["id", "plane", "anchor"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$",
+            "description": "图层唯一 ID，渲染为 [data-canto-pack-layer=\"<id>\"]。"
+          },
+          "plane": {
+            "type": "string",
+            "enum": ["backdrop", "frame", "ambient", "breakout"],
+            "description": "渲染平面：backdrop(z:2 随底板透明度)、frame(z:11 随外框透明度，0% 空心底仍保留)、ambient(z:14 常驻动态氛围，洪峰自动降级)、breakout(z:29 破框精绘挂件，随饰件缩放滑杆同步缩放)。"
+          },
+          "src": {
+            "type": "string",
+            "description": "包内相对资源路径（.png / .webp / .svg）；可省略以创建纯 CSS 装饰层。"
+          },
+          "targets": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["danmaku", "board", "lyrics"] },
+            "description": "仅在指定直播源渲染；留空表示全部适用。"
+          },
+          "orientations": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["portrait", "handscroll", "ribbon", "landscape"] },
+            "description": "按画幅方向响应式过滤：portrait(竖屏 DM-01..04/07/08)、handscroll(横卷 DM-05)、ribbon(超宽横幕 DM-06)、landscape(点歌板与逐字歌词)。"
+          },
+          "layouts": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "仅在特定布局 ID 下启用（如 [\"signature\", \"spotlight_split\"]）。"
+          },
+          "variants": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "仅在特定主题变体 ID 下启用。"
+          },
+          "anchor": {
+            "type": "string",
+            "enum": [
+              "top-center",
+              "bottom-center",
+              "top-left",
+              "top-right",
+              "bottom-left",
+              "bottom-right",
+              "center-left",
+              "center-right",
+              "center",
+              "inset",
+              "stretch"
+            ],
+            "description": "空间定位锚点（使用现代 CSS translate/scale/rotate 独立属性，绝不锁死自定义 @keyframes transform）。"
+          },
+          "x": { "type": "string", "description": "水平偏移（如 \"12px\" 或 \"24%\"）" },
+          "y": { "type": "string", "description": "垂直偏移（如 \"8px\"）" },
+          "inset": { "type": "string", "description": "当 anchor 为 inset 时的四边内缩（如 \"24px 14px 14px 14px\"）" },
+          "width": { "type": "string", "description": "CSS 宽度（如 \"148px\" 或 \"calc(100% - 64px)\"）" },
+          "height": { "type": "string", "description": "CSS 高度（默认 auto 保持原图宽高比）" },
+          "flipX": { "type": "boolean", "default": false, "description": "水平镜像翻转（单张角花 PNG 零额外显存复用四角！）" },
+          "flipY": { "type": "boolean", "default": false, "description": "垂直镜像翻转" },
+          "rotateDeg": { "type": "number", "default": 0, "description": "初始旋转角度（-360 ~ 360）" },
+          "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+          "blendMode": {
+            "type": "string",
+            "enum": ["normal", "screen", "multiply", "overlay", "soft-light", "plus-lighter"],
+            "default": "normal"
+          },
+          "objectFit": {
+            "type": "string",
+            "enum": ["contain", "cover", "fill", "none"],
+            "default": "contain"
+          },
+          "motion": {
+            "type": "string",
+            "enum": [
+              "none",
+              "crown_float",
+              "butterfly_hero",
+              "butterfly_mini",
+              "bow_sway",
+              "branch_sway",
+              "tassel_pendulum",
+              "sugar_float",
+              "twinkle",
+              "lace_breathe",
+              "laser_sweep",
+              "visor_pulse"
+            ],
+            "description": "一键绑定原厂 GPU 合成层常驻循环微动效。"
+          },
+          "className": {
+            "type": "string",
+            "description": "附加在图层节点上的自定义 CSS 类名，方便在 theme.css 中编写任意动画与样式。"
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "object",
+      "description": "九宫格不拉伸画框与单条弹幕/身份/特殊事件/黑胶唱盘专属微雕插画槽。",
+      "additionalProperties": false,
+      "properties": {
+        "nineSliceFrame": {
+          "type": "object",
+          "required": ["src"],
+          "additionalProperties": false,
+          "description": "游戏级九宫格（CSS border-image）外框：在任意竖屏、横卷、超宽底栏与歌词条尺寸下四角雕花永不拉伸变形！",
+          "properties": {
+            "src": { "type": "string", "description": "九宫格源图路径（.png / .webp / .svg）" },
+            "slice": { "type": "string", "default": "48", "description": "border-image-slice 切分像素（如 \"64\"）" },
+            "width": { "type": "string", "default": "24px", "description": "渲染边框厚度（如 \"24px\"）" },
+            "inset": { "type": "string", "default": "14px", "description": "外框距画布四边安全内缩（建议 >= 10px 保持 0/0/0/0 边缘透明卫生）" },
+            "repeat": { "type": "string", "enum": ["stretch", "repeat", "round", "space"], "default": "stretch" }
+          }
+        },
+        "cardOrnament": { "type": "string", "description": "每条普通弹幕气泡右上角微雕挂件（如蝴蝶结、微缩蝴蝶、花瓣）" },
+        "governorCrest": { "type": "string", "description": "总督弹幕专属皇冠/徽记插画" },
+        "admiralBadge": { "type": "string", "description": "提督弹幕专属徽记插画" },
+        "captainBadge": { "type": "string", "description": "舰长弹幕专属徽记插画" },
+        "fanBadge": { "type": "string", "description": "粉丝团弹幕专属徽记插画" },
+        "giftSeal": { "type": "string", "description": "礼物致谢卡印章/插画" },
+        "superChatSeal": { "type": "string", "description": "醒目留言 SC 火漆蜡封/茶壶章/核心徽记" },
+        "guardSeal": { "type": "string", "description": "大航海开通提醒专属勋章插画" },
+        "blindBoxSeal": { "type": "string", "description": "璀璨盲盒揭晓卡专属插画" },
+        "redPocketSeal": { "type": "string", "description": "幸运红包卡专属票券/印章插画" },
+        "boardHeroOrnament": { "type": "string", "description": "01 点歌板当前播放主卡角部胸针/挂件" },
+        "vinylCenterLabel": { "type": "string", "description": "01 点歌板圆形黑胶模式盘芯贴纸插画" }
+      }
+    },
+    "ornaments": {
+      "type": "object",
+      "description": "兼容 declarative:v1 的旧版 5 槽位简写（新主题包推荐改用更强大的 layers + components）。",
+      "additionalProperties": false,
+      "properties": {
+        "frameSvg": { "type": "string" },
+        "topCrest": { "type": "string" },
+        "topLeftCorner": { "type": "string" },
+        "topRightOrnament": { "type": "string" },
+        "bottomGarland": { "type": "string" },
+        "badgeIcon": { "type": "string" }
+      }
+    },
+    "fonts": {
+      "type": "array",
+      "maxItems": 6,
+      "description": "包内内嵌 .woff2 WebFont 字体声明（自动生成安全作用域 @font-face，观众/主播无需安装系统字体）。",
+      "items": {
+        "type": "object",
+        "required": ["family", "src"],
+        "additionalProperties": false,
+        "properties": {
+          "family": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{1,39}$",
+            "description": "自定义字体族标识符（仅限字母数字连字符，如 MyOperaSerif）。"
+          },
+          "src": { "type": "string", "description": "包内 .woff2 文件相对路径（如 ./fonts/opera-sub.woff2）。" },
+          "weight": { "type": "string", "default": "100 900" },
+          "style": { "type": "string", "enum": ["normal", "italic", "oblique"], "default": "normal" }
+        }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "注入到 --canto-font-display / --canto-font-body / --canto-font-mono 的字体栈。",
+      "properties": {
+        "displayFont": { "type": "string", "description": "标题、昵称与曲名展示字体栈" },
+        "bodyFont": { "type": "string", "description": "弹幕正文与歌词字体栈" },
+        "monoFont": { "type": "string", "description": "时间码、金额与等级等宽字体栈" }
+      }
+    },
+    "fx": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "按需唤醒的 PixiJS 8 WebGL2 / Canvas 2D GPU 粒子庆典自定义编排（礼物/SC/上舰/切歌触发，空闲 0 WebGL 上下文）。",
+      "required": ["sprites", "choreography"],
+      "properties": {
+        "sprites": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "enum": [
+              "butterfly",
+              "star4",
+              "note",
+              "petal",
+              "ribbon",
+              "prism",
+              "orb",
+              "ring",
+              "heart",
+              "snowflake",
+              "feather",
+              "crown"
+            ]
+          },
+          "description": "自由组合 1~4 种内置发光粒子图形。"
+        },
+        "customSprites": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "type": "string" },
+          "description": "可选：最多 4 张包内自定义粒子贴图路径（.png / .webp / .svg），让礼物特效喷出你自绘的小图标。"
+        },
+        "choreography": {
+          "type": "string",
+          "enum": ["float_up", "petal_fall", "radial_firework", "spiral_vortex", "ribbon_shower"],
+          "description": "粒子动力学轨迹：float_up(轻盈上浮)、petal_fall(斜风落英)、radial_firework(全向礼花)、spiral_vortex(星璇回环)、ribbon_shower(彩带飞舞)。"
+        },
+        "colors": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string" },
+          "description": "粒子染色高光色板（2~5 色 #RRGGBB）。"
+        },
+        "shockwaveRing": { "type": "boolean", "default": true, "description": "爆发瞬间是否伴随中心扩散光环。" },
+        "gravityScale": { "type": "number", "minimum": 0.2, "maximum": 2.5, "default": 1.0 },
+        "speedScale": { "type": "number", "minimum": 0.4, "maximum": 2.0, "default": 1.0 },
+        "sizeScale": { "type": "number", "minimum": 0.5, "maximum": 1.8, "default": 1.0 }
+      }
+    },
+    "stageMask": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "非长方形异形舞台视口遮罩（.png / .webp / .svg 透明通道遮罩）：把弹幕/歌词内容区域裁成椭圆、云朵、心形、斜切飘带等任意轮廓。",
+      "properties": {
+        "portrait": { "type": "string", "description": "竖版舞台（弹幕姬立式排版与 K-04 竖排歌词）使用的遮罩图路径" },
+        "handscroll": { "type": "string", "description": "横卷舞台（DM-05 竖排诗笺卷）使用的遮罩图路径" },
+        "landscape": { "type": "string", "description": "横版舞台（点歌板与横排歌词）使用的遮罩图路径" }
+      }
+    },
+    "ceremony": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "礼物、盲盒、大航海上舰与高额 SC 主题自制特效配置（当用户在面板选择「主题作者自制优先」时生效；支持自制透明视频动画与自定义聚光灯法阵）。",
+      "properties": {
+        "preferCustom": { "type": "boolean", "default": false, "description": "声明该主题包包含作者专属礼物/上舰特效，供面板提示展示" },
+        "giftHaloAsset": { "type": "string", "description": "礼物原图背后旋转展开的自定义法阵/星盘/花环图路径（.svg / .png / .webp）" },
+        "guardHaloAsset": { "type": "string", "description": "大航海上舰用户头像背后的自定义徽章环路径（.svg / .png / .webp）" },
+        "giftBurstWebp": { "type": "string", "description": "收到贵重礼物或盲盒时围绕礼物原图叠播的自定义动态特效图（动态 .webp / .png / .svg）" },
+        "guardBurstWebp": { "type": "string", "description": "开通舰长/提督/总督时围绕头像叠播的自定义动态特效图（动态 .webp / .png / .svg）" },
+        "scBurstWebp": { "type": "string", "description": "高额 SC 触发时的自定义动态特效图（动态 .webp / .png / .svg）" },
+        "animations": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "作者自制全屏/中央透明动画槽位（支持腾讯 VAP 双区透明 .mp4 + .json、带透明通道的 VP9 .webm 或动态 .webp）。",
+          "properties": {
+            "guardCaptain": { "$ref": "#/$defs/ceremonyAnimation" },
+            "guardAdmiral": { "$ref": "#/$defs/ceremonyAnimation" },
+            "guardGovernor": { "$ref": "#/$defs/ceremonyAnimation" },
+            "giftHighValue": { "$ref": "#/$defs/ceremonyAnimation" },
+            "giftMap": {
+              "type": "object",
+              "maxProperties": 16,
+              "description": "按 B 站纯数字礼物 ID 指定专属动画覆写（例如 {\"32092\": { ... }}，最多 16 项）",
+              "additionalProperties": { "$ref": "#/$defs/ceremonyAnimation" }
+            }
+          }
+        }
+      }
+    },
+    "styleCss": {
+      "type": "string",
+      "description": "单个主样式表相对路径（如 ./theme.css）。"
+    },
+    "styles": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string" },
+      "description": "多模块化样式表路径数组（按顺序合并并自动隔离至 [data-canto-ext-theme=\"<id>\"] 作用域）。"
+    }
+  },
+  "$defs": {
+    "ceremonyAnimation": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["vap", "webm_alpha", "image"],
+          "description": "vap（双区透明 MP4 + VAP JSON）| webm_alpha（带 Alpha 通道的 VP9 WebM）| image（动态 WebP/PNG/SVG）"
+        },
+        "video": { "type": "string", "description": "包内视频相对路径（kind=vap 时须为 .mp4，kind=webm_alpha 时须为 .webm）" },
+        "layout": { "type": "string", "description": "kind=vap 时必填：配套的 VAP v2 布局 .json 相对路径（含 info.rgbFrame / aFrame）" },
+        "image": { "type": "string", "description": "kind=image 时必填：包内动态 .webp / .png / .svg 相对路径" },
+        "durationMs": { "type": "integer", "minimum": 1200, "maximum": 15000, "description": "可选播放时长限制（毫秒，1200 ~ 15000）" }
+      }
+    }
+  }
+}

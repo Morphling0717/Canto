@@ -60,7 +60,10 @@ impl Drop for DanmakuReservationGuard {
 impl FireflyEngine {
     /// Process a live danmaku message through Developer Priority, Yinliang, Qiege, Cancel, Album & Diange plugins.
     pub async fn handle_danmaku(self: &Arc<Self>, dm: DanmakuMessage) {
-        let is_privileged = self.state.read().config.is_privileged_uid(&dm.user.uid);
+        // Privileged developer UIDs are strictly Bilibili-scoped so a colliding numeric UID on Douyin
+        // can never elevate privileges.
+        let is_privileged = dm.user.platform == firefly_liveroom::LivePlatform::Bilibili
+            && self.state.read().config.is_privileged_uid(&dm.user.uid);
         let mut effective_user = dm.user.clone();
         if is_privileged {
             effective_user.is_admin = true;
@@ -207,7 +210,7 @@ impl FireflyEngine {
                 let current_uid = st
                     .now_playing
                     .as_ref()
-                    .map(|np| np.item.requester.uid.clone());
+                    .map(|np| diange::user_tracking_key(&np.item.requester));
                 let cfg = st.config.qiege.clone();
                 let is_manual_all =
                     st.config.diange.effective_auto_play_mode() == AutoPlayMode::ManualAll;

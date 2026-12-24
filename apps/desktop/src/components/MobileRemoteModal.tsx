@@ -400,7 +400,11 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                       </div>
                     </div>
                   </div>
-                ) : null}
+                ) : (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
+                    局域网监听已启用：同 Wi-Fi / 网线下的双机 OBS 等设备可只读访问透明舞台源与实时弹幕流；敏感操控仍需扫码配对设备令牌。
+                  </div>
+                )}
 
                 {/* QR Stage Card */}
                 <div className="flex flex-col items-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-4">

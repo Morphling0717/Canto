@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
+  <defs>
+    <linearGradient id="wingGradL" x1="100%" y1="50%" x2="0%" y2="15%">
+      <stop offset="0%" stop-color="#e0e7ff" stop-opacity="0.95"/>
+      <stop offset="48%" stop-color="#818cf8" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#67e8f9" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="wingRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef9c3"/>
+      <stop offset="50%" stop-color="#a5f3fc"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </linearGradient>
+  </defs>
+  <!-- Left Seraphim Stained-Glass Wing -->
+  <g stroke="url(#wingRim)" stroke-width="1.5" fill="url(#wingGradL)">
+    <path d="M 118,92 C 88,58 46,34 10,28 C 24,54 48,74 84,88 Z"/>
+    <path d="M 116,98 C 80,78 38,68 14,72 C 32,90 62,102 96,104 Z"/>
+    <path d="M 118,106 C 84,102 48,104 28,116 C 50,124 80,122 108,114 Z"/>
+    <path d="M 122,114 C 96,122 70,132 56,146 C 78,146 102,136 120,122 Z"/>
+  </g>
+  <!-- Right Seraphim Stained-Glass Wing (Mirrored) -->
+  <g transform="translate(320, 0) scale(-1, 1)" stroke="url(#wingRim)" stroke-width="1.5" fill="url(#wingGradL)">
+    <path d="M 118,92 C 88,58 46,34 10,28 C 24,54 48,74 84,88 Z"/>
+    <path d="M 116,98 C 80,78 38,68 14,72 C 32,90 62,102 96,104 Z"/>
+    <path d="M 118,106 C 84,102 48,104 28,116 C 50,124 80,122 108,114 Z"/>
+    <path d="M 122,114 C 96,122 70,132 56,146 C 78,146 102,136 120,122 Z"/>
+  </g>
+</svg>

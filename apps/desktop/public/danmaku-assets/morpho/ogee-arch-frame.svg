@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 720" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="ogeeRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="32%" stop-color="#c4b5fd" stop-opacity="0.95"/>
+      <stop offset="68%" stop-color="#7dd3fc" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#f5d0fe" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="ogeeInner" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#e9d5ff" stop-opacity="0.5"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer Curved Ogee Cathedral Arch Rim -->
+  <path d="M 230 16 C 194 16, 172 38, 138 46 C 100 55, 44 44, 30 80 L 30 640 C 44 676, 100 665, 138 674 C 172 682, 194 704, 230 704 C 266 704, 288 682, 322 674 C 360 665, 416 676, 430 640 L 430 80 C 416 44, 360 55, 322 46 C 288 38, 266 16, 230 16 Z"
+        stroke="url(#ogeeRim)" stroke-width="2.4" vector-effect="non-scaling-stroke"/>
+  <!-- Inner Delicate Filigree Arch Echo -->
+  <path d="M 230 25 C 198 25, 177 46, 143 54 C 107 62, 53 52, 39 86 L 39 634 C 53 668, 107 658, 143 666 C 177 674, 198 695, 230 695 C 262 695, 283 674, 317 666 C 353 658, 407 668, 421 634 L 421 86 C 407 52, 353 62, 317 54 C 283 46, 262 25, 230 25 Z"
+        stroke="url(#ogeeInner)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+  <!-- Twin Top Arch 4-Point Star Jewels -->
+  <path d="M142 36 L144.5 42.5 L151 45 L144.5 47.5 L142 54 L139.5 47.5 L133 45 L139.5 42.5 Z" fill="#ffffff"/>
+  <path d="M318 36 L320.5 42.5 L327 45 L320.5 47.5 L318 54 L315.5 47.5 L309 45 L315.5 42.5 Z" fill="#ffffff"/>
+  <!-- Subtle Mid-Rail Diamond Pins -->
+  <polygon points="30,360 34,365 30,370 26,365" fill="#bae6fd"/>
+  <polygon points="430,360 434,365 430,370 426,365" fill="#e9d5ff"/>
+</svg>

@@ -1,0 +1,646 @@
+/*
+ * Cyber · 赛博战术仪 — Independent Mecha Tactical HUD & Neo-Telemetry Stylesheet
+ * Structurally distinct from Nocturne, Morpho, Velvet Lace, Astral & Sakura:
+ * - 45° chamfered industrial alloy HUD chassis vs frameless `holo_stream`
+ * - Chamfered tactical chat packets with channel tags ([NET]/[FAN]/[CAP]/[ADM]/[GOV]) & square cyber-avatar
+ * - Hazard-gold OVERDRIVE Governor packet with diagonal warning stripe header
+ * - Priority broadcast SC with target-grid overlay, rotating hex-reticle + reactor core Guard insignia,
+ *   Supply Drop BlindBox, Plasma Energy Cell Paid Gift, and Airdrop Beacon RedPocket.
+ */
+
+.cyber-stage {
+  --cy-bg-top: rgba(6, 13, 26, var(--cy-surface-opacity, 0.88));
+  --cy-bg-bot: rgba(3, 7, 16, calc(var(--cy-surface-opacity, 0.88) * 1.04));
+  --cy-cyan: #22d3ee;
+  --cy-magenta: #f43f5e;
+  --cy-hazard: #facc15;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: #ecfeff;
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Carbon-Navy Scanline HUD Interior */
+.cyber-backdrop {
+  position: absolute;
+  inset: 34px 20px 24px 20px;
+  clip-path: polygon(24px 0, calc(100% - 24px) 0, 100% 24px, 100% calc(100% - 24px), calc(100% - 24px) 100%, 24px 100%, 0 calc(100% - 24px), 0 24px);
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(80% 34% at 50% 0%, rgba(34, 211, 238, calc(0.18 * var(--cy-surface-opacity, 0.88))), transparent 72%),
+    radial-gradient(64% 30% at 88% 96%, rgba(244, 63, 94, calc(0.16 * var(--cy-surface-opacity, 0.88))), transparent 70%),
+    repeating-linear-gradient(
+      180deg,
+      rgba(34, 211, 238, calc(0.032 * var(--cy-surface-opacity, 0.88))) 0px,
+      rgba(34, 211, 238, calc(0.032 * var(--cy-surface-opacity, 0.88))) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, var(--cy-bg-top) 0%, var(--cy-bg-bot) 100%);
+}
+
+/* Layer 1: Unstretched 45° Chamfered Alloy HUD Chassis (locked 1:1 to .cyber-backdrop!) */
+.cyber-frame-rails {
+  position: absolute;
+  inset: 34px 20px 24px 20px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px rgba(34, 211, 238, 0.34));
+}
+.cyber-rail-top {
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1.8px;
+  background: linear-gradient(90deg, #22d3ee, #38bdf8 34%, transparent 38%, transparent 62%, #38bdf8 66%, #22d3ee);
+}
+.cyber-rail-bot {
+  position: absolute;
+  bottom: 0;
+  left: 24px;
+  right: 24px;
+  height: 1.8px;
+  background: linear-gradient(90deg, #f43f5e, #22d3ee 50%, #f43f5e);
+}
+.cyber-rail-left,
+.cyber-rail-right {
+  position: absolute;
+  top: 24px;
+  bottom: 24px;
+  width: 1.8px;
+  background: linear-gradient(180deg, #22d3ee, #38bdf8 56%, #f43f5e);
+}
+.cyber-rail-left { left: 0; }
+.cyber-rail-right { right: 0; }
+
+/* Layer 3: Top Optical Visor Crest, Header Readout & Bottom Status Rail */
+.cyber-visor-wrap {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+  width: clamp(182px, 50cqw, 224px);
+  aspect-ratio: 560 / 165;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(2, 6, 14, 0.78)) drop-shadow(0 0 3px rgba(34, 211, 238, 0.32));
+}
+
+.cyber-visor-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cyber-header-bar {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 1.5px 12px;
+  background: rgba(6, 13, 28, 0.94);
+  border: 1px solid rgba(34, 211, 238, 0.65);
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #67e8f9;
+  white-space: nowrap;
+  pointer-events: none;
+  text-transform: uppercase;
+}
+
+.cyber-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.cyber-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  background: rgba(6, 12, 24, 0.96);
+  border: 1.2px solid rgba(34, 211, 238, 0.68);
+  border-left: 3px solid #f43f5e;
+  color: #ecfeff;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(2, 5, 14, 0.5);
+}
+
+.cyber-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  background: rgba(6, 12, 24, 0.96);
+  border: 1.2px solid rgba(34, 211, 238, 0.72);
+  color: #67e8f9;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(2, 5, 14, 0.5);
+}
+
+/* Layer 2: Safe-Padded Tactical Stream Viewport */
+.cyber-content {
+  --cy-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --cy-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(98px + var(--cy-pad-v)) calc(25px + var(--cy-pad-side))
+    calc(34px + var(--cy-pad-v)) calc(25px + var(--cy-pad-side));
+}
+
+.cyber-content-holo {
+  padding: 16px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .cyber-backdrop,
+  .cyber-frame-rails {
+    inset: 32px 14px 20px 14px;
+  }
+  .cyber-content {
+    --cy-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(92px + var(--cy-pad-v)) calc(19px + var(--cy-pad-side))
+      calc(30px + var(--cy-pad-v)) calc(19px + var(--cy-pad-side));
+  }
+}
+
+.cyber-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.cyber-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.cyber-pinned-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid rgba(250, 204, 21, 0.8);
+  background: rgba(8, 15, 30, 0.96);
+  color: #ecfeff;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  flex-shrink: 0;
+}
+
+.cyber-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.cyber-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.cyber-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes cyberDecodeIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0) skewX(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) skewX(0deg);
+  }
+}
+
+.cyber-enter {
+  animation: cyberDecodeIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── 1. Ordinary Chat: 45° Chamfered Tactical Data Packet ── */
+.cyber-pkt-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.cyber-pkt-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .cyber-pkt-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .cyber-pkt-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .cyber-pkt-row {
+  justify-content: center;
+}
+[data-message-align="right"] .cyber-pkt-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .cyber-priority-sc,
+[data-bubble-width-mode="custom"] .cyber-mecha-guard,
+[data-bubble-width-mode="custom"] .cyber-supply-box,
+[data-bubble-width-mode="custom"] .cyber-energy-gift,
+[data-bubble-width-mode="custom"] .cyber-airdrop-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .cyber-priority-sc,
+[data-message-align="center"] .cyber-mecha-guard,
+[data-message-align="center"] .cyber-supply-box,
+[data-message-align="center"] .cyber-free-ping,
+[data-message-align="center"] .cyber-energy-gift,
+[data-message-align="center"] .cyber-airdrop-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .cyber-priority-sc,
+[data-message-align="right"] .cyber-mecha-guard,
+[data-message-align="right"] .cyber-supply-box,
+[data-message-align="right"] .cyber-free-ping,
+[data-message-align="right"] .cyber-energy-gift,
+[data-message-align="right"] .cyber-airdrop-pocket {
+  align-self: flex-end;
+}
+
+.cyber-packet {
+  position: relative;
+  padding: 7px 11px 7px 11px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  border-left: 3px solid var(--cy-pkt-accent, #22d3ee);
+  background: linear-gradient(112deg, rgba(10, 22, 42, 0.95) 0%, rgba(6, 12, 24, 0.94) 100%);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.35);
+}
+
+.cyber-packet-latest {
+  box-shadow: inset 0 0 0 1.2px rgba(103, 232, 249, 0.82);
+}
+
+/* SIGNATURE DRAMA: Governor Hazard-Gold OVERDRIVE Armor Packet */
+.cyber-packet-governor {
+  border-left: 4px solid #facc15;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(250, 204, 21, 0.14) 0px,
+      rgba(250, 204, 21, 0.14) 6px,
+      transparent 6px,
+      transparent 12px
+    ) top / 100% 6px no-repeat,
+    linear-gradient(112deg, rgba(32, 24, 8, 0.97) 0%, rgba(10, 14, 26, 0.97) 100%);
+  box-shadow: inset 0 0 0 1.4px rgba(250, 204, 21, 0.88);
+  padding-top: 11px;
+}
+
+.cyber-pkt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.cyber-ch-tag {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: max(11px, calc(0.72em * var(--canto-meta-scale, 1)));
+  font-weight: 900;
+  padding: 0.5px 5px;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.cyber-user-name {
+  font-weight: 800;
+  font-size: calc(0.85em * var(--canto-name-scale, 1));
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.cyber-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  white-space: nowrap;
+}
+
+.cyber-medal {
+  display: inline-flex;
+  align-items: center;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(6, 16, 32, 0.95);
+  color: #ecfeff;
+}
+
+.cyber-body-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cyber-body-copy {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.44;
+  color: #ecfeff;
+  overflow-wrap: anywhere;
+}
+
+.cyber-time {
+  flex-shrink: 0;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(103, 232, 249, 0.84);
+}
+
+/* ── 2. Bespoke SC: Priority Tactical Transmission Alert ── */
+.cyber-priority-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding: 13px 14px 10px 14px;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  border-left: 4px solid #facc15;
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(250, 204, 21, 0.24) 0px,
+      rgba(250, 204, 21, 0.24) 7px,
+      rgba(10, 14, 24, 0.95) 7px,
+      rgba(10, 14, 24, 0.95) 14px
+    ) top / 100% 7px no-repeat,
+    linear-gradient(115deg, rgba(16, 26, 48, 0.97) 0%, rgba(8, 12, 24, 0.98) 64%, rgba(36, 22, 16, 0.96) 100%);
+  box-shadow: inset 0 0 0 1.4px rgba(250, 204, 21, 0.85);
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.cyber-grid-bg {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 195px;
+  object-fit: cover;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.cyber-hud-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  font-weight: 900;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cyber-amount-hazard {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.94), rgba(245, 158, 11, 0.94));
+  color: #111827;
+}
+
+.cyber-amount-cyan {
+  background: rgba(6, 18, 34, 0.95);
+  border: 1px solid rgba(34, 211, 238, 0.85);
+  color: #67e8f9;
+}
+
+/* ── 3. Bespoke Guard: Rotating Hex Reticle + Mecha Reactor Core Insignia ── */
+.cyber-mecha-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.cyber-reticle-stage {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 5px;
+}
+
+.cyber-reticle-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: cyberReticleSpin 22s linear infinite;
+}
+
+@keyframes cyberReticleSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.cyber-core-img {
+  position: relative;
+  z-index: 5;
+  width: 66px;
+  height: 66px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(2, 6, 16, 0.72));
+}
+
+.cyber-guard-plate {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 14px;
+  background: rgba(6, 13, 28, 0.96);
+  border: 1.2px solid var(--cy-guard-tone, #22d3ee);
+  color: #ecfeff;
+  font-size: 0.9em;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+/* ── 4. Bespoke BlindBox: Encrypted Supply Drop Telemetry ── */
+.cyber-supply-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 14px;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  border-left: 3.5px solid #22d3ee;
+  background: linear-gradient(112deg, rgba(12, 26, 52, 0.96), rgba(6, 12, 26, 0.97));
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.65);
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.cyber-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 2;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.cyber-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  background: rgba(4, 10, 22, 0.9);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: #cffafe;
+  white-space: nowrap;
+}
+
+.cyber-ledger-profit {
+  background: rgba(6, 78, 59, 0.72);
+  border-color: rgba(52, 211, 153, 0.8);
+  color: #a7f3d0;
+}
+
+.cyber-ledger-loss {
+  background: rgba(136, 19, 55, 0.72);
+  border-color: rgba(251, 113, 133, 0.8);
+  color: #fecdd3;
+}
+
+/* ── 5. Bespoke Gift: Telemetry Ping vs Plasma Energy Cell ── */
+.cyber-free-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-left: 2.5px solid #22d3ee;
+  background: rgba(6, 14, 28, 0.94);
+  font-size: 0.88em;
+  color: #cffafe;
+  flex-shrink: 0;
+}
+
+.cyber-energy-gift {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  border-left: 3.5px solid #22d3ee;
+  background: linear-gradient(108deg, rgba(12, 28, 56, 0.95), rgba(6, 12, 24, 0.97));
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
+}
+
+/* ── 6. Bespoke RedPocket: Tactical Airdrop Beacon ── */
+.cyber-airdrop-pocket {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  border-left: 4px solid #f43f5e;
+  background: linear-gradient(108deg, rgba(56, 12, 30, 0.96), rgba(8, 12, 24, 0.97));
+  box-shadow: inset 0 0 0 1.2px rgba(244, 63, 94, 0.72);
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.cyber-entry-ping {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 2px 12px;
+  background: rgba(6, 14, 28, 0.94);
+  border: 1px solid rgba(34, 211, 238, 0.6);
+  font-size: 0.84em;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  color: #67e8f9;
+}
+
+.canto-flood .cyber-enter,
+.canto-motion-off .cyber-enter,
+.canto-flood .cyber-reticle-svg,
+.canto-motion-off .cyber-reticle-svg,
+[data-canto-ambient="off"] .cyber-reticle-svg {
+  animation: none !important;
+}

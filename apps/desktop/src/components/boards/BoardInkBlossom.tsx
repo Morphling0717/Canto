@@ -2,29 +2,34 @@ import React from "react";
 import { Film, Music2 } from "lucide-react";
 import { CoverImage } from "../CoverImage";
 import { formatTime, getPriorityBadge, type QueueItem } from "../../types";
+import { CantoPlaqueSurface } from "../theme/CantoPlaqueSurface";
+import { OverflowAutoScroller } from "../danmaku/platform/primitives/OverflowAutoScroller";
 import { BoardFxCanvas } from "./BoardFxCanvas";
 import {
   BoardMarqueeStrip,
   BoardQueueScroller,
+  BoardSongTitle,
   formatClassicalRank,
+  getAdaptiveBadgeProps,
   hexToRgba,
   type SongBoardProps,
 } from "./boardTypes";
 
 /**
- * 06. 宣纸花笺 · Ink & Blossom (`theme === "sakura"`)
+ * BRD-06 · 竖印诗笺轴 (`board_layout === "editorial_scroll"`)
  * East-Asian editorial scroll & poetry playbill architecture:
  * - Left vertical-rl serif calligraphy masthead column + handcrafted vermilion seal stamp
- * - Right Moon-Gate (`月洞窗`) circular gold-filigree cover + brushed ink-wash progress line
- * - Optional `「 ... 」` poem-couplet serif lyrics (gracefully collapses when OFF)
+ * - Right Moon-Gate (`月洞窗`) circular cover + brushed progress line + `「 ... 」` couplet lyrics
  * - Classical Chinese numeral (`壹 贰 叁`) dotted-leader songbill (`曲名 ······ 点歌人`)
- * - HiDPI Canvas 2D 3D-tumbling Sakura petals + warm gold ink flecks
+ * Compatible with all 14 unified Canto surface themes + decoupled opacity + 6 section font scalers.
  */
 export const BoardInkBlossom: React.FC<SongBoardProps> = ({
   status,
   nowPlaying,
   queue,
   overlay,
+  resolvedCfg,
+  tokens,
   coverPalette,
   coverAmbientEnabled,
   resolvedCoverUrl,
@@ -39,145 +44,184 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
   showEmbeddedLyrics,
   queueAutoScroll,
   animOn,
-  accent,
-  radius,
+  showFxCanvas,
   cardWidth,
   fontScale,
-  titleFontScale,
+  coverSizePx,
+  resolveCoverRadius,
   pct,
-  fs,
+  fsTitle,
+  fsSong,
+  fsMeta,
+  fsQueue,
+  fsLyric,
+  boardTextStyle,
   isLiveObs,
   demoClockLoop,
   serverPort,
   audioRef,
 }) => {
   const isPlaying = status === "playing";
-  const blossom = accent || "#f472b6";
-  const gold = "#f6c977";
+  const blossom = tokens.accent;
+  const gold = tokens.secondary;
   const sealRed = "#d9465f";
   const washGlow = coverAmbientEnabled && coverPalette ? coverPalette.primary : blossom;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(13.5 * fontScale * 1.55 + 18);
+  const estRowPx = Math.round(13.5 * fontScale * resolvedCfg.queue_font_scale * 1.55 + 18);
   const serifStack = boardFontFamily || "var(--canto-font-serif)";
+  const isTrans = tokens.isTransparent;
+  const rightPad = Math.round(16 * resolvedCfg.card_padding);
 
   const renderPlaybillRow = (item: QueueItem, rankIdx: number, keyPrefix: string) => {
     const isNext = rankIdx === 0;
-    const prio = getPriorityBadge(item.priority, item.sc_price_cny);
+    const prio = getPriorityBadge(item.priority, item.sc_price_cny, item.requester);
     return (
       <div
         key={`${keyPrefix}-${item.id}-${rankIdx}`}
         className="flex items-center gap-1.5 rounded-lg px-2 py-1"
         style={{
-          fontSize: fs(13.5),
-          backgroundColor: isNext ? hexToRgba(blossom, 0.13) : "transparent",
+          fontSize: fsQueue(13.5),
+          backgroundColor: isNext ? tokens.innerCardBgStrong : "transparent",
         }}
       >
         <span
           className="shrink-0 font-semibold"
           style={{
             fontFamily: serifStack,
-            color: isNext ? gold : hexToRgba(blossom, 0.78),
-            fontSize: fs(12),
+            color: isNext ? blossom : tokens.textMuted,
+            fontSize: fsQueue(12),
           }}
         >
           〔{formatClassicalRank(rankIdx)}〕
         </span>
 
         {item.playback_mode === "video_stage" && (
-          <Film className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+          <Film className="h-3.5 w-3.5 shrink-0" style={{ color: blossom }} />
         )}
 
         {prio && (
           <span
-            className="shrink-0 rounded-sm border px-1 py-0 text-[9.5px] font-semibold text-[#fff5f6]"
+            className="shrink-0 rounded-sm border px-1.5 py-0 text-[10.5px] font-bold text-[#fff5f6]"
             style={{
               borderColor: hexToRgba(gold, 0.55),
-              backgroundColor: hexToRgba(sealRed, 0.78),
+              backgroundColor: hexToRgba(sealRed, 0.82),
             }}
           >
             {prio.shortLabel}
           </span>
         )}
 
-        <span
-          className={`max-w-[56%] shrink truncate ${
-            isNext ? "font-bold text-[#fff8f4]" : "font-medium text-[#f1e4e6]/90"
-          }`}
-          style={{ fontFamily: serifStack }}
+        <OverflowAutoScroller
+          axis="x"
+          disabled={!animOn}
+          className="min-w-0 max-w-[58%] shrink"
+          style={{
+            fontFamily: serifStack,
+            color: isNext ? tokens.textPrimary : tokens.textSecondary,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : undefined,
+          }}
         >
-          {item.media.title}
-        </span>
+          <span>{item.media.title}</span>
+        </OverflowAutoScroller>
 
-        {/* Classical Dotted Leader Line */}
         <span
           aria-hidden="true"
-          className="mx-1.5 min-w-[16px] flex-1 translate-y-[1px] border-b border-dotted border-rose-200/40"
+          className="mx-1.5 min-w-[16px] flex-1 translate-y-[1px] border-b border-dotted"
+          style={{ borderColor: tokens.dividerColor }}
         />
 
         {overlay.show_requester && item.requester.name.trim() && (
-          <span
-            className="max-w-[96px] shrink-0 truncate text-[#d8bcc4]"
-            style={{ fontSize: fs(11.5) }}
+          <OverflowAutoScroller
+            axis="x"
+            disabled={!animOn}
+            className="max-w-[32%] shrink-0"
+            style={{ fontSize: fsQueue(11.5), color: tokens.textMuted }}
           >
-            {item.requester.name}
-          </span>
+            <span>{item.requester.name}</span>
+          </OverflowAutoScroller>
         )}
       </div>
     );
   };
 
+  const providerAdaptive = badge ? getAdaptiveBadgeProps(badge.color, tokens, blossom) : null;
+
   return (
     <div
-      className="relative select-none text-[#fbf2f3]"
+      className="relative select-none"
       style={{
         width: `${cardWidth}px`,
-        opacity: overlay.opacity ?? 0.94,
-        fontFamily: boardFontFamily,
+        ...boardTextStyle,
       }}
     >
-      <div
-        className={`relative overflow-hidden border transition-all duration-500 ${
-          isLiveObs
-            ? "bg-gradient-to-br from-[#23141f]/93 via-[#1a101a]/94 to-[#140d17]/95"
-            : "bg-gradient-to-br from-[#241520]/88 via-[#1b111b]/90 to-[#150e18]/92 backdrop-blur-xl"
-        }`}
-        style={{
-          borderRadius: radius,
-          borderColor: hexToRgba(blossom, 0.34),
-          boxShadow: isLiveObs
-            ? `inset 0 1px 0 rgba(255,228,236,0.16)`
-            : `0 18px 46px -14px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,228,236,0.16)`,
-        }}
+      <CantoPlaqueSurface
+        mode="board"
+        layoutId={resolvedCfg.board_layout}
+        orientation="landscape"
+        theme={resolvedCfg.theme}
+        accentColor={blossom}
+        secondaryColor={gold}
+        bgColor={resolvedCfg.bg_color}
+        frameBorderColor={resolvedCfg.frame_border_color}
+        cornerRadius={resolvedCfg.corner_radius}
+        colorMode={resolvedCfg.color_mode}
+        coverPalette={coverPalette}
+        bgOpacity={resolvedCfg.bg_opacity}
+        textOpacity={resolvedCfg.text_opacity}
+        showStageFrame={resolvedCfg.show_stage_frame}
+        frameOpacity={resolvedCfg.frame_opacity}
+        showOrnaments={resolvedCfg.show_ornaments}
+        ornamentScale={resolvedCfg.ornament_scale}
+        ambientMotionEnabled={resolvedCfg.ambient_motion_enabled}
+        ornamentHueSync={resolvedCfg.ornament_hue_sync}
+        cardPadding={resolvedCfg.card_padding}
+        paddingCss="0px"
+        enableAnimations={animOn}
+        isLiveObs={isLiveObs}
       >
-        {/* Subtle Washi Ink-Wash Watercolor Bloom */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full opacity-22 blur-3xl transition-colors duration-700"
-          style={{ backgroundColor: washGlow }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-16 left-12 h-44 w-44 rounded-full opacity-16 blur-3xl"
-          style={{ backgroundColor: gold }}
-        />
+        {!isTrans && (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full opacity-18 blur-3xl transition-colors duration-700"
+              style={{ backgroundColor: washGlow }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-16 left-12 h-44 w-44 rounded-full opacity-14 blur-3xl"
+              style={{ backgroundColor: gold }}
+            />
+          </>
+        )}
 
         {/* Canvas 2D 3D-Tumbling Sakura Petals & Warm Gold Ink Flecks */}
-        <BoardFxCanvas
-          mode="sakura_petals"
-          primary={blossom}
-          secondary={gold}
-          isPlaying={isPlaying}
-          animOn={animOn}
-          demoClockLoop={demoClockLoop}
-          audioRef={audioRef}
-        />
+        {showFxCanvas && !isTrans && (
+          <BoardFxCanvas
+            mode="sakura_petals"
+            primary={blossom}
+            secondary={gold}
+            isPlaying={isPlaying}
+            animOn={animOn}
+            demoClockLoop={demoClockLoop}
+            audioRef={audioRef}
+          />
+        )}
 
         {/* Two-Zone Asymmetric Editorial Composition */}
         <div className="relative z-10 flex items-stretch">
-          {/* LEFT VERTICAL SPINE: Vermilion Seal Stamp + vertical-rl Calligraphy Title */}
-          <div className="relative flex w-[54px] shrink-0 flex-col items-center justify-between bg-black/22 px-2 py-4">
-            {/* Handcrafted Vermilion Seal (`歌匣`) */}
+          {/* LEFT VERTICAL SPINE */}
+          {resolvedCfg.show_board_header && (
+          <div
+            className="relative flex w-[54px] shrink-0 flex-col items-center justify-between px-2 py-4"
+            style={{
+              backgroundColor: isTrans
+                ? "transparent"
+                : tokens.isLight
+                  ? `rgba(42,33,25,${(0.045 * resolvedCfg.bg_opacity).toFixed(3)})`
+                  : `rgba(0,0,0,${(0.22 * resolvedCfg.bg_opacity).toFixed(3)})`,
+            }}
+          >
             <div
               className="flex h-8 w-8 shrink-0 flex-col items-center justify-center rounded-[5px] border text-[10px] font-bold leading-none shadow-sm"
               style={{
@@ -192,40 +236,46 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
               <span>匣</span>
             </div>
 
-            {/* Vertical-RL Serif Calligraphy Masthead */}
-            <div
-              className="my-2 max-h-[210px] overflow-hidden text-center font-bold tracking-[0.22em]"
-              style={{
-                writingMode: "vertical-rl",
-                fontFamily: serifStack,
-                fontSize: fs(14.5 * Math.min(1.25, titleFontScale)),
-                color: boardTitle ? "#fde9ee" : "rgba(246, 201, 119, 0.55)",
-                textShadow: `0 0 12px ${hexToRgba(blossom, 0.35)}`,
-              }}
+            <OverflowAutoScroller
+              axis="y"
+              disabled={!animOn}
+              className="my-2 w-full"
+              style={{ maxHeight: "230px" }}
             >
-              {boardTitle || "曲目花笺"}
-            </div>
+              <div
+                className="mx-auto text-center font-bold tracking-[0.22em]"
+                style={{
+                  writingMode: "vertical-rl",
+                  fontFamily: serifStack,
+                  fontSize: fsTitle(13),
+                  color: boardTitle ? tokens.textPrimary : tokens.textMuted,
+                  textShadow: tokens.isLight
+                    ? undefined
+                    : `0 0 12px ${hexToRgba(blossom, 0.35)}`,
+                }}
+              >
+                {boardTitle || "曲目花笺"}
+              </div>
+            </OverflowAutoScroller>
 
-            {/* Bottom Queue Count Seal */}
             <div className="flex flex-col items-center gap-1">
               <span
                 className="h-1.5 w-1.5 rounded-full"
                 style={{
-                  backgroundColor: isPlaying ? gold : hexToRgba(blossom, 0.45),
-                  boxShadow: isPlaying ? `0 0 8px ${gold}` : undefined,
+                  backgroundColor: isPlaying ? blossom : tokens.textMuted,
+                  boxShadow: isPlaying && !isLiveObs ? `0 0 8px ${blossom}` : undefined,
                 }}
               />
               {overlay.show_queue && (
                 <span
                   className="canto-mono text-[9.5px] font-semibold"
-                  style={{ color: hexToRgba(gold, 0.85) }}
+                  style={{ color: tokens.isLight ? blossom : gold }}
                 >
                   {String(queue.length).padStart(2, "0")}
                 </span>
               )}
             </div>
 
-            {/* Brushed Vertical Gold Hairline Divider */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-y-3 right-0 w-px"
@@ -237,45 +287,70 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
               }}
             />
           </div>
+          )}
 
           {/* RIGHT POETRY & SONGBILL STAGE */}
-          <div className="flex min-w-0 flex-1 flex-col justify-between p-4">
-            {/* Hero: Moon-Gate Circular Cover + Serif Metadata + Brushed Ink Progress */}
-            {nowPlaying ? (
+          <div
+            className="flex min-w-0 flex-1 flex-col justify-between"
+            style={{
+              padding: `${
+                resolvedCfg.show_stage_frame && resolvedCfg.show_ornaments
+                  ? rightPad + 8
+                  : rightPad
+              }px ${rightPad}px ${rightPad}px ${rightPad}px`,
+            }}
+          >
+            {resolvedCfg.show_now_playing && (nowPlaying ? (
               <div key={nowPlaying.item.id} className={animOn ? "animate-track-enter" : ""}>
                 <div className="flex items-center gap-3.5">
-                  {/* Moon-Gate (`月洞窗`) Gold-Filigree Circular Cover */}
+                  {/* Moon-Gate (`月洞窗`) Circular Cover */}
+                  {resolvedCfg.show_cover && (
                   <div
-                    className="relative h-[80px] w-[80px] shrink-0 rounded-full p-[2.5px]"
+                    className="relative shrink-0 p-[2.5px]"
                     style={{
+                      width: `${coverSizePx}px`,
+                      height: `${coverSizePx}px`,
+                      borderRadius: resolveCoverRadius("50%"),
                       background: `conic-gradient(from 40deg, ${gold}, ${blossom}, ${hexToRgba(
                         gold,
                         0.4,
                       )}, ${blossom}, ${gold})`,
                     }}
                   >
-                    <div className="h-full w-full overflow-hidden rounded-full border-2 border-[#1b111b] bg-[#170e18]">
+                    <div
+                      className="h-full w-full overflow-hidden border-2"
+                      style={{
+                        borderRadius: resolveCoverRadius("50%"),
+                        borderColor: tokens.isLight ? "#f6f0e3" : "#1b111b",
+                        backgroundColor: tokens.isLight ? "rgba(0,0,0,0.06)" : "#170e18",
+                      }}
+                    >
                       <CoverImage
                         src={resolvedCoverUrl}
                         alt={nowPlaying.item.media.title}
                         className="h-full w-full object-cover"
                         serverPort={serverPort}
                         fallback={
-                          <div className="flex h-full w-full items-center justify-center text-rose-200/60">
+                          <div
+                            className="flex h-full w-full items-center justify-center"
+                            style={{ color: blossom }}
+                          >
                             <Music2 className="h-7 w-7" />
                           </div>
                         }
                       />
                     </div>
                   </div>
+                  )}
 
                   {/* Editorial Serif Track Details */}
-                  <div className="min-w-0 flex-1">
+                  <div className={`min-w-0 flex-1 ${resolvedCfg.show_stage_frame && resolvedCfg.show_ornaments ? "pr-9" : ""}`}>
+                    {resolvedCfg.show_badges && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {badge && (
+                      {badge && providerAdaptive && (
                         <span
-                          className={`shrink-0 rounded-full border px-2 py-[1px] font-medium ${badge.color}`}
-                          style={{ fontSize: fs(10) }}
+                          className={`shrink-0 rounded-full border px-2 py-[1px] font-medium ${providerAdaptive.className}`}
+                          style={{ fontSize: fsMeta(10), ...providerAdaptive.style }}
                         >
                           {badge.label}
                         </span>
@@ -284,6 +359,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                         const prio = getPriorityBadge(
                           nowPlaying.item.priority,
                           nowPlaying.item.sc_price_cny,
+                          nowPlaying.item.requester,
                         );
                         if (!prio) return null;
                         return (
@@ -291,8 +367,8 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                             className="shrink-0 rounded-sm border px-1.5 py-[1px] font-semibold text-[#fff5f6]"
                             style={{
                               borderColor: hexToRgba(gold, 0.55),
-                              backgroundColor: hexToRgba(sealRed, 0.78),
-                              fontSize: fs(10),
+                              backgroundColor: hexToRgba(sealRed, 0.82),
+                              fontSize: fsMeta(10),
                             }}
                           >
                             {prio.label}
@@ -300,38 +376,58 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                         );
                       })()}
                       {overlay.show_requester && requesterName && (
-                        <span className="truncate text-[#debcc7]" style={{ fontSize: fs(11.5) }}>
-                          点赠 · {requesterName}
-                        </span>
+                        <OverflowAutoScroller
+                          axis="x"
+                          disabled={!animOn}
+                          className="min-w-0 max-w-full"
+                          style={{ fontSize: fsMeta(11.5), color: tokens.textMuted }}
+                        >
+                          <span>点赠 · {requesterName}</span>
+                        </OverflowAutoScroller>
                       )}
                     </div>
+                    )}
 
-                    <div
-                      className="mt-1 truncate font-bold tracking-wide text-[#fff8f5]"
+                    <BoardSongTitle
+                      text={nowPlaying.item.media.title}
+                      animOn={animOn}
+                      className="mt-1 font-bold tracking-wide"
                       style={{
                         fontFamily: serifStack,
-                        fontSize: fs(19),
-                        lineHeight: 1.28,
+                        fontSize: fsSong(19),
+                        lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                        color: tokens.textPrimary,
+                      }}
+                    />
+                    <OverflowAutoScroller
+                      axis="x"
+                      disabled={!animOn}
+                      className="w-full"
+                      style={{
+                        fontFamily: serifStack,
+                        fontSize: fsMeta(13),
+                        color: tokens.textMuted,
                       }}
                     >
-                      {nowPlaying.item.media.title}
-                    </div>
-                    <div
-                      className="truncate text-[#d9bbc5]"
-                      style={{ fontFamily: serifStack, fontSize: fs(13) }}
-                    >
-                      {nowPlaying.item.media.artist || "佚名"}
-                    </div>
+                      <span>{nowPlaying.item.media.artist || "佚名"}</span>
+                    </OverflowAutoScroller>
 
-                    {/* Brushed Ink-Gold Progress Line + Blossom Drop Tip */}
+                    {resolvedCfg.show_progress && (
                     <div className="mt-2.5 flex items-center gap-2">
                       <span
-                        className="canto-mono shrink-0 text-[#c9a8b4]"
-                        style={{ fontSize: fs(10.5) }}
+                        className="canto-mono shrink-0"
+                        style={{ fontSize: fsMeta(10.5), color: tokens.textMuted }}
                       >
                         {formatTime(nowPlaying.position_secs)}
                       </span>
-                      <div className="relative h-[2.5px] flex-1 rounded-full bg-rose-100/15">
+                      <div
+                        className="relative h-[2.5px] flex-1 rounded-full"
+                        style={{
+                          backgroundColor: tokens.isLight
+                            ? "rgba(42,33,25,0.14)"
+                            : "rgba(255,228,236,0.16)",
+                        }}
+                      >
                         <div
                           className="relative h-full rounded-full transition-[width] duration-300"
                           style={{
@@ -343,38 +439,41 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                             aria-hidden="true"
                             className="absolute -right-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
                             style={{
-                              backgroundColor: gold,
-                              boxShadow: `0 0 8px ${gold}`,
+                              backgroundColor: tokens.isLight ? blossom : gold,
+                              boxShadow: isLiveObs ? undefined : `0 0 8px ${gold}`,
                             }}
                           />
                         </div>
                       </div>
                       <span
-                        className="canto-mono shrink-0 text-[#c9a8b4]"
-                        style={{ fontSize: fs(10.5) }}
+                        className="canto-mono shrink-0"
+                        style={{ fontSize: fsMeta(10.5), color: tokens.textMuted }}
                       >
                         {formatTime(nowPlaying.duration_secs)}
                       </span>
                     </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Optional Poem-Couplet Embedded Lyrics (`「 ... 」`) */}
+                {/* Poem-Couplet Embedded Lyrics */}
                 {hasLyrics && nowPlaying.lyric_now && (
                   <div
                     className="mt-3 rounded-xl border px-3.5 py-2 text-center"
                     style={{
-                      borderColor: hexToRgba(gold, 0.25),
-                      backgroundColor: "rgba(255, 236, 240, 0.045)",
+                      borderColor: tokens.innerCardBorder,
+                      backgroundColor: tokens.innerCardBg,
                     }}
                   >
                     <div
-                      className="truncate font-semibold tracking-wider"
+                      className="whitespace-normal break-words font-semibold tracking-wider"
                       style={{
                         fontFamily: serifStack,
-                        color: "#fff4eb",
-                        fontSize: fs(15.5),
-                        textShadow: `0 0 12px ${hexToRgba(blossom, 0.45)}`,
+                        color: tokens.textPrimary,
+                        fontSize: fsLyric(15.5),
+                        textShadow: tokens.isLight
+                          ? undefined
+                          : `0 0 12px ${hexToRgba(blossom, 0.45)}`,
                       }}
                     >
                       「 {nowPlaying.lyric_now.now.text || "间奏余韵"} 」
@@ -383,8 +482,8 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                       nowPlaying.lyric_now.now.text.trim() &&
                       nowPlaying.lyric_trans?.text && (
                         <div
-                          className="mt-0.5 truncate text-[#dec0cb]"
-                          style={{ fontSize: fs(12) }}
+                          className="mt-0.5 whitespace-normal break-words"
+                          style={{ fontSize: fsLyric(12), color: tokens.textMuted }}
                         >
                           {nowPlaying.lyric_trans.text}
                         </div>
@@ -395,39 +494,62 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
             ) : (
               <div className="flex items-center gap-3.5 py-2">
                 <div
-                  className="flex h-16 w-16 items-center justify-center rounded-full border bg-rose-200/8"
-                  style={{ borderColor: hexToRgba(gold, 0.4) }}
+                  className="flex h-16 w-16 items-center justify-center rounded-full border"
+                  style={{
+                    borderColor: hexToRgba(gold, 0.4),
+                    backgroundColor: tokens.innerCardBg,
+                  }}
                 >
                   <Music2 className="h-6 w-6" style={{ color: blossom }} />
                 </div>
                 <div>
                   <div
-                    className="font-bold text-[#fff5f2]"
-                    style={{ fontFamily: serifStack, fontSize: fs(17) }}
+                    className="font-bold"
+                    style={{
+                      fontFamily: serifStack,
+                      fontSize: fsSong(17),
+                      color: tokens.textPrimary,
+                    }}
                   >
                     花笺候音 · 静待点歌
                   </div>
-                  <div className="mt-0.5 text-[#cfaeb9]" style={{ fontSize: fs(12) }}>
+                  <div
+                    className="mt-0.5"
+                    style={{ fontSize: fsMeta(12), color: tokens.textMuted }}
+                  >
                     发送「点歌 歌名」即可落笔入单
                   </div>
                 </div>
               </div>
-            )}
+            ))}
 
-            {/* Classical Dotted-Leader Program Bill (`曲目单`) */}
+            {/* Classical Dotted-Leader Program Bill */}
             {overlay.show_queue && (
-              <div className="mt-3 border-t border-rose-200/14 pt-2.5">
+              <div
+                className="mt-3 border-t pt-2.5"
+                style={{ borderColor: tokens.dividerColor }}
+              >
                 <div
-                  className="mb-1.5 flex items-center justify-between px-1 text-[#d4b3be]"
-                  style={{ fontFamily: serifStack, fontSize: fs(12) }}
+                  className="mb-1.5 flex items-center justify-between px-1"
+                  style={{
+                    fontFamily: serifStack,
+                    fontSize: fsMeta(12),
+                    color: tokens.textMuted,
+                  }}
                 >
                   <span>曲目单 · 即将演艺</span>
-                  <span style={{ color: gold }}>待演 {queue.length} 曲</span>
+                  <span style={{ color: tokens.isLight ? blossom : gold }}>
+                    待演 {queue.length} 曲
+                  </span>
                 </div>
                 {queue.length === 0 ? (
                   <div
-                    className="py-2 text-center text-[#c29eab]"
-                    style={{ fontFamily: serifStack, fontSize: fs(12.5) }}
+                    className="py-2 text-center"
+                    style={{
+                      fontFamily: serifStack,
+                      fontSize: fsQueue(12.5),
+                      color: tokens.textMuted,
+                    }}
                   >
                     曲单尚虚 · 敬请弹幕落笔 ✿
                   </div>
@@ -450,11 +572,19 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                 text={marqueeText}
                 speedSecs={marqueeSpeed}
                 fontSizePx={marqueeFontSize}
-                className="mt-2.5 rounded-lg border border-rose-200/14 bg-black/28 px-2.5 py-1.5 text-[#f2dce2]"
+                className="mt-2.5 rounded-lg border px-2.5 py-1.5"
+                style={{
+                  borderColor: tokens.innerCardBorder,
+                  backgroundColor: tokens.innerCardBg,
+                  color: tokens.textSecondary,
+                }}
                 prefix={
                   <span
                     className="shrink-0 text-[10.5px] font-semibold"
-                    style={{ fontFamily: serifStack, color: gold }}
+                    style={{
+                      fontFamily: serifStack,
+                      color: tokens.isLight ? blossom : gold,
+                    }}
                   >
                     花笺 ▸
                   </span>
@@ -463,7 +593,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </CantoPlaqueSurface>
     </div>
   );
 };

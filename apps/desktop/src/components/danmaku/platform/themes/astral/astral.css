@@ -1,0 +1,685 @@
+/*
+ * Astral · 月蚀星图 — Independent Obsidian Horological & Lunar Eclipse Observatory Stylesheet
+ * Structurally distinct from Nocturne, Morpho & Velvet Lace:
+ * - Matte obsidian + brushed platinum silver + cold periwinkle indigo + eclipse corona gold (Governor/SC)
+ * - Flush-top editorial nameplate tabs docked onto sharp 1px silver-hairline obsidian message rails
+ * - Symmetrical clockwork lunar eclipse crest, 5-stage moon phase footer, precision compass-rose Guard,
+ *   constellation-grid SC & BlindBox, and faceted sapphire comet talisman Paid Gift.
+ */
+
+.astral-stage {
+  --ast-bg-top: rgba(9, 12, 24, var(--ast-surface-opacity, 0.88));
+  --ast-bg-bot: rgba(5, 7, 15, calc(var(--ast-surface-opacity, 0.88) * 1.04));
+  --ast-silver: #e2e8f0;
+  --ast-indigo: #818cf8;
+  --ast-periwinkle: #a5b4fc;
+  --ast-gold: #fbbf24;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: #f8fafc;
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Matte Obsidian Observatory Interior (0% surfaceOpacity = pure transparent) */
+.astral-backdrop {
+  position: absolute;
+  inset: 36px 22px 26px 22px;
+  clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 16px 100%, 0 calc(100% - 16px), 0 16px);
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(78% 36% at 50% 0%, rgba(129, 140, 248, calc(0.18 * var(--ast-surface-opacity, 0.88))), transparent 72%),
+    radial-gradient(64% 30% at 50% 100%, rgba(148, 163, 184, calc(0.12 * var(--ast-surface-opacity, 0.88))), transparent 70%),
+    linear-gradient(180deg, var(--ast-bg-top) 0%, var(--ast-bg-bot) 100%);
+}
+
+/* Layer 1: Precision Unstretched 45°-Chamfered Silver-Indigo Observatory Outer Frame (locked 1:1 to .astral-backdrop!) */
+.astral-frame-rails {
+  position: absolute;
+  inset: 36px 22px 26px 22px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 5px rgba(129, 140, 248, 0.34));
+}
+.astral-rail-top {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1.5px;
+  background: linear-gradient(90deg, #e2e8f0, #818cf8 34%, transparent 38%, transparent 62%, #818cf8 66%, #e2e8f0);
+}
+.astral-rail-bot {
+  position: absolute;
+  bottom: 0;
+  left: 16px;
+  right: 16px;
+  height: 1.5px;
+  background: linear-gradient(90deg, #818cf8, #e2e8f0 50%, #818cf8);
+}
+.astral-rail-left,
+.astral-rail-right {
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  width: 1.5px;
+  background: linear-gradient(180deg, #e2e8f0, #818cf8 55%, #a5b4fc);
+}
+.astral-rail-left { left: 0; }
+.astral-rail-right { right: 0; }
+.astral-rail-inner-top,
+.astral-rail-inner-bot {
+  position: absolute;
+  left: 19px;
+  right: 19px;
+  height: 1px;
+  background: rgba(226, 232, 240, 0.25);
+}
+.astral-rail-inner-top { top: 5px; }
+.astral-rail-inner-bot { bottom: 5px; }
+.astral-rail-inner-left,
+.astral-rail-inner-right {
+  position: absolute;
+  top: 19px;
+  bottom: 19px;
+  width: 1px;
+  background: rgba(165, 180, 252, 0.24);
+}
+.astral-rail-inner-left { left: 5px; }
+.astral-rail-inner-right { right: 5px; }
+
+/* Layer 3: Clockwork Lunar Eclipse Top Crest & Bottom Moon Phases */
+.astral-crest-wrap {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: clamp(176px, 48cqw, 214px);
+  aspect-ratio: 560 / 186;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(4, 6, 14, 0.72)) drop-shadow(0 0 3px rgba(129, 140, 248, 0.28));
+}
+
+.astral-crest-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.astral-header-title {
+  position: absolute;
+  top: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, "Georgia", monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #e2e8f0;
+  white-space: nowrap;
+  pointer-events: none;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(5, 8, 18, 0.9);
+}
+
+.astral-moon-footer {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  height: 14px;
+  width: min(190px, calc(100% - 88px));
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.astral-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.astral-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  background: rgba(9, 12, 24, 0.95);
+  border: 1.2px solid rgba(165, 180, 252, 0.65);
+  color: #f8fafc;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(3, 5, 14, 0.48);
+}
+
+.astral-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  background: rgba(9, 12, 24, 0.95);
+  border: 1.2px solid rgba(129, 140, 248, 0.72);
+  color: #e0e7ff;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(3, 5, 14, 0.48);
+}
+
+/* Layer 2: Safe-Padded Observatory Stream Viewport */
+.astral-content {
+  --ast-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --ast-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(96px + var(--ast-pad-v)) calc(27px + var(--ast-pad-side))
+    calc(36px + var(--ast-pad-v)) calc(27px + var(--ast-pad-side));
+}
+
+.astral-content-minimal {
+  padding: 16px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .astral-backdrop,
+  .astral-frame-rails {
+    inset: 34px 14px 22px 14px;
+  }
+  .astral-content {
+    --ast-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(90px + var(--ast-pad-v)) calc(19px + var(--ast-pad-side))
+      calc(32px + var(--ast-pad-v)) calc(19px + var(--ast-pad-side));
+  }
+}
+
+.astral-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.astral-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.astral-pinned-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid rgba(165, 180, 252, 0.72);
+  background: rgba(11, 15, 30, 0.94);
+  color: #f8fafc;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.astral-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.astral-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.astral-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes astralLockIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.astral-enter {
+  animation: astralLockIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── 1. Ordinary Chat: Precision Split-Strip Editorial Rail (Flush Nameplate + Sharp Obsidian Bar) ── */
+.astral-rail-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.astral-rail-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .astral-rail-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .astral-rail-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .astral-rail-row {
+  justify-content: center;
+}
+[data-message-align="right"] .astral-rail-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .astral-eclipse-sc,
+[data-bubble-width-mode="custom"] .astral-compass-guard,
+[data-bubble-width-mode="custom"] .astral-starchart-box,
+[data-bubble-width-mode="custom"] .astral-comet-gift,
+[data-bubble-width-mode="custom"] .astral-vault-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .astral-eclipse-sc,
+[data-message-align="center"] .astral-compass-guard,
+[data-message-align="center"] .astral-starchart-box,
+[data-message-align="center"] .astral-free-ping,
+[data-message-align="center"] .astral-comet-gift,
+[data-message-align="center"] .astral-vault-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .astral-eclipse-sc,
+[data-message-align="right"] .astral-compass-guard,
+[data-message-align="right"] .astral-starchart-box,
+[data-message-align="right"] .astral-free-ping,
+[data-message-align="right"] .astral-comet-gift,
+[data-message-align="right"] .astral-vault-pocket {
+  align-self: flex-end;
+}
+
+.astral-tab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: -1px;
+  position: relative;
+  z-index: 5;
+}
+
+.astral-name-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px;
+  clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
+  font-size: calc(0.82em * var(--canto-name-scale, 1));
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+}
+
+.astral-name-text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.astral-tab-normal {
+  background: linear-gradient(90deg, #818cf8, #a5b4fc);
+  color: #070912;
+}
+.astral-tab-fan {
+  background: linear-gradient(90deg, #a5b4fc, #e0e7ff);
+  color: #090d1c;
+}
+.astral-tab-captain {
+  background: linear-gradient(90deg, #38bdf8, #bae6fd);
+  color: #061320;
+}
+.astral-tab-admiral {
+  background: linear-gradient(90deg, #c084fc, #e9d5ff);
+  color: #140826;
+}
+.astral-tab-governor {
+  background: linear-gradient(90deg, #fbbf24, #fef08a);
+  color: #1c1004;
+}
+
+.astral-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  white-space: nowrap;
+}
+
+.astral-medal {
+  display: inline-flex;
+  align-items: center;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid rgba(165, 180, 252, 0.52);
+  background: rgba(11, 15, 29, 0.94);
+  color: #e2e8f0;
+}
+
+.astral-msg-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px 7px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.44);
+  border-left: 2.5px solid var(--ast-rail-accent, #818cf8);
+  background: linear-gradient(108deg, rgba(14, 18, 36, 0.93) 0%, rgba(8, 11, 22, 0.92) 100%);
+  box-shadow: 0 3px 10px rgba(3, 5, 12, 0.42);
+}
+
+.astral-msg-bar-latest {
+  border-color: rgba(199, 210, 254, 0.82);
+  box-shadow: 0 0 12px rgba(129, 140, 248, 0.25);
+}
+
+/* SIGNATURE DRAMA: Governor Total Solar Eclipse Corona Rail */
+.astral-msg-bar-governor {
+  border: 1.4px solid rgba(251, 191, 36, 0.9);
+  border-left: 3.5px solid #fde68a;
+  background:
+    radial-gradient(65% 120% at 0% 50%, rgba(251, 191, 36, 0.2), transparent 68%),
+    linear-gradient(108deg, rgba(24, 18, 14, 0.96) 0%, rgba(9, 12, 24, 0.97) 100%);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.24);
+}
+
+.astral-body-copy {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.42;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+}
+
+.astral-time {
+  flex-shrink: 0;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(148, 163, 184, 0.86);
+}
+
+/* ── 2. Bespoke SC: Astronomical Eclipse Telemetry Transmission ── */
+.astral-eclipse-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 4px;
+  padding: 9px 14px 10px 14px;
+  border: 1.3px solid rgba(251, 191, 36, 0.78);
+  border-left: 3.5px solid #fbbf24;
+  background: linear-gradient(115deg, rgba(16, 20, 42, 0.96) 0%, rgba(9, 12, 26, 0.98) 65%, rgba(28, 22, 26, 0.96) 100%);
+  box-shadow: 0 8px 20px rgba(3, 5, 14, 0.55);
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.astral-grid-bg {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: 190px;
+  object-fit: cover;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.astral-prism-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  font-weight: 800;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.astral-amount-eclipse {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.24), rgba(15, 23, 42, 0.94));
+  border: 1px solid rgba(253, 230, 138, 0.85);
+  color: #fef3c7;
+}
+
+.astral-amount-silver {
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.24), rgba(11, 15, 30, 0.94));
+  border: 1px solid rgba(165, 180, 252, 0.78);
+  color: #e0e7ff;
+}
+
+/* ── 3. Bespoke Guard: Celestial Compass Rose & Armillary Alignment ── */
+.astral-compass-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.astral-compass-stage {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 5px;
+}
+
+.astral-compass-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px dashed var(--ast-guard-tone, #a5b4fc);
+  opacity: 0.72;
+  animation: astralCompassSpin 24s linear infinite;
+}
+
+@keyframes astralCompassSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.astral-compass-img {
+  position: relative;
+  z-index: 5;
+  width: 74px;
+  height: 74px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(3, 5, 14, 0.72));
+}
+
+.astral-guard-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 14px;
+  background: rgba(9, 13, 28, 0.96);
+  border: 1px solid var(--ast-guard-tone, #a5b4fc);
+  color: #f8fafc;
+  font-size: 0.9em;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+/* ── 4. Bespoke BlindBox: Star-Chart Discovery Log ── */
+.astral-starchart-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 14px;
+  border: 1px solid rgba(165, 180, 252, 0.72);
+  border-left: 3px solid #a5b4fc;
+  background: linear-gradient(112deg, rgba(16, 22, 46, 0.96), rgba(8, 11, 24, 0.97));
+  overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.astral-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  z-index: 2;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.astral-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  background: rgba(6, 9, 20, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.astral-ledger-profit {
+  background: rgba(6, 78, 59, 0.62);
+  border-color: rgba(110, 231, 183, 0.72);
+  color: #a7f3d0;
+}
+
+.astral-ledger-loss {
+  background: rgba(136, 19, 55, 0.62);
+  border-color: rgba(253, 164, 175, 0.72);
+  color: #fecdd3;
+}
+
+/* ── 5. Bespoke Gift: Starlight Ping vs Faceted Comet Talisman ── */
+.astral-free-ping {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-left: 2px solid #818cf8;
+  background: rgba(9, 13, 28, 0.9);
+  font-size: 0.88em;
+  color: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.astral-comet-gift {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.62);
+  border-left: 3px solid #7dd3fc;
+  background: linear-gradient(108deg, rgba(18, 26, 54, 0.94), rgba(8, 11, 24, 0.96));
+}
+
+/* ── 6. Bespoke RedPocket: Lunar Eclipse Vault Beacon ── */
+.astral-vault-pocket {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1.2px solid rgba(251, 113, 133, 0.76);
+  border-left: 3.5px solid #fb7185;
+  background: linear-gradient(108deg, rgba(44, 14, 30, 0.96), rgba(9, 12, 24, 0.97));
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.astral-entry-horizon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 12px;
+  background: rgba(9, 12, 24, 0.9);
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  font-size: 0.86em;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+  color: #e0e7ff;
+}
+.astral-entry-horizon::before,
+.astral-entry-horizon::after {
+  content: "";
+  width: 26px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #818cf8);
+}
+.astral-entry-horizon::after {
+  transform: scaleX(-1);
+}
+
+.canto-flood .astral-enter,
+.canto-motion-off .astral-enter,
+.canto-flood .astral-compass-ring,
+.canto-motion-off .astral-compass-ring,
+[data-canto-ambient="off"] .astral-compass-ring {
+  animation: none !important;
+}

@@ -148,13 +148,13 @@ export const DanmakuFeedList: React.FC<DanmakuFeedListProps> = ({
         </button>
       )}
 
-      {/* Subtle Low-Priority Enter / Like Ticker Strip (never evicts real chat!) */}
+      {/* Subtle Low-Priority Enter / Like Ticker Strip (never evicts real chat, never truncates!) */}
       {tickerText && (
         <div
-          className={`shrink-0 truncate border-t px-2.5 py-1 text-[10px] ${
+          className={`shrink-0 break-words border-t px-2.5 py-1.5 text-[12px] font-medium leading-snug ${
             variant === "floating"
-              ? "border-white/10 bg-black/25 text-white/60"
-              : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]"
+              ? "border-white/15 bg-black/35 text-white/85"
+              : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
           }`}
         >
           {tickerText}

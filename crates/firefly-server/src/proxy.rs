@@ -46,7 +46,7 @@ fn guess_local_media_mime(path: &str) -> &'static str {
     }
 }
 
-async fn stream_local_media_file(local_path: &str, range_hdr: Option<&str>) -> Response {
+pub(crate) async fn stream_local_media_file(local_path: &str, range_hdr: Option<&str>) -> Response {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
     let mut file = match tokio::fs::File::open(local_path).await {
@@ -275,9 +275,10 @@ pub async fn proxy_media_handler(
 const MAX_IMAGE_PROXY_BYTES: usize = 10 * 1024 * 1024; // 10 MiB hard cap per image
 const IMAGE_CACHE_MAX_SLOTS: usize = 32;
 const IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024; // 64 MiB aggregate cache cap (large covers)
-const SMALL_IMAGE_MAX_BYTES: usize = 256 * 1024; // <= 256 KiB avatars / emots / gift icons
-const SMALL_IMAGE_CACHE_MAX_SLOTS: usize = 256;
-const SMALL_IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap for small chat assets
+const SMALL_IMAGE_MAX_BYTES: usize = 512 * 1024; // <= 512 KiB avatars / animated emots / gift icons
+const SMALL_IMAGE_CACHE_MAX_SLOTS: usize = 512;
+const SMALL_IMAGE_CACHE_MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024; // 32 MiB cap for small chat assets
+const EMOTE_DISK_CACHE_MAX_BYTES: u64 = 128 * 1024 * 1024; // 128 MiB bounded on-demand disk cache for animated emotes
 const MAX_CONCURRENT_IMAGE_FETCHES: usize = 16;
 const MAX_IMAGE_REDIRECTS: usize = 3;
 
@@ -527,9 +528,124 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn is_douyin_cdn_host(host: &str) -> bool {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    lower == "douyinpic.com"
+        || lower.ends_with(".douyinpic.com")
+        || lower == "byteimg.com"
+        || lower.ends_with(".byteimg.com")
+        || lower == "huoshanstatic.com"
+        || lower.ends_with(".huoshanstatic.com")
+        || lower == "bytednsdoc.com"
+        || lower.ends_with(".bytednsdoc.com")
+        || lower == "bytetos.com"
+        || lower.ends_with(".bytetos.com")
+}
+
+fn is_bili_emote_disk_cache_eligible(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    let path = url.path();
+    (host.contains("hdslb.com")
+        && (path.contains("/bfs/emote/") || path.contains("/bfs/garb/")))
+        || (is_douyin_cdn_host(host)
+            && (path.contains("/webcast/")
+                || path.contains("emote")
+                || path.contains("emoji")))
+}
+
+fn emote_disk_cache_hash(url_str: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(url_str.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+async fn try_read_emote_disk_cache(data_dir: &std::path::Path, key_hash: &str) -> Option<(Bytes, String)> {
+    let dir = data_dir.join("cache").join("emotes");
+    for ext in ["webp", "gif", "png"] {
+        let p = dir.join(format!("{key_hash}.{ext}"));
+        if let Ok(raw) = tokio::fs::read(&p).await {
+            if let Some(mime) = sniff_image_mime(&raw) {
+                return Some((Bytes::from(raw), mime.to_string()));
+            }
+        }
+    }
+    None
+}
+
+fn spawn_persist_emote_disk_cache(
+    data_dir: std::path::PathBuf,
+    key_hash: String,
+    mime: &'static str,
+    bytes: Bytes,
+) {
+    static WRITE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let ext = match mime {
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/png" => "png",
+        _ => return,
+    };
+    tokio::task::spawn_blocking(move || {
+        let dir = data_dir.join("cache").join("emotes");
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let target = dir.join(format!("{key_hash}.{ext}"));
+        if target.exists() {
+            return;
+        }
+        let tmp = dir.join(format!("{key_hash}.{ext}.tmp"));
+        if std::fs::write(&tmp, &bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, &target);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+            return;
+        }
+
+        // Enforce 128 MiB bounded disk budget periodically (every 24 writes) via oldest-mtime eviction
+        let n = WRITE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n.is_multiple_of(24) {
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                return;
+            };
+            let mut files: Vec<(std::path::PathBuf, u64, std::time::SystemTime)> = Vec::new();
+            let mut total: u64 = 0;
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if !p.is_file() {
+                    continue;
+                }
+                if let Ok(meta) = ent.metadata() {
+                    let len = meta.len();
+                    let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                    total = total.saturating_add(len);
+                    files.push((p, len, mtime));
+                }
+            }
+            if total > EMOTE_DISK_CACHE_MAX_BYTES {
+                files.sort_by_key(|(_, _, mt)| *mt);
+                let target_bytes = (EMOTE_DISK_CACHE_MAX_BYTES * 85) / 100;
+                for (p, len, _) in files {
+                    if total <= target_bytes {
+                        break;
+                    }
+                    if std::fs::remove_file(&p).is_ok() {
+                        total = total.saturating_sub(len);
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// SSRF-protected CORS image proxy with 10 MiB hard cap, redirect re-validation,
-/// single-flight concurrent deduplication, `Vary: Origin`, and 32-slot FIFO cache.
-pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
+/// single-flight concurrent deduplication, `Vary: Origin`, 512-slot small-asset RAM bucket,
+/// and 128 MiB on-demand local disk cache for animated Bilibili emoticons.
+pub async fn proxy_image_handler(
+    State(engine): State<Arc<FireflyEngine>>,
+    Query(q): Query<ImageProxyQuery>,
+) -> Response {
     let initial_url = match validate_image_proxy_url(&q.url) {
         Ok(u) => u,
         Err(reason) => return (StatusCode::BAD_REQUEST, reason).into_response(),
@@ -538,6 +654,15 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
 
     if let Some((cached_bytes, cached_mime)) = lookup_cached_image(&cache_key) {
         return build_image_ok_response(cached_bytes, cached_mime);
+    }
+
+    let disk_eligible = is_bili_emote_disk_cache_eligible(&initial_url);
+    let disk_hash = disk_eligible.then(|| emote_disk_cache_hash(&cache_key));
+    if let Some(ref kh) = disk_hash {
+        if let Some((disk_bytes, disk_mime)) = try_read_emote_disk_cache(&engine.data_dir(), kh).await {
+            store_cached_image(cache_key, disk_bytes.clone(), disk_mime.clone());
+            return build_image_ok_response(disk_bytes, disk_mime);
+        }
     }
 
     // Single-flight dedup: if another caller (e.g. backdrop + pocket case + OKLab fetch) is already
@@ -608,9 +733,21 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
         let mut req = client.get(current_url.as_str());
         if let Some(host) = current_url.host_str() {
             if host.contains("hdslb.com") || host.contains("bilibili.com") {
-                req = req.header(header::REFERER, "https://www.bilibili.com/");
+                req = req
+                    .header(header::REFERER, "https://live.bilibili.com/")
+                    .header(
+                        header::ACCEPT,
+                        "image/webp,image/apng,image/gif,image/*,*/*;q=0.8",
+                    );
             } else if host.contains("gtimg.cn") || host.contains("qq.com") {
                 req = req.header(header::REFERER, "https://y.qq.com/");
+            } else if is_douyin_cdn_host(host) {
+                req = req
+                    .header(header::REFERER, "https://live.douyin.com/")
+                    .header(
+                        header::ACCEPT,
+                        "image/webp,image/apng,image/gif,image/*,*/*;q=0.8",
+                    );
             }
         }
         let resp = match req.send().await {
@@ -700,9 +837,16 @@ pub async fn proxy_image_handler(Query(q): Query<ImageProxyQuery>) -> Response {
             .into_response();
     };
     let final_mime = sniffed.to_string();
+    let is_anim_emote =
+        disk_eligible && firefly_core::custom_emotes::sniff_is_animated_raster(&body);
 
     let bytes = Bytes::from(body);
     store_cached_image(cache_key, bytes.clone(), final_mime.clone());
+    if is_anim_emote {
+        if let Some(kh) = disk_hash {
+            spawn_persist_emote_disk_cache(engine.data_dir(), kh, sniffed, bytes.clone());
+        }
+    }
 
     build_image_ok_response(bytes, final_mime)
 }
@@ -744,6 +888,7 @@ mod tests {
             "https://p1.music.126.net/abc/123.jpg",
             "https://y.gtimg.cn/music/photo_new/T002R500x500M000001.jpg",
             "https://i0.hdslb.com/bfs/archive/sample.jpg",
+            "https://p11-webcast.douyinpic.com/img/webcast/heart.png",
         ];
         for url in allowed {
             assert!(
@@ -751,6 +896,15 @@ mod tests {
                 "SSRF guard should allow valid public CDN URL: {url}"
             );
         }
+
+        // Strict platform-scoped Douyin CDN host matcher (blocks suffix spoofing!)
+        assert!(is_douyin_cdn_host("p3-webcast.douyinpic.com"));
+        assert!(is_douyin_cdn_host("p11-webcast.douyinpic.com"));
+        assert!(is_douyin_cdn_host("sf1-cdn-tos.huoshanstatic.com"));
+        assert!(is_douyin_cdn_host("p3.byteimg.com"));
+        assert!(!is_douyin_cdn_host("evil-douyinpic.com"));
+        assert!(!is_douyin_cdn_host("douyinpic.com.attacker.test"));
+        assert!(!is_douyin_cdn_host("i0.hdslb.com"));
     }
 
     #[test]
@@ -789,13 +943,13 @@ mod tests {
         let large_payload = Bytes::from(vec![0x89u8; SMALL_IMAGE_MAX_BYTES + 1024]);
         store_cached_image(large_key.clone(), large_payload, "image/png".into());
 
-        // Flood 300 small avatars (exceeds 256-slot small bucket cap)
-        for i in 0..300usize {
+        // Flood 600 small avatars/emots (exceeds 512-slot small bucket cap)
+        for i in 0..600usize {
             let small_key = format!("https://i0.hdslb.com/bfs/face/u_{i}.webp");
             store_cached_image(small_key, Bytes::from(vec![0u8; 4096]), "image/webp".into());
         }
 
-        // Large album cover MUST NOT be evicted by the 300 small avatars!
+        // Large album cover MUST NOT be evicted by the 600 small avatars!
         assert!(
             lookup_cached_image(&large_key).is_some(),
             "Small chat avatars must never evict large album cover cache!"

@@ -1153,10 +1153,10 @@ export const EffectStageApp: React.FC = () => {
               className="h-10 w-10 shrink-0 rounded-lg object-cover shadow"
             />
           )}
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold leading-tight">{songTitle}</div>
+          <div className="min-w-0 max-w-[320px]">
+            <div className="whitespace-normal break-words text-sm font-semibold leading-tight">{songTitle}</div>
             {songArtist && (
-              <div className="mt-0.5 truncate text-xs opacity-75">{songArtist}</div>
+              <div className="mt-0.5 whitespace-normal break-words text-xs opacity-75">{songArtist}</div>
             )}
           </div>
         </div>

@@ -230,6 +230,15 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
+                label: "抖音 V / V年 会员享舰长/提督级点歌插队（画面仍原样显示 V 会员）",
+                checked: cfg.diange.douyin_vip_as_guard !== false,
+                onChange: (v: boolean) =>
+                  updateCfg((latest) => ({
+                    ...latest,
+                    diange: { ...latest.diange, douyin_vip_as_guard: v },
+                  })),
+              },
+              {
                 label: "发「点歌 BV...」也默认出视频画面",
                 checked: cfg.diange.default_bv_video_mode,
                 onChange: (v: boolean) =>

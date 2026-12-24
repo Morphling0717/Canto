@@ -4,8 +4,16 @@ import ReactDOM from "react-dom/client";
 import { ObsOverlayView, type ObsWidgetMode } from "./components/ObsOverlayView";
 import { StageCompositeView } from "./components/StageCompositeView";
 import { DanmakuOverlayWidget } from "./components/danmaku/DanmakuOverlayWidget";
+import { GiftFxStandaloneOverlay } from "./components/danmaku/vap/CantoStageMediaFxHost";
 import { applyEngineEvent } from "./utils/engineEvents";
-import { SpoutWidgetFillContext, StageViewportContext } from "./utils/stageViewport";
+import { useCoverColors } from "./utils/coverColor";
+import { resolveLocalAssetUrl } from "./utils/videoFade";
+import {
+  SpoutWidgetFillContext,
+  StageRenderScaleContext,
+  StageViewportContext,
+  useStageViewport,
+} from "./utils/stageViewport";
 import {
   resolveLyricsWidget,
   resolveVideoWidget,
@@ -17,7 +25,7 @@ import {
 } from "./types";
 import "./index.css";
 
-type OverlaySurfaceWidget = ObsWidgetMode | "composite" | "danmaku" | "spout_atlas";
+type OverlaySurfaceWidget = ObsWidgetMode | "composite" | "danmaku" | "gift_fx" | "spout_atlas";
 
 interface SpoutAtlasTileSpec {
   id: string;
@@ -67,6 +75,7 @@ function parseOverlayParams(): {
     w === "lyrics" ||
     w === "spectrum" ||
     w === "danmaku" ||
+    w === "gift_fx" ||
     w === "all" ||
     w === "composite" ||
     w === "spout_atlas"
@@ -239,6 +248,94 @@ class OverlayBoundedErrorBoundary extends React.Component<
   }
 }
 
+/**
+ * Vector-sharp HiDPI Spout2 wrapper for standalone `Canto - Danmaku`.
+ *
+ * Spout2 offscreen WebView2 intentionally locks `deviceScaleFactor = 1.0`. When the Danmaku
+ * channel outputs at Retina resolutions (e.g. `960×1440` = 2× of `480×720`), we scale the
+ * canonical `480px`-wide stage via Chromium native CSS `zoom` (matching `ScaledStageBox` for
+ * Board/Lyrics/Spectrum) so CJK fonts, hairline borders, SVGs, and `@2x` art rasterize at
+ * crisp physical pixels instead of shrinking tiny or blurring after Shoost upscaling.
+ */
+const SpoutDanmakuHiDpiSurface: React.FC<{
+  isSpout: boolean;
+  targetWidth?: number;
+  targetHeight?: number;
+  children: React.ReactNode;
+}> = ({ isSpout, targetWidth = 480, targetHeight = 720, children }) => {
+  const viewport = useStageViewport(isSpout);
+  const safeW = Math.max(260, Math.min(1200, Math.round(targetWidth || 480)));
+  const safeH = Math.max(240, Math.min(1920, Math.round(targetHeight || 720)));
+  const scaleW = viewport.w / safeW;
+  const scaleH = viewport.h / safeH;
+  const fitScale = Math.min(2.5, scaleW, scaleH);
+  const hiDpiZoom = isSpout && fitScale > 1.01 ? Math.round(fitScale * 1000) / 1000 : 1;
+
+  const vpAspect = viewport.w / Math.max(1, viewport.h);
+  const targetAspect = safeW / Math.max(1, safeH);
+  const aspectMismatch = Math.abs(vpAspect - targetAspect) / Math.max(0.25, targetAspect) > 0.18;
+
+  if (!isSpout) {
+    if (!aspectMismatch) {
+      return <>{children}</>;
+    }
+    const obsScale = Math.min(1, viewport.w / safeW, viewport.h / safeH);
+    return (
+      <div
+        className="flex h-full w-full items-end justify-center overflow-hidden"
+        style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
+      >
+        <div
+          style={{
+            width: `${safeW}px`,
+            height: `${safeH}px`,
+            zoom: obsScale < 0.999 ? obsScale : 1,
+            overflow: "hidden",
+            background: "transparent",
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    );
+  }
+
+  const logicalW = viewport.w / hiDpiZoom;
+  const logicalH = viewport.h / hiDpiZoom;
+  const innerW = aspectMismatch ? Math.min(logicalW, safeW) : logicalW;
+  const innerH = aspectMismatch ? Math.min(logicalH, safeH) : logicalH;
+
+  return (
+    <StageRenderScaleContext.Provider value={hiDpiZoom}>
+      <div
+        data-spout-danmaku-zoom={hiDpiZoom}
+        style={{
+          width: `${logicalW}px`,
+          height: `${logicalH}px`,
+          zoom: hiDpiZoom,
+          overflow: "hidden",
+          display: "flex",
+          alignItems: aspectMismatch ? "flex-end" : "stretch",
+          justifyContent: "center",
+          background: "transparent",
+          backgroundColor: "rgba(0, 0, 0, 0)",
+        }}
+      >
+        <div
+          style={{
+            width: `${innerW}px`,
+            height: `${innerH}px`,
+            overflow: "hidden",
+            background: "transparent",
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </StageRenderScaleContext.Provider>
+  );
+};
+
 const ObsOverlayApp: React.FC = () => {
   const {
     widgetMode,
@@ -407,6 +504,19 @@ const ObsOverlayApp: React.FC = () => {
     return map;
   }, [atlasTiles]);
 
+  const danmakuCoverUrl = resolveLocalAssetUrl(snapshot?.now_playing?.item.media.cover.url);
+  const wantStandaloneDanmakuCover = Boolean(
+    snapshot &&
+      snapshot.config.danmaku?.color_mode === "cover_auto" &&
+      (widgetMode === "danmaku" ||
+        (widgetMode === "spout_atlas" && atlasTiles.some((t) => t.widget === "danmaku"))),
+  );
+  const danmakuCoverPalette = useCoverColors(
+    danmakuCoverUrl,
+    wantStandaloneDanmakuCover,
+    snapshot?.config.server_port ?? 29580,
+  );
+
   if (!snapshot) return null;
 
   const sendWs = (payload: Record<string, unknown>) => {
@@ -426,22 +536,32 @@ const ObsOverlayApp: React.FC = () => {
       : "justify-center";
 
   const renderSingleWidget = (
-    wMode: ObsWidgetMode | "composite" | "danmaku",
+    wMode: ObsWidgetMode | "composite" | "danmaku" | "gift_fx",
     sParam: ObsSourceParam,
     tileHudOnly: boolean,
     tileNoVideo: boolean,
     tileDemo: boolean,
     tilePlane: "all" | "back" | "front" = "all",
   ) => {
+    if (wMode === "gift_fx") {
+      return <GiftFxStandaloneOverlay serverPort={snapshot.config.server_port} />;
+    }
     if (wMode === "danmaku") {
       return (
-        <DanmakuOverlayWidget
-          serverPort={snapshot.config.server_port}
-          config={snapshot.config.danmaku}
+        <SpoutDanmakuHiDpiSurface
           isSpout={isSpout}
-          demoWhenIdle={tileDemo}
-          fillParent={true}
-        />
+          targetWidth={snapshot.config.danmaku?.overlay_width}
+          targetHeight={snapshot.config.danmaku?.overlay_height}
+        >
+          <DanmakuOverlayWidget
+            serverPort={snapshot.config.server_port}
+            config={snapshot.config.danmaku}
+            isSpout={isSpout}
+            demoWhenIdle={tileDemo}
+            fillParent={true}
+            coverPalette={danmakuCoverPalette}
+          />
+        </SpoutDanmakuHiDpiSurface>
       );
     }
 

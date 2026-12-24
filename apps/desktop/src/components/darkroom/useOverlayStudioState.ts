@@ -30,10 +30,19 @@ import {
 } from "../../types";
 import type { CompositeWidgetId } from "../StageCompositeView";
 import {
-  BOARD_THEMES,
-  VIDEO_THEMES,
-  type DarkroomChannel,
-} from "./darkroomPresets";
+  canonicalizeDanmakuLayoutId,
+  getDanmakuLayoutMeta,
+  isCanonicalDanmakuPresetSize,
+  isSimpleCustomizableTheme,
+  resolveDanmakuVisualConfig,
+  resolveOverlayBoardConfig,
+  SIMPLE_THEME_STARTER_PRESETS,
+} from "../theme/cantoThemeSuites";
+import type { BoardLayoutId, DanmakuLayoutId } from "../../types";
+import { VIDEO_THEMES, type DarkroomChannel } from "./darkroomPresets";
+import { danmakuThemeRegistry } from "../danmaku/platform/themeRegistry";
+import { isCoutureSuiteTheme } from "../lyrics/platform/lyricsThemeContract";
+import type { ThemeSuiteSyncPayload } from "./ThemeSuiteSyncModal";
 import type { EffectEngineFilter } from "./FilmstripReelDock";
 import type { PatchbaySourceCard } from "./ObsOutputPanel";
 import {
@@ -539,6 +548,11 @@ export function useOverlayStudioState({
     }
   };
 
+  // Preload custom effect mods on Darkroom mount so the CH-05 pill badge shows exact count immediately
+  useEffect(() => {
+    void loadEffectMods(false);
+  }, []);
+
   useEffect(() => {
     if (activeChannel === "effect") {
       void loadEffectMods(false);
@@ -814,7 +828,7 @@ export function useOverlayStudioState({
         code: "CH-03",
         title: "逐字歌词",
         sizeHint: `${lw} × ${lh}`,
-        desc: "10 套舞台排版 × 8 种独立逐字动效 × 10 套底板皮肤，支持真频谱联动",
+        desc: "10 套舞台排版 × 8 种独立逐字动效 × 10 套内置主题，支持真频谱联动",
         url: lyricsUrl,
         accent: "#34d399",
       },
@@ -858,7 +872,7 @@ export function useOverlayStudioState({
         code: "CH-07",
         title: "实时弹幕姬",
         sizeHint: `${danmakuCfg.overlay_width} × ${danmakuCfg.overlay_height}`,
-        desc: "5 套歌匣原创透明弹幕皮肤，支持礼物/盲盒/SC/大航海/红包，可同步 Spout2 零新增进程合批",
+        desc: "7 套空间排版 × 10 套内置主题 × 5 档身份区分与礼物特效，支持 Spout2 合批",
         url: danmakuUrl,
         accent: "#fb923c",
       },
@@ -895,9 +909,12 @@ export function useOverlayStudioState({
 
   const activeSourceCard = sourceCards.find((s) => s.key === activeChannel) ?? sourceCards[0];
 
+  const resolvedBoard = resolveOverlayBoardConfig(overlay);
+  const resolvedDanmaku = resolveDanmakuVisualConfig(danmakuCfg);
+
   const activeReelPresetId =
     activeChannel === "board"
-      ? overlay.theme
+      ? resolvedBoard.board_layout
       : activeChannel === "video"
         ? videoCfg.theme
         : activeChannel === "lyrics"
@@ -907,13 +924,13 @@ export function useOverlayStudioState({
             : activeChannel === "composite"
               ? detectCompositeTemplateId(spoutCfg)
               : activeChannel === "danmaku"
-                ? danmakuCfg.skin
+                ? canonicalizeDanmakuLayoutId(resolvedDanmaku.overlay_layout)
                 : effectCfg.mode;
 
   const handleSelectReelPreset = (id: string) => {
     if (activeChannel === "board") {
-      const hit = BOARD_THEMES.find((t) => t.id === id);
-      updateBoard({ theme: id, ...(hit ? { accent_color: hit.accent } : {}) });
+      // Strictly changes spatial layout without overwriting theme or custom colors!
+      updateBoard({ board_layout: id as BoardLayoutId });
     } else if (activeChannel === "video") {
       const hit = VIDEO_THEMES.find((t) => t.id === id);
       updateVideo({ theme: id, ...(hit ? { accent_color: hit.accent } : {}) });
@@ -922,7 +939,28 @@ export function useOverlayStudioState({
     } else if (activeChannel === "spectrum") {
       updateSpectrum({ style: id });
     } else if (activeChannel === "danmaku") {
-      updateDanmaku({ skin: id }, true);
+      // Strictly changes spatial layout without overwriting theme or custom colors!
+      // Auto-fits canvas size on orientation flip (portrait <-> handscroll <-> ribbon) or canonical preset sizes.
+      const prevMeta = getDanmakuLayoutMeta(resolvedDanmaku.overlay_layout);
+      const nextMeta = getDanmakuLayoutMeta(id);
+      const shouldAutoSize =
+        prevMeta.orientation !== nextMeta.orientation ||
+        isCanonicalDanmakuPresetSize(
+          resolvedDanmaku.overlay_width,
+          resolvedDanmaku.overlay_height,
+        );
+      updateDanmaku(
+        {
+          overlay_layout: id as DanmakuLayoutId,
+          ...(shouldAutoSize
+            ? {
+                overlay_width: nextMeta.recommendedSize.w,
+                overlay_height: nextMeta.recommendedSize.h,
+              }
+            : {}),
+        },
+        true,
+      );
     } else if (activeChannel === "composite") {
       const tpl = COMPOSITE_LAYOUT_TEMPLATES.find((t) => t.id === id);
       if (tpl) {
@@ -945,6 +983,134 @@ export function useOverlayStudioState({
     } else {
       updateEffect({ mode: id });
     }
+  };
+
+  const applyThemeSuiteToCoreStages = (payload: ThemeSuiteSyncPayload) => {
+    const baseOverlay = pendingOverlayRef.current ?? cfgRef.current.overlay;
+    const curBoard = resolveOverlayBoardConfig(baseOverlay);
+    const curLyrics = resolveLyricsWidget(baseOverlay);
+    const curDanmaku = resolveDanmakuVisualConfig(
+      pendingDanmakuRef.current ?? cfgRef.current.danmaku,
+    );
+    const isSimple = isSimpleCustomizableTheme(payload.theme);
+    const simplePreset =
+      isSimple && payload.paletteMode === "palette"
+        ? SIMPLE_THEME_STARTER_PRESETS.find((p) => p.id === payload.paletteId) ??
+          SIMPLE_THEME_STARTER_PRESETS[0]
+        : null;
+
+    const currentFont =
+      activeChannel === "lyrics"
+        ? curLyrics.font_family
+        : activeChannel === "danmaku"
+          ? curDanmaku.font_family
+          : baseOverlay.font_family;
+
+    const isCoutureSuite = isCoutureSuiteTheme(payload.theme);
+    const danmakuDefaultVariant =
+      payload.theme === "prism"
+        ? "stained_cathedral"
+        : danmakuThemeRegistry.getManifest(payload.theme)?.variants?.[0]?.id ?? "";
+
+    let nextOverlay: OverlayConfig = { ...baseOverlay };
+    if (payload.applyBoard) {
+      nextOverlay = {
+        ...nextOverlay,
+        board_layout: curBoard.board_layout,
+        theme: payload.theme,
+        color_mode: isSimple ? "custom" : "theme_native",
+        ...(simplePreset
+          ? {
+              bg_color: simplePreset.bg_color,
+              frame_border_color: simplePreset.frame_border_color,
+              card_bg_color: simplePreset.card_bg_color,
+              card_border_color: simplePreset.card_border_color,
+              accent_color: simplePreset.accent_color,
+              accent_secondary_color: simplePreset.accent_secondary_color,
+              text_color: simplePreset.text_color,
+              muted_text_color: simplePreset.muted_color,
+              stroke_color: simplePreset.stroke_color,
+            }
+          : {}),
+        ...(payload.syncFontFamily && currentFont ? { font_family: currentFont } : {}),
+      };
+    }
+
+    if (payload.applyLyrics) {
+      nextOverlay = {
+        ...nextOverlay,
+        lyrics: {
+          ...curLyrics,
+          theme: payload.theme,
+          color_mode: isSimple ? "custom" : "theme_native",
+          ...(simplePreset
+            ? {
+                bg_color: simplePreset.bg_color,
+                frame_border_color: simplePreset.frame_border_color,
+                accent_color: simplePreset.accent_color,
+                accent_secondary_color: simplePreset.accent_secondary_color,
+                unfilled_color: simplePreset.unfilled_color,
+                text_color: simplePreset.text_color,
+                roma_color: simplePreset.roma_color,
+                stroke_color: simplePreset.stroke_color,
+              }
+            : {}),
+          ...(payload.syncFontFamily && currentFont ? { font_family: currentFont } : {}),
+        },
+      };
+    }
+
+    let nextDanmaku: DanmakuAssistantConfig | null = null;
+    if (payload.applyDanmaku) {
+      nextDanmaku = {
+        ...curDanmaku,
+        overlay_layout: curDanmaku.overlay_layout,
+        theme: payload.theme,
+        ...(isCoutureSuite ? { theme_variant: danmakuDefaultVariant } : {}),
+        color_mode: isSimple ? "custom" : "theme_native",
+        ...(simplePreset
+          ? {
+              bg_color: simplePreset.bg_color,
+              frame_border_color: simplePreset.frame_border_color,
+              card_bg_color: simplePreset.card_bg_color,
+              card_border_color: simplePreset.card_border_color,
+              gift_card_bg_color: simplePreset.gift_card_bg_color,
+              accent_color: simplePreset.accent_color,
+              accent_secondary_color: simplePreset.accent_secondary_color,
+              name_color: simplePreset.name_color,
+              text_color: simplePreset.text_color,
+              meta_color: simplePreset.muted_color,
+              stroke_color: simplePreset.stroke_color,
+            }
+          : {}),
+        ...(payload.syncFontFamily && currentFont ? { font_family: currentFont } : {}),
+      };
+    }
+
+    if (overlayTimerRef.current !== null) {
+      window.clearTimeout(overlayTimerRef.current);
+      overlayTimerRef.current = null;
+    }
+    if (danmakuTimerRef.current !== null) {
+      window.clearTimeout(danmakuTimerRef.current);
+      danmakuTimerRef.current = null;
+    }
+
+    const patch: Partial<AppConfig> = {};
+    if (payload.applyBoard || payload.applyLyrics) {
+      setOverlayDraft(nextOverlay);
+      pendingOverlayRef.current = null;
+      patch.overlay = nextOverlay;
+    }
+    if (nextDanmaku) {
+      setDanmakuDraft(nextDanmaku);
+      pendingDanmakuRef.current = null;
+      patch.danmaku = nextDanmaku;
+    }
+
+    patchDesktopConfig(patch, { debounceMs: 0 }, cfgRef.current).catch((err) =>
+      reportActionError("一键同步主题套装", err),
+    );
   };
 
   const handleUpdatePlayerCap = (next: AppConfig) => {
@@ -1007,6 +1173,7 @@ export function useOverlayStudioState({
     updateEffect,
     updateEffectModeTuning,
     handleSelectReelPreset,
+    applyThemeSuiteToCoreStages,
     handleUpdatePlayerCap,
     handleSwitchVideoAudioToDesktop,
     // Spout2 live status

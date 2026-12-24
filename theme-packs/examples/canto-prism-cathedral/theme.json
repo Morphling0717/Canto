@@ -1,0 +1,337 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-prism-cathedral",
+  "name": "棱镜圣咏 · 异形圆窗示例包",
+  "subtitle": "圆形/椭圆/拱窗镂空蕾丝花窗 · 全 23 种排版自适应、聚光灯法阵与星羽特效",
+  "version": "2.3.1",
+  "author": "Canto SDK Team",
+  "license": "MIT",
+  "description": "进阶异形外观示例包：针对竖屏圆窗、正圆星盘、宽画幅哥特圆拱窗与扁长胶囊花窗分别挂载法线对齐的镂空几何蕾丝环与晶体星云底幕，配合 stageMask 曲面安全遮罩、自定义礼物/上舰聚光灯法阵与自定义矢量星羽粒子，在全部 23 种排版与任意宽度下保持清晰留白。",
+  "emblemLabel": "PRISM · MEDALLION",
+  "polarity": "dark",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "variants": [
+    {
+      "id": "stained_cathedral",
+      "label": "星穹圆窗全框",
+      "description": "镂空蕾丝外环 + 多面体星云底幕 + 星芒缎带与蓝玫瑰挂件",
+      "frameless": false
+    },
+    {
+      "id": "aurora_hollow",
+      "label": "镂空蕾丝轻框",
+      "description": "隐藏星云底幕，仅保留镂空几何蕾丝花环与挂件，适合直接叠在立绘背景上",
+      "frameless": false
+    },
+    {
+      "id": "seraph_air",
+      "label": "纯透明无框流",
+      "description": "隐藏外框与底幕，仅保留半透明星云胶囊卡片与星徽图标",
+      "frameless": true
+    }
+  ],
+  "tokens": {
+    "accent": "#818cf8",
+    "secondary": "#67e8f9",
+    "bgColor": "#15163a",
+    "textColor": "#f8fafc",
+    "mutedColor": "#c7d2fe",
+    "strokeColor": "#08091c",
+    "cardBg": "rgba(18, 20, 54, 0.84)",
+    "borderColor": "rgba(165, 180, 252, 0.52)",
+    "headerBg": "rgba(17, 19, 48, 0.88)",
+    "headerText": "#e0e7ff",
+    "monumentBg": "linear-gradient(135deg, rgba(67, 56, 202, 0.90) 0%, rgba(23, 25, 68, 0.94) 56%, rgba(14, 116, 144, 0.86) 100%)",
+    "monumentBorder": "#a5b4fc",
+    "monumentText": "#f8fafc",
+    "governorBg": "linear-gradient(135deg, #eef2ff 0%, #e0f2fe 52%, #f3e8ff 100%)",
+    "governorText": "#1e1b4b",
+    "governorBorder": "#fde68a",
+    "amountBg": "linear-gradient(90deg, #4f46e5, #0891b2)",
+    "amountText": "#fef9c3",
+    "karaokeFill": "#a5f3fc",
+    "karaokeGlow": "#818cf8"
+  },
+  "stageMask": {
+    "portrait": "./assets/prism-mask-oval.svg",
+    "handscroll": "./assets/prism-mask-arch.svg"
+  },
+  "ceremony": {
+    "giftHaloAsset": "./assets/prism-ceremony-halo.svg",
+    "guardHaloAsset": "./assets/prism-ceremony-wings.svg"
+  },
+  "layers": [
+    {
+      "id": "dome-oval-portrait",
+      "plane": "backdrop",
+      "src": "./assets/prism-dome-oval.svg",
+      "targets": ["danmaku", "lyrics"],
+      "orientations": ["portrait"],
+      "variants": ["stained_cathedral"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "dome-arch-wide",
+      "plane": "backdrop",
+      "src": "./assets/prism-dome-arch.svg",
+      "targets": ["board", "danmaku"],
+      "layouts": ["card_bento", "turntable_deck", "tactical_hud", "editorial_scroll", "vertical_scroll"],
+      "variants": ["stained_cathedral"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "dome-circle-board",
+      "plane": "backdrop",
+      "src": "./assets/prism-dome-circle.svg",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "variants": ["stained_cathedral"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "dome-cartouche-board-ribbon",
+      "plane": "backdrop",
+      "src": "./assets/prism-dome-cartouche.svg",
+      "targets": ["board"],
+      "layouts": ["broadcast_bar"],
+      "variants": ["stained_cathedral"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "dome-cartouche-wide",
+      "plane": "backdrop",
+      "src": "./assets/prism-dome-cartouche.svg",
+      "targets": ["lyrics"],
+      "orientations": ["landscape"],
+      "variants": ["stained_cathedral"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "lace-oval-portrait",
+      "plane": "frame",
+      "src": "./assets/prism-lace-oval.svg",
+      "targets": ["danmaku", "lyrics"],
+      "orientations": ["portrait"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "lace-arch-wide",
+      "plane": "frame",
+      "src": "./assets/prism-lace-arch.svg",
+      "targets": ["board", "danmaku"],
+      "layouts": ["card_bento", "turntable_deck", "tactical_hud", "editorial_scroll", "vertical_scroll"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "lace-circle-board",
+      "plane": "frame",
+      "src": "./assets/prism-lace-circle.svg",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "lace-cartouche-board-ribbon",
+      "plane": "frame",
+      "src": "./assets/prism-lace-cartouche.svg",
+      "targets": ["board"],
+      "layouts": ["broadcast_bar"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "lace-cartouche-wide",
+      "plane": "frame",
+      "src": "./assets/prism-lace-cartouche.svg",
+      "targets": ["lyrics"],
+      "orientations": ["landscape"],
+      "anchor": "stretch",
+      "objectFit": "fill"
+    },
+    {
+      "id": "orbital-conic-halo-portrait",
+      "plane": "ambient",
+      "targets": ["danmaku", "lyrics"],
+      "orientations": ["portrait"],
+      "anchor": "inset",
+      "inset": "7.5% 9.2%",
+      "className": "prism-medallion-halo"
+    },
+    {
+      "id": "orbital-conic-halo-board",
+      "plane": "ambient",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "anchor": "inset",
+      "inset": "36px 50px",
+      "className": "prism-medallion-halo"
+    },
+    {
+      "id": "star-bow-danmaku-portrait",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["danmaku"],
+      "orientations": ["portrait"],
+      "anchor": "top-center",
+      "y": "4px",
+      "width": "106px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "star-bow-lyrics-portrait",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["lyrics"],
+      "orientations": ["portrait"],
+      "anchor": "top-center",
+      "y": "4px",
+      "width": "84px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "star-bow-board-circle",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "anchor": "top-center",
+      "y": "2px",
+      "width": "82px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "star-bow-arch-wide",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["board", "danmaku"],
+      "layouts": ["card_bento", "turntable_deck", "tactical_hud", "editorial_scroll", "vertical_scroll"],
+      "anchor": "top-center",
+      "y": "1px",
+      "width": "64px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "star-bow-board-ribbon",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["board"],
+      "layouts": ["broadcast_bar"],
+      "anchor": "top-center",
+      "y": "0px",
+      "width": "44px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "star-bow-wide",
+      "plane": "breakout",
+      "src": "./assets/prism-star-bow.png",
+      "targets": ["lyrics"],
+      "orientations": ["landscape"],
+      "anchor": "top-center",
+      "y": "0px",
+      "width": "52px",
+      "motion": "crown_float"
+    },
+    {
+      "id": "rose-bl-portrait",
+      "plane": "breakout",
+      "src": "./assets/prism-nebula-rose.png",
+      "targets": ["danmaku", "lyrics"],
+      "orientations": ["portrait"],
+      "anchor": "bottom-left",
+      "x": "12px",
+      "y": "24px",
+      "width": "88px",
+      "rotateDeg": -6,
+      "motion": "bow_sway"
+    },
+    {
+      "id": "rose-tr-portrait",
+      "plane": "breakout",
+      "src": "./assets/prism-nebula-rose.png",
+      "targets": ["danmaku", "lyrics"],
+      "orientations": ["portrait"],
+      "anchor": "top-right",
+      "x": "12px",
+      "y": "42px",
+      "width": "72px",
+      "flipX": true,
+      "rotateDeg": 12,
+      "motion": "twinkle"
+    },
+    {
+      "id": "rose-bl-board",
+      "plane": "breakout",
+      "src": "./assets/prism-nebula-rose.png",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "anchor": "bottom-left",
+      "x": "42px",
+      "y": "26px",
+      "width": "84px",
+      "rotateDeg": -6,
+      "motion": "bow_sway"
+    },
+    {
+      "id": "rose-tr-board",
+      "plane": "breakout",
+      "src": "./assets/prism-nebula-rose.png",
+      "targets": ["board"],
+      "layouts": ["orbital_timeline"],
+      "anchor": "top-right",
+      "x": "44px",
+      "y": "36px",
+      "width": "74px",
+      "flipX": true,
+      "rotateDeg": 12,
+      "motion": "twinkle"
+    },
+    {
+      "id": "rose-bl-arch",
+      "plane": "breakout",
+      "src": "./assets/prism-nebula-rose.png",
+      "targets": ["board", "danmaku"],
+      "layouts": ["card_bento", "turntable_deck", "tactical_hud", "editorial_scroll", "vertical_scroll"],
+      "anchor": "bottom-left",
+      "x": "6px",
+      "y": "6px",
+      "width": "60px",
+      "rotateDeg": -6,
+      "motion": "bow_sway"
+    }
+  ],
+  "components": {
+    "cardOrnament": "./assets/prism-star-seal.png",
+    "governorCrest": "./assets/prism-star-seal.png",
+    "superChatSeal": "./assets/prism-star-seal.png",
+    "giftSeal": "./assets/prism-star-seal.png",
+    "guardSeal": "./assets/prism-star-seal.png",
+    "blindBoxSeal": "./assets/prism-star-seal.png",
+    "redPocketSeal": "./assets/prism-star-seal.png",
+    "boardHeroOrnament": "./assets/prism-star-seal.png",
+    "vinylCenterLabel": "./assets/prism-star-seal.png"
+  },
+  "fx": {
+    "sprites": ["star4", "prism", "orb", "petal"],
+    "customSprites": ["./assets/prism-star-feather.svg"],
+    "choreography": "spiral_vortex",
+    "colors": ["#a5b4fc", "#67e8f9", "#e9d5ff", "#fde68a"],
+    "shockwaveRing": true,
+    "gravityScale": 0.65,
+    "speedScale": 1.1,
+    "sizeScale": 1.05
+  },
+  "styles": ["./theme.css"]
+}

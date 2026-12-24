@@ -39,6 +39,23 @@ export interface FormattedMoneyTag {
  * - `Unknown` / `Unsupported` -> `未知币种` / `未支持币种` (never silently labeled Free!)
  */
 export function formatMonetaryTag(money: MonetarySummary): FormattedMoneyTag {
+  // Douyin diamond raw-unit contract (V2.1): always show raw diamond count and strictly keep
+  // recharge reference valuation (`douyin_diamond_ref_v1`) as `estimated`, NEVER confirmed cash.
+  if (money.raw_unit === "diamond" && money.raw_amount != null && money.raw_amount > 0) {
+    if (money.estimated_spend_milli_cny != null) {
+      return {
+        label: `${money.raw_amount} 钻 · 约 ${formatMilliCny(money.estimated_spend_milli_cny)}`,
+        tone: "estimated",
+        tooltip: "平台充值参考估值（10 钻 ≈ ¥1.00），不代表已确认现金或主播实际结算收入",
+      };
+    }
+    return {
+      label: `${money.raw_amount} 钻`,
+      tone: "unknown",
+      tooltip: "抖音原始钻石数量（缺少参考换算单价）",
+    };
+  }
+
   switch (money.currency_status) {
     case "paid": {
       if (money.confidence === "verified" && money.confirmed_spend_milli_cny != null) {
@@ -52,7 +69,7 @@ export function formatMonetaryTag(money: MonetarySummary): FormattedMoneyTag {
         return {
           label: `约 ${formatMilliCny(money.estimated_spend_milli_cny)}`,
           tone: "estimated",
-          tooltip: "估算观众侧金额（该事件单位或折后价尚未实包核验，不计入已确认总额）",
+          tooltip: "估算观众侧金额（该事件单位或折后价尚未实付核验，不计入已确认总额）",
         };
       }
       if (money.listed_value_milli_cny != null) {
@@ -121,10 +138,33 @@ export function buildChatImageProxyUrl(
   options?: { avatarThumb?: boolean },
 ): string | null {
   const trimmed = (rawUrl || "").trim();
-  if (!trimmed || (!trimmed.startsWith("https://") && !trimmed.startsWith("http://"))) {
+  if (!trimmed) return null;
+
+  // Local built-in public assets (`/danmaku-assets/...`) require zero remote proxying
+  if (trimmed.startsWith("/danmaku-assets/")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("/theme-packs/") || trimmed.startsWith("/custom-emotes/")) {
+    const isLocalHttp =
+      typeof window !== "undefined" &&
+      window.location.protocol.startsWith("http") &&
+      window.location.host &&
+      !window.location.host.endsWith("tauri.localhost") &&
+      !window.location.host.endsWith("localhost:1420");
+    return isLocalHttp ? trimmed : `http://127.0.0.1:${serverPort || 29580}${trimmed}`;
+  }
+
+  let target: string;
+  if (trimmed.startsWith("https://")) {
+    target = trimmed;
+  } else if (trimmed.startsWith("http://")) {
+    target = `https://${trimmed.slice(7)}`;
+  } else if (trimmed.startsWith("//") && !trimmed.startsWith("///")) {
+    target = `https:${trimmed}`;
+  } else {
     return null;
   }
-  let target = trimmed.startsWith("http://") ? `https://${trimmed.slice(7)}` : trimmed;
+
   if (
     options?.avatarThumb &&
     target.includes("hdslb.com") &&

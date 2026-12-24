@@ -66,20 +66,21 @@ pub fn evaluate_skip_command_with_privilege(
         };
     }
 
+    let requester_key = crate::plugins::diange::user_tracking_key(user);
     let has_real_uid = !user.uid.is_empty() && user.uid != "0";
-    if cfg.allow_requester && has_real_uid && current_requester_uid == Some(user.uid.as_str()) {
+    if cfg.allow_requester
+        && has_real_uid
+        && (current_requester_uid == Some(requester_key.as_str())
+            || (user.platform == firefly_liveroom::LivePlatform::Bilibili
+                && current_requester_uid == Some(user.uid.as_str())))
+    {
         return SkipDecision::SkipNow {
             reason: format!("点播人 {} 主动切歌", user.name),
         };
     }
 
     if cfg.vote_skip_threshold > 0 {
-        let voter_key = if has_real_uid {
-            user.uid.clone()
-        } else {
-            format!("anon:{}", user.name)
-        };
-        voters.insert(voter_key);
+        voters.insert(requester_key);
         let count = voters.len();
         if count >= cfg.vote_skip_threshold {
             return SkipDecision::SkipNow {

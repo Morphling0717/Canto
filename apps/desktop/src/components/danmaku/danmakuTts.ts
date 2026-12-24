@@ -276,8 +276,10 @@ export function formatChatItemForSpeech(
 
     case "gift": {
       if (!cfg.tts_read_gifts) return null;
-      // Only read paid gifts; ignore free silver gifts & unsettled mid-combo spam packets
+      // Only read paid gifts; ignore free silver gifts, unsettled mid-combo packets, and
+      // late post-settle duplicate frames guarded by Rust's idempotent `tts_announce` flag.
       if (item.money.currency_status !== "paid") return null;
+      if (item.tts_announce === false) return null;
       if (item.batch_combo_id && !item.is_combo_settled) return null;
       const spend =
         item.money.confirmed_spend_milli_cny ??
@@ -331,7 +333,15 @@ export function formatSessionRecapText(
   );
   if (stats.estimated_spend_milli_cny > 0) {
     lines.push(
-      `未实包核验估算：约 ${formatMilliCny(stats.estimated_spend_milli_cny)}（与实付严格分离）`,
+      `未实付核验估算：约 ${formatMilliCny(stats.estimated_spend_milli_cny)}（与实付严格分离）`,
+    );
+  }
+  if ((stats.douyin_diamonds_total ?? 0) > 0) {
+    const dyRef = stats.douyin_estimated_ref_milli_cny ?? 0;
+    lines.push(
+      dyRef > 0
+        ? `抖音钻石合计：${stats.douyin_diamonds_total} 钻 · 约 ${formatMilliCny(dyRef)}（平台参考估值，非主播分成收益）`
+        : `抖音钻石合计：${stats.douyin_diamonds_total} 钻`,
     );
   }
   if (stats.blind_box_net_profit_milli_cny !== 0) {
@@ -364,12 +374,26 @@ function buildChatWsUrl(serverPort: number): string {
 }
 
 /**
+ * Injectable runtime hooks so unit tests can deterministically drive mock SpeechSynthesis,
+ * delayed utterance callbacks, and watchdog timers without mutating global `window`.
+ */
+export interface TtsRuntimeDeps {
+  getSynth?: () => SpeechSynthesis | null;
+  createUtterance?: (text: string) => SpeechSynthesisUtterance;
+  setTimeoutFn?: (cb: () => void, ms: number) => number;
+  clearTimeoutFn?: (id: number) => void;
+  disableWs?: boolean;
+}
+
+/**
  * Single-owner headless offline TTS runtime controller.
  * - Mounted once by desktop `App.tsx` so no duplicate speech ever occurs across panels/windows.
  * - Connects to `/ws/chat` ONLY while `config.tts_enabled && !sessionMuted`.
  * - Ignores initial `Snapshot` backlog on connect; speaks only fresh live events.
+ * - Guards every utterance callback & watchdog with a monotonic `utteranceEpoch` so room
+ *   switches immediately flush stale speech and late async callbacks can never pollute the new room.
  */
-class DanmakuTtsController {
+export class DanmakuTtsController {
   private queue = new DanmakuTtsQueue(MAX_TTS_QUEUE);
   private listeners = new Set<() => void>();
   private config = resolveDanmakuConfig(null);
@@ -384,21 +408,50 @@ class DanmakuTtsController {
   private ws: WebSocket | null = null;
   private retryTimer: number | null = null;
   private watchdogTimer: number | null = null;
+  private pumpTimer: number | null = null;
   private armedGen = -1;
   private armedSeq = -1;
+  private utteranceEpoch = 0;
   private voiceListenerBound = false;
   private snapshotCache: DanmakuTtsSnapshot | null = null;
+  private readonly deps: TtsRuntimeDeps;
 
-  constructor() {
+  constructor(deps: TtsRuntimeDeps = {}) {
+    this.deps = deps;
     this.bindVoiceListener();
     this.refreshVoices(false);
   }
 
   private get synth(): SpeechSynthesis | null {
+    if (this.deps.getSynth) {
+      return this.deps.getSynth();
+    }
     if (typeof window === "undefined" || !("speechSynthesis" in window)) {
       return null;
     }
     return window.speechSynthesis;
+  }
+
+  private scheduleTimer(cb: () => void, ms: number): number {
+    if (this.deps.setTimeoutFn) {
+      return this.deps.setTimeoutFn(cb, ms);
+    }
+    if (typeof window !== "undefined") {
+      return window.setTimeout(cb, ms);
+    }
+    return setTimeout(cb, ms) as unknown as number;
+  }
+
+  private cancelTimer(id: number): void {
+    if (this.deps.clearTimeoutFn) {
+      this.deps.clearTimeoutFn(id);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.clearTimeout(id);
+    } else {
+      clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+    }
   }
 
   private bindVoiceListener() {
@@ -413,8 +466,8 @@ class DanmakuTtsController {
       synth.onvoiceschanged = onChanged;
     }
     // Chromium / WebView2 often populates voices asynchronously shortly after first access
-    if (typeof window !== "undefined") {
-      window.setTimeout(() => this.refreshVoices(true), 250);
+    if (!this.deps.getSynth && typeof window !== "undefined") {
+      this.scheduleTimer(() => this.refreshVoices(true), 250);
     }
   }
 
@@ -520,7 +573,10 @@ class DanmakuTtsController {
 
   skipCurrent(): boolean {
     const hadActivity = this.speaking !== null || this.queue.length > 0;
+    this.utteranceEpoch += 1;
+    const epochAtSkip = this.utteranceEpoch;
     this.clearWatchdog();
+    this.clearPumpTimer();
     this.speaking = null;
     try {
       this.synth?.cancel();
@@ -529,7 +585,11 @@ class DanmakuTtsController {
     }
     this.invalidateAndNotify(true);
     if (this.queue.length > 0 && !this.sessionMuted) {
-      window.setTimeout(() => this.pumpNext(), 40);
+      this.pumpTimer = this.scheduleTimer(() => {
+        this.pumpTimer = null;
+        if (this.utteranceEpoch !== epochAtSkip) return;
+        this.pumpNext();
+      }, 40);
     }
     return hadActivity;
   }
@@ -539,7 +599,9 @@ class DanmakuTtsController {
   }
 
   private stopAllInternal(emit: boolean): void {
+    this.utteranceEpoch += 1;
     this.clearWatchdog();
+    this.clearPumpTimer();
     this.queue.clear();
     this.speaking = null;
     try {
@@ -563,7 +625,9 @@ class DanmakuTtsController {
       return false;
     }
     this.lastError = null;
+    this.utteranceEpoch += 1;
     this.clearWatchdog();
+    this.clearPumpTimer();
     this.speaking = null;
     try {
       this.synth?.cancel();
@@ -582,7 +646,7 @@ class DanmakuTtsController {
   }
 
   private connectWs(): void {
-    if (typeof window === "undefined" || this.ws) return;
+    if (this.deps.disableWs || typeof window === "undefined" || this.ws) return;
     this.armedGen = -1;
     this.armedSeq = -1;
     try {
@@ -603,7 +667,7 @@ class DanmakuTtsController {
         if (this.ws !== socket) return;
         this.ws = null;
         if (this.config.tts_enabled && !this.sessionMuted) {
-          this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = this.scheduleTimer(() => {
             this.retryTimer = null;
             this.connectWs();
           }, 1800);
@@ -620,7 +684,7 @@ class DanmakuTtsController {
 
   private disconnectWs(): void {
     if (this.retryTimer !== null) {
-      window.clearTimeout(this.retryTimer);
+      this.cancelTimer(this.retryTimer);
       this.retryTimer = null;
     }
     if (this.ws) {
@@ -634,10 +698,19 @@ class DanmakuTtsController {
     }
   }
 
-  private handleChatEvent(ev: ChatFeedEvent): void {
+  /**
+   * Process a normalized `/ws/chat` frame (public so unit tests can inject deterministic streams).
+   */
+  handleChatEvent(ev: ChatFeedEvent): void {
     if (!this.config.tts_enabled || this.sessionMuted) return;
 
     if (ev.type === "snapshot") {
+      const isRoomSwitch = this.armedGen >= 0 && ev.room_generation !== this.armedGen;
+      if (isRoomSwitch) {
+        // Room changed (A -> B): flush stale queue, cancel active utterance & watchdog,
+        // and advance `utteranceEpoch` so delayed Room A callbacks can never pollute Room B.
+        this.stopAllInternal(true);
+      }
       // Arm cursor at current snapshot head so historical backlog is NEVER spoken aloud!
       this.armedGen = ev.room_generation;
       this.armedSeq = ev.seq;
@@ -668,6 +741,10 @@ class DanmakuTtsController {
     if (this.armedGen >= 0) {
       if (ev.room_generation < this.armedGen) return;
       if (ev.room_generation === this.armedGen && ev.seq <= this.armedSeq) return;
+      if (ev.room_generation > this.armedGen) {
+        // Defensive room-switch flush if a new-generation event arrives before snapshot
+        this.stopAllInternal(true);
+      }
     }
     this.armedGen = ev.room_generation;
     this.armedSeq = ev.seq;
@@ -690,8 +767,15 @@ class DanmakuTtsController {
 
   private clearWatchdog() {
     if (this.watchdogTimer !== null) {
-      window.clearTimeout(this.watchdogTimer);
+      this.cancelTimer(this.watchdogTimer);
       this.watchdogTimer = null;
+    }
+  }
+
+  private clearPumpTimer() {
+    if (this.pumpTimer !== null) {
+      this.cancelTimer(this.pumpTimer);
+      this.pumpTimer = null;
     }
   }
 
@@ -700,7 +784,9 @@ class DanmakuTtsController {
     if (!bypassMuteCheck && (!this.config.tts_enabled || this.sessionMuted)) return;
 
     const synth = this.synth;
-    if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+    const hasUtteranceCtor =
+      Boolean(this.deps.createUtterance) || typeof SpeechSynthesisUtterance !== "undefined";
+    if (!synth || !hasUtteranceCtor) {
       this.queue.clear();
       this.lastError = "当前运行环境不支持本地语音播报";
       this.invalidateAndNotify(true);
@@ -725,11 +811,16 @@ class DanmakuTtsController {
       return;
     }
 
+    const myEpoch = ++this.utteranceEpoch;
+    this.clearWatchdog();
+    this.clearPumpTimer();
     this.speaking = next;
     this.lastError = null;
     this.invalidateAndNotify(true);
 
-    const utter = new SpeechSynthesisUtterance(next.text);
+    const utter = this.deps.createUtterance
+      ? this.deps.createUtterance(next.text)
+      : new SpeechSynthesisUtterance(next.text);
     utter.voice = resolved.selected;
     utter.lang = resolved.selected.lang || "zh-CN";
     utter.rate = Math.max(0.6, Math.min(1.8, this.config.tts_rate));
@@ -737,7 +828,7 @@ class DanmakuTtsController {
 
     let finished = false;
     const finish = (counted: boolean, errMsg?: string) => {
-      if (finished) return;
+      if (finished || myEpoch !== this.utteranceEpoch) return;
       finished = true;
       this.clearWatchdog();
       if (this.speaking?.id === next.id) {
@@ -751,13 +842,18 @@ class DanmakuTtsController {
       }
       this.invalidateAndNotify(true);
       if (this.queue.length > 0 && (bypassMuteCheck || (this.config.tts_enabled && !this.sessionMuted))) {
-        window.setTimeout(() => this.pumpNext(false), 60);
+        this.pumpTimer = this.scheduleTimer(() => {
+          this.pumpTimer = null;
+          if (myEpoch !== this.utteranceEpoch) return;
+          this.pumpNext(false);
+        }, 60);
       }
     };
 
     utter.onend = () => finish(true);
     utter.onerror = (ev) => {
-      const code = (ev as SpeechSynthesisErrorEvent).error || "unknown";
+      if (myEpoch !== this.utteranceEpoch) return;
+      const code = (ev as SpeechSynthesisErrorEvent | undefined)?.error || "unknown";
       if (code === "interrupted" || code === "canceled") {
         finish(false);
       } else {
@@ -766,7 +862,8 @@ class DanmakuTtsController {
     };
 
     const maxWaitMs = Math.max(9000, Math.min(28000, next.text.length * 420 + 4500));
-    this.watchdogTimer = window.setTimeout(() => {
+    this.watchdogTimer = this.scheduleTimer(() => {
+      if (myEpoch !== this.utteranceEpoch) return;
       try {
         synth.cancel();
       } catch {
@@ -781,6 +878,10 @@ class DanmakuTtsController {
       finish(false, "无法启动系统离线语音合成");
     }
   }
+}
+
+export function createDanmakuTtsController(deps?: TtsRuntimeDeps): DanmakuTtsController {
+  return new DanmakuTtsController(deps);
 }
 
 export const danmakuTtsController = new DanmakuTtsController();

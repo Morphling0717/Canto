@@ -12,16 +12,58 @@ export type RequestPriority =
   | "host"
   | "developer";
 
+export type LivePlatform = "bilibili" | "douyin";
+export type DouyinVipTier = "monthly" | "yearly";
+
 export interface PriorityBadgeMeta {
   label: string;
   shortLabel: string;
   className: string;
 }
 
+export function getDouyinVipBadge(
+  tier: DouyinVipTier | string | null | undefined,
+): { label: string; longLabel: string; className: string } | null {
+  if (tier === "yearly") {
+    return {
+      label: "V年",
+      longLabel: "V年 会员",
+      className: "canto-tone-violet",
+    };
+  }
+  if (tier === "monthly") {
+    return {
+      label: "V",
+      longLabel: "V 会员",
+      className: "canto-tone-amber",
+    };
+  }
+  return null;
+}
+
+export function getPlatformBadge(
+  platform: LivePlatform | string | null | undefined,
+): { label: string; shortLabel: string; className: string } {
+  if (platform === "douyin") {
+    return {
+      label: "抖音",
+      shortLabel: "抖",
+      className: "canto-tone-cyan",
+    };
+  }
+  return {
+    label: "B站",
+    shortLabel: "B",
+    className: "canto-tone-sky",
+  };
+}
+
 export function getPriorityBadge(
   priority: RequestPriority | string | undefined,
   scPriceCny?: number | null,
+  requester?: Partial<Pick<LiveUser, "platform" | "douyin_vip">> | null,
 ): PriorityBadgeMeta | null {
+  const isDouyin = requester?.platform === "douyin";
   switch (priority) {
     case "developer":
       return {
@@ -54,6 +96,13 @@ export function getPriorityBadge(
         className: "canto-tone-rose font-semibold",
       };
     case "admiral":
+      if (isDouyin) {
+        return {
+          label: "V年 会员优先",
+          shortLabel: "V年",
+          className: "canto-tone-violet font-medium",
+        };
+      }
       return {
         label: "提督优先",
         shortLabel: "提督",
@@ -61,6 +110,13 @@ export function getPriorityBadge(
       };
     case "captain":
     case "guard":
+      if (isDouyin) {
+        return {
+          label: "V 会员优先",
+          shortLabel: "V 会员",
+          className: "canto-tone-amber font-medium",
+        };
+      }
       return {
         label: "舰长优先",
         shortLabel: "舰长",
@@ -167,7 +223,58 @@ export type RoomConnectionKind =
       access_key_secret: string;
       app_id: number;
       endpoint?: string | null;
+    }
+  | {
+      kind: "douyin_webview";
+      web_rid: string;
+      input_room?: string;
+      background_timer_keepalive?: boolean;
+    }
+  | {
+      kind: "douyin_relay";
+      ws_url: string;
+      web_rid?: string | null;
+      allow_lan?: boolean;
     };
+
+export interface DouyinRoomIdentity {
+  input_room: string;
+  web_rid: string;
+  internal_room_id?: string | null;
+  slot_room_code: number;
+}
+
+export interface DouyinCollectorDiagnostics {
+  slot_id: string;
+  collector_kind: string;
+  collector_version: string;
+  decoder_version: string;
+  webview2_runtime_version?: string | null;
+  room_identity: DouyinRoomIdentity;
+  state: ConnectionState;
+  room_live_status?: number | null;
+  auth_required_hint?: string | null;
+  ws_opened_at_ms?: number | null;
+  last_frame_at_ms?: number | null;
+  rx_ws_frames: number;
+  rx_binary_frames: number;
+  rx_text_frames: number;
+  decoded_messages: number;
+  push_frame_decode_errors: number;
+  gzip_decompress_errors: number;
+  response_decode_errors: number;
+  unknown_method_count: number;
+  reconnect_count: number;
+  last_reconnect_reason?: string | null;
+  is_muted: boolean;
+  mute_guard_triggered: number;
+  is_document_playing_audio: boolean;
+  video_paused: boolean;
+  gift_catalog_size: number;
+  working_set_mb?: number | null;
+  process_cpu_ms?: number | null;
+  browser_profile_mode?: string | null;
+}
 
 export interface SavedRoomProfile {
   id: string;
@@ -179,8 +286,15 @@ export interface SavedRoomProfile {
 export interface RoomStatusInfo {
   id: string;
   label: string;
-  kind: "bilibili_direct" | "bilibili_open_live" | string;
+  kind:
+    | "bilibili_direct"
+    | "bilibili_open_live"
+    | "douyin_webview"
+    | "douyin_relay"
+    | string;
+  platform?: LivePlatform;
   room_id?: number | null;
+  display_room_id?: string | null;
   state: ConnectionState;
   message?: string | null;
 }
@@ -303,11 +417,13 @@ export interface FanMedal {
 }
 
 export interface LiveUser {
+  platform?: LivePlatform;
   uid: string;
   name: string;
   is_anchor?: boolean;
   is_admin: boolean;
   guard_level: number;
+  douyin_vip?: DouyinVipTier | null;
   medal?: FanMedal | null;
   avatar_url?: string | null;
   wealth_level?: number;
@@ -320,6 +436,15 @@ export interface DanmakuMessage {
   user: LiveUser;
   timestamp_ms: number;
   sc_price_cny?: number | null;
+}
+
+export type PlaylistTrackOrigin = "legacy" | "manual" | "synced";
+
+export interface PlaylistRefreshResult {
+  total: number;
+  synced_count: number;
+  added_from_remote: number;
+  preserved_manual_count: number;
 }
 
 export interface QueueItem {
@@ -335,6 +460,7 @@ export interface QueueItem {
   is_album?: boolean;
   album_request_title?: string | null;
   sc_price_cny?: number | null;
+  playlist_origin?: PlaylistTrackOrigin;
 }
 
 export interface PausedAlbumTrack {
@@ -428,6 +554,7 @@ export interface DiangeConfig {
   user_max: number;
   cooldown_secs: number;
   guard_priority_insert: boolean;
+  douyin_vip_as_guard?: boolean;
   sc_priority_insert?: boolean;
   sc_min_price_cny?: number;
   sc_bypass_limits?: boolean;
@@ -502,23 +629,54 @@ export type LyricWordMotion =
   | "flicker"
   | "none";
 
-export type LyricThemeSkin =
-  | "transparent"
-  | "stage_ribbon"
-  | "playbill"
-  | "glass"
-  | "vinyl"
-  | "firefly"
+export type BuiltinCantoThemeId =
+  | "nocturne"
+  | "morpho"
+  | "velvet_lace"
+  | "astral"
   | "sakura"
   | "cyber"
-  | "pill"
-  | "custom_card";
+  | "playbill"
+  | "pastel"
+  | "prism"
+  | "simple";
 
-export type LyricColorMode = "custom" | "cover_auto";
+export type ExternalCantoThemeId = `ext:${string}`;
+
+export type CantoThemeId = BuiltinCantoThemeId | ExternalCantoThemeId;
+export type LyricThemeSkin = CantoThemeId;
+export type FxQualityTier = "full" | "reduced" | "minimal";
+export type BoardLayoutId =
+  | "card_bento"
+  | "orbital_timeline"
+  | "turntable_deck"
+  | "broadcast_bar"
+  | "tactical_hud"
+  | "editorial_scroll";
+export type BoardCoverShape = "theme" | "disc" | "rounded" | "chamfer";
+export type CanonicalDanmakuLayoutId =
+  | "signature"
+  | "spotlight_split"
+  | "duet_dialog"
+  | "depth_cascade"
+  | "vertical_scroll"
+  | "orbital_compact"
+  | "floating_stream";
+export type DanmakuLayoutId =
+  | CanonicalDanmakuLayoutId
+  | "broadcast_ribbon"
+  | "card"
+  | "bubble"
+  | "compact"
+  | "stream";
+export type DanmakuAvatarMode = "theme" | "always" | "hidden";
+
+export type CantoColorMode = "theme_native" | "cover_auto" | "custom";
+export type LyricColorMode = CantoColorMode;
 
 export interface LyricsWidgetConfig {
   theme: LyricThemeSkin | string;
-  color_mode?: LyricColorMode | string;
+  color_mode?: CantoColorMode | string;
   accent_color: string;
   accent_secondary_color?: string;
   unfilled_color?: string;
@@ -526,14 +684,26 @@ export interface LyricsWidgetConfig {
   roma_color?: string;
   stroke_color?: string;
   bg_color?: string;
+  frame_border_color?: string;
   bg_opacity?: number;
   text_opacity?: number;
+  show_stage_frame?: boolean | null;
+  frame_opacity?: number;
+  show_ornaments?: boolean;
+  ornament_scale?: number;
+  show_stage_header?: boolean;
+  stage_title?: string;
+  ambient_motion_enabled?: boolean;
+  ornament_hue_sync?: boolean;
   backdrop_blur?: number;
   card_padding?: number;
   width: number;
   scale: number;
   font_scale: number;
   sub_font_scale?: number;
+  trans_font_scale?: number | null;
+  roma_font_scale?: number | null;
+  context_font_scale?: number | null;
   letter_spacing?: number;
   line_height?: number;
   context_line_gap?: number;
@@ -556,6 +726,7 @@ export interface LyricsWidgetConfig {
   active_glow?: boolean;
   glow_intensity?: number;
   motion_intensity?: number;
+  fx_quality?: FxQualityTier | string;
 }
 
 export type SpectrumStyle = "mirror" | "bars" | "wave" | "ring";
@@ -663,6 +834,194 @@ export interface EffectModInfo {
   error?: string | null;
 }
 
+export interface ThemePackTokens {
+  accent: string;
+  secondary: string;
+  bg_color: string;
+  text_color: string;
+  muted_color: string;
+  stroke_color: string;
+  card_bg: string;
+  border_color: string;
+  header_bg?: string | null;
+  header_text?: string | null;
+  monument_bg?: string | null;
+  monument_border?: string | null;
+  monument_text?: string | null;
+  governor_bg?: string | null;
+  governor_text?: string | null;
+  governor_border?: string | null;
+  amount_bg?: string | null;
+  amount_text?: string | null;
+  karaoke_fill?: string | null;
+  karaoke_glow?: string | null;
+}
+
+export interface ThemePackOrnaments {
+  frame_svg?: string | null;
+  top_crest?: string | null;
+  top_left_corner?: string | null;
+  top_right_ornament?: string | null;
+  bottom_garland?: string | null;
+  badge_icon?: string | null;
+}
+
+export interface ThemePackVariant {
+  id: string;
+  label: string;
+  description?: string;
+  frameless?: boolean;
+}
+
+export type ThemePackLayerPlane = "backdrop" | "frame" | "ambient" | "breakout";
+export type ThemePackLayerAnchor =
+  | "top-center"
+  | "bottom-center"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right"
+  | "center-left"
+  | "center-right"
+  | "center"
+  | "inset"
+  | "stretch";
+
+export interface ThemePackLayer {
+  id: string;
+  plane: ThemePackLayerPlane | string;
+  src?: string | null;
+  targets: string[];
+  orientations: string[];
+  layouts: string[];
+  variants: string[];
+  anchor: ThemePackLayerAnchor | string;
+  x?: string | null;
+  y?: string | null;
+  inset?: string | null;
+  width?: string | null;
+  height?: string | null;
+  flip_x?: boolean;
+  flip_y?: boolean;
+  rotate_deg?: number;
+  opacity?: number;
+  blend_mode?: string;
+  object_fit?: string;
+  motion?: string | null;
+  class_name?: string | null;
+}
+
+export interface ThemePackNineSlice {
+  src: string;
+  slice: string;
+  width: string;
+  inset?: string;
+  repeat?: string;
+}
+
+export interface ThemePackComponents {
+  nine_slice_frame?: ThemePackNineSlice | null;
+  card_ornament?: string | null;
+  governor_crest?: string | null;
+  admiral_badge?: string | null;
+  captain_badge?: string | null;
+  fan_badge?: string | null;
+  gift_seal?: string | null;
+  super_chat_seal?: string | null;
+  guard_seal?: string | null;
+  blind_box_seal?: string | null;
+  red_pocket_seal?: string | null;
+  board_hero_ornament?: string | null;
+  vinyl_center_label?: string | null;
+}
+
+export interface ThemePackTypography {
+  display_font?: string | null;
+  body_font?: string | null;
+  mono_font?: string | null;
+}
+
+export interface ThemePackFxProfile {
+  sprites: string[];
+  custom_sprites?: string[];
+  choreography: string;
+  colors?: string[];
+  shockwave_ring?: boolean;
+  gravity_scale?: number;
+  speed_scale?: number;
+  size_scale?: number;
+}
+
+export interface ThemePackStageMask {
+  portrait?: string | null;
+  handscroll?: string | null;
+  landscape?: string | null;
+}
+
+export interface ThemePackCeremonyAnimation {
+  kind: "vap" | "webm_alpha" | "image" | string;
+  video?: string | null;
+  layout?: string | null;
+  image?: string | null;
+  duration_ms?: number | null;
+}
+
+export interface ThemePackCeremonyAnimations {
+  guard_captain?: ThemePackCeremonyAnimation | null;
+  guard_admiral?: ThemePackCeremonyAnimation | null;
+  guard_governor?: ThemePackCeremonyAnimation | null;
+  gift_high_value?: ThemePackCeremonyAnimation | null;
+  gift_map?: Record<string, ThemePackCeremonyAnimation>;
+}
+
+export interface ThemePackCeremony {
+  prefer_custom?: boolean;
+  gift_halo_asset?: string | null;
+  guard_halo_asset?: string | null;
+  gift_burst_webp?: string | null;
+  guard_burst_webp?: string | null;
+  sc_burst_webp?: string | null;
+  animations?: ThemePackCeremonyAnimations | null;
+}
+
+export interface ThemePackInfo {
+  id: string;
+  theme_id: `ext:${string}` | string;
+  api_version?: number;
+  render_mode?: string;
+  name: string;
+  subtitle?: string;
+  version: string;
+  author: string;
+  license?: string;
+  description: string;
+  emblem_label?: string;
+  polarity: "dark" | "light" | string;
+  base_suite: BuiltinCantoThemeId | "canvas" | string;
+  targets: string[];
+  ambient_preset: string;
+  tokens: ThemePackTokens;
+  ornaments: ThemePackOrnaments;
+  variants?: ThemePackVariant[];
+  layers?: ThemePackLayer[];
+  components?: ThemePackComponents;
+  typography?: ThemePackTypography;
+  fx?: ThemePackFxProfile | null;
+  stage_mask?: ThemePackStageMask | null;
+  ceremony?: ThemePackCeremony | null;
+  scoped_css: string;
+  enabled: boolean;
+  revision: number;
+  installed_at_ms: number;
+  file_count: number;
+  total_bytes: number;
+  total_pixels: number;
+  content_sha256: string;
+  has_dev_source?: boolean;
+  dev_source_dir?: string | null;
+  error?: string | null;
+}
+
 export type FoliumSettingLocalized = string | Record<string, string>;
 
 export interface FoliumSettingOption {
@@ -693,11 +1052,41 @@ export interface FoliumModVisualizerDescriptor {
 }
 
 export interface OverlayConfig {
-  theme: "firefly" | "glass" | "vinyl" | "cyber" | "sakura" | "bar" | string;
+  theme: CantoThemeId | "bar" | string;
+  board_layout?: BoardLayoutId | string;
   opacity: number;
   scale: number;
   corner_radius: number;
+  color_mode?: CantoColorMode | string;
   accent_color: string;
+  accent_secondary_color?: string;
+  text_color?: string;
+  muted_text_color?: string;
+  stroke_color?: string;
+  bg_color?: string;
+  frame_border_color?: string;
+  card_bg_color?: string;
+  card_border_color?: string;
+  text_opacity?: number;
+  bg_opacity?: number | null;
+  show_stage_frame?: boolean | null;
+  frame_opacity?: number;
+  card_bg_opacity?: number;
+  show_ornaments?: boolean;
+  ornament_scale?: number;
+  ambient_motion_enabled?: boolean;
+  ornament_hue_sync?: boolean;
+  show_board_header?: boolean;
+  show_now_playing?: boolean;
+  show_cover?: boolean;
+  cover_scale?: number;
+  cover_shape?: BoardCoverShape | string;
+  show_badges?: boolean;
+  show_progress?: boolean;
+  backdrop_blur?: number;
+  card_padding?: number;
+  fx_intensity?: number;
+  fx_quality?: FxQualityTier | string;
   show_lyrics: boolean;
   show_translation: boolean;
   show_queue: boolean;
@@ -705,15 +1094,24 @@ export interface OverlayConfig {
   show_requester: boolean;
   video_layout: "fullscreen" | "card" | "pip" | string;
   font_scale?: number;
+  font_weight?: number;
   enable_animations?: boolean;
   board_title?: string;
   title_font_scale?: number;
+  song_title_font_scale?: number;
+  meta_font_scale?: number;
+  queue_font_scale?: number;
+  lyric_font_scale?: number;
   card_width?: number;
   show_marquee?: boolean;
   marquee_speed?: number;
   marquee_font_size?: number;
   marquee_custom_text?: string;
   font_family?: string;
+  letter_spacing?: number;
+  line_height?: number;
+  stroke_width?: number;
+  text_shadow_strength?: number;
   queue_auto_scroll?: boolean;
   separate_video_source?: boolean;
   lyrics_mode?: "embedded" | "separate" | string;
@@ -723,6 +1121,55 @@ export interface OverlayConfig {
   spectrum?: SpectrumWidgetConfig;
   effect?: EffectWidgetConfig;
   cover_ambient_glow?: boolean;
+}
+
+export interface ResolvedOverlayBoardConfig {
+  board_layout: BoardLayoutId;
+  theme: CantoThemeId;
+  color_mode: CantoColorMode;
+  accent_color: string;
+  accent_secondary_color: string;
+  text_color: string;
+  muted_text_color: string;
+  stroke_color: string;
+  bg_color: string;
+  frame_border_color: string;
+  card_bg_color: string;
+  card_border_color: string;
+  text_opacity: number;
+  bg_opacity: number;
+  show_stage_frame: boolean;
+  frame_opacity: number;
+  card_bg_opacity: number;
+  show_ornaments: boolean;
+  ornament_scale: number;
+  ambient_motion_enabled: boolean;
+  ornament_hue_sync: boolean;
+  show_board_header: boolean;
+  show_now_playing: boolean;
+  show_cover: boolean;
+  cover_scale: number;
+  cover_shape: BoardCoverShape;
+  show_badges: boolean;
+  show_progress: boolean;
+  backdrop_blur: number;
+  card_padding: number;
+  fx_intensity: number;
+  fx_quality: FxQualityTier;
+  font_scale: number;
+  font_weight: number;
+  title_font_scale: number;
+  song_title_font_scale: number;
+  meta_font_scale: number;
+  queue_font_scale: number;
+  lyric_font_scale: number;
+  letter_spacing: number;
+  line_height: number;
+  stroke_width: number;
+  text_shadow_strength: number;
+  corner_radius: number;
+  card_width: number;
+  scale: number;
 }
 
 export const DEFAULT_VIDEO_WIDGET: VideoWidgetConfig = {
@@ -742,8 +1189,8 @@ export const DEFAULT_VIDEO_WIDGET: VideoWidgetConfig = {
 };
 
 export const DEFAULT_LYRICS_WIDGET: LyricsWidgetConfig = {
-  theme: "transparent",
-  color_mode: "custom",
+  theme: "morpho",
+  color_mode: "theme_native",
   accent_color: "#f5b95f",
   accent_secondary_color: "",
   unfilled_color: "",
@@ -751,14 +1198,26 @@ export const DEFAULT_LYRICS_WIDGET: LyricsWidgetConfig = {
   roma_color: "",
   stroke_color: "#000000",
   bg_color: "",
-  bg_opacity: 0.78,
+  frame_border_color: "",
+  bg_opacity: 0.0,
   text_opacity: 1.0,
-  backdrop_blur: 12,
+  show_stage_frame: false,
+  frame_opacity: 0.95,
+  show_ornaments: true,
+  ornament_scale: 1.0,
+  show_stage_header: false,
+  stage_title: "",
+  ambient_motion_enabled: true,
+  ornament_hue_sync: false,
+  backdrop_blur: 0,
   card_padding: 1.0,
   width: 780,
   scale: 1.0,
   font_scale: 1.2,
   sub_font_scale: 0.85,
+  trans_font_scale: null,
+  roma_font_scale: null,
+  context_font_scale: null,
   letter_spacing: 1.0,
   line_height: 1.45,
   context_line_gap: 6,
@@ -781,6 +1240,7 @@ export const DEFAULT_LYRICS_WIDGET: LyricsWidgetConfig = {
   active_glow: true,
   glow_intensity: 1.0,
   motion_intensity: 1.0,
+  fx_quality: "full",
 };
 
 const VALID_LYRIC_STAGE_STYLES = new Set<string>([
@@ -898,14 +1358,31 @@ export function resolveVideoWidget(overlay: OverlayConfig): VideoWidgetConfig {
 }
 
 export function resolveLyricsWidget(overlay: OverlayConfig): LyricsWidgetConfig {
+  const raw: Partial<LyricsWidgetConfig> = overlay.lyrics ?? {};
+  const rawTheme = (raw.theme ?? "").trim().toLowerCase();
+  const wasTransparent = rawTheme === "transparent";
   const merged: LyricsWidgetConfig = {
     ...DEFAULT_LYRICS_WIDGET,
     width: overlay.lyrics?.width ?? overlay.lyrics_width ?? DEFAULT_LYRICS_WIDGET.width,
-    ...(overlay.lyrics ?? {}),
+    ...raw,
   };
   const { effectStyle, wordMotion } = normalizeLyricsStyleAndMotion(overlay.lyrics);
   merged.effect_style = effectStyle;
   merged.word_motion = wordMotion;
+  if (wasTransparent) {
+    merged.theme = "morpho";
+    if (raw.show_stage_frame == null) merged.show_stage_frame = false;
+    merged.bg_opacity = 0;
+  } else if (raw.show_stage_frame == null) {
+    merged.show_stage_frame = (merged.bg_opacity ?? 0) > 0.01;
+  }
+  const sub = typeof merged.sub_font_scale === "number" ? merged.sub_font_scale : 0.85;
+  merged.trans_font_scale =
+    typeof raw.trans_font_scale === "number" ? raw.trans_font_scale : sub;
+  merged.roma_font_scale =
+    typeof raw.roma_font_scale === "number" ? raw.roma_font_scale : sub;
+  merged.context_font_scale =
+    typeof raw.context_font_scale === "number" ? raw.context_font_scale : sub;
   return merged;
 }
 
@@ -1687,7 +2164,7 @@ export const DEFAULT_SPOUT_CONFIG: SpoutConfig = {
   spectrum: makeDefaultSpoutChannel("Canto - Spectrum", 1920, 360, false),
   effect: makeDefaultSpoutChannel("Canto - Effect", 1920, 1080, false),
   stage_light: makeDefaultSpoutChannel("Canto - Stage Light", 1280, 720, false),
-  danmaku: makeDefaultSpoutChannel("Canto - Danmaku", 480, 720, false),
+  danmaku: makeDefaultSpoutChannel("Canto - Danmaku", 960, 1440, false),
 };
 
 export function resolveSpoutConfig(raw?: Partial<SpoutConfig> | null): SpoutConfig {
@@ -1814,15 +2291,86 @@ export interface DesktopDanmakuStatus {
 
 export type DanmakuEnterMode = "off" | "ticker" | "guard_only" | "all";
 export type DanmakuSkinId = "theater" | "bubble" | "minimal" | "vtuber_pastel" | "compact_ticker";
+export type DanmakuBubbleWidthMode = "fill" | "fit" | "custom";
+export type DanmakuMessageAlign = "left" | "center" | "right";
+export type DanmakuCeremonyFxMode = "off" | "guard_only" | "high_value" | "all_paid";
+export type DanmakuOfficialFxStyle =
+  | "bilibili_official"
+  | "theme_custom"
+  | "canto_spotlight"
+  | "off";
+export type DanmakuOfficialFxTarget = "danmaku_and_standalone" | "standalone_only";
 
 export interface DanmakuAssistantConfig {
   enabled: boolean;
   skin: DanmakuSkinId | string;
+  overlay_layout?: DanmakuLayoutId | string;
+  theme?: CantoThemeId | string;
+  theme_variant?: string;
+  bubble_width_mode?: DanmakuBubbleWidthMode | string;
+  bubble_width_pct?: number;
+  message_align?: DanmakuMessageAlign | string;
+  color_mode?: CantoColorMode | string;
+  accent_color?: string;
+  accent_secondary_color?: string;
+  name_color?: string;
+  respect_user_name_color?: boolean;
+  text_color?: string;
+  meta_color?: string;
+  stroke_color?: string;
+  bg_color?: string;
+  frame_border_color?: string;
+  card_bg_color?: string;
+  card_border_color?: string;
+  gift_card_bg_color?: string;
+  text_opacity?: number;
+  card_bg_opacity?: number | null;
+  panel_bg_opacity?: number;
+  show_stage_frame?: boolean;
+  frame_opacity?: number;
+  show_ornaments?: boolean;
+  ornament_scale?: number;
+  ambient_motion_enabled?: boolean;
+  ornament_hue_sync?: boolean;
+  show_stage_header?: boolean;
+  stage_title?: string;
+  enable_stage_tilt?: boolean;
+  stage_tilt_deg?: number | null;
+  highlight_latest?: boolean;
+  backdrop_blur?: number;
+  corner_radius?: number;
+  card_padding?: number;
+  stage_padding_scale?: number;
+  item_gap?: number;
   desktop_opacity: number;
   font_scale: number;
+  font_family?: string;
+  font_weight?: number;
+  name_font_scale?: number;
+  body_font_scale?: number;
+  gift_font_scale?: number;
+  meta_font_scale?: number;
+  status_font_scale?: number;
+  avatar_size?: number;
+  letter_spacing?: number;
+  line_height?: number;
+  stroke_width?: number;
+  text_shadow_strength?: number;
+  enable_animations?: boolean;
+  gift_fx_enabled?: boolean;
+  ceremony_fx_mode?: DanmakuCeremonyFxMode | string;
+  official_fx_style?: DanmakuOfficialFxStyle | string;
+  official_fx_target?: DanmakuOfficialFxTarget | string;
+  official_fx_scale?: number;
+  fx_intensity?: number;
+  fx_quality?: FxQualityTier | string;
+  tier_styling_enabled?: boolean;
+  fan_medal_current_room_only?: boolean;
+  avatar_mode?: DanmakuAvatarMode | string;
   show_avatar: boolean;
   show_medal: boolean;
   show_timestamp: boolean;
+  show_online_count?: boolean;
   show_gifts: boolean;
   show_free_gifts: boolean;
   show_super_chat: boolean;
@@ -1846,6 +2394,8 @@ export interface DanmakuAssistantConfig {
   overlay_max_items?: number;
   show_sc_ticker?: boolean;
   spout_static_stickers?: boolean;
+  spout_freeze_stickers?: boolean;
+  animate_bilibili_emots?: boolean;
   tts_enabled?: boolean;
   tts_voice_uri?: string;
   tts_rate?: number;
@@ -1862,11 +2412,23 @@ export interface DanmakuAssistantConfig {
 export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
   enabled: true,
   skin: "theater",
+  overlay_layout: "signature",
+  theme: "nocturne",
+  color_mode: "theme_native",
   desktop_opacity: 0.88,
   font_scale: 1.0,
+  avatar_mode: "theme",
   show_avatar: true,
   show_medal: true,
   show_timestamp: true,
+  show_online_count: true,
+  show_ornaments: true,
+  ornament_scale: 1.0,
+  ambient_motion_enabled: true,
+  ornament_hue_sync: false,
+  status_font_scale: 1.0,
+  enable_stage_tilt: false,
+  stage_tilt_deg: 0,
   show_gifts: true,
   show_free_gifts: true,
   show_super_chat: true,
@@ -1890,6 +2452,13 @@ export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
   overlay_max_items: 24,
   show_sc_ticker: true,
   spout_static_stickers: true,
+  spout_freeze_stickers: false,
+  animate_bilibili_emots: true,
+  stage_padding_scale: 1.0,
+  ceremony_fx_mode: "high_value",
+  official_fx_style: "bilibili_official",
+  official_fx_target: "danmaku_and_standalone",
+  official_fx_scale: 0.92,
   tts_enabled: false,
   tts_voice_uri: "",
   tts_rate: 1.05,
@@ -1903,21 +2472,105 @@ export const DEFAULT_DANMAKU_CONFIG: DanmakuAssistantConfig = {
   tts_max_chars: 60,
 };
 
-export function resolveDanmakuConfig(
-  raw?: Partial<DanmakuAssistantConfig> | null,
-): Required<Omit<DanmakuAssistantConfig, "window_x" | "window_y">> & {
+export type ResolvedDanmakuConfig = Required<
+  Omit<
+    DanmakuAssistantConfig,
+    | "window_x"
+    | "window_y"
+    | "card_bg_opacity"
+    | "overlay_layout"
+    | "theme"
+    | "fx_quality"
+    | "color_mode"
+    | "bubble_width_mode"
+    | "message_align"
+    | "avatar_mode"
+    | "stage_tilt_deg"
+    | "ceremony_fx_mode"
+    | "official_fx_style"
+    | "official_fx_target"
+  >
+> & {
   window_x?: number | null;
   window_y?: number | null;
-} {
+  overlay_layout: DanmakuLayoutId;
+  theme: CantoThemeId;
+  theme_variant: string;
+  bubble_width_mode: DanmakuBubbleWidthMode;
+  bubble_width_pct: number;
+  message_align: DanmakuMessageAlign;
+  avatar_mode: DanmakuAvatarMode;
+  stage_tilt_deg: number;
+  stage_padding_scale: number;
+  ceremony_fx_mode: DanmakuCeremonyFxMode;
+  official_fx_style: DanmakuOfficialFxStyle;
+  official_fx_target: DanmakuOfficialFxTarget;
+  official_fx_scale: number;
+  spout_freeze_stickers: boolean;
+  animate_bilibili_emots: boolean;
+  color_mode: CantoColorMode;
+  card_bg_opacity: number;
+  fx_quality: FxQualityTier;
+};
+
+export function resolveDanmakuConfig(
+  raw?: Partial<DanmakuAssistantConfig> | null,
+): Required<
+  Pick<
+    DanmakuAssistantConfig,
+    | "enabled"
+    | "skin"
+    | "desktop_opacity"
+    | "font_scale"
+    | "show_avatar"
+    | "show_medal"
+    | "show_timestamp"
+    | "show_gifts"
+    | "show_free_gifts"
+    | "show_super_chat"
+    | "show_guard"
+    | "show_red_pocket"
+    | "show_like"
+    | "enter_mode"
+    | "hide_lottery_danmaku"
+    | "hide_song_commands"
+    | "min_gift_milli_cny"
+    | "blocked_uids"
+    | "blocked_keywords"
+    | "window_width"
+    | "window_height"
+    | "click_through"
+    | "overlay_width"
+    | "overlay_height"
+    | "overlay_opacity"
+    | "overlay_max_items"
+    | "show_sc_ticker"
+    | "spout_static_stickers"
+    | "spout_freeze_stickers"
+    | "tts_enabled"
+    | "tts_voice_uri"
+    | "tts_rate"
+    | "tts_volume"
+    | "tts_read_danmaku"
+    | "tts_read_super_chat"
+    | "tts_read_guard"
+    | "tts_read_gifts"
+    | "tts_min_gift_milli_cny"
+    | "tts_read_username"
+    | "tts_max_chars"
+  >
+> &
+  DanmakuAssistantConfig {
   return {
     ...DEFAULT_DANMAKU_CONFIG,
     ...(raw ?? {}),
-    overlay_width: raw?.overlay_width ?? DEFAULT_DANMAKU_CONFIG.overlay_width!,
-    overlay_height: raw?.overlay_height ?? DEFAULT_DANMAKU_CONFIG.overlay_height!,
-    overlay_opacity: raw?.overlay_opacity ?? DEFAULT_DANMAKU_CONFIG.overlay_opacity!,
-    overlay_max_items: raw?.overlay_max_items ?? DEFAULT_DANMAKU_CONFIG.overlay_max_items!,
+    overlay_width: raw?.overlay_width ?? 480,
+    overlay_height: raw?.overlay_height ?? 720,
+    overlay_opacity: raw?.overlay_opacity ?? 0.78,
+    overlay_max_items: raw?.overlay_max_items ?? 24,
     show_sc_ticker: raw?.show_sc_ticker ?? true,
     spout_static_stickers: raw?.spout_static_stickers ?? true,
+    spout_freeze_stickers: raw?.spout_freeze_stickers ?? false,
     tts_enabled: raw?.tts_enabled ?? false,
     tts_voice_uri: raw?.tts_voice_uri ?? "",
     tts_rate: raw?.tts_rate ?? 1.05,
@@ -1942,6 +2595,10 @@ export interface MonetarySummary {
   free_coin: number;
   currency_status: CurrencyStatus;
   confidence: PriceConfidence;
+  raw_unit?: string | null;
+  raw_amount?: number | null;
+  pricing_rule?: string | null;
+  valuation_basis?: string | null;
 }
 
 export interface BlindGiftInfo {
@@ -1957,6 +2614,8 @@ export interface BlindGiftInfo {
 export interface DanmakuEmot {
   token: string;
   url: string;
+  animated_url?: string | null;
+  static_url?: string | null;
   width?: number;
   height?: number;
   is_dynamic?: boolean;
@@ -1968,6 +2627,8 @@ export type InteractAction = "enter" | "follow" | "share" | "special_follow" | "
 interface ChatFeedItemBase {
   id: string;
   seq: number;
+  platform?: LivePlatform;
+  slot_id?: string;
   room_id: number;
   timestamp_ms: number;
   user?: LiveUser | null;
@@ -1992,10 +2653,14 @@ export type ChatFeedItem =
       action: string;
       num: number;
       gift_icon?: string | null;
+      gift_webp?: string | null;
+      official_effect_id?: number | null;
+      secondary_effect_id?: number | null;
       batch_combo_id?: string | null;
       money: MonetarySummary;
       blind_gift?: BlindGiftInfo | null;
       is_combo_settled?: boolean;
+      tts_announce?: boolean;
     })
   | (ChatFeedItemBase & {
       kind: "super_chat";
@@ -2079,6 +2744,9 @@ export interface ChatSessionStats {
   estimated_spend_milli_cny: number;
   blind_box_net_profit_milli_cny: number;
   free_coin_total: number;
+  bilibili_confirmed_milli_cny?: number;
+  douyin_diamonds_total?: number;
+  douyin_estimated_ref_milli_cny?: number;
 }
 
 export interface ChatRoomRuntimeState {
@@ -2090,6 +2758,10 @@ export interface ChatRoomRuntimeState {
   watched_count?: number | null;
   watched_text?: string | null;
   like_total?: number | null;
+  active_platforms?: LivePlatform[];
+  bilibili_online?: number | null;
+  douyin_online?: number | null;
+  online_seat_total?: number | null;
 }
 
 export type ChatFeedEvent =

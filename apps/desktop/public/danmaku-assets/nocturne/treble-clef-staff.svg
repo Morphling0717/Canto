@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 88" fill="none">
+  <defs>
+    <linearGradient id="ribbonMain" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#c026d3" stop-opacity="0.25"/>
+      <stop offset="32%" stop-color="#e879f9" stop-opacity="0.88"/>
+      <stop offset="72%" stop-color="#d946ef" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#f0abfc" stop-opacity="0.2"/>
+    </linearGradient>
+    <linearGradient id="ribbonSilk" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f5d0fe" stop-opacity="0.18"/>
+      <stop offset="48%" stop-color="#f5f3ff" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="clefSilver" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#e9d5ff"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <!-- Sweeping Silk Opera Ribbons -->
+  <path d="M 8 24 Q 145 84 332 54 Q 408 42 452 10" stroke="url(#ribbonMain)" stroke-width="4.8" stroke-linecap="round"/>
+  <path d="M 10 66 Q 172 74 286 32 Q 374 4 452 28" stroke="url(#ribbonSilk)" stroke-width="2.1" stroke-linecap="round"/>
+  <!-- Full 5-Line Musical Staff -->
+  <g stroke="#e9d5ff" stroke-opacity="0.48" stroke-width="0.95">
+    <line x1="176" y1="30" x2="438" y2="30"/>
+    <line x1="176" y1="37" x2="438" y2="37"/>
+    <line x1="176" y1="44" x2="438" y2="44"/>
+    <line x1="176" y1="51" x2="438" y2="51"/>
+    <line x1="176" y1="58" x2="438" y2="58"/>
+  </g>
+  <!-- Sculptural Treble Clef -->
+  <g transform="translate(182 14) scale(1.15)">
+    <path d="M18 4 C22 4 24 8 22 14 C20 20 11 23 11 31 C11 37 16 40 21 39 C26 38 28 33 26 28 C24 24 19 23 16 26 C14 28 14 32 17 34" stroke="url(#clefSilver)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19 2 L16 48 C15.5 52 12.5 53 10.5 51.5" stroke="url(#clefSilver)" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="11" cy="51.5" r="2.2" fill="#f5d0fe"/>
+  </g>
+  <!-- Beamed Eighth Notes & Quarter Note -->
+  <g>
+    <ellipse cx="298" cy="49" rx="4.4" ry="3.1" fill="#ffffff" transform="rotate(-18 298 49)"/>
+    <line x1="302" y1="48" x2="302" y2="25" stroke="#ffffff" stroke-width="1.6"/>
+    <ellipse cx="326" cy="43" rx="4.4" ry="3.1" fill="#f0abfc" transform="rotate(-18 326 43)"/>
+    <line x1="330" y1="42" x2="330" y2="20" stroke="#f0abfc" stroke-width="1.6"/>
+    <path d="M302 25 L330 20" stroke="#e9d5ff" stroke-width="3.1" stroke-linecap="round"/>
+    <path d="M302 31 L330 26" stroke="#d946ef" stroke-width="1.5" stroke-linecap="round"/>
+    <ellipse cx="372" cy="53" rx="4.1" ry="2.9" fill="#e9d5ff" transform="rotate(-18 372 53)"/>
+    <line x1="375.8" y1="52" x2="375.8" y2="30" stroke="#e9d5ff" stroke-width="1.5"/>
+    <path d="M375.8 30 C385 31 387 37 381 40" stroke="#e879f9" stroke-width="1.8" stroke-linecap="round"/>
+    <!-- Sparkle stars along staff -->
+    <path d="M266 22 L267.8 26.2 L272 28 L267.8 29.8 L266 34 L264.2 29.8 L260 28 L264.2 26.2 Z" fill="#f5d0fe"/>
+    <path d="M412 20 L413.4 23.4 L417 24.8 L413.4 26.2 L412 29.6 L410.6 26.2 L407 24.8 L410.6 23.4 Z" fill="#e879f9"/>
+  </g>
+</svg>

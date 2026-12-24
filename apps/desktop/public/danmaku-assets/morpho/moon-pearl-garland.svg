@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 84" fill="none">
+  <defs>
+    <linearGradient id="garlandWire" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.25"/>
+      <stop offset="50%" stop-color="#7dd3fc" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#f5d0fe" stop-opacity="0.25"/>
+    </linearGradient>
+    <radialGradient id="pearl" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#e0f2fe"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
+    </radialGradient>
+  </defs>
+  <!-- Double Draped Starlight Pearl Chain -->
+  <path d="M 18 14 Q 210 78 402 14" stroke="url(#garlandWire)" stroke-width="1.35"/>
+  <path d="M 46 22 Q 210 66 374 22" stroke="#ffffff" stroke-opacity="0.32" stroke-width="0.85" stroke-dasharray="2.5 3.5"/>
+  <!-- Suspended Pearls -->
+  <circle cx="64" cy="31" r="3.4" fill="url(#pearl)"/>
+  <circle cx="114" cy="44" r="2.6" fill="url(#pearl)"/>
+  <circle cx="164" cy="51" r="3.8" fill="url(#pearl)"/>
+  <circle cx="256" cy="51" r="3.8" fill="url(#pearl)"/>
+  <circle cx="306" cy="44" r="2.6" fill="url(#pearl)"/>
+  <circle cx="356" cy="31" r="3.4" fill="url(#pearl)"/>
+  <!-- Center Suspended Crescent Moon Pendant -->
+  <g transform="translate(210 53)">
+    <path d="M 5 -11 A 11 11 0 1 0 5 11 A 8.2 9.2 0 0 1 5 -11 Z" fill="#ffffff"/>
+    <path d="M 6 -2 L 7.4 1.2 L 10.6 2.6 L 7.4 4 L 6 7.2 L 4.6 4 L 1.4 2.6 L 4.6 1.2 Z" fill="#7dd3fc"/>
+  </g>
+</svg>

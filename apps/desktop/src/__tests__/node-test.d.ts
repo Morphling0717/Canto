@@ -25,3 +25,39 @@ declare module "node:assert/strict" {
   };
   export default assert;
 }
+
+declare module "node:fs" {
+  export interface Dirent {
+    name: string;
+    isDirectory(): boolean;
+    isFile(): boolean;
+  }
+  export function readdirSync(
+    path: string,
+    options: { withFileTypes: true },
+  ): Dirent[];
+  export function readFileSync(path: string, encoding: "utf8"): string;
+  const fs: {
+    readdirSync: typeof readdirSync;
+    readFileSync: typeof readFileSync;
+  };
+  export default fs;
+}
+
+declare module "node:path" {
+  export function resolve(...paths: string[]): string;
+  export function join(...paths: string[]): string;
+  export function relative(from: string, to: string): string;
+  const path: {
+    resolve: typeof resolve;
+    join: typeof join;
+    relative: typeof relative;
+  };
+  export default path;
+}
+
+declare module "node:process" {
+  export function cwd(): string;
+  const proc: { cwd: typeof cwd };
+  export default proc;
+}

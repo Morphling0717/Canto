@@ -299,6 +299,7 @@ pub fn is_allowed_cors_origin(origin: &HeaderValue, req: &axum::http::request::P
         || path.starts_with("/api/capture/cover/")
         || path.starts_with("/api/fonts/")
         || path.starts_with("/effects/")
+        || path.starts_with("/custom-emotes/")
         || path == "/overlay.html"
         || path == "/overlay"
         || path == "/effect.html"

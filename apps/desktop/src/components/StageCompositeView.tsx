@@ -2,6 +2,10 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { Film } from "lucide-react";
 import { ObsOverlayView } from "./ObsOverlayView";
 import { DanmakuOverlayWidget } from "./danmaku/DanmakuOverlayWidget";
+import { StageFxProvider } from "./theme/CantoStageFxHost";
+import { normalizeCantoThemeId, normalizeFxQuality } from "./theme/cantoThemeSuites";
+import { useCoverColors } from "../utils/coverColor";
+import { resolveLocalAssetUrl } from "../utils/videoFade";
 import {
   StageCompositeChildContext,
   StageRenderScaleContext,
@@ -366,6 +370,29 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   const effectiveNp = demoLoop ? DEMO_IDLE_NOW_PLAYING : nowPlaying;
   const effectiveStatus: PlayerStatus = demoLoop ? "playing" : status;
 
+  const danmakuCoverUrl = resolveLocalAssetUrl(effectiveNp?.item.media.cover.url);
+  const danmakuCoverPalette = useCoverColors(
+    danmakuCoverUrl,
+    showDanmaku && danmaku?.color_mode === "cover_auto",
+    serverPort,
+  );
+
+  // Single shared demand-driven FX host for the entire composite WebView2 (Board + Lyrics + Danmaku)
+  const sharedFxTheme = normalizeCantoThemeId(
+    danmaku?.theme ?? overlay.theme ?? overlay.lyrics?.theme,
+    "nocturne",
+  );
+  const sharedFxQuality = normalizeFxQuality(
+    danmaku?.fx_quality ?? overlay.fx_quality ?? overlay.lyrics?.fx_quality,
+  );
+  const sharedFxEnabled =
+    (overlay.enable_animations !== false || danmaku?.enable_animations !== false) &&
+    sharedFxQuality !== "minimal";
+  const sharedFxIntensity = Math.max(
+    overlay.fx_intensity ?? 1,
+    danmaku?.fx_intensity ?? 1,
+  );
+
   const videoDstRect = useMemo(
     () =>
       computeAspectFitDstRect(
@@ -398,10 +425,16 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
   }, [onReportWidgetBox, showVideoSlot, videoDstRect, viewport.w, viewport.h]);
 
   return (
-    <div
-      className="relative h-full w-full overflow-hidden select-none"
-      style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
+    <StageFxProvider
+      theme={sharedFxTheme}
+      quality={sharedFxQuality}
+      enabled={sharedFxEnabled}
+      fxIntensity={sharedFxIntensity}
     >
+      <div
+        className="relative h-full w-full overflow-hidden select-none"
+        style={{ background: "transparent", backgroundColor: "rgba(0, 0, 0, 0)" }}
+      >
       {/* Layer 1: BV Video Stage (strictly locked below HUD `zIndex <= 10` for 3-way Darkroom/OBS/Spout2 parity) */}
       {showVideoSlot && (
         <div
@@ -580,9 +613,11 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
             height={Math.min(640, danmaku?.overlay_height ?? 560)}
             isSpout={isSpout}
             demoWhenIdle={demoWhenIdle || editorShowVideoPlaceholder}
+            coverPalette={danmakuCoverPalette}
           />
         </CompositeFreeSlot>
       )}
-    </div>
+      </div>
+    </StageFxProvider>
   );
 };

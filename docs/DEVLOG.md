@@ -20,6 +20,39 @@
 
 ---
 
+## v2.0.0（2026-12-25）— 三源视觉大重做、原生弹幕姬完全体、抖音双平台直连、官方 VAP 动效与零截断收口
+
+从 `v1.6.0-beta.1` 把弹幕姬底座跑通之后，一路经历了几轮真刀真枪的视觉返工、内测实播反馈和全量实机核验，最终决定把这一整轮大跨度改动直接收口发布为正式版 **`v2.0.0`**。下面按模块记清楚这一版到底重做了什么、踩了哪些真坑。
+
+### 1. 三源视觉平台化重做：10 套统一内置主题 × 23 套空间排版
+- **为什么彻底推倒重做**：早期点歌板和弹幕姬只是换 CSS 颜色和圆角，放到直播画面里就像普通网页聊天框，毫无舞台感。这版松开了前端“绝不引入动效库”的死约束，但死守性能红线——只按需挂载轻量 GPU 粒子宿主（`CantoStageFxHost`，闲置 0 WebGL 上下文，且严守 `index.html` / `overlay.html` / `desktop-*.html` / `remote.html` 打包物理隔离）。
+- **10 套内置主题统一落地到三源**：
+  - 9 套完整设计主题（`nocturne`、`morpho`、`velvet_lace`、`astral`、`sakura`、`cyber`、`prism`、`playbill`、`pastel`）拥有独立的外框结构、角饰、常驻呼吸/飘动循环动效、五档身份视觉层级（普通 / 粉丝团 / 舰长 / 提督 / 总督）与独立付费事件卡；其中原本作为示例包的「棱镜圣咏」镂空花窗正式内置为原生主题 `prism`（旧配置中的 `ext:canto-prism-cathedral` 在 Rust 与前端无损自动迁移，并隐藏重复示例包卡片）。
+  - 新增第 10 套原生内置主题「极简自定义」（`simple`），零挂件、纯几何圆角，只在选中它时开放全部模块颜色（`bg_color`、`frame_border_color`、`card_bg_color`、`card_border_color`、`gift_card_bg_color`、主/副强调色、昵称/正文/次级/描边色）与圆角调节；其余 9 套精绘主题锁死 `theme_native` 原厂调色，彻底删掉调色台里冗余的“主题二处切换”和“强制换色覆盖”。
+  - **踩坑记录**：实机测试直接用带历史数据的真 `config.json` 切到「极简自定义」时，立刻抓到旧浅色主题残留在配置里的 `#231914` 深字直接落到了深色卡片上几乎看不见；随后在 `SimpleDanmakuRenderer`、`SimpleBoardRenderer` 和 `CoutureDanmakuKit` 里补上了按卡片实际底色亮度实时校验的对比度自动保护（对比度低于阈值自动回退可读文字色，保留用户合法自定义色）。
+- **弹幕姬 7 套真正结构不同的空间排版**：拆成 `DM-01` 标准剧场、`DM-02` 荣光双区台、`DM-03` 交错对谈台、`DM-04` 景深追光流、`DM-05` 90° 竖排诗笺卷、`DM-07` 极简时间轨、`DM-08` 透明悬浮流（反复调整后仍不适合直播观看的横带排版直接砍掉，旧配置自动迁回 `DM-01`）；舞台倾角改为默认 `0°` 水平归正并开放 `-6° ~ +6°` 自由微调。
+
+### 2. 开放声明式主题包 SDK v2（`declarative:v2`）与主题工坊
+- 为让第三方画师和皮肤作者能做出超越原厂形态的作品（比如异形圆窗、蕾丝镂空、自定义字体和礼物动效），在 `crates/firefly-core/src/theme_packs.rs` 实现了安全沙箱主题包引擎：
+  - 严禁任意 JS 脚本与远程外链，ZIP 解压防路径穿越与超限尺寸，CSS 自动加 `[data-canto-ext-theme="<id>"]` 作用域前缀；
+  - 支持纯净画布底盘（`baseSuite: "canvas"`）、4 平面多图层场景图（`backdrop / frame / ambient / breakout`）、9-Slice 边框、异形舞台 `stageMask`、自定义粒子贴图与 WebM/VAP 仪式动画；
+  - 放映室「主题工坊」支持开发目录一键挂载与实时热重载，配套编写了 5 篇面向开发者的中文文档（`docs/theme-pack-sdk/`）和 9 套完整可运行的参考主题包（`theme-packs/examples/`）。
+
+### 3. B 站官方 VAP 透明礼物/上舰动画与动态表情包复活
+- **官方 VAP 动效接入（`official_fx_catalog.rs` / `official_fx_store.rs` + WebGL2 合成器）**：与其硬写一堆简陋粒子，不如直接用 B 站现网的 Alpha-MP4（左右/上下双半幅 Alpha 通道）透明动画；后端按需拉取全量官方特效目录与磁盘 LRU 缓存（大航海三档常驻不被淘汰），前端通过 WebGL2 实时解双半幅 Alpha 通道并渲染叠加送礼人头像、名称与盲盒爆出结果，同时保留「官方优先 / 主题包自制优先 / 原厂特效 / 关闭」和独立全屏特效源 `?widget=gift_fx`。
+- **动态表情包为什么在直播间不动 & 怎么救活的**：实包排查发现 B 站直播间推送给客户端的很多装扮/收藏集/充电表情只给了静态 PNG，或者把动态 WebP 藏在别处；我们在 `emoticon_catalog.rs` 里做异步动态源检索并缓存双 URL（`animated_url` + `static_url` 失败瞬切兜底），并在 `custom_emotes.rs` 增加本房 `custom-emotes/` 目录扫描——主播或粉丝把画师原版 `.gif`/`.webp` 按表情名丢进去即可无痛替换被 B 站压成静态的本房表情，同时修正了 Spout2 默认不再定格动图表情。
+
+### 4. 抖音直播原生双平台直连（独立 Rust 解码 + 静音 WebView2 会话）
+- **为什么不用现成抓包库**：为确保全仓 AGPL-3.0 许可干净且不引入 Python/Node 外部进程，我们在 `crates/firefly-liveroom/src/douyin/` 从零手写了纯 Rust 抖音 Webcast Protobuf 线协议解码器（仅参考公开字段号并在 `THIRD_PARTY_NOTICES.md` 明示致谢），在 Windows 端通过独立的隐藏静音 WebView2 实例（`apps/desktop/src-tauri/src/douyin_webview.rs`）承接浏览器签名、Cookie 与 WebSocket 帧转发，与 B 站共享 `LiveChatFeed` 但按 `slot_id` 与 `platform` 完全隔离。
+- **不糊弄的身份与金额边界**：强制把抖音 `guard_level` 钳位为 0，用原生 `V 会员 / V年 会员` 展示；抖音钻石礼物按 `10 钻 ≈ ¥1.00` 归入 `Estimated` 估算口径，绝不伪造进实付账单；双平台同时在线时分别显示 `B站 X · 抖音 Y` 不做虚假跨平台去重。
+
+### 5. 全源零截断防线、歌单拖拽安全同步与三端实机 QA
+- **根治文字省略与裁切**：前端升级 `OverflowAutoScroller`（`ResizeObserver` 实测溢出才启动 22px/s 往返平移 + 方向性边缘羽化；关闭动画时自动切回 `whitespace-normal break-words` 多行显示），重做 `BRD-04 演播底栏带` 为无 `max-w` 截断的多轨横向传送带，修复 `K-04 竖排诗笺` 在超长歌词下多列挤出画框的问题，并在 `zeroTruncationGuard.test.ts` 加上全直播源静态禁止 `truncate / ellipsis / line-clamp` 回归测试与零“高定”文案守卫。
+- **歌单管理补强（`library_playlists.rs`）**：响应内测反馈，给曲目册盒匣补齐持久化拖拽排序、新建空盒匣时跨盒匣批量导歌，以及外链歌单刷新同步时增量合并（只更新远端来源曲目，完整保留用户手动添加的歌曲）。
+- **发布前验收门禁**：无头 Chromium 跑满 **10 套内置主题 × 23 种排版（含动画关闭回退）+ 6 套视频源** 的超长文案压测（截断数为 `0`），逐张高分辨率人工目检修正了 6 处排版边距与对比度细节；实机拉起新版歌匣 + OBS Studio + Shoost 三端联动验证 Spout2 实时切换无误；Rust 全工作区 `clippy -D warnings` 与 290 项单元/集成测试 + 前端 61 项单测 + 打包隔离/体积预算门禁全部全绿通过。
+
+---
+
 ## v1.6.0-beta.1（2026-12-22）— 弹幕姬子系统全阶段落地（Phase 0 – Phase 3）
 
 按 V3.1 工程方案分 4 个阶段、8 笔原子提交完成原生 B 站弹幕姬子系统，坚持**免开放平台直连兼容、零硬编码礼物表、单一金额真源、总控总线完全隔离、Spout2 零新增 WebView2** 五条红线：

@@ -22,6 +22,25 @@ pub struct Batteries(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Yuan(pub u64);
 
+/// Douyin raw diamonds (`钻石 / 抖币`).
+///
+/// Represents raw platform diamond units ONLY — NEVER streamer cash payout.
+/// Any CNY reference figure derived from `DouyinDiamonds` MUST be recorded as
+/// `PriceConfidence::Estimated` (`estimated_spend_milli_cny`), never `confirmed_spend_milli_cny`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DouyinDiamonds(pub u64);
+
+/// Versioned reference pricing rule identifier for Douyin web standard recharge tier (`10 钻 ≈ ¥1.00`).
+pub const DOUYIN_DIAMOND_REF_RULE: &str = "douyin_diamond_ref_v1";
+
+impl DouyinDiamonds {
+    /// Reference display valuation in milli-CNY under standard web tier (`1 钻 ≈ 100 milli-CNY`).
+    #[inline]
+    pub const fn reference_milli_cny(self) -> u64 {
+        self.0.saturating_mul(100)
+    }
+}
+
 impl GoldCoins {
     #[inline]
     pub const fn to_milli_cny(self) -> u64 {
@@ -86,6 +105,15 @@ pub struct MonetarySummary {
     pub currency_status: CurrencyStatus,
     #[serde(default)]
     pub confidence: PriceConfidence,
+    /// Optional raw platform currency unit (e.g. `"diamond"` for Douyin gifts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_unit: Option<String>,
+    /// Optional raw platform unit quantity (e.g. total Douyin diamonds before any reference estimate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_amount: Option<u64>,
+    /// Optional versioned reference pricing rule identifier when a display estimate was computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pricing_rule: Option<String>,
 }
 
 impl MonetarySummary {
@@ -101,6 +129,9 @@ impl MonetarySummary {
             free_coin,
             currency_status: CurrencyStatus::Free,
             confidence: PriceConfidence::Verified,
+            raw_unit: None,
+            raw_amount: None,
+            pricing_rule: None,
         }
     }
 
@@ -112,6 +143,9 @@ impl MonetarySummary {
             free_coin: 0,
             currency_status: CurrencyStatus::Unsupported,
             confidence: PriceConfidence::Unknown,
+            raw_unit: None,
+            raw_amount: None,
+            pricing_rule: None,
         }
     }
 
@@ -266,6 +300,7 @@ fn assess_gold_gift(
             free_coin: 0,
             currency_status: CurrencyStatus::Paid,
             confidence,
+            ..MonetarySummary::default()
         };
         let blind = BlindGiftInfo {
             config_id: input.blind_config_id,
@@ -328,8 +363,48 @@ fn assess_gold_gift(
         free_coin: 0,
         currency_status: CurrencyStatus::Paid,
         confidence,
+        ..MonetarySummary::default()
     };
     (summary, None)
+}
+
+/// Evaluate Douyin gift monetary summary from raw `diamond_count` and item quantity.
+///
+/// Hard invariants (V2.1):
+/// - Always preserves raw diamond units (`raw_unit = "diamond"`, `raw_amount = total_diamonds`).
+/// - Standard web reference valuation (`10 钻 ≈ ¥1.00`, rule `douyin_diamond_ref_v1`) is ALWAYS
+///   marked `PriceConfidence::Estimated` (`estimated_spend_milli_cny`), NEVER `confirmed_spend_milli_cny`,
+///   and NEVER misrepresented as streamer net payout.
+/// - Missing `diamond_unit` MUST return `CurrencyStatus::Unknown`, never silently `Free`.
+pub fn assess_douyin_gift_money(
+    diamond_unit: Option<u64>,
+    count: u64,
+    is_explicit_free: bool,
+) -> MonetarySummary {
+    let qty = count.max(1);
+    match diamond_unit {
+        Some(unit) if unit > 0 => {
+            let total_diamonds = unit.saturating_mul(qty);
+            let ref_milli = DouyinDiamonds(total_diamonds).reference_milli_cny();
+            MonetarySummary {
+                confirmed_spend_milli_cny: None,
+                estimated_spend_milli_cny: Some(ref_milli),
+                listed_value_milli_cny: Some(ref_milli),
+                free_coin: 0,
+                currency_status: CurrencyStatus::Paid,
+                confidence: PriceConfidence::Estimated,
+                raw_unit: Some("diamond".into()),
+                raw_amount: Some(total_diamonds),
+                pricing_rule: Some(DOUYIN_DIAMOND_REF_RULE.into()),
+            }
+        }
+        Some(0) if is_explicit_free => MonetarySummary {
+            raw_unit: Some("diamond".into()),
+            raw_amount: Some(0),
+            ..MonetarySummary::free(0)
+        },
+        _ => MonetarySummary::unknown(),
+    }
 }
 
 /// Evaluate SuperChat monetary value (Phase 0 live-verified: `price` is CNY Yuan, `rate` is `1000`).
@@ -352,6 +427,7 @@ pub fn assess_super_chat_money(price_cny: u64, rate: Option<u64>) -> MonetarySum
                 free_coin: 0,
                 currency_status: CurrencyStatus::Paid,
                 confidence: PriceConfidence::Estimated,
+                ..MonetarySummary::default()
             };
         }
         _ => Yuan(price_cny).to_milli_cny(),
@@ -363,6 +439,7 @@ pub fn assess_super_chat_money(price_cny: u64, rate: Option<u64>) -> MonetarySum
         free_coin: 0,
         currency_status: CurrencyStatus::Paid,
         confidence: PriceConfidence::Verified,
+        ..MonetarySummary::default()
     }
 }
 
@@ -380,6 +457,7 @@ pub fn assess_guard_money(price_gold_coins: u64, is_actual_toast_price: bool) ->
             free_coin: 0,
             currency_status: CurrencyStatus::Paid,
             confidence: PriceConfidence::Verified,
+            ..MonetarySummary::default()
         }
     } else {
         // `GUARD_BUY.data.price` can reflect list price (e.g. ¥198) even on discounted ¥138 renewals;
@@ -391,6 +469,7 @@ pub fn assess_guard_money(price_gold_coins: u64, is_actual_toast_price: bool) ->
             free_coin: 0,
             currency_status: CurrencyStatus::Paid,
             confidence: PriceConfidence::Estimated,
+            ..MonetarySummary::default()
         }
     }
 }
@@ -429,6 +508,7 @@ pub fn assess_red_pocket_money(
         free_coin: 0,
         currency_status: CurrencyStatus::Paid,
         confidence: PriceConfidence::Estimated,
+        ..MonetarySummary::default()
     }
 }
 
@@ -574,5 +654,37 @@ mod tests {
         assert_eq!(rp.confirmed_spend_milli_cny, None);
         assert_eq!(rp.estimated_spend_milli_cny, Some(50_000));
         assert_eq!(rp.confidence, PriceConfidence::Estimated);
+    }
+
+    #[test]
+    fn douyin_diamonds_preserve_raw_units_and_stay_estimated_never_confirmed() {
+        // 3000 diamonds x 1 -> raw_amount=3000, estimated_spend=300_000 (约 ¥300), confirmed=None!
+        let paid = assess_douyin_gift_money(Some(3000), 1, false);
+        assert_eq!(paid.currency_status, CurrencyStatus::Paid);
+        assert_eq!(paid.confidence, PriceConfidence::Estimated);
+        assert_eq!(paid.confirmed_spend_milli_cny, None);
+        assert_eq!(paid.estimated_spend_milli_cny, Some(300_000));
+        assert_eq!(paid.raw_unit.as_deref(), Some("diamond"));
+        assert_eq!(paid.raw_amount, Some(3000));
+        assert_eq!(paid.pricing_rule.as_deref(), Some(DOUYIN_DIAMOND_REF_RULE));
+
+        // 1 diamond (小心心) x 10 combo -> 10 diamonds -> 1_000 milli-CNY (约 ¥1.00)
+        let hearts = assess_douyin_gift_money(Some(1), 10, false);
+        assert_eq!(hearts.raw_amount, Some(10));
+        assert_eq!(hearts.estimated_spend_milli_cny, Some(1_000));
+        assert_eq!(hearts.confirmed_spend_milli_cny, None);
+
+        // Missing diamond_unit MUST be Unknown, never Free
+        let missing = assess_douyin_gift_money(None, 2, false);
+        assert_eq!(missing.currency_status, CurrencyStatus::Unknown);
+        assert_eq!(missing.confirmed_spend_milli_cny, None);
+
+        // 0 diamond without explicit free flag MUST stay Unknown (could be missing catalog metadata)
+        let ambiguous_zero = assess_douyin_gift_money(Some(0), 1, false);
+        assert_eq!(ambiguous_zero.currency_status, CurrencyStatus::Unknown);
+
+        // Explicit 0-diamond free item -> Free
+        let free = assess_douyin_gift_money(Some(0), 1, true);
+        assert_eq!(free.currency_status, CurrencyStatus::Free);
     }
 }

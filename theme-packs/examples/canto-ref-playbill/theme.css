@@ -1,0 +1,91 @@
+/* ==========================================================================
+   鎏金暖笺 (Grand Playbill) · 官方 declarative:v2 亮色三源独立参考样式表
+   ========================================================================== */
+
+:root {
+  --canto-stage-inset: 26px 14px 14px 14px;
+  --canto-board-inset: 26px 14px 14px 14px;
+  --canto-lyric-inset: 26px 14px 14px 14px;
+  --canto-stage-radius: 10px;
+  --canto-board-radius: 10px;
+  --canto-lyric-radius: 10px;
+  --canto-shell-padding: 46px 21px 21px 21px;
+  --canto-cavity-radius: 6px;
+  --canto-card-radius: 8px;
+  --canto-header-top: 46px;
+  --canto-viewport-padding:
+    calc(58px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(19px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)))
+    calc(19px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"]:not([data-canto-layout="signature"]):not([data-canto-layout="floating_stream"]) {
+  --canto-viewport-padding:
+    calc(58px + (8px * var(--canto-stage-pad-scale, 1)))
+    calc(19px + (16px * var(--canto-stage-pad-scale, 1)))
+    calc(22px + (10px * var(--canto-stage-pad-scale, 1)) + var(--canto-status-reserve, 0px))
+    calc(19px + (16px * var(--canto-stage-pad-scale, 1)));
+}
+
+:root[data-canto-source="danmaku"][data-canto-layout="floating_stream"] {
+  --canto-viewport-padding: 14px 16px calc(14px + var(--canto-status-reserve, 0px)) 16px;
+}
+
+:root[data-canto-orientation="ribbon"] {
+  --canto-stage-inset: 18px 14px 12px 14px;
+  --canto-board-inset: 18px 14px 12px 14px;
+  --canto-shell-padding: 32px 21px 18px 21px;
+}
+
+.playbill-pack-crest {
+  filter: drop-shadow(0 1px 2px rgba(56, 26, 12, 0.28));
+}
+
+[data-canto-part="stage-backdrop"],
+[data-canto-part="board-backdrop"],
+[data-canto-part="lyric-backdrop"] {
+  background-image:
+    radial-gradient(84% 72% at 16% 0%, rgba(255, 255, 255, 0.85), transparent 64%),
+    linear-gradient(180deg, rgba(250, 243, 228, 0.98) 0%, rgba(242, 231, 208, 0.98) 100%);
+}
+
+[data-canto-part="stage-frame"],
+[data-canto-part="board-frame"],
+[data-canto-part="lyric-frame"] {
+  border: 2px solid rgba(184, 116, 42, 0.9);
+  box-shadow:
+    inset 0 0 0 4px rgba(250, 243, 228, 0.82),
+    inset 0 0 0 5.5px rgba(140, 29, 61, 0.44);
+}
+
+[data-canto-part="chat-card"] {
+  border-left: 3px solid #b8742a;
+  box-shadow: 0 2px 6px rgba(92, 54, 22, 0.08);
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] {
+  background: linear-gradient(135deg, #7f1d2d 0%, #58111e 100%);
+  color: #fef3c7;
+  border: 1.8px solid #d4a052;
+  border-left-width: 4px;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="nameplate"] {
+  color: #fde68a;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="tier-badge"] {
+  background: #d4a052;
+  color: #2b1208;
+}
+
+[data-canto-part="chat-card"][data-canto-tier="governor"] [data-canto-part="timestamp"] {
+  color: rgba(254, 243, 199, 0.78);
+}
+
+:root[data-canto-source="board"][data-canto-layout="orbital_timeline"] [data-canto-part="board-viewport"],
+:root[data-canto-source="board"][data-canto-layout="card_bento"] [data-canto-part="board-viewport"],
+:root[data-canto-source="board"][data-canto-layout="tactical_hud"] [data-canto-part="board-viewport"] {
+  padding-top: 56px !important;
+}

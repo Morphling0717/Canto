@@ -72,13 +72,14 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetWindowLongPtrW, KillTimer, MsgWaitForMultipleObjects, PeekMessageW, PostThreadMessageW,
-    RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage,
-    GWLP_USERDATA, MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PM_REMOVE, QS_ALLINPUT,
-    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_POWERBROADCAST,
-    WM_QUIT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
+    GetMessageW, GetWindowLongPtrW, KillTimer, MsgWaitForMultipleObjects, PeekMessageW,
+    PostThreadMessageW, RegisterClassW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, GWLP_USERDATA, MA_NOACTIVATE, MSG,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PM_REMOVE, QS_ALLINPUT, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_APP, WM_DISPLAYCHANGE, WM_MOUSEACTIVATE, WM_NCACTIVATE,
+    WM_POWERBROADCAST, WM_QUIT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows_numerics::Vector2;
 
@@ -3358,6 +3359,7 @@ fn handle_upsert_surface_plan(
         state: None,
     };
 
+    let prev_fg = unsafe { GetForegroundWindow() };
     let hwnd = create_offscreen_host_hwnd(surf_w, surf_h, spec.host_mode)?;
     guard.hwnd = Some(hwnd);
     let interop: ICompositorDesktopInterop = compositor
@@ -3491,6 +3493,11 @@ fn handle_upsert_surface_plan(
         });
         let _ = controller.SetIsVisible(true);
         let _ = comp_controller.SetRootVisualTarget(&webview_visual);
+        // Never allow hidden offscreen Spout2 WebView2 host to steal foreground focus from the main app!
+        let cur_fg = GetForegroundWindow();
+        if cur_fg == hwnd && !prev_fg.0.is_null() && prev_fg != hwnd {
+            let _ = SetForegroundWindow(prev_fg);
+        }
 
         if let Ok(settings) = webview.Settings() {
             let _ = settings.SetAreDefaultContextMenusEnabled(false);
@@ -4031,7 +4038,7 @@ fn create_offscreen_host_hwnd(
         | WS_EX_NOACTIVATE
         | WS_EX_TRANSPARENT
         | WS_EX_NOREDIRECTIONBITMAP;
-    let style = WS_POPUP | WS_VISIBLE;
+    let style = WS_POPUP;
 
     let hwnd = unsafe {
         CreateWindowExW(
@@ -4123,6 +4130,12 @@ unsafe extern "system" fn host_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    if msg == WM_NCACTIVATE {
+        return LRESULT(0);
+    }
     if msg == WM_POWERBROADCAST || msg == WM_DISPLAYCHANGE {
         let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const SharedGpuPipeline;
         if !raw.is_null() {

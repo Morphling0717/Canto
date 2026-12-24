@@ -1570,16 +1570,88 @@ export function installTutorialDemoBridge(): void {
       // Playlists
       case "create_playlist": {
         const name = String(args.name ?? "新歌单").trim() || "新歌单";
+        const srcIds = Array.isArray(args.sourcePlaylistIds)
+          ? (args.sourcePlaylistIds as string[])
+          : [];
+        const seeded = [];
+        const seen = new Set<string>();
+        for (const sid of srcIds) {
+          const srcPl = snapshot.saved_playlists.find((p) => p.id === sid);
+          if (!srcPl) continue;
+          for (const it of srcPl.items) {
+            const key = `${it.media.meta.provider}:${it.media.meta.identifier}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            seeded.push({ ...it, id: `cpy_${Date.now()}_${seeded.length}`, playlist_origin: "manual" as const });
+          }
+        }
         const created: SavedPlaylist = {
           id: `pl_${Date.now().toString(36)}`,
           name,
-          items: [],
+          items: seeded,
           updated_at_ms: Date.now(),
         };
         snapshot.saved_playlists = [...snapshot.saved_playlists, created];
         broadcastSnapshot();
         emitToast("success", "已新建盒匣歌单", name);
         return created;
+      }
+
+      case "reorder_playlists": {
+        const ids = Array.isArray(args.orderedIds) ? (args.orderedIds as string[]) : [];
+        const byId = new Map(snapshot.saved_playlists.map((p) => [p.id, p]));
+        const next: SavedPlaylist[] = [];
+        for (const id of ids) {
+          const pl = byId.get(id);
+          if (pl) {
+            next.push(pl);
+            byId.delete(id);
+          }
+        }
+        for (const rem of byId.values()) next.push(rem);
+        snapshot.saved_playlists = next;
+        broadcastSnapshot();
+        return null;
+      }
+
+      case "duplicate_playlist_as_local": {
+        const pid = String(args.playlistId ?? "");
+        const idx = snapshot.saved_playlists.findIndex((p) => p.id === pid);
+        if (idx >= 0) {
+          const src = snapshot.saved_playlists[idx];
+          const copy: SavedPlaylist = {
+            id: `pl_${Date.now().toString(36)}`,
+            name: `${src.name}（本地副本）`,
+            items: src.items.map((it, i) => ({
+              ...it,
+              id: `dup_${Date.now()}_${i}`,
+              playlist_origin: "manual" as const,
+            })),
+            updated_at_ms: Date.now(),
+          };
+          const next = [...snapshot.saved_playlists];
+          next.splice(idx + 1, 0, copy);
+          snapshot.saved_playlists = next;
+          broadcastSnapshot();
+          return copy;
+        }
+        return null;
+      }
+
+      case "detach_playlist_source": {
+        const pid = String(args.playlistId ?? "");
+        snapshot.saved_playlists = snapshot.saved_playlists.map((p) =>
+          p.id === pid
+            ? {
+                ...p,
+                source_uri: null,
+                auto_daily_sync: false,
+                items: p.items.map((it) => ({ ...it, playlist_origin: "manual" as const })),
+              }
+            : p,
+        );
+        broadcastSnapshot();
+        return null;
       }
 
       case "import_playlist_to": {
@@ -1605,6 +1677,32 @@ export function installTutorialDemoBridge(): void {
           return added.length;
         }
         return 0;
+      }
+
+      case "refresh_playlist": {
+        const plId = String(args.playlistId ?? "");
+        const overwrite = Boolean(args.overwrite);
+        const target = snapshot.saved_playlists.find((p) => p.id === plId);
+        if (!target) {
+          return { total: 0, synced_count: 0, added_from_remote: 0, preserved_manual_count: 0 };
+        }
+        const manualCount = target.items.filter((it) => it.playlist_origin === "manual").length;
+        if (overwrite) {
+          target.items = target.items.filter((it) => it.playlist_origin !== "manual");
+          broadcastSnapshot();
+          return {
+            total: target.items.length,
+            synced_count: target.items.length,
+            added_from_remote: 0,
+            preserved_manual_count: 0,
+          };
+        }
+        return {
+          total: target.items.length,
+          synced_count: Math.max(0, target.items.length - manualCount),
+          added_from_remote: 0,
+          preserved_manual_count: manualCount,
+        };
       }
 
       case "set_active_playlist": {

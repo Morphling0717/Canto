@@ -567,7 +567,10 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
       ? "justify-end"
       : "justify-center";
 
-  const mainFontPx = Math.round(33 * prefs.fontScale);
+  const curCharLen = curText.length;
+  // Gently adapt font scale for extra-long rap lines (> 18 chars) so lines stay balanced without 1-char widows
+  const longLineFactor = curCharLen > 24 ? 0.8 : curCharLen > 18 ? 0.88 : 1;
+  const mainFontPx = Math.max(18, Math.round(33 * prefs.fontScale * longLineFactor));
   const subFontPx = Math.max(12, Math.round(15.5 * prefs.fontScale));
   const nextFontPx = Math.max(13, Math.round(17.5 * prefs.fontScale));
   const romaFontPx = Math.max(11, Math.round(12.5 * prefs.fontScale));
@@ -789,6 +792,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
         style={{
           fontSize: `${mainFontPx}px`,
           fontFamily: effectiveFontFamily,
+          textWrap: "balance",
         }}
       >
         {pieces.map((p, idx) => {
@@ -963,7 +967,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
       {prevLine?.text?.trim() && (
         <div
           key={`prev:${prevLine.time.toFixed(2)}`}
-          className="canto-tp-prev-enter max-w-full truncate font-medium text-slate-300/65"
+          className="canto-tp-prev-enter max-w-full whitespace-normal break-words font-medium text-slate-300/65"
           style={{
             fontSize: `${Math.max(12, Math.round(14.5 * prefs.fontScale))}px`,
             fontFamily: effectiveFontFamily,
@@ -978,7 +982,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
       {romaLine && (
         <div
           key={`roma:${activeLineKey}`}
-          className="max-w-full truncate font-medium tracking-wide"
+          className="max-w-full whitespace-normal break-words font-medium tracking-wide"
           style={{
             fontSize: `${romaFontPx}px`,
             color: hexToRgba(palette.primary, 0.86),
@@ -1015,7 +1019,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
       {transLine && (
         <div
           key={`trans:${activeLineKey}`}
-          className="max-w-full truncate font-medium text-slate-100/88"
+          className="max-w-full whitespace-normal break-words font-medium text-slate-100/88"
           style={{
             fontSize: `${subFontPx}px`,
             fontFamily: "var(--canto-font-sans)",
@@ -1080,7 +1084,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
                 )}
 
                 <span
-                  className="truncate font-semibold transition-colors duration-200"
+                  className="min-w-0 whitespace-normal break-words font-semibold transition-colors duration-200"
                   style={{
                     fontSize: `${isImmediateNext ? nextFontPx : Math.max(12, nextFontPx - 3)}px`,
                     fontFamily: effectiveFontFamily,

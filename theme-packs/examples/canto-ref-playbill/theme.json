@@ -1,0 +1,151 @@
+{
+  "$schema": "../../schema/canto-theme-v2.schema.json",
+  "themeApiVersion": 2,
+  "renderMode": "declarative:v2",
+  "id": "canto-ref-playbill",
+  "name": "鎏金暖笺 · 官方亮色包",
+  "subtitle": "象牙棉浆歌剧节目单 · 羽毛金笔顶徽、四角巴洛克金花、红绒流苏与总督深红反色",
+  "version": "2.0.0",
+  "author": "Canto Visual Studio",
+  "license": "MIT (Code & SVG) + Canto Original Art",
+  "description": "官方参考示例包 #7（浅色极性范本）：展示高对比暖白棉浆纸张、WCAG >= 4.5:1 深褐墨字、零暗色黑块事件票根、单张巴洛克金角花四向镜像，以及浅色舞台中的总督深红丝绒极性反转。",
+  "emblemLabel": "GRAND PLAYBILL · OPERA",
+  "polarity": "light",
+  "baseSuite": "canvas",
+  "targets": ["danmaku", "board", "lyrics"],
+  "ambientPreset": "custom",
+  "variants": [
+    {
+      "id": "grand_playbill",
+      "label": "歌剧鎏金全框",
+      "description": "完整象牙棉浆底纸 + 巴洛克金箔四角 + 羽毛笔火漆徽 + 绯红剧场流苏",
+      "frameless": false
+    },
+    {
+      "id": "ivory_margin",
+      "label": "留白节目单流",
+      "description": "隐藏外层画框与底纸，保留暖白纸签弹幕与票根巨作卡",
+      "frameless": true
+    }
+  ],
+  "tokens": {
+    "accent": "#8f1d32",
+    "secondary": "#b8742a",
+    "bgColor": "#faf3e4",
+    "textColor": "#2b1e16",
+    "mutedColor": "#6e503d",
+    "strokeColor": "#fffaf0",
+    "cardBg": "rgba(255, 252, 245, 0.96)",
+    "borderColor": "rgba(184, 116, 42, 0.56)",
+    "headerBg": "rgba(255, 251, 242, 0.97)",
+    "headerText": "#3b1b12",
+    "monumentBg": "linear-gradient(130deg, rgba(255, 252, 244, 0.98) 0%, rgba(247, 234, 206, 0.98) 100%)",
+    "monumentBorder": "#b8742a",
+    "monumentText": "#2b1e16",
+    "governorBg": "linear-gradient(135deg, #7f1d2d 0%, #58111e 100%)",
+    "governorText": "#fef3c7",
+    "governorBorder": "#d4a052",
+    "amountBg": "linear-gradient(135deg, #9f1239, #6b1128)",
+    "amountText": "#fef3c7",
+    "karaokeFill": "#9f1239",
+    "karaokeGlow": "#d97706"
+  },
+  "layers": [
+    {
+      "id": "quill-crest",
+      "plane": "breakout",
+      "src": "./assets/playbill-quill-crest.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "142px",
+      "motion": "crown_float",
+      "className": "playbill-pack-crest"
+    },
+    {
+      "id": "quill-crest-ribbon",
+      "plane": "breakout",
+      "src": "./assets/playbill-quill-crest.png",
+      "orientations": ["ribbon"],
+      "anchor": "top-center",
+      "y": "7px",
+      "width": "80px",
+      "motion": "crown_float",
+      "className": "playbill-pack-crest"
+    },
+    {
+      "id": "gold-corner-tl",
+      "plane": "breakout",
+      "src": "./assets/playbill-gold-corner.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-left",
+      "x": "12px",
+      "y": "24px",
+      "width": "30px"
+    },
+    {
+      "id": "gold-corner-tr",
+      "plane": "breakout",
+      "src": "./assets/playbill-gold-corner.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-right",
+      "x": "12px",
+      "y": "24px",
+      "width": "30px",
+      "flipX": true
+    },
+    {
+      "id": "gold-corner-bl",
+      "plane": "breakout",
+      "src": "./assets/playbill-gold-corner.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-left",
+      "x": "12px",
+      "y": "12px",
+      "width": "30px",
+      "flipY": true
+    },
+    {
+      "id": "gold-corner-br",
+      "plane": "breakout",
+      "src": "./assets/playbill-gold-corner.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "bottom-right",
+      "x": "12px",
+      "y": "12px",
+      "width": "30px",
+      "flipX": true,
+      "flipY": true
+    },
+    {
+      "id": "crimson-tassel",
+      "plane": "breakout",
+      "src": "./assets/playbill-tassel-bookmark.png",
+      "orientations": ["portrait", "handscroll", "landscape"],
+      "anchor": "top-right",
+      "x": "8px",
+      "y": "22px",
+      "width": "19px",
+      "motion": "tassel_pendulum"
+    }
+  ],
+  "components": {
+    "governorCrest": "./assets/playbill-laurel-ring.svg",
+    "superChatSeal": "./assets/playbill-quill-crest.png",
+    "giftSeal": "./assets/playbill-laurel-ring.svg",
+    "guardSeal": "./assets/playbill-laurel-ring.svg",
+    "blindBoxSeal": "./assets/playbill-quill-crest.png",
+    "boardHeroOrnament": "./assets/playbill-gold-corner.png",
+    "vinylCenterLabel": "./assets/playbill-laurel-ring.svg"
+  },
+  "typography": {
+    "displayFont": "\"Georgia\", \"Songti SC\", \"Noto Serif SC\", serif"
+  },
+  "fx": {
+    "sprites": ["crown", "star4", "feather"],
+    "choreography": "float_up",
+    "colors": ["#d97706", "#8f1d32", "#fbbf24", "#fef3c7"],
+    "shockwaveRing": true
+  },
+  "styleCss": "./theme.css"
+}

@@ -195,7 +195,9 @@ pub(crate) fn ordered_room_statuses(
                 id: prof.id.clone(),
                 label: prof.label.clone(),
                 kind: prof.target.kind_name().into(),
+                platform: prof.target.platform(),
                 room_id: prof.target.initial_room_id(),
+                display_room_id: prof.target.display_room_id(),
                 state: ConnectionState::Disconnected,
                 message: Some("未连接".into()),
             });
@@ -212,20 +214,45 @@ pub(crate) fn ordered_room_statuses(
 pub(crate) fn recompute_aggregate_room(
     statuses: &HashMap<String, RoomStatusInfo>,
 ) -> (Option<u64>, ConnectionState, Option<String>) {
-    let connected: Vec<&RoomStatusInfo> = statuses
-        .values()
+    let mut all: Vec<&RoomStatusInfo> = statuses.values().collect();
+    // Deterministic ordering (Bilibili first, then Douyin, then slot id) so HashMap iteration
+    // order never causes aggregate room_id to flip-flop between platforms!
+    all.sort_by(|a, b| {
+        let pa = match a.platform {
+            firefly_liveroom::LivePlatform::Bilibili => 0u8,
+            firefly_liveroom::LivePlatform::Douyin => 1u8,
+        };
+        let pb = match b.platform {
+            firefly_liveroom::LivePlatform::Bilibili => 0u8,
+            firefly_liveroom::LivePlatform::Douyin => 1u8,
+        };
+        pa.cmp(&pb).then_with(|| a.id.cmp(&b.id))
+    });
+    let connected: Vec<&RoomStatusInfo> = all
+        .iter()
+        .copied()
         .filter(|s| s.state == ConnectionState::Connected)
         .collect();
     if !connected.is_empty() {
         let first = connected[0];
         let msg = if connected.len() > 1 {
-            Some(format!("已同时挂载 {} 个直播间", connected.len()))
+            let has_bili = connected
+                .iter()
+                .any(|s| s.platform == firefly_liveroom::LivePlatform::Bilibili);
+            let has_dy = connected
+                .iter()
+                .any(|s| s.platform == firefly_liveroom::LivePlatform::Douyin);
+            if has_bili && has_dy {
+                Some(format!("B站 + 抖音双平台同播中（共 {} 间）", connected.len()))
+            } else {
+                Some(format!("已同时挂载 {} 个直播间", connected.len()))
+            }
         } else {
             first.message.clone()
         };
         return (first.room_id, ConnectionState::Connected, msg);
     }
-    if let Some(connecting) = statuses.values().find(|s| {
+    if let Some(connecting) = all.iter().copied().find(|s| {
         s.state == ConnectionState::Connecting || s.state == ConnectionState::Reconnecting
     }) {
         return (
@@ -234,7 +261,7 @@ pub(crate) fn recompute_aggregate_room(
             connecting.message.clone(),
         );
     }
-    if let Some(any) = statuses.values().next() {
+    if let Some(any) = all.first().copied() {
         return (any.room_id, ConnectionState::Disconnected, any.message.clone());
     }
     (None, ConnectionState::Disconnected, None)

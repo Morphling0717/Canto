@@ -1,0 +1,659 @@
+/*
+ * Playbill · 鎏金暖笺 — Light-Mode Ivory Cotton Grand Opera Playbill Stylesheet
+ * Structurally bespoke light-polarity high-couture stage:
+ * - Warm ivory cotton paper backdrop + gilded engraved double-rule frame + break-out quill wax-seal crest
+ * - Deep espresso ink typography (#2b1e16) for effortless readability on bright daylight / pastel streams
+ * - Governor flips polarity to Royal Opera Box Velvet Crimson (#5c1122) with gold foil embossing
+ * - Perforated Box-Office Ticket SC, Laurel Wreath + Quill Crest Guard Medallion, and Hanging Crimson Tassel RedPocket
+ * - Zero truncation / zero ellipsis / zero line-clamp across all elements
+ */
+
+.playbill-stage {
+  --pb-paper-top: rgba(251, 245, 230, var(--pb-surface-opacity, 0.94));
+  --pb-paper-bot: rgba(242, 229, 203, calc(var(--pb-surface-opacity, 0.94) * 1.02));
+  --pb-ink: #2b1e16;
+  --pb-ink-muted: #6e503d;
+  --pb-gold: #b58334;
+  --pb-gold-bright: #d4a052;
+  --pb-crimson: #8f1d32;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--pb-ink);
+  font-size: calc(13px * var(--canto-font-scale, 1));
+}
+
+/* Layer 0: Warm Ivory Cotton Parchment Backdrop */
+.playbill-backdrop {
+  position: absolute;
+  inset: 32px 22px 24px 22px;
+  border-radius: 14px;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(86% 42% at 50% 0%, rgba(255, 255, 255, calc(0.75 * var(--pb-surface-opacity, 0.94))), transparent 68%),
+    radial-gradient(66% 36% at 88% 94%, rgba(212, 160, 82, calc(0.18 * var(--pb-surface-opacity, 0.94))), transparent 72%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(124, 29, 46, calc(0.018 * var(--pb-surface-opacity, 0.94))) 0px,
+      rgba(124, 29, 46, calc(0.018 * var(--pb-surface-opacity, 0.94))) 1px,
+      transparent 1px,
+      transparent 20px
+    ),
+    linear-gradient(180deg, var(--pb-paper-top) 0%, var(--pb-paper-bot) 100%);
+}
+
+/* Layer 1: Width-Independent Gilded Double-Rule Frame (locked 1:1 to .playbill-backdrop!) */
+.playbill-frame-rails {
+  position: absolute;
+  inset: 32px 22px 24px 22px;
+  border-radius: 14px;
+  border: 2px solid #b58334;
+  box-shadow:
+    0 2px 8px rgba(82, 48, 16, 0.18),
+    inset 0 0 0 4px rgba(251, 245, 230, 0.84),
+    inset 0 0 0 5.5px rgba(143, 29, 50, 0.48);
+  pointer-events: none;
+}
+
+/* Layer 3: Break-out Quill Crest, 4 Baroque Gold Corners & Crimson Bookmark Tassel */
+.playbill-quill-crest {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%) scale(var(--couture-ornament-scale, 1));
+  width: clamp(136px, 38cqw, 178px);
+  height: auto;
+  aspect-ratio: 560 / 177;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(56, 26, 12, 0.32)) var(--couture-ornament-filter, none);
+}
+
+.playbill-corner-gold {
+  position: absolute;
+  width: clamp(34px, 10cqw, 46px);
+  height: auto;
+  aspect-ratio: 280 / 279;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(74, 42, 14, 0.28)) var(--couture-ornament-filter, none);
+}
+
+.playbill-tassel-hang {
+  position: absolute;
+  top: 32px;
+  right: 12px;
+  width: clamp(22px, 6.2cqw, 28px);
+  height: auto;
+  aspect-ratio: 67 / 260;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgba(58, 16, 22, 0.34)) var(--couture-ornament-filter, none);
+}
+
+.playbill-top-plaque {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 14px;
+  background: rgba(255, 251, 242, 0.96);
+  border: 1.2px solid #b58334;
+  border-radius: 3px;
+  font-family: "Georgia", "Songti SC", "SimSun", serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #4a2315;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(92, 54, 18, 0.16);
+}
+
+/* Layer 2: Safe-Padded Stream Viewport */
+.playbill-content {
+  --pb-pad-side: (17px * var(--canto-stage-pad-scale, 1));
+  --pb-pad-v: (10px * var(--canto-stage-pad-scale, 1));
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(70px + var(--pb-pad-v)) calc(28px + var(--pb-pad-side))
+    calc(32px + var(--pb-pad-v)) calc(28px + var(--pb-pad-side));
+}
+
+.playbill-content-frameless {
+  padding: 16px 20px 16px 20px;
+}
+
+@container (max-width: 390px) {
+  .playbill-backdrop,
+  .playbill-frame-rails {
+    inset: 30px 15px 20px 15px;
+    border-radius: 12px;
+  }
+  .playbill-content {
+    --pb-pad-side: (13px * var(--canto-stage-pad-scale, 1));
+    padding: calc(66px + var(--pb-pad-v)) calc(21px + var(--pb-pad-side))
+      calc(28px + var(--pb-pad-v)) calc(21px + var(--pb-pad-side));
+  }
+}
+
+.playbill-pinned-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+.playbill-pinned-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.playbill-pinned-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1.2px solid #b58334;
+  background: linear-gradient(90deg, rgba(143, 29, 50, 0.96), rgba(92, 17, 34, 0.96));
+  color: #fef3c7;
+  font-size: max(11px, calc(0.78em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.playbill-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.playbill-stream::-webkit-scrollbar {
+  display: none;
+}
+
+.playbill-stream-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+@keyframes playbillPaperUnfold {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.playbill-enter {
+  animation: playbillPaperUnfold 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Status Footer (13px+ broadcast legible Welcome + Online Count) */
+.playbill-status-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.playbill-welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 3px 12px;
+  border-radius: 4px;
+  background: rgba(255, 251, 242, 0.96);
+  border: 1.2px solid #b58334;
+  color: #2b1e16;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 2px 8px rgba(74, 42, 14, 0.16);
+}
+
+.playbill-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px 11px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #8f1d32, #6d1527);
+  border: 1.2px solid #d4a052;
+  color: #fef3c7;
+  font-family: ui-monospace, SFMono-Regular, "Georgia", serif;
+  font-size: max(12px, calc(13px * var(--canto-font-scale, 1) * var(--canto-status-scale, 1)));
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(74, 18, 28, 0.24);
+}
+
+/* ── 1. Ordinary Chat: Ivory Playbill Program Note Card ── */
+.playbill-slip-row {
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.playbill-slip-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+[data-bubble-width-mode="fit"] .playbill-slip-wrap {
+  width: fit-content;
+  min-width: 48%;
+  max-width: var(--canto-bubble-width-pct, 96%);
+}
+
+[data-bubble-width-mode="custom"] .playbill-slip-wrap {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .playbill-slip-row {
+  justify-content: center;
+}
+[data-message-align="right"] .playbill-slip-row {
+  justify-content: flex-end;
+}
+
+[data-bubble-width-mode="custom"] .playbill-ticket-sc,
+[data-bubble-width-mode="custom"] .playbill-laurel-guard,
+[data-bubble-width-mode="custom"] .playbill-blind-box,
+[data-bubble-width-mode="custom"] .playbill-paid-tribute,
+[data-bubble-width-mode="custom"] .playbill-tassel-pocket {
+  width: var(--canto-bubble-width-pct, 86%);
+  max-width: 100%;
+}
+
+[data-message-align="center"] .playbill-ticket-sc,
+[data-message-align="center"] .playbill-laurel-guard,
+[data-message-align="center"] .playbill-blind-box,
+[data-message-align="center"] .playbill-free-whisper,
+[data-message-align="center"] .playbill-paid-tribute,
+[data-message-align="center"] .playbill-tassel-pocket {
+  align-self: center;
+}
+
+[data-message-align="right"] .playbill-ticket-sc,
+[data-message-align="right"] .playbill-laurel-guard,
+[data-message-align="right"] .playbill-blind-box,
+[data-message-align="right"] .playbill-free-whisper,
+[data-message-align="right"] .playbill-paid-tribute,
+[data-message-align="right"] .playbill-tassel-pocket {
+  align-self: flex-end;
+}
+
+.playbill-slip-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 12px 7px 11px;
+  border-radius: 5px;
+  border: 1px solid rgba(181, 131, 52, 0.52);
+  border-left: 3.5px solid var(--pb-slip-accent, #b58334);
+  background: linear-gradient(120deg, rgba(255, 252, 245, 0.96) 0%, rgba(248, 238, 218, 0.95) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.65),
+    0 3px 10px rgba(72, 42, 16, 0.14);
+}
+
+.playbill-slip-latest {
+  border-color: #b58334;
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 160, 82, 0.42),
+    0 4px 12px rgba(143, 29, 50, 0.18);
+}
+
+/* SIGNATURE DRAMA: Governor flips polarity to Royal Opera Box Velvet Crimson */
+.playbill-slip-governor {
+  border: 1.5px solid #d4a052;
+  border-left: 4px solid #f5d084;
+  background:
+    radial-gradient(64% 100% at 96% 18%, rgba(212, 160, 82, 0.24), transparent 70%),
+    linear-gradient(118deg, rgba(108, 20, 40, 0.98) 0%, rgba(64, 12, 24, 0.98) 100%);
+  color: #fffbeb;
+  box-shadow:
+    inset 0 0 0 2px rgba(212, 160, 82, 0.36),
+    0 6px 16px rgba(56, 12, 22, 0.34);
+}
+
+.playbill-seat-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-family: "Georgia", "Songti SC", serif;
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1;
+  border: 1.2px solid #d4a052;
+  margin-top: 1px;
+}
+
+.playbill-slip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.playbill-name {
+  font-weight: 800;
+  font-size: calc(0.86em * var(--canto-name-scale, 1));
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.playbill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.playbill-medal {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 3px;
+  overflow: hidden;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid rgba(181, 131, 52, 0.65);
+  background: rgba(246, 234, 210, 0.96);
+  color: #4a2315;
+}
+
+.playbill-body-text {
+  font-size: calc(1em * var(--canto-body-scale, 1));
+  line-height: 1.46;
+  color: #2b1e16;
+  overflow-wrap: anywhere;
+}
+
+.playbill-body-governor {
+  color: #fffbeb;
+  font-weight: 700;
+}
+
+.playbill-time {
+  margin-top: 2px;
+  text-align: right;
+  font-size: max(11px, calc(0.74em * var(--canto-meta-scale, 1)));
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: rgba(110, 80, 61, 0.8);
+}
+
+/* ── 2. Bespoke SC: Perforated Grand Box-Office Ticket Stub ── */
+.playbill-ticket-sc {
+  position: relative;
+  flex-shrink: 0;
+  margin: 4px 2px 2px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  border: 1.5px solid #b58334;
+  background:
+    radial-gradient(circle at 0% 50%, transparent 7px, rgba(255, 250, 238, 0.98) 7.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, transparent 7px, rgba(249, 237, 212, 0.98) 7.5px) right / 51% 100% no-repeat;
+  box-shadow: 0 5px 16px rgba(74, 42, 14, 0.22);
+  color: #2b1e16;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.playbill-ticket-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1.2px dashed rgba(143, 29, 50, 0.42);
+}
+
+.playbill-wax-amount {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9f1239, #6b1128);
+  border: 1.2px solid #ebd08c;
+  color: #fef3c7;
+  font-weight: 900;
+  font-size: 0.86em;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Georgia", monospace;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* ── 3. Bespoke Guard: Gilded Laurel Wreath & Quill Seal Medallion ── */
+.playbill-laurel-guard {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 10px 4px;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.playbill-laurel-stage {
+  position: relative;
+  width: 112px;
+  height: 88px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.playbill-laurel-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: playbillLaurelSpin 36s linear infinite;
+}
+
+@keyframes playbillLaurelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.playbill-guard-crest {
+  position: relative;
+  z-index: 5;
+  width: 96px;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgba(72, 34, 14, 0.32));
+}
+
+.playbill-guard-banner {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 4px 15px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #5c1122, #8f1d32, #5c1122);
+  border: 1.2px solid #ebd08c;
+  color: #fef3c7;
+  font-size: 0.9em;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(64, 14, 24, 0.28);
+}
+
+/* ── 4. Bespoke BlindBox: Gilded Curtain Encore Reveal + Crisp Antique Ledger ── */
+.playbill-blind-box {
+  position: relative;
+  flex-shrink: 0;
+  padding: 9px 14px;
+  border-radius: 5px;
+  border: 1.4px solid #b58334;
+  border-left: 4px solid #8f1d32;
+  background: linear-gradient(118deg, rgba(255, 250, 238, 0.97) 0%, rgba(246, 232, 204, 0.97) 100%);
+  box-shadow: 0 4px 14px rgba(74, 42, 14, 0.16);
+  color: #2b1e16;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.playbill-ledger-strip {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: max(11.5px, calc(0.82em * var(--canto-meta-scale, 1)));
+  font-weight: 700;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, "Microsoft YaHei UI", monospace;
+}
+
+.playbill-ledger-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: rgba(255, 252, 244, 0.95);
+  border: 1px solid rgba(181, 131, 52, 0.65);
+  color: #3d2415;
+  white-space: nowrap;
+}
+
+.playbill-ledger-profit {
+  background: rgba(220, 252, 231, 0.95);
+  border-color: #15803d;
+  color: #14532d;
+}
+
+.playbill-ledger-loss {
+  background: rgba(255, 228, 230, 0.95);
+  border-color: #be123c;
+  color: #881337;
+}
+
+/* ── 5. Bespoke Gift: Parchment Note vs Embossed Encore Tribute ── */
+.playbill-free-whisper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 11px;
+  border-radius: 4px;
+  border: 1px solid rgba(181, 131, 52, 0.55);
+  background: rgba(255, 251, 242, 0.94);
+  font-size: 0.88em;
+  color: #4a2315;
+  flex-shrink: 0;
+}
+
+.playbill-paid-tribute {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 5px;
+  border: 1.3px solid #b58334;
+  border-left: 3.5px solid #8f1d32;
+  background: linear-gradient(108deg, rgba(255, 250, 238, 0.97), rgba(246, 233, 206, 0.97));
+  box-shadow: 0 4px 12px rgba(74, 42, 14, 0.16);
+  color: #2b1e16;
+}
+
+/* ── 6. Bespoke RedPocket: Hanging Crimson Silk Tassel Voucher ── */
+.playbill-tassel-pocket {
+  position: relative;
+  flex-shrink: 0;
+  margin: 6px 4px 6px 24px;
+  padding: 8px 12px 8px 32px;
+  border-radius: 5px;
+  border: 1.4px solid #d4a052;
+  background: linear-gradient(108deg, rgba(143, 29, 50, 0.97), rgba(84, 15, 30, 0.98));
+  box-shadow: 0 5px 15px rgba(64, 14, 24, 0.3);
+  color: #fef3c7;
+  opacity: var(--canto-text-opacity, 1);
+}
+
+.playbill-pocket-tassel-img {
+  position: absolute;
+  left: -17px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: auto;
+  object-fit: contain;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(48, 12, 18, 0.42));
+}
+
+.playbill-entry-banner {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 2px 12px;
+  border-radius: 4px;
+  border: 1px solid #b58334;
+  background: rgba(255, 251, 242, 0.96);
+  font-size: 0.86em;
+  font-weight: 700;
+  color: #6b1128;
+}
+
+.canto-flood .playbill-enter,
+.canto-motion-off .playbill-enter,
+.canto-flood .playbill-laurel-ring,
+.canto-motion-off .playbill-laurel-ring,
+[data-canto-ambient="off"] .playbill-laurel-ring {
+  animation: none !important;
+}

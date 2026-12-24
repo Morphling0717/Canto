@@ -10,6 +10,8 @@ import type {
   DesktopDanmakuStatus,
   DesktopLyricsStatus,
   DiagnosticsExportResult,
+  DouyinCollectorDiagnostics,
+  DouyinRoomIdentity,
   EffectModInfo,
   EngineEvent,
   ExternalSpoutSenderInfo,
@@ -25,6 +27,7 @@ import type {
   PitchStateResponse,
   PlaybackMode,
   PlayerCapRuntimeStatus,
+  PlaylistRefreshResult,
   PlayOrderMode,
   ProviderAuthStatus,
   QrLoginPollResult,
@@ -38,6 +41,7 @@ import type {
   SpoutGpuAdapterInfo,
   SpoutStatusSnapshot,
   StageSnapshot,
+  ThemePackInfo,
   UpdateCheckResult,
 } from "../types";
 
@@ -544,6 +548,55 @@ export const fireflyApi = {
     throw new Error(DESKTOP_ONLY_SECURITY_MSG);
   },
 
+  async resolveDouyinRoomInput(raw: string): Promise<DouyinRoomIdentity> {
+    if (isTauriRuntime()) {
+      return invoke<DouyinRoomIdentity>("resolve_douyin_room_input", { raw });
+    }
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
+  async openDouyinCompanionWindow(slotId?: string | null): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("open_douyin_companion_window", { slotId: slotId ?? null });
+    }
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
+  async hideDouyinCompanionWindow(slotId?: string | null): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("hide_douyin_companion_window", { slotId: slotId ?? null });
+    }
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
+  async getDouyinDiagnostics(
+    slotId?: string | null,
+  ): Promise<DouyinCollectorDiagnostics[]> {
+    if (isTauriRuntime()) {
+      return invoke<DouyinCollectorDiagnostics[]>("get_douyin_diagnostics", {
+        slotId: slotId ?? null,
+      });
+    }
+    return [];
+  },
+
+  async setDouyinRecordingPath(
+    slotId: string | null,
+    path: string | null,
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("set_douyin_recording_path", { slotId, path });
+    }
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
+  async replayDouyinJsonl(path: string, speed = 1.0): Promise<number> {
+    if (isTauriRuntime()) {
+      return invoke<number>("replay_douyin_jsonl", { path, speed });
+    }
+    throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+  },
+
   async injectMockDanmaku(
     username: string,
     isAdmin: boolean,
@@ -653,11 +706,47 @@ export const fireflyApi = {
     });
   },
 
-  async createPlaylist(name: string): Promise<SavedPlaylist> {
-    if (isTauriRuntime()) return invoke<SavedPlaylist>("create_playlist", { name });
+  async createPlaylist(name: string, sourcePlaylistIds?: string[]): Promise<SavedPlaylist> {
+    const cleanSources =
+      sourcePlaylistIds && sourcePlaylistIds.length > 0 ? sourcePlaylistIds : undefined;
+    if (isTauriRuntime()) {
+      return invoke<SavedPlaylist>("create_playlist", {
+        name,
+        sourcePlaylistIds: cleanSources,
+      });
+    }
     return apiJson<SavedPlaylist>("/api/playlists/create", {
       method: "POST",
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({
+        name,
+        ...(cleanSources ? { source_playlist_ids: cleanSources } : {}),
+      }),
+    });
+  },
+
+  async reorderPlaylists(orderedIds: string[]): Promise<void> {
+    if (isTauriRuntime()) return invoke("reorder_playlists", { orderedIds });
+    await apiJson("/api/playlists/reorder", {
+      method: "POST",
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    });
+  },
+
+  async duplicatePlaylistAsLocal(playlistId: string): Promise<SavedPlaylist> {
+    if (isTauriRuntime()) {
+      return invoke<SavedPlaylist>("duplicate_playlist_as_local", { playlistId });
+    }
+    return apiJson<SavedPlaylist>("/api/playlists/duplicate_local", {
+      method: "POST",
+      body: JSON.stringify({ id: playlistId }),
+    });
+  },
+
+  async detachPlaylistSource(playlistId: string): Promise<void> {
+    if (isTauriRuntime()) return invoke("detach_playlist_source", { playlistId });
+    await apiJson("/api/playlists/detach_source", {
+      method: "POST",
+      body: JSON.stringify({ id: playlistId }),
     });
   },
 
@@ -702,13 +791,39 @@ export const fireflyApi = {
     });
   },
 
-  async refreshPlaylist(playlistId: string): Promise<number> {
-    if (isTauriRuntime()) return invoke<number>("refresh_playlist", { playlistId });
-    const data = await apiJson<{ count: number }>("/api/playlists/refresh", {
-      method: "POST",
-      body: JSON.stringify({ id: playlistId }),
-    });
-    return data.count;
+  async refreshPlaylist(
+    playlistId: string,
+    overwrite = false,
+  ): Promise<PlaylistRefreshResult> {
+    if (isTauriRuntime()) {
+      const res = await invoke<PlaylistRefreshResult | number>("refresh_playlist", {
+        playlistId,
+        overwrite,
+      });
+      if (typeof res === "number") {
+        return {
+          total: res,
+          synced_count: res,
+          added_from_remote: 0,
+          preserved_manual_count: 0,
+        };
+      }
+      return res;
+    }
+    const data = await apiJson<Partial<PlaylistRefreshResult> & { count?: number }>(
+      "/api/playlists/refresh",
+      {
+        method: "POST",
+        body: JSON.stringify({ id: playlistId, overwrite }),
+      },
+    );
+    const total = data.total ?? data.count ?? 0;
+    return {
+      total,
+      synced_count: data.synced_count ?? total,
+      added_from_remote: data.added_from_remote ?? 0,
+      preserved_manual_count: data.preserved_manual_count ?? 0,
+    };
   },
 
   async playPlaylistItem(playlistId: string, itemId: string): Promise<void> {
@@ -921,15 +1036,12 @@ export const fireflyApi = {
     if (!isTauriRuntime()) {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = "";
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     }
-    const zipBase64 = btoa(binary);
-    return invoke<EffectModInfo>("import_effect_mod_zip", { zipBase64 });
+    return invoke<EffectModInfo>("import_effect_mod_zip", { zipBase64: btoa(bin) });
   },
 
   async toggleEffectMod(
@@ -952,6 +1064,26 @@ export const fireflyApi = {
       throw new Error(DESKTOP_ONLY_SECURITY_MSG);
     }
     return invoke("delete_effect_mod", { id });
+  },
+
+  async listThemePacks(): Promise<ThemePackInfo[]> {
+    return isTauriRuntime()
+      ? invoke<ThemePackInfo[]>("list_theme_packs")
+      : apiJson<ThemePackInfo[]>("/api/theme-packs");
+  },
+
+  async openCustomEmotesDir(): Promise<{ dir: string; count: number }> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<{ dir: string; count: number }>("open_custom_emotes_dir");
+  },
+
+  async reloadCustomEmotes(): Promise<{ dir: string; count: number }> {
+    if (!isTauriRuntime()) {
+      throw new Error(DESKTOP_ONLY_SECURITY_MSG);
+    }
+    return invoke<{ dir: string; count: number }>("reload_custom_emotes");
   },
 
   async getRemotePairingInfo(): Promise<RemotePairingInfo> {

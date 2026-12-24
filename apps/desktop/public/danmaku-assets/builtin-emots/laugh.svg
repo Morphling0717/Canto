@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="faceG" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="55%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="33" r="24" fill="url(#faceG)" stroke="#78350F" stroke-width="2.4"/>
+  <ellipse cx="18" cy="36" rx="4.5" ry="2.6" fill="#FB7185" fill-opacity="0.65"/>
+  <ellipse cx="46" cy="36" rx="4.5" ry="2.6" fill="#FB7185" fill-opacity="0.65"/>
+  <path d="M18 27C20 23.5 24.5 23.5 26.5 27" stroke="#78350F" stroke-width="3" stroke-linecap="round"/>
+  <path d="M37.5 27C39.5 23.5 44 23.5 46 27" stroke="#78350F" stroke-width="3" stroke-linecap="round"/>
+  <path d="M20 37H44C44 45 38.6 50 32 50C25.4 50 20 45 20 37Z" fill="#991B1B" stroke="#78350F" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M25 46.5C27 44 37 44 39 46.5C37.2 48.8 34.8 49.8 32 49.8C29.2 49.8 26.8 48.8 25 46.5Z" fill="#FB7185"/>
+  <path d="M50 11L51.6 15.4L56 17L51.6 18.6L50 23L48.4 18.6L44 17L48.4 15.4L50 11Z" fill="#FEF9C3" stroke="#D97706" stroke-width="1.2"/>
+</svg>
