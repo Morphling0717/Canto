@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -332,6 +333,10 @@ const MorphoFloatingWire: React.FC<{
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
   const renderAvatar = settings.avatarMode === "always";
+  const customNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, true, "#160e33")
+      : undefined;
 
   return (
     <article
@@ -366,12 +371,17 @@ const MorphoFloatingWire: React.FC<{
               <Avatar
                 name={user.name}
                 avatarUrl={user.avatarUrl}
-                sizePx={Math.max(16, Math.min(22, Math.round(settings.avatarSizePx * 0.72)))}
+                sizePx={settings.avatarSizePx}
                 ringColor={isGovernor ? "#fbbf24" : "#7dd3fc"}
               />
             )}
             {isGovernor && <span>♛</span>}
-            <span className="morpho-tab-name">{user.name}</span>
+            <span
+              className="morpho-tab-name"
+              style={customNameColor ? { color: customNameColor } : undefined}
+            >
+              {user.name}
+            </span>
           </span>
 
           {settings.showPlatformBadge && (

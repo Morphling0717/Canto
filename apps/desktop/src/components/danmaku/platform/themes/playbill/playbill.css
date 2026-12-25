@@ -75,7 +75,7 @@
 
 .playbill-corner-gold {
   position: absolute;
-  width: clamp(34px, 10cqw, 46px);
+  width: calc(clamp(34px, 10cqw, 46px) * var(--couture-ornament-scale, 1));
   height: auto;
   aspect-ratio: 280 / 279;
   object-fit: contain;
@@ -87,7 +87,7 @@
   position: absolute;
   top: 32px;
   right: 12px;
-  width: clamp(22px, 6.2cqw, 28px);
+  width: calc(clamp(22px, 6.2cqw, 28px) * var(--couture-ornament-scale, 1));
   height: auto;
   aspect-ratio: 67 / 260;
   object-fit: contain;
@@ -325,45 +325,45 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 7px 12px 7px 11px;
+  padding: calc(7px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1)) calc(7px * var(--canto-card-padding, 1)) calc(11px * var(--canto-card-padding, 1));
   border-radius: 5px;
-  border: 1px solid rgba(181, 131, 52, 0.52);
+  border: 1px solid rgba(181, 131, 52, calc(0.52 * var(--canto-card-opacity, 1)));
   border-left: 3.5px solid var(--pb-slip-accent, #b58334);
-  background: linear-gradient(120deg, rgba(255, 252, 245, 0.96) 0%, rgba(248, 238, 218, 0.95) 100%);
+  background: linear-gradient(120deg, rgba(255, 252, 245, calc(0.96 * var(--canto-card-opacity, 1))) 0%, rgba(248, 238, 218, calc(0.95 * var(--canto-card-opacity, 1))) 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.65),
-    0 3px 10px rgba(72, 42, 16, 0.14);
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.65 * var(--canto-card-opacity, 1))),
+    0 3px 10px rgba(72, 42, 16, calc(0.14 * var(--canto-card-opacity, 1)));
 }
 
 .playbill-slip-latest {
-  border-color: #b58334;
+  border-color: rgba(181, 131, 52, calc(1 * var(--canto-card-opacity, 1)));
   box-shadow:
-    inset 0 0 0 1px rgba(212, 160, 82, 0.42),
-    0 4px 12px rgba(143, 29, 50, 0.18);
+    inset 0 0 0 1px rgba(212, 160, 82, calc(0.42 * var(--canto-card-opacity, 1))),
+    0 4px 12px rgba(143, 29, 50, calc(0.18 * var(--canto-card-opacity, 1)));
 }
 
 /* SIGNATURE DRAMA: Governor flips polarity to Royal Opera Box Velvet Crimson */
 .playbill-slip-governor {
-  border: 1.5px solid #d4a052;
+  border: 1.5px solid rgba(212, 160, 82, calc(1 * var(--canto-card-opacity, 1)));
   border-left: 4px solid #f5d084;
   background:
-    radial-gradient(64% 100% at 96% 18%, rgba(212, 160, 82, 0.24), transparent 70%),
-    linear-gradient(118deg, rgba(108, 20, 40, 0.98) 0%, rgba(64, 12, 24, 0.98) 100%);
+    radial-gradient(64% 100% at 96% 18%, rgba(212, 160, 82, calc(0.24 * var(--canto-card-opacity, 1))), transparent 70%),
+    linear-gradient(118deg, rgba(108, 20, 40, calc(0.98 * var(--canto-card-opacity, 1))) 0%, rgba(64, 12, 24, calc(0.98 * var(--canto-card-opacity, 1))) 100%);
   color: #fffbeb;
   box-shadow:
-    inset 0 0 0 2px rgba(212, 160, 82, 0.36),
-    0 6px 16px rgba(56, 12, 22, 0.34);
+    inset 0 0 0 2px rgba(212, 160, 82, calc(0.36 * var(--canto-card-opacity, 1))),
+    0 6px 16px rgba(56, 12, 22, calc(0.34 * var(--canto-card-opacity, 1)));
 }
 
 .playbill-seat-badge {
-  width: 24px;
-  height: 24px;
+  width: var(--canto-avatar-size, 24px);
+  height: var(--canto-avatar-size, 24px);
   border-radius: 4px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
   font-family: "Georgia", "Songti SC", serif;
-  font-size: 11.5px;
+  font-size: calc(var(--canto-avatar-size, 24px) * 0.48);
   font-weight: 900;
   line-height: 1;
   border: 1.2px solid #d4a052;
@@ -435,13 +435,14 @@
   position: relative;
   flex-shrink: 0;
   margin: 4px 2px 2px;
-  padding: 10px 16px;
+  padding: calc(10px * var(--canto-card-padding, 1)) calc(16px * var(--canto-card-padding, 1));
+  font-size: calc(1em * var(--canto-gift-scale, 1));
   border-radius: 6px;
   border: 1.5px solid #b58334;
   background:
-    radial-gradient(circle at 0% 50%, transparent 7px, rgba(255, 250, 238, 0.98) 7.5px) left / 51% 100% no-repeat,
-    radial-gradient(circle at 100% 50%, transparent 7px, rgba(249, 237, 212, 0.98) 7.5px) right / 51% 100% no-repeat;
-  box-shadow: 0 5px 16px rgba(74, 42, 14, 0.22);
+    radial-gradient(circle at 0% 50%, transparent 7px, rgba(255, 250, 238, calc(0.98 * var(--canto-card-opacity, 1))) 7.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, transparent 7px, rgba(249, 237, 212, calc(0.98 * var(--canto-card-opacity, 1))) 7.5px) right / 51% 100% no-repeat;
+  box-shadow: 0 5px 16px rgba(74, 42, 14, calc(0.22 * var(--canto-card-opacity, 1)));
   color: #2b1e16;
   opacity: var(--canto-text-opacity, 1);
 }
@@ -536,12 +537,13 @@
 .playbill-blind-box {
   position: relative;
   flex-shrink: 0;
-  padding: 9px 14px;
+  padding: calc(9px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
+  font-size: calc(1em * var(--canto-gift-scale, 1));
   border-radius: 5px;
   border: 1.4px solid #b58334;
   border-left: 4px solid #8f1d32;
-  background: linear-gradient(118deg, rgba(255, 250, 238, 0.97) 0%, rgba(246, 232, 204, 0.97) 100%);
-  box-shadow: 0 4px 14px rgba(74, 42, 14, 0.16);
+  background: linear-gradient(118deg, rgba(255, 250, 238, calc(0.97 * var(--canto-card-opacity, 1))) 0%, rgba(246, 232, 204, calc(0.97 * var(--canto-card-opacity, 1))) 100%);
+  box-shadow: 0 4px 14px rgba(74, 42, 14, calc(0.16 * var(--canto-card-opacity, 1)));
   color: #2b1e16;
   opacity: var(--canto-text-opacity, 1);
 }
@@ -602,12 +604,13 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 12px;
+  padding: calc(7px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1));
+  font-size: calc(1em * var(--canto-gift-scale, 1));
   border-radius: 5px;
   border: 1.3px solid #b58334;
   border-left: 3.5px solid #8f1d32;
-  background: linear-gradient(108deg, rgba(255, 250, 238, 0.97), rgba(246, 233, 206, 0.97));
-  box-shadow: 0 4px 12px rgba(74, 42, 14, 0.16);
+  background: linear-gradient(108deg, rgba(255, 250, 238, calc(0.97 * var(--canto-card-opacity, 1))), rgba(246, 233, 206, calc(0.97 * var(--canto-card-opacity, 1))));
+  box-shadow: 0 4px 12px rgba(74, 42, 14, calc(0.16 * var(--canto-card-opacity, 1)));
   color: #2b1e16;
 }
 
@@ -616,11 +619,12 @@
   position: relative;
   flex-shrink: 0;
   margin: 6px 4px 6px 24px;
-  padding: 8px 12px 8px 32px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1)) calc(8px * var(--canto-card-padding, 1)) 32px;
+  font-size: calc(1em * var(--canto-gift-scale, 1));
   border-radius: 5px;
   border: 1.4px solid #d4a052;
-  background: linear-gradient(108deg, rgba(143, 29, 50, 0.97), rgba(84, 15, 30, 0.98));
-  box-shadow: 0 5px 15px rgba(64, 14, 24, 0.3);
+  background: linear-gradient(108deg, rgba(143, 29, 50, calc(0.97 * var(--canto-card-opacity, 1))), rgba(84, 15, 30, calc(0.98 * var(--canto-card-opacity, 1))));
+  box-shadow: 0 5px 15px rgba(64, 14, 24, calc(0.3 * var(--canto-card-opacity, 1)));
   color: #fef3c7;
   opacity: var(--canto-text-opacity, 1);
 }

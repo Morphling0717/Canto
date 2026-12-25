@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -321,7 +322,17 @@ const NocturneOperaPlaque: React.FC<{
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
   const showBow = settings.showOrnaments && (emphasis !== "normal" || isOwner || isMod || isLatest);
   const renderAvatar = settings.avatarMode === "always" || (settings.avatarMode === "theme" && settings.showAvatar);
-  const avatarPx = Math.max(16, Math.min(26, Math.round(settings.avatarSizePx * 0.78)));
+  const avatarPx = settings.avatarSizePx;
+  const pillIsLight = !isGovernor && emphasis !== "fan";
+  const customNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(
+          user.nameColor,
+          pillIsLight,
+          pillIsLight ? "#160a2a" : "#ffffff",
+        )
+      : undefined;
+  const governorTransparent = isGovernor && settings.cardBgOpacity <= 0.35;
 
   return (
     <article
@@ -344,7 +355,7 @@ const NocturneOperaPlaque: React.FC<{
 
       <div
         className={`nocturne-plaque-backdrop nocturne-plaque-${emphasis}`}
-        style={{ opacity: Math.max(0.18, settings.cardBgOpacity) }}
+        style={{ opacity: settings.cardBgOpacity }}
         aria-hidden="true"
       >
         <svg viewBox="0 0 400 72" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
@@ -392,7 +403,12 @@ const NocturneOperaPlaque: React.FC<{
               />
             )}
             {isGovernor && <span style={{ color: "#fbbf24" }}>♛</span>}
-            <span className="nocturne-name-text">{user.name}</span>
+            <span
+              className="nocturne-name-text"
+              style={customNameColor ? { color: customNameColor } : undefined}
+            >
+              {user.name}
+            </span>
           </div>
 
           {(settings.showPlatformBadge || isOwner || isMod || privilege || showMedal || showDouyinHonor) && (
@@ -483,7 +499,7 @@ const NocturneOperaPlaque: React.FC<{
             />
           ) : (
             <div
-              className={`nocturne-body-text ${isGovernor ? "nocturne-body-text-governor" : ""}`}
+              className={`nocturne-body-text ${isGovernor && !governorTransparent ? "nocturne-body-text-governor" : ""}`}
               style={{
                 fontSize: `calc(1em * var(--canto-body-scale, 1))`,
                 fontWeight: isGovernor ? 700 : settings.fontWeight,

@@ -17,6 +17,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -40,7 +41,10 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -56,7 +60,19 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
       <div
         key={`${keyPrefix}-${item.id}-${rankIdx}`}
         className={`cb-cyber-row ${isNext ? "cb-cyber-row-next" : ""}`}
-        style={{ fontSize: fsQueue(13.5) }}
+        style={{
+          fontSize: fsQueue(13.5),
+          ...(resolvedCfg.card_bg_opacity < 0.99
+            ? {
+                background:
+                  resolvedCfg.card_bg_opacity <= 0.02
+                    ? "transparent"
+                    : `rgba(10, 22, 42, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.96 : 0.92)).toFixed(2)})`,
+                boxShadow: resolvedCfg.card_bg_opacity <= 0.02 ? "none" : undefined,
+                borderLeftColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+              }
+            : undefined),
+        }}
       >
         <span
           style={{
@@ -95,7 +111,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#ffffff" : "#cffafe",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
           }}
         >
           {item.media.title}
@@ -189,32 +205,13 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
               </>
             )}
             {resolvedCfg.show_board_header && boardTitle && (
-              <div className="cb-cyber-header" style={{ fontSize: fsTitle(11.5) }}>
+              <div
+                className="cb-cyber-header"
+                style={{ fontSize: fsTitle(11.5), fontFamily: boardFontFamily || undefined }}
+              >
                 <span className="canto-amb-is-beacon" style={{ color: "#f43f5e" }}>▸</span>
                 <span>{boardTitle}</span>
                 <span className="canto-amb-is-beacon" style={{ color: "#f43f5e" }}>◂</span>
-              </div>
-            )}
-            {showMarquee && (
-              <div className="cb-cyber-footer">
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  {marqueeText ? (
-                    <BoardMarqueeStrip
-                      text={marqueeText}
-                      speedSecs={marqueeSpeed}
-                      fontSizePx={marqueeFontSize}
-                      maxFontSizePx={11.5}
-                      className="w-full"
-                      style={{ color: "#cffafe" }}
-                      prefix={<span style={{ color: "#facc15" }}>[LIVE]</span>}
-                    />
-                  ) : (
-                    <BoardScrollText animOn={animOn} className="w-full">[LIVE] TACTICAL DECK // {isPlaying ? "AUDIO LOCKED" : "STANDBY"}</BoardScrollText>
-                  )}
-                </div>
-                <span style={{ color: "var(--couture-accent, #22d3ee)", flexShrink: 0 }}>
-                  {isPlaying ? "CH-01 // ON" : "CH-01 // OK"}
-                </span>
               </div>
             )}
           </div>
@@ -225,7 +222,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
         className="cb-layer-content"
         style={{
           padding: hasShellBounds
-            ? `${Math.round(102 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px ${Math.round((showMarquee ? 68 : 44) * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px`
+            ? `${Math.round(102 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px ${Math.round(42 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px`
             : `${Math.round(12 * resolvedCfg.card_padding)}px`,
           opacity: resolvedCfg.text_opacity,
         }}
@@ -241,6 +238,8 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                     resolvedCfg.card_bg_opacity <= 0.02
                       ? "transparent"
                       : `linear-gradient(112deg, rgba(16, 26, 48, ${(0.97 * resolvedCfg.card_bg_opacity).toFixed(2)}), rgba(6, 12, 24, ${(0.98 * resolvedCfg.card_bg_opacity).toFixed(2)}))`,
+                  boxShadow: resolvedCfg.card_bg_opacity <= 0.02 ? "none" : undefined,
+                  borderLeftColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
                 }
               : undefined
           }
@@ -332,8 +331,13 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                 <BoardSongTitle
                   text={nowPlaying.item.media.title}
                   animOn={animOn}
-                  className="mt-1 font-extrabold"
-                  style={{ fontSize: fsSong(18.5), color: "#ffffff", lineHeight: 1.28 }}
+                  className="mt-1"
+                  style={{
+                    fontSize: fsSong(18.5),
+                    color: "#ffffff",
+                    lineHeight: resolvedCfg.line_height,
+                    fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                  }}
                 />
                 <BoardScrollText animOn={animOn} className="w-full" style={{ fontSize: fsMeta(13), color: "#67e8f9" }}>
                   {nowPlaying.item.media.artist || "未知歌手"}
@@ -424,6 +428,31 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                 renderRow={renderRow}
               />
             )}
+          </div>
+        )}
+
+        {/* Tactical Command Marquee (normal flow — scales cleanly up to 36px!) */}
+        {showMarquee && (
+          <div className="cb-cyber-footer">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              {marqueeText ? (
+                <BoardMarqueeStrip
+                  text={marqueeText}
+                  speedSecs={marqueeSpeed}
+                  fontSizePx={marqueeFontSize}
+                  className="w-full"
+                  style={{ color: "#cffafe" }}
+                  prefix={<span style={{ color: "#facc15" }}>[LIVE]</span>}
+                />
+              ) : (
+                <BoardScrollText animOn={animOn} className="w-full">
+                  [LIVE] TACTICAL DECK // {isPlaying ? "AUDIO LOCKED" : "STANDBY"}
+                </BoardScrollText>
+              )}
+            </div>
+            <span style={{ color: "var(--couture-accent, #22d3ee)", flexShrink: 0 }}>
+              {isPlaying ? "CH-01 // ON" : "CH-01 // OK"}
+            </span>
           </div>
         )}
       </div>

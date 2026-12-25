@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -385,6 +386,14 @@ const PlaybillProgramSlip: React.FC<{
                 : "客";
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
+  const isCardTransparent = settings.cardBgOpacity <= 0.35;
+  const govDarkVelvet = isGovernor && !isCardTransparent;
+  const isLightSurface = !govDarkVelvet;
+  const defaultNameColor = govDarkVelvet ? "#fef3c7" : "#6b1128";
+  const userNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, isLightSurface, defaultNameColor)
+      : defaultNameColor;
 
   return (
     <article
@@ -405,7 +414,7 @@ const PlaybillProgramSlip: React.FC<{
             <Avatar
               avatarUrl={user.avatarUrl}
               name={user.name}
-              sizePx={Math.max(22, Math.min(28, settings.avatarSizePx))}
+              sizePx={settings.avatarSizePx}
               ringColor={isGovernor ? "#ebd08c" : "#b58334"}
             />
           ) : settings.avatarMode !== "hidden" ? (
@@ -431,7 +440,7 @@ const PlaybillProgramSlip: React.FC<{
             <div className="playbill-slip-head">
               <span
                 className="playbill-name"
-                style={{ color: isGovernor ? "#fef3c7" : "#6b1128" }}
+                style={{ color: userNameColor }}
               >
                 {user.name}
               </span>
@@ -510,7 +519,7 @@ const PlaybillProgramSlip: React.FC<{
                 style={{
                   fontSize: "0.8em",
                   fontWeight: 700,
-                  color: isGovernor ? "#fde68a" : "#8f1d32",
+                  color: govDarkVelvet ? "#fde68a" : "#8f1d32",
                   marginBottom: "2px",
                 }}
               >
@@ -526,7 +535,7 @@ const PlaybillProgramSlip: React.FC<{
               />
             ) : (
               <div
-                className={`playbill-body-text ${isGovernor ? "playbill-body-governor" : ""}`}
+                className={`playbill-body-text ${govDarkVelvet ? "playbill-body-governor" : ""}`}
                 style={{
                   fontWeight: isGovernor ? 700 : settings.fontWeight,
                   letterSpacing: `${settings.letterSpacing}px`,
@@ -540,7 +549,7 @@ const PlaybillProgramSlip: React.FC<{
             {settings.showTimestamp && (
               <div
                 className="playbill-time"
-                style={{ color: isGovernor ? "rgba(254, 243, 199, 0.78)" : undefined }}
+                style={{ color: govDarkVelvet ? "rgba(254, 243, 199, 0.78)" : undefined }}
               >
                 {fmtTime(event.timestampMs)}
               </div>

@@ -317,7 +317,7 @@
   gap: 4px;
   padding: 2px 12px;
   clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 100%, 0 100%);
-  font-size: 0.84em;
+  font-size: calc(0.84em * var(--canto-name-scale, 1));
   font-weight: 800;
   line-height: 1.25;
   color: #160e33;
@@ -332,10 +332,11 @@
 .morpho-wire-box {
   position: relative;
   border: 1.2px solid var(--mph-wire-border, rgba(125, 211, 252, 0.78));
-  padding: 14px 24px 9px 18px;
+  padding: calc(14px * var(--canto-card-padding, 1)) calc(24px * var(--canto-card-padding, 1))
+    calc(9px * var(--canto-card-padding, 1)) calc(18px * var(--canto-card-padding, 1));
   background-image:
-    linear-gradient(132deg, rgba(192, 132, 252, 0.24) 0%, rgba(22, 16, 54, 0.88) 54%, rgba(125, 211, 252, 0.18) 100%),
-    linear-gradient(rgba(16, 12, 42, 0.78), rgba(16, 12, 42, 0.78));
+    linear-gradient(132deg, rgba(192, 132, 252, calc(0.24 * var(--canto-card-opacity, 1))) 0%, rgba(22, 16, 54, calc(0.88 * var(--canto-card-opacity, 1))) 54%, rgba(125, 211, 252, calc(0.18 * var(--canto-card-opacity, 1))) 100%),
+    linear-gradient(rgba(16, 12, 42, calc(0.78 * var(--canto-card-opacity, 1))), rgba(16, 12, 42, calc(0.78 * var(--canto-card-opacity, 1))));
   opacity: var(--canto-text-opacity, 1);
 }
 
@@ -346,8 +347,8 @@
 .morpho-wire-box-governor {
   border-color: #fbbf24;
   background-image:
-    linear-gradient(125deg, rgba(251, 191, 36, 0.24) 0%, rgba(28, 18, 56, 0.92) 55%, rgba(244, 114, 182, 0.22) 100%),
-    linear-gradient(rgba(18, 13, 44, 0.86), rgba(18, 13, 44, 0.86));
+    linear-gradient(125deg, rgba(251, 191, 36, calc(0.24 * var(--canto-card-opacity, 1))) 0%, rgba(28, 18, 56, calc(0.92 * var(--canto-card-opacity, 1))) 55%, rgba(244, 114, 182, calc(0.22 * var(--canto-card-opacity, 1))) 100%),
+    linear-gradient(rgba(18, 13, 44, calc(0.86 * var(--canto-card-opacity, 1))), rgba(18, 13, 44, calc(0.86 * var(--canto-card-opacity, 1))));
   box-shadow: 0 0 16px rgba(251, 191, 36, 0.32);
 }
 
@@ -420,11 +421,13 @@
   position: relative;
   z-index: 10;
   border: 1.4px solid rgba(196, 181, 253, 0.9);
-  padding: 9px 16px 10px 18px;
+  padding: calc(9px * var(--canto-card-padding, 1)) calc(16px * var(--canto-card-padding, 1))
+    calc(10px * var(--canto-card-padding, 1)) calc(18px * var(--canto-card-padding, 1));
   background:
-    linear-gradient(115deg, rgba(24, 17, 58, 0.92) 0%, rgba(91, 46, 152, 0.62) 52%, rgba(18, 28, 66, 0.94) 100%),
-    linear-gradient(rgba(14, 11, 38, 0.96), rgba(14, 11, 38, 0.96));
+    linear-gradient(115deg, rgba(24, 17, 58, calc(0.92 * var(--canto-card-opacity, 1))) 0%, rgba(91, 46, 152, calc(0.62 * var(--canto-card-opacity, 1))) 52%, rgba(18, 28, 66, calc(0.94 * var(--canto-card-opacity, 1))) 100%),
+    linear-gradient(rgba(14, 11, 38, calc(0.96 * var(--canto-card-opacity, 1))), rgba(14, 11, 38, calc(0.96 * var(--canto-card-opacity, 1))));
   box-shadow: 0 8px 22px rgba(12, 8, 40, 0.42);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 
 /* Cohesive Astral-Prism Crystal Amount Badges (replaces harsh solid white boxes) */
@@ -586,11 +589,12 @@
   width: calc(100% - 16px);
   margin-left: 12px;
   margin-right: 4px;
-  padding: 8px 14px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border-top: 1.2px solid rgba(125, 211, 252, 0.82);
   border-bottom: 1.2px solid rgba(192, 132, 252, 0.82);
-  background: linear-gradient(90deg, rgba(24, 17, 60, 0.92), rgba(38, 26, 86, 0.9) 50%, rgba(16, 30, 66, 0.92));
+  background: linear-gradient(90deg, rgba(24, 17, 60, calc(0.92 * var(--canto-card-opacity, 1))), rgba(38, 26, 86, calc(0.9 * var(--canto-card-opacity, 1))) 50%, rgba(16, 30, 66, calc(0.92 * var(--canto-card-opacity, 1))));
   opacity: var(--canto-text-opacity, 1);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 [data-bubble-width-mode="fit"] .morpho-constellation-box {
   width: min(90%, var(--canto-bubble-width-pct, 96%));
@@ -623,10 +627,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px;
+  padding: calc(7px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border: 1px solid rgba(125, 211, 252, 0.65);
-  background: linear-gradient(105deg, rgba(34, 24, 78, 0.92), rgba(20, 32, 68, 0.92));
+  background: linear-gradient(105deg, rgba(34, 24, 78, calc(0.92 * var(--canto-card-opacity, 1))), rgba(20, 32, 68, calc(0.92 * var(--canto-card-opacity, 1))));
   box-shadow: 0 5px 16px rgba(12, 8, 36, 0.36);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 [data-bubble-width-mode="fit"] .morpho-star-ribbon-gift {
   width: min(88%, var(--canto-bubble-width-pct, 96%));
@@ -641,12 +646,14 @@
   flex-shrink: 0;
   width: calc(100% - 34px);
   margin: 6px 4px 6px 30px;
-  padding: 8px 14px 8px 34px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1))
+    calc(8px * var(--canto-card-padding, 1)) calc(34px * var(--canto-card-padding, 1));
   border-radius: 4px 16px 16px 4px;
   border: 1.2px solid rgba(253, 164, 175, 0.78);
-  background: linear-gradient(105deg, rgba(64, 18, 52, 0.94), rgba(24, 16, 52, 0.94));
+  background: linear-gradient(105deg, rgba(64, 18, 52, calc(0.94 * var(--canto-card-opacity, 1))), rgba(24, 16, 52, calc(0.94 * var(--canto-card-opacity, 1))));
   box-shadow: 0 6px 18px rgba(14, 6, 30, 0.42);
   opacity: var(--canto-text-opacity, 1);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 [data-bubble-width-mode="fit"] .morpho-lantern-pocket {
   width: min(86%, var(--canto-bubble-width-pct, 96%));

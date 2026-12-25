@@ -126,7 +126,7 @@ const VisualizerNebbia: React.FC<Props> = (props) => {
                             color: theme.primaryColor,
                             fontFamily: resolveThemeFontStack(theme),
                             fontWeight: resolveThemeFontWeight(theme, 600),
-                            fontSize: `clamp(2rem, ${5.4 * lyricsFontScale}vw, 5.6rem)`,
+                            fontSize: `clamp(${(2 * lyricsFontScale).toFixed(3)}rem, ${(5.4 * lyricsFontScale).toFixed(3)}vw, ${(5.6 * lyricsFontScale).toFixed(3)}rem)`,
                         }}
                     >
                         {showText && !committed.isInstrumental ? (activeLine?.fullText || t('ui.waitingForMusic')) : null}

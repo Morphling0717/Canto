@@ -819,15 +819,22 @@ export const GradingConsoleDeck: React.FC<GradingConsoleDeckProps> = ({
                 value={lyricsCfg.context_line_gap ?? 6}
                 onChange={(v) => onUpdateLyrics({ context_line_gap: v })}
               />
-              <ConsoleSlider
-                label="歌词显示宽度"
-                valueText={`${lyricsCfg.width}px`}
-                min={360}
-                max={1400}
-                step={20}
-                value={lyricsCfg.width}
-                onChange={(v) => onUpdateLyrics({ width: v })}
-              />
+              {(() => {
+                const isVerticalLyric = lyricsCfg.effect_style === "vertical_scroll";
+                const maxLyricW = isVerticalLyric ? 1200 : 1400;
+                const displayLyricW = Math.min(maxLyricW, lyricsCfg.width);
+                return (
+                  <ConsoleSlider
+                    label={isVerticalLyric ? "歌词显示宽度 (竖排≤1200)" : "歌词显示宽度"}
+                    valueText={`${displayLyricW}px`}
+                    min={360}
+                    max={maxLyricW}
+                    step={20}
+                    value={displayLyricW}
+                    onChange={(v) => onUpdateLyrics({ width: v })}
+                  />
+                );
+              })()}
               <ConsoleSlider
                 label="整体缩放"
                 valueText={`${lyricsCfg.scale.toFixed(2)}x`}

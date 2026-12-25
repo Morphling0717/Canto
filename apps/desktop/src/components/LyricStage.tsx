@@ -224,7 +224,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
   const cornerRadius = Math.round(clamp(lyricsCfg.corner_radius ?? 18, 0, 48));
   const lScale = clamp(lyricsCfg.scale ?? 1.0, 0.5, 2.0);
   const lFontScale = clamp(lyricsCfg.font_scale ?? 1.2, 0.65, 2.4);
-  const subFontScale = clamp(lyricsCfg.sub_font_scale ?? 0.85, 0.55, 1.35);
+  const subFontScale = clamp(lyricsCfg.sub_font_scale ?? 0.85, 0.55, 1.5);
   const transFontScale = clamp(lyricsCfg.trans_font_scale ?? subFontScale, 0.55, 1.5);
   const romaFontScale = clamp(lyricsCfg.roma_font_scale ?? subFontScale, 0.55, 1.5);
   const contextFontScale = clamp(
@@ -236,15 +236,8 @@ export const LyricStage: React.FC<LyricStageProps> = ({
   const lineHeight = clamp(lyricsCfg.line_height ?? 1.45, 1.0, 2.2);
   const contextLineGap = Math.round(clamp(lyricsCfg.context_line_gap ?? 6, 0, 24));
   const fontWeight = Math.round(clamp(lyricsCfg.font_weight ?? 800, 300, 900));
-  const rawStrokeWidth = clamp(lyricsCfg.stroke_width ?? 2.0, 0, 6);
-  const strokeWidth = isHollowSurface
-    ? Math.max(rawStrokeWidth, 1.9)
-    : isLightPlaque && colorMode === "theme_native"
-      ? Math.min(rawStrokeWidth, 0.85)
-      : rawStrokeWidth;
-  const textShadowStrength = isHollowSurface
-    ? Math.max(clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5), 1.0)
-    : clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5);
+  const strokeWidth = clamp(lyricsCfg.stroke_width ?? 2.0, 0, 6);
+  const textShadowStrength = clamp(lyricsCfg.text_shadow_strength ?? 0.85, 0, 1.5);
   const activeGlow = lyricsCfg.active_glow !== false;
   const glowIntensity =
     clamp(lyricsCfg.glow_intensity ?? 1.0, 0, 2.0) * (isLightPlaque ? 0.28 : 1.0);
@@ -260,7 +253,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
 
   const isVerticalLayout = effectStyle === "vertical_scroll" && !isDesktopTeleprompter;
   const lWidth = isVerticalLayout
-    ? Math.round(clamp(Math.min(lyricsCfg.width ?? 780, 460), 320, 520))
+    ? Math.round(clamp(lyricsCfg.width ?? 780, 320, 1200))
     : Math.round(clamp(lyricsCfg.width ?? 780, 360, 1400));
 
   const mainFontPx = Math.round(28 * lFontScale);
@@ -561,6 +554,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             accentColor={lAccent}
             secondaryColor={lSecondary}
             bgColor={lyricsCfg.bg_color}
+            frameBorderColor={lyricsCfg.frame_border_color}
             colorMode={colorMode}
             coverPalette={coverPaletteObj}
             bgOpacity={bgOpacity}
@@ -593,12 +587,12 @@ export const LyricStage: React.FC<LyricStageProps> = ({
     );
   }
 
-  const subShadow = buildTextShadow(lStrokeColor, isHollowSurface ? Math.max(1.0, textShadowStrength) : textShadowStrength * 0.85);
-  const auxStrokeCss = isHollowSurface
-    ? `${Math.max(2.6, strokeWidth * 1.45).toFixed(1)}px ${lStrokeColor}`
-    : strokeWidth > 0.05
-      ? `${Math.max(1.2, strokeWidth * 0.85).toFixed(1)}px ${lStrokeColor}`
+  const subShadow = buildTextShadow(lStrokeColor, textShadowStrength * 0.85);
+  const auxStrokeCss =
+    strokeWidth > 0.05
+      ? `${(strokeWidth * 0.85).toFixed(2)}px ${lStrokeColor}`
       : "0px transparent";
+  const auxFontWeight = Math.max(400, Math.min(800, fontWeight - 100));
   const contextColor = isLightPlaque
     ? "#4a3c2f"
     : isHollowSurface
@@ -615,7 +609,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         className="leading-snug"
         style={{
           fontSize: `${compact ? Math.max(11.5, romaFontPx - 0.5) : romaFontPx}px`,
-          fontWeight: 600,
+          fontWeight: auxFontWeight,
           textAlign: targetAlign,
           letterSpacing: `${Math.max(0, letterSpacing * 0.45)}px`,
           paintOrder: "stroke fill",
@@ -655,7 +649,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         className="leading-snug"
         style={{
           fontSize: `${subFontPx}px`,
-          fontWeight: Math.min(700, Math.max(600, fontWeight - 100)),
+          fontWeight: auxFontWeight,
           color: lText,
           textAlign: overrideAlign ?? align,
           letterSpacing: `${Math.max(0, letterSpacing * 0.4)}px`,
@@ -683,7 +677,7 @@ export const LyricStage: React.FC<LyricStageProps> = ({
         className="whitespace-normal break-words leading-snug transition-all duration-300"
         style={{
           fontSize: `${contextFontPx}px`,
-          fontWeight: Math.max(600, fontWeight - 100),
+          fontWeight: auxFontWeight,
           color: contextColor,
           opacity: safeOp,
           textAlign: overrideAlign ?? align,
@@ -988,9 +982,31 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                 fontSizePx={vMainPx}
                 vertical={true}
                 letterSpacingPx={Math.max(1, letterSpacing * 0.8)}
-                lineHeight={Math.max(1.22, Math.min(1.42, lineHeight))}
+                lineHeight={lineHeight}
               />
             </div>
+
+            {/* Roma Vertical Sub-Column */}
+            {showRoma && romaLine && romaLine.text.trim() && (
+              <div
+                className="overflow-visible pt-2"
+                style={{
+                  writingMode: "vertical-rl",
+                  textOrientation: "mixed",
+                  maxHeight: `${scrollMaxH - 30}px`,
+                  overflowWrap: "anywhere",
+                  fontSize: `${Math.max(11.5, Math.round(romaFontPx * 0.88))}px`,
+                  fontWeight: auxFontWeight,
+                  color: lRoma,
+                  letterSpacing: `${Math.max(0.5, letterSpacing * 0.4)}px`,
+                  textShadow: subShadow,
+                  WebkitTextStroke: auxStrokeCss,
+                  paintOrder: "stroke fill",
+                }}
+              >
+                {romaLine.text}
+              </div>
+            )}
 
             {/* Translation Vertical Sub-Column */}
             {showTranslation && transLine && transLine.text.trim() && (
@@ -1263,14 +1279,16 @@ export const LyricStage: React.FC<LyricStageProps> = ({
             className="relative flex flex-col px-4 py-3"
             style={{ gap: `${depthStepGap}px`, perspective: "820px" }}
           >
-            {renderContextText(prev2, 0.26, align, {
-              transform: "scale(0.84) rotateX(12deg)",
-              filter: enableAnimations ? "blur(1.4px)" : undefined,
-            })}
-            {renderContextText(prev1, 0.5, align, {
-              transform: "scale(0.92) rotateX(6deg)",
-              filter: enableAnimations ? "blur(0.6px)" : undefined,
-            })}
+            {showPrevNext &&
+              renderContextText(prev2, 0.26, align, {
+                transform: "scale(0.84) rotateX(12deg)",
+                filter: enableAnimations ? "blur(1.4px)" : undefined,
+              })}
+            {showPrevNext &&
+              renderContextText(prev1, 0.5, align, {
+                transform: "scale(0.92) rotateX(6deg)",
+                filter: enableAnimations ? "blur(0.6px)" : undefined,
+              })}
             <div className="py-1" style={{ transform: "translateZ(12px)" }}>
               <LyricWordTrack {...sharedWordProps} align={align} />
               <div className="mt-1 flex flex-col gap-0.5">
@@ -1278,14 +1296,16 @@ export const LyricStage: React.FC<LyricStageProps> = ({
                 {renderTransTrack(align)}
               </div>
             </div>
-            {renderContextText(next1, 0.54, align, {
-              transform: "scale(0.92) rotateX(-6deg)",
-              filter: enableAnimations ? "blur(0.5px)" : undefined,
-            })}
-            {renderContextText(next2, 0.28, align, {
-              transform: "scale(0.84) rotateX(-12deg)",
-              filter: enableAnimations ? "blur(1.3px)" : undefined,
-            })}
+            {showPrevNext &&
+              renderContextText(next1, 0.54, align, {
+                transform: "scale(0.92) rotateX(-6deg)",
+                filter: enableAnimations ? "blur(0.5px)" : undefined,
+              })}
+            {showPrevNext &&
+              renderContextText(next2, 0.28, align, {
+                transform: "scale(0.84) rotateX(-12deg)",
+                filter: enableAnimations ? "blur(1.3px)" : undefined,
+              })}
           </div>
         );
       }

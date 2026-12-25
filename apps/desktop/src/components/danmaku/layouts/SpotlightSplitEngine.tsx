@@ -10,6 +10,7 @@ import {
   formatInteractionPillText,
   getTierColors,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   resolveSpatialItemGeometry,
   type DanmakuSpatialEngineProps,
@@ -95,8 +96,9 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
         ) : heroFallbackChat ? (
           <div
             data-dm-monument="pedestal-chat"
-            className="relative flex h-full flex-col justify-between overflow-hidden px-3.5 py-3"
+            className="relative flex h-full flex-col justify-between overflow-hidden"
             style={{
+              padding: resolveCardPaddingPx(cfg, 12, 14),
               borderRadius: kit.cardRadius,
               clipPath: kit.cardClipPath,
               background: kit.heroCardBg,
@@ -109,7 +111,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
                   <Avatar
                     avatarUrl={heroFallbackChat.user.avatarUrl}
                     name={heroFallbackChat.user.name}
-                    sizePx={30}
+                    sizePx={cfg.avatar_size}
                     ringColor={kit.accent}
                   />
                 )}
@@ -268,9 +270,10 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
               key={ev.eventId}
               data-dm-item-id={ev.eventId}
               data-viewer-tier={tier}
-              className={`relative shrink-0 overflow-hidden px-2.5 py-1.5 ${enterCls}`}
+              className={`relative shrink-0 overflow-hidden ${enterCls}`}
               style={{
                 ...itemBoxStyle,
+                padding: resolveCardPaddingPx(cfg, 6, 10),
                 borderRadius: "8px",
                 background: isVip ? kit.surfaceVipBg : kit.surfaceBg,
                 borderLeft: geo.isRight
@@ -298,7 +301,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
                     <Avatar
                       avatarUrl={ev.user.avatarUrl}
                       name={ev.user.name}
-                      sizePx={Math.max(18, cfg.avatar_size - 4)}
+                      sizePx={cfg.avatar_size}
                       ringColor={isVip ? tc.border : undefined}
                     />
                   )}

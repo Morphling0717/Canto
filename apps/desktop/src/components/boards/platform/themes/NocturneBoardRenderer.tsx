@@ -17,6 +17,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -40,7 +41,10 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -68,6 +72,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                   resolvedCfg.card_bg_opacity <= 0.02
                     ? "transparent"
                     : `rgba(24, 12, 46, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.92 : 0.84)).toFixed(2)})`,
+                boxShadow: resolvedCfg.card_bg_opacity <= 0.02 ? "none" : undefined,
               }
             : undefined),
         }}
@@ -113,7 +118,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#ffffff" : "#e9d5ff",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
           }}
         >
           {item.media.title}
@@ -216,7 +221,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                 animOn={animOn}
                 className="flex-1 font-extrabold tracking-wide"
                 style={{
-                  fontFamily: "Georgia, Songti SC, serif",
+                  fontFamily: boardFontFamily || "Georgia, Songti SC, serif",
                   fontSize: fsTitle(16.5),
                   color: "#fdf4ff",
                   textShadow: "0 0 12px rgba(217, 70, 239, 0.45)",
@@ -345,8 +350,13 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="mt-1 font-extrabold"
-                    style={{ fontSize: fsSong(19), color: "#ffffff", lineHeight: 1.28 }}
+                    className="mt-1"
+                    style={{
+                      fontSize: fsSong(19),
+                      color: "#ffffff",
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                    }}
                   />
                   <BoardScrollText animOn={animOn} className="w-full" style={{ fontSize: fsMeta(13), color: "#d8b4fe" }}>
                     {nowPlaying.item.media.artist || "未知歌手"}
@@ -454,7 +464,6 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
             text={marqueeText}
             speedSecs={marqueeSpeed}
             fontSizePx={marqueeFontSize}
-            maxFontSizePx={13}
             className="mt-3 rounded-full border px-3 py-1"
             style={{
               borderColor: "rgba(232, 121, 249, 0.55)",

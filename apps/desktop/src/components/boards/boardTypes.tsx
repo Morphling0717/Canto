@@ -211,7 +211,7 @@ export const BoardMarqueeStrip: React.FC<BoardMarqueeStripProps> = ({
   text,
   speedSecs,
   fontSizePx,
-  maxFontSizePx = 18,
+  maxFontSizePx = 42,
   className = "",
   style,
   prefix,
@@ -223,6 +223,7 @@ export const BoardMarqueeStrip: React.FC<BoardMarqueeStripProps> = ({
   return (
     <div
       className={`relative flex items-center gap-2 overflow-hidden ${className}`}
+      data-canto-part="marquee-strip"
       style={style}
     >
       {prefix}
@@ -235,6 +236,7 @@ export const BoardMarqueeStrip: React.FC<BoardMarqueeStripProps> = ({
       >
         <div
           className="firefly-marquee-track"
+          data-canto-part="marquee-track"
           style={{
             animationDuration: `${Math.max(8, speedSecs)}s`,
             fontSize: `${clampedSize}px`,

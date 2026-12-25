@@ -8,6 +8,7 @@ import {
   formatInteractionPillText,
   getTierColors,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   resolveSpatialItemGeometry,
   type DanmakuSpatialEngineProps,
@@ -194,11 +195,15 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
           const tc = getTierColors(tier, kit);
           const isVip = tier === "captain" || tier === "admiral" || tier === "governor";
 
-          const heroBg = kit.isLight
-            ? isVip
-              ? kit.surfaceVipBg
-              : kit.heroCardBg
-            : `linear-gradient(135deg, ${themeRgba(isVip ? tc.border : kit.accent, 0.32)} 0%, rgba(14, 12, 30, 0.96) 72%)`;
+          const dcAlpha = Math.max(0, Math.min(1, cfg.card_bg_opacity));
+          const heroBg =
+            dcAlpha <= 0.01
+              ? "transparent"
+              : kit.isLight
+                ? isVip
+                  ? kit.surfaceVipBg
+                  : kit.heroCardBg
+                : `linear-gradient(135deg, ${themeRgba(isVip ? tc.border : kit.accent, 0.32 * dcAlpha)} 0%, rgba(14, 12, 30, ${(0.96 * dcAlpha).toFixed(3)}) 72%)`;
 
           return (
             <div
@@ -212,17 +217,24 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
               style={widthStyle}
             >
               <div
-                className="relative overflow-hidden px-3.5 py-2"
+                className="relative overflow-hidden"
                 style={{
+                  padding: resolveCardPaddingPx(cfg, 8, 14),
                   borderRadius: kit.cardRadius,
                   clipPath: kit.cardClipPath,
                   background: isHero ? heroBg : isVip ? kit.surfaceVipBg : kit.surfaceBg,
-                  border: isHero
-                    ? `1.6px solid ${isVip ? tc.border : kit.accent}`
-                    : `1px solid ${isVip ? themeRgba(tc.border, 0.65) : kit.surfaceBorder}`,
-                  boxShadow: isHero
-                    ? `0 6px 18px rgba(0, 0, 0, ${kit.isLight ? "0.14" : "0.42"}), 0 0 14px ${themeRgba(isVip ? tc.border : kit.accent, kit.isLight ? 0.18 : 0.28)}`
-                    : `0 2px 8px rgba(0, 0, 0, ${kit.isLight ? "0.08" : "0.24"})`,
+                  border:
+                    dcAlpha <= 0.01
+                      ? "1px solid transparent"
+                      : isHero
+                        ? `1.6px solid ${isVip ? tc.border : kit.accent}`
+                        : `1px solid ${isVip ? themeRgba(tc.border, 0.65) : kit.surfaceBorder}`,
+                  boxShadow:
+                    dcAlpha <= 0.01
+                      ? "none"
+                      : isHero
+                        ? `0 6px 18px rgba(0, 0, 0, ${kit.isLight ? "0.14" : "0.42"}), 0 0 14px ${themeRgba(isVip ? tc.border : kit.accent, kit.isLight ? 0.18 : 0.28)}`
+                        : `0 2px 8px rgba(0, 0, 0, ${kit.isLight ? "0.08" : "0.24"})`,
                   textAlign: geo.isRight ? "right" : "left",
                 }}
               >
@@ -250,11 +262,7 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       <Avatar
                         avatarUrl={ev.user.avatarUrl}
                         name={ev.user.name}
-                        sizePx={
-                          isHero
-                            ? Math.max(24, cfg.avatar_size + 2)
-                            : Math.max(18, cfg.avatar_size - 4)
-                        }
+                        sizePx={cfg.avatar_size}
                         ringColor={isVip ? tc.border : kit.accent}
                       />
                     )}

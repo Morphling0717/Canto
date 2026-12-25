@@ -17,6 +17,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -40,7 +41,11 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
+  const heroTransparent = resolvedCfg.card_bg_opacity <= 0.35;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -56,7 +61,18 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
       <div
         key={`${keyPrefix}-${item.id}-${rankIdx}`}
         className={`cb-velvet-row ${isNext ? "cb-velvet-row-next" : ""}`}
-        style={{ fontSize: fsQueue(13.5) }}
+        style={{
+          fontSize: fsQueue(13.5),
+          ...(resolvedCfg.card_bg_opacity < 0.99
+            ? {
+                background:
+                  resolvedCfg.card_bg_opacity <= 0.02
+                    ? "transparent"
+                    : `rgba(50, 14, 34, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.92 : 0.85)).toFixed(2)})`,
+                borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+              }
+            : undefined),
+        }}
       >
         <span
           style={{
@@ -98,7 +114,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#ffffff" : "#ffe4ec",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
           }}
         >
           {item.media.title}
@@ -156,54 +172,13 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
               </>
             )}
             {resolvedCfg.show_board_header && boardTitle && (
-              <div className="cb-velvet-header" style={{ fontSize: fsTitle(13) }}>
+              <div
+                className="cb-velvet-header"
+                style={{ fontSize: fsTitle(13), fontFamily: boardFontFamily || undefined }}
+              >
                 <span style={{ color: "var(--couture-accent, #fda4af)" }}>··· ♡</span>
                 <span>{boardTitle}</span>
                 <span style={{ color: "var(--couture-accent, #fda4af)" }}>♡ ···</span>
-              </div>
-            )}
-            {showMarquee && (
-              <div className="cb-velvet-ribbon-bar">
-                <span style={{ color: "#e11d48", fontSize: "12px", paddingLeft: "4px" }}>♥</span>
-                <div
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    height: "16px",
-                    borderRadius: "999px",
-                    background: "linear-gradient(90deg, #581232 0%, #831843 72%, #9d174d 100%)",
-                    display: "flex",
-                    alignItems: "center",
-                    padding: "0 8px",
-                    overflow: "hidden",
-                  }}
-                >
-                  {marqueeText ? (
-                    <BoardMarqueeStrip
-                      text={marqueeText}
-                      speedSecs={marqueeSpeed}
-                      fontSizePx={marqueeFontSize}
-                      maxFontSizePx={11.5}
-                      className="w-full"
-                      style={{ color: "#fff1f5" }}
-                    />
-                  ) : (
-                    <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
-                      ♡ VELVET LACE · {isPlaying ? "正在演出" : "待机中"}
-                    </BoardScrollText>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 900,
-                    fontFamily: "ui-monospace, monospace",
-                    color: "#831843",
-                    flexShrink: 0,
-                  }}
-                >
-                  {isPlaying ? "LIVE" : "IDLE"}
-                </span>
               </div>
             )}
           </div>
@@ -214,7 +189,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
         className="cb-layer-content"
         style={{
           padding: hasShellBounds
-            ? `${Math.round(60 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px ${Math.round((showMarquee ? 66 : 44) * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px`
+            ? `${Math.round(60 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px ${Math.round(40 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px`
             : `${Math.round(12 * resolvedCfg.card_padding)}px`,
           opacity: resolvedCfg.text_opacity,
         }}
@@ -320,10 +295,25 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                 <BoardSongTitle
                   text={nowPlaying.item.media.title}
                   animOn={animOn}
-                  className="mt-1 font-extrabold"
-                  style={{ fontSize: fsSong(18.5), color: "#4c0519", lineHeight: 1.28, textShadow: "none" }}
+                  className="mt-1"
+                  style={{
+                    fontSize: fsSong(18.5),
+                    color: heroTransparent ? "#fff5f7" : "#4c0519",
+                    lineHeight: resolvedCfg.line_height,
+                    fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                    textShadow: heroTransparent ? undefined : "none",
+                  }}
                 />
-                <BoardScrollText animOn={animOn} className="w-full" style={{ fontSize: fsMeta(13), color: "#881337", fontWeight: 600, textShadow: "none" }}>
+                <BoardScrollText
+                  animOn={animOn}
+                  className="w-full"
+                  style={{
+                    fontSize: fsMeta(13),
+                    color: heroTransparent ? "#fbcfe8" : "#881337",
+                    fontWeight: resolvedCfg.font_weight,
+                    textShadow: heroTransparent ? undefined : "none",
+                  }}
+                >
                   {nowPlaying.item.media.artist || "未知歌手"}
                 </BoardScrollText>
                 {resolvedCfg.show_progress && (
@@ -420,6 +410,54 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                 renderRow={renderRow}
               />
             )}
+          </div>
+        )}
+
+        {/* Ribbon Command Marquee (normal flow — scales cleanly up to 36px!) */}
+        {showMarquee && (
+          <div
+            className="cb-velvet-ribbon-bar"
+            style={{ marginRight: showOrnaments ? "18px" : undefined }}
+          >
+            <span style={{ color: "#e11d48", fontSize: "12px", paddingLeft: "4px" }}>♥</span>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: "20px",
+                borderRadius: "999px",
+                background: "linear-gradient(90deg, #581232 0%, #831843 72%, #9d174d 100%)",
+                display: "flex",
+                alignItems: "center",
+                padding: "2px 8px",
+                overflow: "hidden",
+              }}
+            >
+              {marqueeText ? (
+                <BoardMarqueeStrip
+                  text={marqueeText}
+                  speedSecs={marqueeSpeed}
+                  fontSizePx={marqueeFontSize}
+                  className="w-full"
+                  style={{ color: "#fff1f5" }}
+                />
+              ) : (
+                <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
+                  ♡ VELVET LACE · {isPlaying ? "正在演出" : "待机中"}
+                </BoardScrollText>
+              )}
+            </div>
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 900,
+                fontFamily: "ui-monospace, monospace",
+                color: "#831843",
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? "LIVE" : "IDLE"}
+            </span>
           </div>
         )}
       </div>

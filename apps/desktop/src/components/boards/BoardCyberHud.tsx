@@ -62,7 +62,10 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
   const magenta = tokens.secondary;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(13.5 * fontScale * resolvedCfg.queue_font_scale * 1.5 + 22);
+  const estRowPx = Math.round(
+    13.5 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      22 * resolvedCfg.card_padding,
+  );
   const litCells = Math.round((Math.max(0, Math.min(100, pct)) / 100) * LED_CELLS);
   const padPx = Math.round(16 * resolvedCfg.card_padding);
   const isTrans = tokens.isTransparent;
@@ -391,11 +394,12 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="mt-1 font-black tracking-wide"
+                    className="mt-1 tracking-wide"
                     style={{
                       color: tokens.textPrimary,
                       fontSize: fsSong(18.5),
-                      lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
                       textShadow: tokens.isLight
                         ? undefined
                         : `0 0 10px ${hexToRgba(cyan, 0.3)}`,

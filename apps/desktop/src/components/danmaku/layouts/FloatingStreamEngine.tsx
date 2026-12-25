@@ -8,8 +8,10 @@ import {
   formatInteractionPillText,
   getTierColors,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   resolveSpatialItemGeometry,
+  resolveSpatialTextStyle,
   type DanmakuSpatialEngineProps,
 } from "../platform/CoutureDanmakuKit";
 import { deriveVisualEmphasisHint } from "../platform/eventContract";
@@ -118,9 +120,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
           }
 
           if (ev.kind !== "chat") {
-            const haloStroke = kit.isLight
-              ? "1.9px rgba(255, 252, 246, 0.96)"
-              : "2.0px rgba(6, 8, 18, 0.96)";
+            const pillTextStyle = resolveSpatialTextStyle(cfg, kit.isLight);
             return (
               <div
                 key={ev.eventId}
@@ -128,9 +128,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
                 style={{
                   ...itemBoxStyle,
                   color: kit.textSecondary,
-                  paintOrder: "stroke fill",
-                  WebkitTextStroke: haloStroke,
-                  textShadow: kit.contourShadow,
+                  ...pillTextStyle,
                   textAlign: isRight ? "right" : isCenter ? "center" : "left",
                 }}
               >
@@ -147,12 +145,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
           const tc = getTierColors(tier, kit);
           const isVip = tier === "captain" || tier === "admiral" || tier === "governor";
           const lineDir = isRight ? "270deg" : "90deg";
-          const haloStroke = kit.isLight
-            ? "2.1px rgba(255, 252, 246, 0.96)"
-            : "2.2px rgba(6, 8, 18, 0.96)";
-          const metaHaloStroke = kit.isLight
-            ? "1.7px rgba(255, 252, 246, 0.96)"
-            : "1.8px rgba(6, 8, 18, 0.96)";
+          const streamTextStyle = resolveSpatialTextStyle(cfg, kit.isLight);
 
           const underlineCss = isVip
             ? `linear-gradient(${lineDir}, ${tc.border} 0%, ${themeRgba(kit.accent, 0.56)} 50%, transparent 88%)`
@@ -166,9 +159,10 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
               data-dm-item-id={ev.eventId}
               data-viewer-tier={tier}
               data-frameless-row="true"
-              className={`relative shrink-0 px-1 pb-1.5 ${enterCls}`}
+              className={`relative shrink-0 ${enterCls}`}
               style={{
                 ...itemBoxStyle,
+                padding: resolveCardPaddingPx(cfg, 4, 4),
                 background: "transparent",
               }}
             >
@@ -182,7 +176,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
                     <Avatar
                       avatarUrl={ev.user.avatarUrl}
                       name={ev.user.name}
-                      sizePx={Math.max(20, Math.min(30, cfg.avatar_size))}
+                      sizePx={cfg.avatar_size}
                       ringColor={isVip ? tc.border : themeRgba(kit.accent, 0.65)}
                     />
                   </div>
@@ -232,9 +226,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
                         style={{
                           fontSize: `${metaPx}px`,
                           color: kit.textMuted,
-                          paintOrder: "stroke fill",
-                          WebkitTextStroke: metaHaloStroke,
-                          textShadow: kit.contourShadow,
+                          ...streamTextStyle,
                         }}
                       >
                         {fmtShortTime(ev.timestampMs)}
@@ -249,9 +241,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
                     style={{
                       borderLeftColor: isVip && !isRight ? tc.border : undefined,
                       borderRightColor: isVip && isRight ? tc.border : undefined,
-                      paintOrder: "stroke fill",
-                      WebkitTextStroke: haloStroke,
-                      textShadow: kit.contourShadow,
+                      ...streamTextStyle,
                     }}
                   >
                     {ev.replyTo && (

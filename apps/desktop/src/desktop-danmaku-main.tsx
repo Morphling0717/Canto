@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -38,8 +38,8 @@ function loadPrefs(): FloatingPrefs {
       return {
         opacity:
           typeof p.opacity === "number" && Number.isFinite(p.opacity)
-            ? Math.max(0.18, Math.min(0.96, p.opacity))
-            : 0.84,
+            ? Math.max(0.15, Math.min(1.0, p.opacity))
+            : 0.88,
         fontScale:
           typeof p.fontScale === "number" && Number.isFinite(p.fontScale)
             ? Math.max(0.8, Math.min(1.5, p.fontScale))
@@ -105,16 +105,23 @@ const DesktopDanmakuApp: React.FC = () => {
   });
   const [prefs, setPrefs] = useState<FloatingPrefs>(loadPrefs);
   const inTauri = isTauriRuntime();
+  const lastSyncedBackendOpacityRef = useRef<number | null>(null);
+  const persistOpacityTimerRef = useRef<number | null>(null);
 
-  const updatePrefs = (patch: Partial<FloatingPrefs>) => {
+  const updatePrefs = (patch: Partial<FloatingPrefs>, syncBackendOpacity = false) => {
+    let nextOpacityToPersist: number | null = null;
     setPrefs((prev) => {
+      const nextOpacity =
+        patch.opacity !== undefined
+          ? Math.max(0.15, Math.min(1.0, Math.round(patch.opacity * 100) / 100))
+          : prev.opacity;
+      if (syncBackendOpacity && patch.opacity !== undefined) {
+        nextOpacityToPersist = nextOpacity;
+      }
       const next: FloatingPrefs = {
         ...prev,
         ...patch,
-        opacity:
-          patch.opacity !== undefined
-            ? Math.max(0.18, Math.min(0.96, Math.round(patch.opacity * 100) / 100))
-            : prev.opacity,
+        opacity: nextOpacity,
         fontScale:
           patch.fontScale !== undefined
             ? Math.max(0.8, Math.min(1.5, Math.round(patch.fontScale * 100) / 100))
@@ -123,7 +130,26 @@ const DesktopDanmakuApp: React.FC = () => {
       savePrefs(next);
       return next;
     });
+    if (nextOpacityToPersist !== null) {
+      const val = nextOpacityToPersist;
+      lastSyncedBackendOpacityRef.current = val;
+      if (persistOpacityTimerRef.current !== null) {
+        window.clearTimeout(persistOpacityTimerRef.current);
+      }
+      persistOpacityTimerRef.current = window.setTimeout(() => {
+        persistOpacityTimerRef.current = null;
+        desktopDanmakuApi.updateDesktopOpacity(val).catch(() => {});
+      }, 180);
+    }
   };
+
+  useEffect(() => {
+    return () => {
+      if (persistOpacityTimerRef.current !== null) {
+        window.clearTimeout(persistOpacityTimerRef.current);
+      }
+    };
+  }, []);
 
   // Hold WebLock ONLY while visible so Windows WebView2 never throttles an unfocused/click-through
   // floating danmaku window, and immediately release when hidden so CPU/RAM return to idle.
@@ -186,6 +212,21 @@ const DesktopDanmakuApp: React.FC = () => {
 
   // Automatically disconnect `/ws/chat` whenever the floating window is hidden!
   const { state: feed, wsStatus } = useChatFeedStream(winState.visible, serverPort);
+
+  // Sync floating window backdrop opacity when user edits `desktop_opacity` in the main console
+  useEffect(() => {
+    const raw = feed.config?.desktop_opacity;
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return;
+    const clamped = Math.max(0.15, Math.min(1.0, Math.round(raw * 100) / 100));
+    if (lastSyncedBackendOpacityRef.current === clamped) return;
+    lastSyncedBackendOpacityRef.current = clamped;
+    setPrefs((prev) => {
+      if (Math.abs(prev.opacity - clamped) < 0.005) return prev;
+      const next = { ...prev, opacity: clamped };
+      savePrefs(next);
+      return next;
+    });
+  }, [feed.config?.desktop_opacity]);
 
   const handleDragStart = (e: React.MouseEvent) => {
     if (!inTauri || winState.click_through) return;
@@ -359,11 +400,11 @@ const DesktopDanmakuApp: React.FC = () => {
                 <span className="text-[9px] text-white/50">底透</span>
                 <input
                   type="range"
-                  min={0.18}
-                  max={0.96}
-                  step={0.04}
+                  min={0.15}
+                  max={1}
+                  step={0.01}
                   value={prefs.opacity}
-                  onChange={(e) => updatePrefs({ opacity: Number(e.target.value) })}
+                  onChange={(e) => updatePrefs({ opacity: Number(e.target.value) }, true)}
                   className="h-1 w-16 accent-amber-400"
                   title={`背景不透明度 ${Math.round(prefs.opacity * 100)}%`}
                 />

@@ -79,7 +79,10 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 22);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      22 * resolvedCfg.card_padding,
+  );
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
 
   const bgHex = safeHex(resolvedCfg.bg_color, "#111520");
@@ -181,7 +184,12 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
           disabled={!animOn}
           className="min-w-0 flex-1"
         >
-          <span style={{ fontWeight: isNext ? 800 : 600, color: textHex }}>
+          <span
+            style={{
+              fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
+              color: textHex,
+            }}
+          >
             {item.media.title}
           </span>
         </OverflowAutoScroller>
@@ -352,8 +360,12 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
 
                     <BoardSongTitle
                       text={nowPlaying.item.media.title}
-                      className="font-extrabold leading-tight"
-                      style={{ fontSize: fsSong(19), color: textHex }}
+                      style={{
+                        fontSize: fsSong(19),
+                        lineHeight: resolvedCfg.line_height,
+                        fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                        color: textHex,
+                      }}
                       animOn={animOn}
                     />
 

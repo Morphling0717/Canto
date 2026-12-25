@@ -209,7 +209,7 @@ const VisualizerLumiere: React.FC<VisualizerSharedProps> = (props) => {
                             color: theme.primaryColor,
                             fontFamily: fallbackFontFamily,
                             fontWeight: fallbackFontWeight,
-                            fontSize: `clamp(2rem, ${5.4 * lyricsFontScale}vw, 5.6rem)`,
+                            fontSize: `clamp(${(2 * lyricsFontScale).toFixed(3)}rem, ${(5.4 * lyricsFontScale).toFixed(3)}vw, ${(5.6 * lyricsFontScale).toFixed(3)}rem)`,
                         }}
                     >
                         {showText && !committedSong.isInstrumental ? (activeLine?.fullText || t('ui.waitingForMusic')) : null}

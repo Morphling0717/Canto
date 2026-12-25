@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -371,6 +372,10 @@ const AstralTelemetryRail: React.FC<{
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
   const renderAvatar = settings.avatarMode === "always";
+  const customNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, true, "#070912")
+      : undefined;
 
   return (
     <article
@@ -388,12 +393,17 @@ const AstralTelemetryRail: React.FC<{
               <Avatar
                 avatarUrl={user.avatarUrl}
                 name={user.name}
-                sizePx={Math.max(16, Math.min(22, Math.round(settings.avatarSizePx * 0.72)))}
+                sizePx={settings.avatarSizePx}
                 ringColor={railAccent}
               />
             )}
             {isGovernor && <span>◐</span>}
-            <span className="astral-name-text">{user.name}</span>
+            <span
+              className="astral-name-text"
+              style={customNameColor ? { color: customNameColor } : undefined}
+            >
+              {user.name}
+            </span>
           </span>
 
           {settings.showPlatformBadge && (

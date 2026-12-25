@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -375,6 +376,13 @@ const SakuraPoetrySlip: React.FC<{
         : "#9f1239";
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
+  const isCardTransparent = settings.cardBgOpacity <= 0.35;
+  const govLightPaper = isGovernor && !isCardTransparent;
+  const defaultNameColor = govLightPaper ? "#7f1d1d" : "#fde68a";
+  const userNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, govLightPaper, defaultNameColor)
+      : defaultNameColor;
 
   return (
     <article
@@ -390,7 +398,7 @@ const SakuraPoetrySlip: React.FC<{
           className={`sakura-slip-card ${isGovernor ? "sakura-slip-governor" : isLatest ? "sakura-slip-latest" : ""}`}
           style={{ ["--sk-slip-accent" as string]: slipAccent }}
         >
-          {isGovernor && (
+          {isGovernor && !isCardTransparent && (
             <AssetSlot
               src="./danmaku-assets/sakura/sakura-gold-dust.svg"
               alt=""
@@ -403,7 +411,7 @@ const SakuraPoetrySlip: React.FC<{
             <Avatar
               avatarUrl={user.avatarUrl}
               name={user.name}
-              sizePx={Math.max(22, Math.min(28, settings.avatarSizePx))}
+              sizePx={settings.avatarSizePx}
               ringColor={isGovernor ? "#b91c1c" : "#fde68a"}
             />
           ) : settings.avatarMode !== "hidden" ? (
@@ -420,7 +428,7 @@ const SakuraPoetrySlip: React.FC<{
             <div className="sakura-slip-head">
               <span
                 className="sakura-name"
-                style={{ color: isGovernor ? "#7f1d1d" : "#fde68a" }}
+                style={{ color: userNameColor }}
               >
                 {user.name}
               </span>
@@ -500,7 +508,7 @@ const SakuraPoetrySlip: React.FC<{
                 style={{
                   fontSize: "0.8em",
                   fontWeight: 700,
-                  color: isGovernor ? "#9f1239" : "#fda4af",
+                  color: govLightPaper ? "#9f1239" : "#fda4af",
                   marginBottom: "2px",
                 }}
               >
@@ -516,11 +524,12 @@ const SakuraPoetrySlip: React.FC<{
               />
             ) : (
               <div
-                className={`sakura-body-text ${isGovernor ? "sakura-body-governor" : "canto-cjk-outline"}`}
+                className={`sakura-body-text ${govLightPaper ? "sakura-body-governor" : "canto-cjk-outline"}`}
                 style={{
                   fontWeight: isGovernor ? 700 : settings.fontWeight,
                   letterSpacing: `${settings.letterSpacing}px`,
                   lineHeight: settings.lineHeight,
+                  color: isGovernor && !govLightPaper ? "#fff7f2" : undefined,
                 }}
               >
                 <RichText segments={event.segments} freezeDynamic={settings.freezeDynamicStickers} />
@@ -530,7 +539,7 @@ const SakuraPoetrySlip: React.FC<{
             {settings.showTimestamp && (
               <div
                 className="sakura-time"
-                style={{ color: isGovernor ? "rgba(127, 29, 29, 0.68)" : undefined }}
+                style={{ color: govLightPaper ? "rgba(127, 29, 29, 0.68)" : undefined }}
               >
                 {fmtTime(event.timestampMs)}
               </div>

@@ -24,6 +24,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -47,7 +48,11 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
+  const heroTransparent = resolvedCfg.card_bg_opacity <= 0.35;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -63,7 +68,18 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
       <div
         key={`${keyPrefix}-${item.id}-${rankIdx}`}
         className={`cb-sakura-row ${isNext ? "cb-sakura-row-next" : ""}`}
-        style={{ fontSize: fsQueue(13.5) }}
+        style={{
+          fontSize: fsQueue(13.5),
+          ...(resolvedCfg.card_bg_opacity < 0.99
+            ? {
+                background:
+                  resolvedCfg.card_bg_opacity <= 0.02
+                    ? "transparent"
+                    : `rgba(46, 16, 36, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.94 : 0.9)).toFixed(2)})`,
+                borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+              }
+            : undefined),
+        }}
       >
         <span
           style={{
@@ -107,7 +123,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#fef3c7" : "#fff7f2",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
           }}
         >
           {item.media.title}
@@ -187,7 +203,10 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
               </>
             )}
             {resolvedCfg.show_board_header && boardTitle && (
-              <div className="cb-sakura-plaque" style={{ fontSize: fsTitle(12.5) }}>
+              <div
+                className="cb-sakura-plaque"
+                style={{ fontSize: fsTitle(12.5), fontFamily: boardFontFamily || undefined }}
+              >
                 <span
                   style={{
                     width: "15px",
@@ -221,38 +240,6 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                 </span>
               </div>
             )}
-            {showMarquee && (
-              <div className="cb-sakura-footer">
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  {marqueeText ? (
-                    <BoardMarqueeStrip
-                      text={marqueeText}
-                      speedSecs={marqueeSpeed}
-                      fontSizePx={marqueeFontSize}
-                      maxFontSizePx={11.5}
-                      className="w-full"
-                      style={{ color: "#fff1f2" }}
-                      prefix={<span style={{ color: "#fde68a" }}>❀</span>}
-                    />
-                  ) : (
-                    <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
-                      ❀ 宣纸花笺 · {isPlaying ? "雅乐奏响" : "静候佳音"}
-                    </BoardScrollText>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 800,
-                    fontFamily: "Songti SC, Georgia, serif",
-                    color: "#fde68a",
-                    flexShrink: 0,
-                  }}
-                >
-                  {isPlaying ? "雅集 · 启" : "候曲中"}
-                </span>
-              </div>
-            )}
           </div>
         </>
       )}
@@ -261,7 +248,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
         className="cb-layer-content"
         style={{
           padding: hasShellBounds
-            ? `${Math.round(72 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px ${Math.round((showMarquee ? 66 : 44) * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px`
+            ? `${Math.round(72 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px ${Math.round(40 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px`
             : `${Math.round(12 * resolvedCfg.card_padding)}px`,
           opacity: resolvedCfg.text_opacity,
         }}
@@ -277,6 +264,8 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                     resolvedCfg.card_bg_opacity <= 0.02
                       ? "transparent"
                       : `linear-gradient(118deg, rgba(255, 250, 240, ${(0.98 * resolvedCfg.card_bg_opacity).toFixed(2)}) 0%, rgba(254, 242, 236, ${(0.97 * resolvedCfg.card_bg_opacity).toFixed(2)}) 100%)`,
+                  borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+                  boxShadow: resolvedCfg.card_bg_opacity <= 0.02 ? "none" : undefined,
                 }
               : undefined
           }
@@ -381,10 +370,25 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                 <BoardSongTitle
                   text={nowPlaying.item.media.title}
                   animOn={animOn}
-                  className="mt-1 font-extrabold"
-                  style={{ fontSize: fsSong(18.5), color: "#3b0a18", lineHeight: 1.28, textShadow: "none" }}
+                  className="mt-1"
+                  style={{
+                    fontSize: fsSong(18.5),
+                    color: heroTransparent ? "#fff7f2" : "#3b0a18",
+                    lineHeight: resolvedCfg.line_height,
+                    fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                    textShadow: heroTransparent ? undefined : "none",
+                  }}
                 />
-                <BoardScrollText animOn={animOn} className="w-full" style={{ fontSize: fsMeta(13), color: "#7f1d1d", fontWeight: 600, textShadow: "none" }}>
+                <BoardScrollText
+                  animOn={animOn}
+                  className="w-full"
+                  style={{
+                    fontSize: fsMeta(13),
+                    color: heroTransparent ? "#fbcfe8" : "#7f1d1d",
+                    fontWeight: resolvedCfg.font_weight,
+                    textShadow: heroTransparent ? undefined : "none",
+                  }}
+                >
                   {nowPlaying.item.media.artist || "未知歌手"}
                 </BoardScrollText>
                 {resolvedCfg.show_progress && (
@@ -464,6 +468,39 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                 renderRow={renderRow}
               />
             )}
+          </div>
+        )}
+
+        {/* Handscroll Marquee Footer (normal flow — scales cleanly up to 36px!) */}
+        {showMarquee && (
+          <div className="cb-sakura-footer">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              {marqueeText ? (
+                <BoardMarqueeStrip
+                  text={marqueeText}
+                  speedSecs={marqueeSpeed}
+                  fontSizePx={marqueeFontSize}
+                  className="w-full"
+                  style={{ color: "#fff1f2" }}
+                  prefix={<span style={{ color: "#fde68a" }}>❀</span>}
+                />
+              ) : (
+                <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
+                  ❀ 宣纸花笺 · {isPlaying ? "雅乐奏响" : "静候佳音"}
+                </BoardScrollText>
+              )}
+            </div>
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 800,
+                fontFamily: boardFontFamily || "Songti SC, Georgia, serif",
+                color: "#fde68a",
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? "雅集 · 启" : "候曲中"}
+            </span>
           </div>
         )}
       </div>

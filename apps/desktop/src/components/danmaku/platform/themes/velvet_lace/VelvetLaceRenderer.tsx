@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -347,6 +348,11 @@ const VelvetStitchedNote: React.FC<{
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
   const renderAvatar = settings.avatarMode === "always" || (settings.avatarMode === "theme" && settings.showAvatar);
+  const customNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, false, "#fff5f7")
+      : undefined;
+  const governorTransparent = isGovernor && settings.cardBgOpacity <= 0.35;
 
   return (
     <article
@@ -364,14 +370,19 @@ const VelvetStitchedNote: React.FC<{
               <Avatar
                 avatarUrl={user.avatarUrl}
                 name={user.name}
-                sizePx={Math.max(18, Math.min(24, Math.round(settings.avatarSizePx * 0.85)))}
+                sizePx={settings.avatarSizePx}
                 ringColor={isGovernor ? "#fde68a" : "rgba(255, 241, 245, 0.72)"}
               />
             )}
             <span style={{ color: isGovernor ? "#fde68a" : "#fda4af", fontSize: "0.9em" }}>
               {isGovernor ? "♛" : "♡"}
             </span>
-            <span className="velvet-pill-name">{user.name}</span>
+            <span
+              className="velvet-pill-name"
+              style={customNameColor ? { color: customNameColor } : undefined}
+            >
+              {user.name}
+            </span>
           </span>
 
           {settings.showPlatformBadge && (
@@ -471,7 +482,7 @@ const VelvetStitchedNote: React.FC<{
             />
           ) : (
             <div
-              className={`velvet-body-text ${isGovernor ? "velvet-body-text-governor" : "canto-cjk-outline"}`}
+              className={`velvet-body-text ${isGovernor && !governorTransparent ? "velvet-body-text-governor" : "canto-cjk-outline"}`}
               style={{
                 fontWeight: isGovernor ? 700 : settings.fontWeight,
                 letterSpacing: `${settings.letterSpacing}px`,

@@ -9,6 +9,7 @@ import {
   formatInteractionPillText,
   getTierColors,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   type DanmakuSpatialEngineProps,
 } from "../platform/CoutureDanmakuKit";
@@ -159,29 +160,36 @@ export const VerticalScrollEngine: React.FC<DanmakuSpatialEngineProps> = ({
               data-fit-item="true"
               data-viewer-tier={tier}
               data-vertical-slip="true"
-              className={`relative flex h-full shrink-0 flex-row-reverse items-stretch gap-2 overflow-hidden px-2.5 py-2.5 ${enterCls}`}
+              className={`relative flex h-full shrink-0 flex-row-reverse items-stretch gap-2 overflow-hidden ${enterCls}`}
               style={{
+                padding: resolveCardPaddingPx(cfg, 10, 10),
                 borderRadius: kit.cardRadius,
                 background: isVip ? kit.surfaceVipBg : kit.surfaceBg,
-                border: isLatest
-                  ? `1.5px solid ${isVip ? tc.border : kit.isLight ? kit.accent : kit.gold}`
-                  : `1px solid ${isVip ? tc.border : kit.surfaceBorder}`,
-                boxShadow: isLatest
-                  ? `0 0 12px ${themeRgba(isVip ? tc.border : kit.accent, kit.isLight ? 0.2 : 0.28)}`
-                  : "none",
+                border:
+                  cfg.card_bg_opacity <= 0.01
+                    ? "1px solid transparent"
+                    : isLatest
+                      ? `1.5px solid ${isVip ? tc.border : kit.isLight ? kit.accent : kit.gold}`
+                      : `1px solid ${isVip ? tc.border : kit.surfaceBorder}`,
+                boxShadow:
+                  cfg.card_bg_opacity <= 0.01
+                    ? "none"
+                    : isLatest
+                      ? `0 0 12px ${themeRgba(isVip ? tc.border : kit.accent, kit.isLight ? 0.2 : 0.28)}`
+                      : "none",
               }}
             >
               {/* RIGHT COLUMN (Authentic Author Colophon / 落款): Avatar + Vertical Nameplate + Seal */}
               <div
                 className="flex shrink-0 flex-col items-center justify-between gap-1.5"
-                style={{ minWidth: "26px" }}
+                style={{ minWidth: `${Math.max(26, cfg.avatar_size + 6)}px` }}
               >
                 <div className="flex flex-col items-center gap-1.5">
                   {cfg.show_avatar && (
                     <Avatar
                       avatarUrl={ev.user.avatarUrl}
                       name={ev.user.name}
-                      sizePx={20}
+                      sizePx={cfg.avatar_size}
                       ringColor={isVip ? tc.border : kit.surfaceBorder}
                     />
                   )}

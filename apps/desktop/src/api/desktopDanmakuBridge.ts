@@ -70,6 +70,45 @@ export const desktopDanmakuApi = {
     }
   },
 
+  async updateDesktopOpacity(opacity: number): Promise<void> {
+    const clamped = Math.max(0.15, Math.min(1.0, Math.round(opacity * 100) / 100));
+    try {
+      if (isTauriRuntime()) {
+        const snap = await invoke<StageSnapshot>("get_snapshot");
+        const cfg = snap.config;
+        if (!cfg || !cfg.danmaku) return;
+        await invoke("update_config", {
+          config: {
+            ...cfg,
+            danmaku: {
+              ...cfg.danmaku,
+              desktop_opacity: clamped,
+            },
+          },
+        });
+        return;
+      }
+      const origin = resolveLocalApiOrigin();
+      const res = await fetch(`${origin}/api/snapshot?slim=1`, { cache: "no-store" });
+      if (!res.ok) return;
+      const snap = (await res.json()) as StageSnapshot;
+      if (!snap.config || !snap.config.danmaku) return;
+      await fetch(`${origin}/api/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...snap.config,
+          danmaku: {
+            ...snap.config.danmaku,
+            desktop_opacity: clamped,
+          },
+        }),
+      });
+    } catch {
+      // ignore transient sync failures
+    }
+  },
+
   subscribeDesktopDanmakuState(onChange: (st: DesktopDanmakuStatus) => void): () => void {
     if (!isTauriRuntime()) return () => {};
     let disposed = false;

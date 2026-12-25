@@ -3,6 +3,7 @@ import { Crown, Gift, Sparkles, Zap } from "lucide-react";
 import type { ResolvedDanmakuConfig } from "../../../types";
 import type { CantoSurfaceTokens } from "../../theme/cantoThemeSuites";
 import {
+  buildTextShadowCss,
   computeRelativeLuminance,
   hexToRgbTuple,
   themeRgba,
@@ -258,6 +259,37 @@ export function resolveSpatialItemGeometry(
   };
 }
 
+export function resolveSpatialTextStyle(
+  cfg: ResolvedDanmakuConfig,
+  isLight: boolean,
+): React.CSSProperties {
+  const sw = Math.max(0, Math.min(4, cfg.stroke_width || 0));
+  const shadowStrength = Math.max(0, Math.min(1.5, cfg.text_shadow_strength ?? 0.65));
+  const strokeHex = (cfg.stroke_color || "").trim() || (isLight ? "#ffffff" : "#080614");
+  const strokeCss = sw > 0.01 ? `${sw.toFixed(2)}px ${strokeHex}` : "0px transparent";
+  const textShadow = buildTextShadowCss(
+    sw,
+    strokeHex,
+    shadowStrength,
+    isLight,
+    cfg.panel_bg_opacity <= 0.01 || cfg.card_bg_opacity <= 0.01,
+  );
+  return {
+    paintOrder: sw > 0.01 ? "stroke fill" : undefined,
+    WebkitTextStroke: strokeCss,
+    textShadow,
+  };
+}
+
+export function resolveCardPaddingPx(
+  cfg: ResolvedDanmakuConfig,
+  baseY: number,
+  baseX: number,
+): string {
+  const scale = Math.max(0.6, Math.min(1.5, cfg.card_padding ?? 1.0));
+  return `${(baseY * scale).toFixed(1)}px ${(baseX * scale).toFixed(1)}px`;
+}
+
 function buildDarkDefaults(
   accent: string,
   secondary: string,
@@ -269,8 +301,12 @@ function buildDarkDefaults(
     textAccent: ensureReadableForeground(accent, false, "#f0abfc"),
     textSecondary: ensureReadableForeground(secondary, false, "#e2e8f0"),
     textGold: ensureReadableForeground(gold, false, "#fde68a"),
-    monumentBg: `linear-gradient(128deg, ${themeRgba(accent, 0.34)} 0%, rgba(14, 10, 28, 0.95) 64%, ${themeRgba(secondary, 0.2)} 100%)`,
-    monumentInsetShadow: "inset 0 0 0 2.5px rgba(10, 8, 22, 0.48)",
+    monumentBg:
+      cardAlpha <= 0.01
+        ? "transparent"
+        : `linear-gradient(128deg, ${themeRgba(accent, 0.34 * cardAlpha)} 0%, rgba(14, 10, 28, ${(0.95 * cardAlpha).toFixed(3)}) 64%, ${themeRgba(secondary, 0.2 * cardAlpha)} 100%)`,
+    monumentInsetShadow:
+      cardAlpha <= 0.01 ? "none" : `inset 0 0 0 2.5px rgba(10, 8, 22, ${(0.48 * cardAlpha).toFixed(3)})`,
     monumentText: "#ffffff",
     monumentSubText: "rgba(241, 245, 249, 0.86)",
     amountPillBg: "rgba(10, 6, 20, 0.88)",
@@ -282,9 +318,12 @@ function buildDarkDefaults(
     ledgerChipBg: "rgba(0, 0, 0, 0.44)",
     ledgerChipText: "rgba(255, 255, 255, 0.92)",
     progressTrackBg: "rgba(255, 255, 255, 0.16)",
-    hairlineSoft: "rgba(255, 255, 255, 0.12)",
+    hairlineSoft: `rgba(255, 255, 255, ${(0.12 * cardAlpha).toFixed(3)})`,
     subtleRowBg: `rgba(10, 12, 24, ${(cardAlpha * 0.42).toFixed(3)})`,
-    heroCardBg: `linear-gradient(135deg, ${themeRgba(accent, 0.32)} 0%, ${surfaceBg} 74%)`,
+    heroCardBg:
+      cardAlpha <= 0.01
+        ? "transparent"
+        : `linear-gradient(135deg, ${themeRgba(accent, 0.32 * cardAlpha)} 0%, ${surfaceBg} 74%)`,
     nodeCoreBg: "#0c1020",
   };
 }
@@ -296,7 +335,7 @@ export function resolveDanmakuThemeKit(
   const coutureId: CoutureSuiteThemeId | null = isCoutureSuiteTheme(cfg.theme)
     ? (cfg.theme as CoutureSuiteThemeId)
     : null;
-  const cardAlpha = Math.max(0.18, Math.min(0.95, cfg.card_bg_opacity));
+  const cardAlpha = Math.max(0, Math.min(1, cfg.card_bg_opacity));
   const useCustomAccent = cfg.color_mode !== "theme_native";
 
   if (coutureId === "nocturne") {
@@ -314,7 +353,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#d8b4fe",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.42)}, rgba(30, 12, 54, ${(cardAlpha * 0.94).toFixed(3)}))`,
-      surfaceBorder: themeRgba(accent, 0.56),
+      surfaceBorder: themeRgba(accent, 0.56 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "10px",
       cardClipPath:
@@ -343,7 +382,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#bae6fd",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.42)}, ${themeRgba(secondary, cardAlpha * 0.28)})`,
-      surfaceBorder: themeRgba(secondary, 0.56),
+      surfaceBorder: themeRgba(secondary, 0.56 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "14px",
       contourShadow: DANMIST_DARK_CONTOUR,
@@ -370,7 +409,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#fecdd3",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.46)}, rgba(80, 18, 46, ${(cardAlpha * 0.94).toFixed(3)}))`,
-      surfaceBorder: themeRgba(secondary, 0.62),
+      surfaceBorder: themeRgba(secondary, 0.62 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "14px",
       contourShadow: DANMIST_DARK_CONTOUR,
@@ -398,7 +437,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#cbd5e1",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.42)}, rgba(15, 23, 42, ${(cardAlpha * 0.95).toFixed(3)}))`,
-      surfaceBorder: themeRgba(secondary, 0.56),
+      surfaceBorder: themeRgba(secondary, 0.56 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "6px",
       cardClipPath:
@@ -427,7 +466,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#fed7aa",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.4)}, rgba(64, 18, 38, ${(cardAlpha * 0.94).toFixed(3)}))`,
-      surfaceBorder: themeRgba(secondary, 0.64),
+      surfaceBorder: themeRgba(secondary, 0.64 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "4px",
       contourShadow: DANMIST_DARK_CONTOUR,
@@ -455,7 +494,7 @@ export function resolveDanmakuThemeKit(
       textMuted: "#67e8f9",
       surfaceBg,
       surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, cardAlpha * 0.34)}, ${themeRgba(secondary, cardAlpha * 0.32)})`,
-      surfaceBorder: themeRgba(accent, 0.68),
+      surfaceBorder: themeRgba(accent, 0.68 * cardAlpha),
       ...buildDarkDefaults(accent, secondary, gold, cardAlpha, surfaceBg),
       cardRadius: "3px",
       cardClipPath:
@@ -490,9 +529,13 @@ export function resolveDanmakuThemeKit(
       textMuted: "#5e4636",
       surfaceBg: `rgba(255, 251, 242, ${(cardAlpha * 0.96).toFixed(3)})`,
       surfaceVipBg: `linear-gradient(135deg, rgba(254, 243, 210, ${(cardAlpha * 0.98).toFixed(3)}), rgba(250, 236, 208, ${(cardAlpha * 0.97).toFixed(3)}))`,
-      surfaceBorder: themeRgba(accent, 0.66),
-      monumentBg: `linear-gradient(132deg, rgba(255, 252, 244, 0.98) 0%, rgba(250, 238, 212, 0.98) 58%, rgba(247, 229, 206, 0.97) 100%)`,
-      monumentInsetShadow: "inset 0 0 0 2px rgba(184, 116, 42, 0.22)",
+      surfaceBorder: themeRgba(accent, 0.66 * cardAlpha),
+      monumentBg:
+        cardAlpha <= 0.01
+          ? "transparent"
+          : `linear-gradient(132deg, rgba(255, 252, 244, ${(0.98 * cardAlpha).toFixed(3)}) 0%, rgba(250, 238, 212, ${(0.98 * cardAlpha).toFixed(3)}) 58%, rgba(247, 229, 206, ${(0.97 * cardAlpha).toFixed(3)}) 100%)`,
+      monumentInsetShadow:
+        cardAlpha <= 0.01 ? "none" : `inset 0 0 0 2px rgba(184, 116, 42, ${(0.22 * cardAlpha).toFixed(3)})`,
       monumentText: "#231914",
       monumentSubText: "#5e4230",
       amountPillBg: "linear-gradient(135deg, #9f1239, #6b1128)",
@@ -504,9 +547,12 @@ export function resolveDanmakuThemeKit(
       ledgerChipBg: "rgba(255, 252, 244, 0.95)",
       ledgerChipText: "#3d2415",
       progressTrackBg: "rgba(74, 42, 18, 0.16)",
-      hairlineSoft: "rgba(124, 72, 28, 0.2)",
+      hairlineSoft: `rgba(124, 72, 28, ${(0.2 * cardAlpha).toFixed(3)})`,
       subtleRowBg: `rgba(255, 251, 242, ${(cardAlpha * 0.78).toFixed(3)})`,
-      heroCardBg: "linear-gradient(135deg, rgba(255, 252, 244, 0.99) 0%, rgba(248, 235, 206, 0.98) 100%)",
+      heroCardBg:
+        cardAlpha <= 0.01
+          ? "transparent"
+          : `linear-gradient(135deg, rgba(255, 252, 244, ${(0.99 * cardAlpha).toFixed(3)}) 0%, rgba(248, 235, 206, ${(0.98 * cardAlpha).toFixed(3)}) 100%)`,
       nodeCoreBg: "#fffaf0",
       cardRadius: "8px",
       contourShadow: DANMIST_LIGHT_CONTOUR,
@@ -539,9 +585,13 @@ export function resolveDanmakuThemeKit(
       textMuted: "#63426e",
       surfaceBg: `rgba(255, 252, 254, ${(cardAlpha * 0.96).toFixed(3)})`,
       surfaceVipBg: `linear-gradient(135deg, rgba(253, 234, 246, ${(cardAlpha * 0.98).toFixed(3)}), rgba(232, 246, 255, ${(cardAlpha * 0.96).toFixed(3)}))`,
-      surfaceBorder: themeRgba(accent, 0.62),
-      monumentBg: `linear-gradient(130deg, rgba(255, 243, 250, 0.98) 0%, rgba(255, 252, 254, 0.98) 52%, rgba(236, 247, 255, 0.98) 100%)`,
-      monumentInsetShadow: "inset 0 0 0 2px rgba(255, 255, 255, 0.88)",
+      surfaceBorder: themeRgba(accent, 0.62 * cardAlpha),
+      monumentBg:
+        cardAlpha <= 0.01
+          ? "transparent"
+          : `linear-gradient(130deg, rgba(255, 243, 250, ${(0.98 * cardAlpha).toFixed(3)}) 0%, rgba(255, 252, 254, ${(0.98 * cardAlpha).toFixed(3)}) 52%, rgba(236, 247, 255, ${(0.98 * cardAlpha).toFixed(3)}) 100%)`,
+      monumentInsetShadow:
+        cardAlpha <= 0.01 ? "none" : `inset 0 0 0 2px rgba(255, 255, 255, ${(0.88 * cardAlpha).toFixed(3)})`,
       monumentText: "#361a34",
       monumentSubText: "#6d4268",
       amountPillBg: "linear-gradient(90deg, #db2777, #ec4899)",
@@ -553,9 +603,12 @@ export function resolveDanmakuThemeKit(
       ledgerChipBg: "rgba(255, 255, 255, 0.96)",
       ledgerChipText: "#5b1f4c",
       progressTrackBg: "rgba(157, 23, 77, 0.14)",
-      hairlineSoft: "rgba(219, 39, 119, 0.18)",
+      hairlineSoft: `rgba(219, 39, 119, ${(0.18 * cardAlpha).toFixed(3)})`,
       subtleRowBg: `rgba(255, 252, 254, ${(cardAlpha * 0.8).toFixed(3)})`,
-      heroCardBg: "linear-gradient(135deg, rgba(255, 243, 250, 0.99) 0%, rgba(238, 248, 255, 0.99) 100%)",
+      heroCardBg:
+        cardAlpha <= 0.01
+          ? "transparent"
+          : `linear-gradient(135deg, rgba(255, 243, 250, ${(0.99 * cardAlpha).toFixed(3)}) 0%, rgba(238, 248, 255, ${(0.99 * cardAlpha).toFixed(3)}) 100%)`,
       nodeCoreBg: "#fff9fc",
       cardRadius: "18px",
       contourShadow: DANMIST_LIGHT_CONTOUR,
@@ -597,8 +650,8 @@ export function resolveDanmakuThemeKit(
       cardIsLight ? "#475569" : "#94a3b8",
       3.0,
     );
-    const surfaceBg = themeRgba(cardBgHex, cardAlpha);
-    const surfaceBorder = themeRgba(cardBorderHex, Math.max(0.35, cardAlpha));
+    const surfaceBg = cardAlpha <= 0.01 ? "transparent" : themeRgba(cardBgHex, cardAlpha);
+    const surfaceBorder = cardAlpha <= 0.01 ? "transparent" : themeRgba(cardBorderHex, cardAlpha);
     const cardRadius = `${Math.max(4, Math.min(26, (cfg.corner_radius || 14) - 2))}px`;
 
     if (cardIsLight) {
@@ -614,9 +667,9 @@ export function resolveDanmakuThemeKit(
         textPrimary,
         textMuted,
         surfaceBg,
-        surfaceVipBg: themeRgba(giftBgHex, Math.max(0.84, cardAlpha)),
+        surfaceVipBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
         surfaceBorder,
-        monumentBg: themeRgba(giftBgHex, Math.max(0.9, cardAlpha)),
+        monumentBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
         monumentInsetShadow: "none",
         monumentText: textPrimary,
         monumentSubText: textMuted,
@@ -629,9 +682,9 @@ export function resolveDanmakuThemeKit(
         ledgerChipBg: "rgba(255, 255, 255, 0.92)",
         ledgerChipText: "#1e293b",
         progressTrackBg: "rgba(15, 23, 42, 0.14)",
-        hairlineSoft: themeRgba(cardBorderHex, 0.65),
-        subtleRowBg: themeRgba(cardBgHex, cardAlpha * 0.78),
-        heroCardBg: themeRgba(giftBgHex, Math.max(0.92, cardAlpha)),
+        hairlineSoft: themeRgba(cardBorderHex, 0.65 * cardAlpha),
+        subtleRowBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(cardBgHex, cardAlpha * 0.78),
+        heroCardBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
         nodeCoreBg: bgHex,
         cardRadius,
         contourShadow: DANMIST_LIGHT_CONTOUR,
@@ -649,15 +702,15 @@ export function resolveDanmakuThemeKit(
       textPrimary,
       textMuted,
       surfaceBg,
-      surfaceVipBg: themeRgba(giftBgHex, Math.max(0.84, cardAlpha)),
+      surfaceVipBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
       surfaceBorder,
       ...darkDefaults,
-      monumentBg: themeRgba(giftBgHex, Math.max(0.9, cardAlpha)),
+      monumentBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
       monumentInsetShadow: "none",
       monumentText: textPrimary,
       monumentSubText: textMuted,
-      heroCardBg: themeRgba(giftBgHex, Math.max(0.92, cardAlpha)),
-      hairlineSoft: themeRgba(cardBorderHex, 0.55),
+      heroCardBg: cardAlpha <= 0.01 ? "transparent" : themeRgba(giftBgHex, cardAlpha),
+      hairlineSoft: themeRgba(cardBorderHex, 0.55 * cardAlpha),
       nodeCoreBg: bgHex,
       cardRadius,
       contourShadow: DANMIST_DARK_CONTOUR,
@@ -680,12 +733,21 @@ export function resolveDanmakuThemeKit(
   const guardAsset = resolveThemePackAssetUrl(pc?.guard_seal || pc?.governor_crest);
   const giftAsset = resolveThemePackAssetUrl(pc?.gift_seal || pc?.blind_box_seal);
 
+  const cardPct = Math.round(cardAlpha * 100);
   const surfaceBg =
-    pt?.card_bg ||
-    (isLight
-      ? `rgba(255, 251, 244, ${(cardAlpha * 0.95).toFixed(3)})`
-      : themeRgba(tokens.bgBaseHex, cardAlpha * 0.9, "14, 18, 32"));
-  const surfaceBorder = pt?.border_color || themeRgba(accent, isLight ? 0.48 : 0.52);
+    cardAlpha <= 0.01
+      ? "transparent"
+      : pt?.card_bg
+        ? `color-mix(in srgb, ${pt.card_bg} ${cardPct}%, transparent)`
+        : isLight
+          ? `rgba(255, 251, 244, ${(cardAlpha * 0.95).toFixed(3)})`
+          : themeRgba(tokens.bgBaseHex, cardAlpha * 0.9, "14, 18, 32");
+  const surfaceBorder =
+    cardAlpha <= 0.01
+      ? "transparent"
+      : pt?.border_color
+        ? `color-mix(in srgb, ${pt.border_color} ${cardPct}%, transparent)`
+        : themeRgba(accent, (isLight ? 0.48 : 0.52) * cardAlpha);
 
   if (isLight) {
     return {
@@ -704,12 +766,19 @@ export function resolveDanmakuThemeKit(
       ),
       textMuted: ensureReadableForeground(pt?.muted_color, true, "#5e4c3e", 3.5),
       surfaceBg,
-      surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, 0.18)}, rgba(255, 251, 244, 0.97))`,
+      surfaceVipBg:
+        cardAlpha <= 0.01
+          ? "transparent"
+          : `linear-gradient(135deg, ${themeRgba(accent, 0.18 * cardAlpha)}, rgba(255, 251, 244, ${(0.97 * cardAlpha).toFixed(3)}))`,
       surfaceBorder,
       monumentBg:
-        pt?.monument_bg ||
-        `linear-gradient(130deg, rgba(255, 252, 246, 0.98), rgba(248, 239, 224, 0.98))`,
-      monumentInsetShadow: "inset 0 0 0 2px rgba(42, 33, 25, 0.1)",
+        cardAlpha <= 0.01
+          ? "transparent"
+          : pt?.monument_bg
+            ? `color-mix(in srgb, ${pt.monument_bg} ${cardPct}%, transparent)`
+            : `linear-gradient(130deg, rgba(255, 252, 246, ${(0.98 * cardAlpha).toFixed(3)}), rgba(248, 239, 224, ${(0.98 * cardAlpha).toFixed(3)}))`,
+      monumentInsetShadow:
+        cardAlpha <= 0.01 ? "none" : `inset 0 0 0 2px rgba(42, 33, 25, ${(0.1 * cardAlpha).toFixed(3)})`,
       monumentText: ensureReadableForeground(pt?.monument_text, true, "#231914"),
       monumentSubText: ensureReadableForeground(pt?.muted_color, true, "#5e4c3e", 3.5),
       amountPillBg: pt?.amount_bg || ensureReadableForeground(accent, true, "#8c1d3d"),
@@ -721,11 +790,14 @@ export function resolveDanmakuThemeKit(
       ledgerChipBg: "rgba(255, 255, 255, 0.95)",
       ledgerChipText: "#231914",
       progressTrackBg: "rgba(42, 33, 25, 0.15)",
-      hairlineSoft: "rgba(42, 33, 25, 0.16)",
+      hairlineSoft: `rgba(42, 33, 25, ${(0.16 * cardAlpha).toFixed(3)})`,
       subtleRowBg: `rgba(255, 251, 244, ${(cardAlpha * 0.78).toFixed(3)})`,
       heroCardBg:
-        pt?.monument_bg ||
-        "linear-gradient(135deg, rgba(255, 252, 246, 0.98), rgba(248, 240, 226, 0.98))",
+        cardAlpha <= 0.01
+          ? "transparent"
+          : pt?.monument_bg
+            ? `color-mix(in srgb, ${pt.monument_bg} ${cardPct}%, transparent)`
+            : `linear-gradient(135deg, rgba(255, 252, 246, ${(0.98 * cardAlpha).toFixed(3)}), rgba(248, 240, 226, ${(0.98 * cardAlpha).toFixed(3)}))`,
       nodeCoreBg: "#fffaf2",
       cardRadius: `${Math.max(6, Math.min(22, cfg.corner_radius))}px`,
       contourShadow: DANMIST_LIGHT_CONTOUR,
@@ -751,10 +823,18 @@ export function resolveDanmakuThemeKit(
     ),
     textMuted: pt?.muted_color || tokens.textMuted,
     surfaceBg,
-    surfaceVipBg: `linear-gradient(135deg, ${themeRgba(accent, 0.34)}, rgba(16, 20, 44, 0.94))`,
+    surfaceVipBg:
+      cardAlpha <= 0.01
+        ? "transparent"
+        : `linear-gradient(135deg, ${themeRgba(accent, 0.34 * cardAlpha)}, rgba(16, 20, 44, ${(0.94 * cardAlpha).toFixed(3)}))`,
     surfaceBorder,
     ...darkDefaults,
-    monumentBg: pt?.monument_bg || darkDefaults.monumentBg,
+    monumentBg:
+      cardAlpha <= 0.01
+        ? "transparent"
+        : pt?.monument_bg
+          ? `color-mix(in srgb, ${pt.monument_bg} ${cardPct}%, transparent)`
+          : darkDefaults.monumentBg,
     monumentText: pt?.monument_text || darkDefaults.monumentText,
     amountPillBg: pt?.amount_bg || darkDefaults.amountPillBg,
     amountPillText: pt?.amount_text || darkDefaults.amountPillText,
@@ -1384,8 +1464,9 @@ export const CoutureMonumentCard: React.FC<{
         data-dm-monument="vertical_edict"
         data-fit-item="true"
         data-event-kind={kind}
-        className={`relative flex h-full shrink-0 flex-row-reverse items-stretch gap-2 overflow-hidden px-2.5 py-2.5 ${enterCls}`}
+        className={`relative flex h-full shrink-0 flex-row-reverse items-stretch gap-2 overflow-hidden ${enterCls}`}
         style={{
+          padding: resolveCardPaddingPx(cfg, 10, 10),
           borderRadius: kit.cardRadius,
           background: kit.monumentBg,
           border: `1.5px solid ${accentBarColor}`,
@@ -1634,8 +1715,9 @@ export const CoutureMonumentCard: React.FC<{
       <div
         data-dm-monument="pedestal"
         data-event-kind={kind}
-        className={`relative flex h-full w-full flex-col justify-between overflow-hidden px-3.5 py-2.5 ${enterCls}`}
+        className={`relative flex h-full w-full flex-col justify-between overflow-hidden ${enterCls}`}
         style={{
+          padding: resolveCardPaddingPx(cfg, 10, 14),
           borderRadius: kit.cardRadius,
           clipPath: kit.cardClipPath,
           background: kit.monumentBg,
@@ -1649,7 +1731,7 @@ export const CoutureMonumentCard: React.FC<{
               <Avatar
                 avatarUrl={user.avatarUrl}
                 name={user.name}
-                sizePx={32}
+                sizePx={cfg.avatar_size}
                 ringColor={accentBarColor}
               />
             )}
@@ -1803,19 +1885,25 @@ export const CoutureMonumentCard: React.FC<{
   // 4. FLOATING CREST (`DM-08 无框悬浮流`: Zero-Box Open Emblem Monument — supports right-edge Live2D mirroring!)
   if (mode === "floating_crest") {
     const dir = alignRight ? "270deg" : "90deg";
+    const fcAlpha = Math.max(0, Math.min(1, cfg.card_bg_opacity));
+    const fcTextStyle = resolveSpatialTextStyle(cfg, kit.isLight);
     return (
       <div
         data-dm-monument="floating_crest"
         data-event-kind={kind}
-        className={`relative flex shrink-0 items-center gap-2.5 py-1.5 ${
-          alignRight ? "flex-row-reverse pl-1 pr-2.5 text-right" : "pl-2.5 pr-1 text-left"
+        className={`relative flex shrink-0 items-center gap-2.5 ${
+          alignRight ? "flex-row-reverse text-right" : "text-left"
         } ${enterCls}`}
         style={{
+          padding: resolveCardPaddingPx(cfg, 6, 10),
           borderLeft: alignRight ? undefined : `3px solid ${accentBarColor}`,
           borderRight: alignRight ? `3px solid ${accentBarColor}` : undefined,
-          background: kit.isLight
-            ? `linear-gradient(${dir}, rgba(255, 250, 245, 0.92) 0%, rgba(255, 250, 245, 0.7) 58%, transparent 100%)`
-            : `linear-gradient(${dir}, ${themeRgba(accentBarColor, 0.28)} 0%, rgba(8, 10, 20, 0.48) 56%, transparent 100%)`,
+          background:
+            fcAlpha <= 0.01
+              ? "transparent"
+              : kit.isLight
+                ? `linear-gradient(${dir}, rgba(255, 250, 245, ${(0.92 * fcAlpha).toFixed(3)}) 0%, rgba(255, 250, 245, ${(0.7 * fcAlpha).toFixed(3)}) 58%, transparent 100%)`
+                : `linear-gradient(${dir}, ${themeRgba(accentBarColor, 0.28 * fcAlpha)} 0%, rgba(8, 10, 20, ${(0.48 * fcAlpha).toFixed(3)}) 56%, transparent 100%)`,
           borderRadius: alignRight ? "10px 0 0 10px" : "0 10px 10px 0",
         }}
       >
@@ -1831,7 +1919,7 @@ export const CoutureMonumentCard: React.FC<{
         ) : (
           <Sparkles className="h-4 w-4 shrink-0" style={{ color: accentBarColor }} />
         )}
-        <div className="min-w-0 flex-1" style={{ textShadow: kit.contourShadow }}>
+        <div className="min-w-0 flex-1" style={fcTextStyle}>
           <div
             className={`flex flex-wrap items-center gap-1.5 ${
               alignRight ? "justify-end" : "justify-start"
@@ -1944,8 +2032,9 @@ export const CoutureMonumentCard: React.FC<{
     <div
       data-dm-monument="banner"
       data-event-kind={kind}
-      className={`relative flex shrink-0 items-center justify-between gap-2 overflow-hidden px-2.5 py-2 ${enterCls}`}
+      className={`relative flex shrink-0 items-center justify-between gap-2 overflow-hidden ${enterCls}`}
       style={{
+        padding: resolveCardPaddingPx(cfg, 8, 10),
         borderRadius: kit.cardRadius,
         clipPath: kit.cardClipPath,
         background: kit.monumentBg,
@@ -2083,15 +2172,18 @@ export const CoutureRichBody: React.FC<{
       />
     );
   }
+  const textStyle = resolveSpatialTextStyle(cfg, kit.isLight);
   return (
     <div
+      data-canto-body="true"
       className="break-words"
       style={{
         fontSize: `${bodyPx}px`,
-        fontWeight: Math.max(500, cfg.font_weight),
+        fontWeight: cfg.font_weight,
         letterSpacing: cfg.letter_spacing !== 0 ? `${cfg.letter_spacing}px` : undefined,
         lineHeight: cfg.line_height,
         color: kit.textPrimary,
+        ...textStyle,
         ...style,
       }}
     >

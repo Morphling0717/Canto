@@ -407,11 +407,12 @@
 
 .velvet-copy-cushion {
   position: relative;
-  padding: 6px 12px 7px 14px;
+  padding: calc(6px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1))
+    calc(7px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border-radius: 4px 12px 12px 12px;
   border-left: 2px dotted rgba(249, 168, 212, 0.62);
   border-bottom: 1px dotted rgba(251, 207, 232, 0.24);
-  background: linear-gradient(115deg, rgba(46, 12, 32, 0.84) 0%, rgba(30, 8, 22, 0.78) 100%);
+  background: linear-gradient(115deg, rgba(46, 12, 32, calc(0.84 * var(--canto-card-opacity, 1))) 0%, rgba(30, 8, 22, calc(0.78 * var(--canto-card-opacity, 1))) 100%);
 }
 
 .velvet-copy-cushion-latest {
@@ -422,10 +423,11 @@
 /* SIGNATURE DRAMA: Governor flips to Porcelain-Cream Silk Invitation with Scalloped Lace Bottom! */
 .velvet-governor-silk {
   position: relative;
-  padding: 8px 14px 16px 14px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1))
+    calc(16px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border-radius: 10px 10px 4px 4px;
   border: 1.4px solid rgba(251, 191, 36, 0.85);
-  background: linear-gradient(120deg, rgba(255, 245, 247, 0.97) 0%, rgba(252, 231, 243, 0.96) 100%);
+  background: linear-gradient(120deg, rgba(255, 245, 247, calc(0.97 * var(--canto-card-opacity, 1))) 0%, rgba(252, 231, 243, calc(0.96 * var(--canto-card-opacity, 1))) 100%);
   color: #4c0519;
   box-shadow: 0 6px 18px rgba(28, 4, 16, 0.42);
   overflow: hidden;
@@ -467,13 +469,15 @@
   position: relative;
   flex-shrink: 0;
   margin-top: 4px;
-  padding: 9px 14px 18px 14px;
+  padding: calc(9px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1))
+    calc(18px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border-radius: 10px 10px 4px 4px;
   border: 1.4px solid rgba(255, 241, 245, 0.88);
-  background: linear-gradient(112deg, rgba(131, 24, 67, 0.96) 0%, rgba(76, 13, 42, 0.98) 64%, rgba(112, 26, 66, 0.96) 100%);
+  background: linear-gradient(112deg, rgba(131, 24, 67, calc(0.96 * var(--canto-card-opacity, 1))) 0%, rgba(76, 13, 42, calc(0.98 * var(--canto-card-opacity, 1))) 64%, rgba(112, 26, 66, calc(0.96 * var(--canto-card-opacity, 1))) 100%);
   box-shadow: 0 8px 20px rgba(24, 4, 14, 0.48);
   opacity: var(--canto-text-opacity, 1);
   overflow: visible;
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 
 .velvet-sc-bow {
@@ -580,14 +584,15 @@
 .velvet-keepsake-box {
   position: relative;
   flex-shrink: 0;
-  padding: 9px 14px;
+  padding: calc(9px * var(--canto-card-padding, 1)) calc(14px * var(--canto-card-padding, 1));
   border-radius: 10px;
   border: 1.3px dashed rgba(251, 207, 232, 0.78);
   background:
-    linear-gradient(90deg, transparent 48%, rgba(251, 207, 232, 0.08) 49%, rgba(251, 207, 232, 0.08) 51%, transparent 52%),
-    linear-gradient(125deg, rgba(94, 20, 56, 0.95) 0%, rgba(44, 10, 30, 0.97) 100%);
+    linear-gradient(90deg, transparent 48%, rgba(251, 207, 232, calc(0.08 * var(--canto-card-opacity, 1))) 49%, rgba(251, 207, 232, calc(0.08 * var(--canto-card-opacity, 1))) 51%, transparent 52%),
+    linear-gradient(125deg, rgba(94, 20, 56, calc(0.95 * var(--canto-card-opacity, 1))) 0%, rgba(44, 10, 30, calc(0.97 * var(--canto-card-opacity, 1))) 100%);
   box-shadow: 0 6px 16px rgba(24, 4, 14, 0.42);
   opacity: var(--canto-text-opacity, 1);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 
 .velvet-ledger-strip {
@@ -646,11 +651,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 12px;
+  padding: calc(7px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1));
   border-radius: 10px;
   border: 1.2px solid rgba(249, 168, 212, 0.72);
-  background: linear-gradient(108deg, rgba(131, 24, 67, 0.66), rgba(42, 10, 28, 0.96) 66%);
+  background: linear-gradient(108deg, rgba(131, 24, 67, calc(0.66 * var(--canto-card-opacity, 1))), rgba(42, 10, 28, calc(0.96 * var(--canto-card-opacity, 1))) 66%);
   box-shadow: 0 5px 14px rgba(24, 4, 14, 0.36);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 
 /* ── 6. Bespoke RedPocket: Hanging Embroidered Silk Perfume Sachet (`velvet-sachet.png`) ── */
@@ -658,12 +664,14 @@
   position: relative;
   flex-shrink: 0;
   margin: 6px 4px 6px 26px;
-  padding: 8px 12px 8px 34px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1))
+    calc(8px * var(--canto-card-padding, 1)) calc(34px * var(--canto-card-padding, 1));
   border-radius: 6px 14px 14px 6px;
   border: 1.3px solid rgba(253, 186, 116, 0.78);
-  background: linear-gradient(108deg, rgba(136, 19, 55, 0.95), rgba(62, 12, 34, 0.96));
+  background: linear-gradient(108deg, rgba(136, 19, 55, calc(0.95 * var(--canto-card-opacity, 1))), rgba(62, 12, 34, calc(0.96 * var(--canto-card-opacity, 1))));
   box-shadow: 0 6px 16px rgba(28, 4, 14, 0.44);
   opacity: var(--canto-text-opacity, 1);
+  font-size: calc(1em * var(--canto-gift-scale, 1));
 }
 
 .velvet-sachet-img {

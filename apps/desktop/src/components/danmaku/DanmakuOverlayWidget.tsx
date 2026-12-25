@@ -488,17 +488,8 @@ export const DanmakuOverlayWidget: React.FC<DanmakuOverlayWidgetProps> = ({
     return () => window.clearInterval(id);
   }, [activeSuperChats.length]);
 
-  const rawBoxW = width ?? cfg.overlay_width;
-  const rawBoxH = height ?? cfg.overlay_height;
-  // Defensive aspect guard: never stretch a horizontal handscroll into a tall portrait box
-  const boxW =
-    canonicalLayout === "vertical_scroll" && rawBoxH > rawBoxW * 1.15
-      ? Math.max(rawBoxW, 720)
-      : rawBoxW;
-  const boxH =
-    canonicalLayout === "vertical_scroll" && rawBoxH > rawBoxW * 1.15
-      ? Math.min(rawBoxH, 460)
-      : rawBoxH;
+  const boxW = width ?? cfg.overlay_width;
+  const boxH = height ?? cfg.overlay_height;
   const fontStack = buildFontStack(cfg.font_family);
 
   // 4-second short-window burst aggregation for welcome & interaction ticker

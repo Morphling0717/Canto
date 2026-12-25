@@ -541,6 +541,24 @@ impl Default for VideoWidgetConfig {
     }
 }
 
+impl VideoWidgetConfig {
+    pub fn sanitize(&mut self) {
+        let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_video_accent(), false);
+        self.width = self.width.clamp(480, 1920);
+        self.scale = clamp_f32(self.scale, 0.5, 2.0, default_scale());
+        self.font_scale = clamp_f32(self.font_scale, 0.65, 2.2, default_video_font_scale());
+        self.opacity = clamp_f32(self.opacity, 0.3, 1.0, default_video_opacity());
+        self.corner_radius = self.corner_radius.min(32);
+    }
+}
+
 /// Independent style & layout config for the standalone Scrolling Lyrics OBS source (`?widget=lyrics`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LyricsWidgetConfig {
@@ -1034,18 +1052,18 @@ impl LyricsWidgetConfig {
         self.sub_font_scale = clamp_f32(
             self.sub_font_scale,
             0.55,
-            1.35,
+            1.5,
             default_lyrics_sub_font_scale(),
         );
         self.trans_font_scale = self
             .trans_font_scale
-            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
+            .map(|v| clamp_f32(v, 0.55, 1.5, self.sub_font_scale));
         self.roma_font_scale = self
             .roma_font_scale
-            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
+            .map(|v| clamp_f32(v, 0.55, 1.5, self.sub_font_scale));
         self.context_font_scale = self
             .context_font_scale
-            .map(|v| clamp_f32(v, 0.55, 1.55, self.sub_font_scale));
+            .map(|v| clamp_f32(v, 0.55, 1.5, self.sub_font_scale));
         self.letter_spacing = clamp_f32(
             self.letter_spacing,
             -2.0,
@@ -1231,6 +1249,34 @@ impl Default for SpectrumWidgetConfig {
             glow: true,
             corner_radius: default_video_radius(),
         }
+    }
+}
+
+impl SpectrumWidgetConfig {
+    pub fn sanitize(&mut self) {
+        let clamp_f32 = |v: f32, lo: f32, hi: f32, def: f32| -> f32 {
+            if v.is_finite() {
+                (v.clamp(lo, hi) * 100.0).round() / 100.0
+            } else {
+                def
+            }
+        };
+        if !matches!(self.style.as_str(), "mirror" | "bars" | "wave" | "ring") {
+            self.style = default_spectrum_style();
+        }
+        if !matches!(self.color_mode.as_str(), "accent" | "cover_auto" | "rainbow") {
+            self.color_mode = default_spectrum_color_mode();
+        }
+        self.accent_color = sanitize_hex_color(&self.accent_color, &default_lyrics_accent(), false);
+        self.secondary_color =
+            sanitize_hex_color(&self.secondary_color, &default_video_accent(), false);
+        self.width = self.width.clamp(280, 1600);
+        self.height = self.height.clamp(60, 420);
+        self.bar_count = self.bar_count.clamp(16, 64);
+        self.opacity = clamp_f32(self.opacity, 0.25, 1.0, default_spectrum_opacity());
+        self.scale = clamp_f32(self.scale, 0.5, 2.0, default_scale());
+        self.sensitivity = clamp_f32(self.sensitivity, 0.5, 2.0, default_spectrum_sensitivity());
+        self.corner_radius = self.corner_radius.min(32);
     }
 }
 
@@ -1760,7 +1806,7 @@ impl OverlayConfig {
             default_board_card_bg_opacity(),
         );
         self.ornament_scale = clamp_f32(self.ornament_scale, 0.6, 1.4, 1.0);
-        self.cover_scale = clamp_f32(self.cover_scale, 0.7, 1.4, 1.0);
+        self.cover_scale = clamp_f32(self.cover_scale, 0.6, 1.5, 1.0);
         self.cover_shape = match self.cover_shape.trim().to_ascii_lowercase().as_str() {
             "disc" => "disc".into(),
             "rounded" => "rounded".into(),
@@ -1818,7 +1864,9 @@ impl OverlayConfig {
             1.5,
             default_board_shadow_strength(),
         );
+        self.video.sanitize();
         self.lyrics.sanitize();
+        self.spectrum.sanitize();
         self.effect.sanitize();
     }
 }

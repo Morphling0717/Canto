@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -361,6 +362,11 @@ const PastelCloudBubble: React.FC<{
             ? "♪"
             : "✿";
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
+  const defaultNameColor = isGovernor ? "#9a3412" : "#9d174d";
+  const userNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, true, defaultNameColor)
+      : defaultNameColor;
 
   return (
     <article
@@ -381,7 +387,7 @@ const PastelCloudBubble: React.FC<{
             <Avatar
               avatarUrl={user.avatarUrl}
               name={user.name}
-              sizePx={Math.max(22, Math.min(28, settings.avatarSizePx))}
+              sizePx={settings.avatarSizePx}
               ringColor={isGovernor ? "#d97706" : isCaptain ? "#38bdf8" : "#f472b6"}
             />
           ) : settings.avatarMode !== "hidden" ? (
@@ -399,7 +405,7 @@ const PastelCloudBubble: React.FC<{
 
           <div style={{ flex: 1, minWidth: 0, position: "relative", zIndex: 2 }}>
             <div className="pastel-bubble-head">
-              <span className="pastel-name" style={{ color: isGovernor ? "#9a3412" : "#9d174d" }}>
+              <span className="pastel-name" style={{ color: userNameColor }}>
                 {user.name}
               </span>
 

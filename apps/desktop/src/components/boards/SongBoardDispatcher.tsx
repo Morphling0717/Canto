@@ -163,7 +163,7 @@ export const SongBoardDispatcher: React.FC<SongBoardDispatcherProps> = (props) =
   const boardTextStyle = useMemo<React.CSSProperties>(
     () => ({
       fontFamily: props.boardFontFamily,
-      fontWeight: Math.max(500, resolvedCfg.font_weight),
+      fontWeight: resolvedCfg.font_weight,
       letterSpacing:
         resolvedCfg.letter_spacing !== 0 ? `${resolvedCfg.letter_spacing}px` : undefined,
       lineHeight: resolvedCfg.line_height,
@@ -184,11 +184,10 @@ export const SongBoardDispatcher: React.FC<SongBoardDispatcherProps> = (props) =
   );
 
   const effectiveWidth =
-    resolvedCfg.board_layout === "broadcast_bar"
-      ? Math.max(resolvedCfg.card_width, 640)
-      : resolvedCfg.board_layout === "turntable_deck"
-        ? Math.max(resolvedCfg.card_width, 580)
-        : resolvedCfg.card_width;
+    resolvedCfg.board_layout === "broadcast_bar" ||
+    resolvedCfg.board_layout === "turntable_deck"
+      ? Math.max(resolvedCfg.card_width, 480)
+      : resolvedCfg.card_width;
 
   const coutureColorResult = useMemo(
     () =>
@@ -216,7 +215,7 @@ export const SongBoardDispatcher: React.FC<SongBoardDispatcherProps> = (props) =
   );
 
   const ambientOn = props.animOn && resolvedCfg.ambient_motion_enabled;
-  const coverSizePx = Math.round(Math.max(48, Math.min(128, 80 * resolvedCfg.cover_scale)));
+  const coverSizePx = Math.round(80 * resolvedCfg.cover_scale);
   const resolveCoverRadius = (themeDefaultRadius: string): string => {
     switch (resolvedCfg.cover_shape) {
       case "disc":

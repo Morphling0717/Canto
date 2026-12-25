@@ -23,6 +23,7 @@ import {
   type RedPocketEvent,
   type SuperChatEvent,
 } from "../../eventContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import type { ThemeRendererProps } from "../../themeContract";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { Avatar } from "../../primitives/Avatar";
@@ -456,7 +457,7 @@ const CanvasChatCard: React.FC<{
               <Avatar
                 avatarUrl={user.avatarUrl}
                 name={user.name}
-                sizePx={Math.max(22, Math.min(34, settings.avatarSizePx))}
+                sizePx={settings.avatarSizePx}
                 ringColor="var(--canto-pack-accent, #c084fc)"
               />
             </div>
@@ -482,7 +483,21 @@ const CanvasChatCard: React.FC<{
                   {getPlatformChipLabel(user.platform)}
                 </span>
               )}
-              <span className="canto-canvas-name" data-canto-part="nameplate">
+              <span
+                className="canto-canvas-name"
+                data-canto-part="nameplate"
+                style={
+                  settings.respectUserNameColor && user.nameColor
+                    ? {
+                        color: ensureReadableForeground(
+                          user.nameColor,
+                          pack?.polarity === "light",
+                          pack?.polarity === "light" ? "#1e293b" : "#f8fafc",
+                        ),
+                      }
+                    : undefined
+                }
+              >
                 {user.name}
               </span>
               {isOwner && (

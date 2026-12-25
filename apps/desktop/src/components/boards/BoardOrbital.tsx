@@ -42,6 +42,8 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
   showFxCanvas,
   cardWidth,
   fontScale,
+  coverSizePx,
+  resolveCoverRadius,
   pct,
   fsTitle,
   fsSong,
@@ -59,7 +61,10 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
   const secondaryGlow = tokens.secondary;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.55 + 24);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      24 * resolvedCfg.card_padding,
+  );
   const padPx = Math.round(18 * resolvedCfg.card_padding);
   const isTrans = tokens.isTransparent;
 
@@ -227,7 +232,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
         )}
 
         {/* Broadcast Crosshair Header */}
-        {boardTitle && (
+        {resolvedCfg.show_board_header && boardTitle && (
           <div
             className="relative z-10 mb-3.5 flex items-center justify-between gap-2 border-b pb-2"
             style={{ borderColor: tokens.dividerColor }}
@@ -277,21 +282,28 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
         )}
 
         {/* Asymmetric Floating Monolith Hero */}
+        {resolvedCfg.show_now_playing && (
         <div className="relative z-10">
           {nowPlaying ? (
             <div key={nowPlaying.item.id} className={animOn ? "animate-track-enter" : ""}>
               <div className="flex items-center gap-4">
-                <div className="relative h-[86px] w-[86px] shrink-0">
+                {resolvedCfg.show_cover && (
+                <div
+                  className="relative shrink-0"
+                  style={{ width: `${coverSizePx}px`, height: `${coverSizePx}px` }}
+                >
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -inset-1.5 rounded-2xl border opacity-50"
+                    className="pointer-events-none absolute -inset-1.5 border opacity-50"
                     style={{
+                      borderRadius: resolveCoverRadius("16px"),
                       borderColor: hexToRgba(primaryGlow, 0.48),
                     }}
                   />
                   <div
-                    className="relative h-full w-full overflow-hidden rounded-xl border shadow-lg"
+                    className="relative h-full w-full overflow-hidden border shadow-lg"
                     style={{
+                      borderRadius: resolveCoverRadius("12px"),
                       borderColor: tokens.innerCardBorderStrong,
                       backgroundColor: tokens.isLight ? "rgba(0,0,0,0.06)" : "rgba(15,23,42,0.85)",
                     }}
@@ -312,9 +324,11 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                     />
                   </div>
                 </div>
+                )}
 
                 {/* High-Tension Sculptural Typography */}
                 <div className="min-w-0 flex-1">
+                  {resolvedCfg.show_badges && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {badge && providerAdaptive && (
                       <span
@@ -365,14 +379,16 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                       </OverflowAutoScroller>
                     )}
                   </div>
+                  )}
 
                   <OverflowAutoScroller
                     axis="x"
                     disabled={!animOn}
-                    className="mt-1 w-full font-extrabold tracking-tight"
+                    className="mt-1 w-full tracking-tight"
                     style={{
                       fontSize: fsSong(19.5),
-                      lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
                       color: tokens.textPrimary,
                     }}
                   >
@@ -388,6 +404,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                   </OverflowAutoScroller>
 
                   {/* Star-Cursor Orbital Progress Filament */}
+                  {resolvedCfg.show_progress && (
                   <div className="mt-2.5 flex items-center gap-2">
                     <span
                       className="canto-mono shrink-0"
@@ -429,6 +446,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                       {formatTime(nowPlaying.duration_secs)}
                     </span>
                   </div>
+                  )}
                 </div>
               </div>
 
@@ -499,6 +517,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* Depth-Cascade Luminous Timeline Queue */}
         {overlay.show_queue && (

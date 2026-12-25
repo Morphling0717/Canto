@@ -14,6 +14,7 @@ import {
   type SuperChatEvent,
 } from "../../eventContract";
 import type { ThemeRendererProps } from "../../themeContract";
+import { ensureReadableForeground } from "../../CoutureDanmakuKit";
 import { AmountLabel } from "../../primitives/AmountLabel";
 import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
@@ -367,6 +368,11 @@ const CyberPacketFrame: React.FC<{
 
   const authorType = isOwner ? "owner" : isMod ? "moderator" : privilege ? "member" : "normal";
   const renderAvatar = settings.avatarMode === "always" || (settings.avatarMode === "theme" && settings.showAvatar);
+  const defaultNameColor = isGovernor ? "#fde047" : "#ecfeff";
+  const userNameColor =
+    settings.respectUserNameColor && user.nameColor
+      ? ensureReadableForeground(user.nameColor, false, defaultNameColor)
+      : defaultNameColor;
 
   return (
     <article
@@ -387,7 +393,7 @@ const CyberPacketFrame: React.FC<{
               <Avatar
                 avatarUrl={user.avatarUrl}
                 name={user.name}
-                sizePx={Math.max(18, Math.min(24, Math.round(settings.avatarSizePx * 0.84)))}
+                sizePx={settings.avatarSizePx}
                 ringColor={pktAccent}
               />
             )}
@@ -400,7 +406,7 @@ const CyberPacketFrame: React.FC<{
             >
               [{chCode}]
             </span>
-            <span className="cyber-user-name" style={{ color: isGovernor ? "#fde047" : "#ecfeff" }}>
+            <span className="cyber-user-name" style={{ color: userNameColor }}>
               {user.name}
             </span>
 

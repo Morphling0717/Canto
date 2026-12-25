@@ -60,7 +60,10 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
   const secondaryGlow = tokens.secondary;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.55 + 24);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      24 * resolvedCfg.card_padding,
+  );
   const padPx = Math.round(16 * resolvedCfg.card_padding);
   const isTrans = tokens.isTransparent;
 
@@ -356,10 +359,11 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="mt-1 font-bold tracking-tight"
+                    className="mt-1 tracking-tight"
                     style={{
                       fontSize: fsSong(18.5),
-                      lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
                       color: tokens.textPrimary,
                     }}
                   />

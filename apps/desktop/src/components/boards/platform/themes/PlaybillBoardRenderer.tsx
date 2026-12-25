@@ -23,6 +23,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -46,7 +47,10 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -62,7 +66,18 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
       <div
         key={`${keyPrefix}-${item.id}-${rankIdx}`}
         className={`cb-playbill-row ${isNext ? "cb-playbill-row-next" : ""}`}
-        style={{ fontSize: fsQueue(13.5) }}
+        style={{
+          fontSize: fsQueue(13.5),
+          ...(resolvedCfg.card_bg_opacity < 0.99
+            ? {
+                background:
+                  resolvedCfg.card_bg_opacity <= 0.02
+                    ? "transparent"
+                    : `rgba(255, 250, 240, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.97 : 0.92)).toFixed(2)})`,
+                borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+              }
+            : undefined),
+        }}
       >
         <span
           style={{
@@ -107,7 +122,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#6b1128" : "#2b1e16",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
             textShadow: "none",
           }}
         >
@@ -195,42 +210,13 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
               </>
             )}
             {resolvedCfg.show_board_header && boardTitle && (
-              <div className="cb-playbill-plaque" style={{ fontSize: fsTitle(12.5) }}>
+              <div
+                className="cb-playbill-plaque"
+                style={{ fontSize: fsTitle(12.5), fontFamily: boardFontFamily || undefined }}
+              >
                 <span style={{ color: "#8f1d32" }}>❖</span>
                 <span>{boardTitle}</span>
                 <span style={{ color: "#8f1d32" }}>❖</span>
-              </div>
-            )}
-            {showMarquee && (
-              <div className="cb-playbill-footer">
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  {marqueeText ? (
-                    <BoardMarqueeStrip
-                      text={marqueeText}
-                      speedSecs={marqueeSpeed}
-                      fontSizePx={marqueeFontSize}
-                      maxFontSizePx={11.5}
-                      className="w-full"
-                      style={{ color: "#fef3c7" }}
-                      prefix={<span style={{ color: "#ebd08c" }}>❖</span>}
-                    />
-                  ) : (
-                    <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-amber-100">
-                      ❖ GRAND PLAYBILL · {isPlaying ? "ACT IN PROGRESS" : "INTERMISSION"}
-                    </BoardScrollText>
-                  )}
-                </div>
-                <span
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 800,
-                    fontFamily: "Georgia, Songti SC, serif",
-                    color: "#ebd08c",
-                    flexShrink: 0,
-                  }}
-                >
-                  {isPlaying ? "ON STAGE" : "STANDBY"}
-                </span>
               </div>
             )}
           </div>
@@ -241,7 +227,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
         className="cb-layer-content"
         style={{
           padding: hasShellBounds
-            ? `${Math.round(80 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px ${Math.round((showMarquee ? 64 : 40) * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px`
+            ? `${Math.round(80 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px ${Math.round(38 * resolvedCfg.card_padding)}px ${Math.round(36 * resolvedCfg.card_padding)}px`
             : `${Math.round(12 * resolvedCfg.card_padding)}px`,
           opacity: resolvedCfg.text_opacity,
         }}
@@ -256,6 +242,8 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                       resolvedCfg.card_bg_opacity <= 0.02
                         ? "transparent"
                         : `linear-gradient(120deg, rgba(255, 252, 245, ${(0.98 * resolvedCfg.card_bg_opacity).toFixed(2)}) 0%, rgba(248, 236, 212, ${(0.96 * resolvedCfg.card_bg_opacity).toFixed(2)}) 100%)`,
+                    borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
+                    boxShadow: resolvedCfg.card_bg_opacity <= 0.02 ? "none" : undefined,
                   }
                 : undefined
             }
@@ -332,8 +320,14 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="mt-1 font-extrabold"
-                    style={{ fontSize: fsSong(18.5), color: "#2b1e16", lineHeight: 1.28, textShadow: "none" }}
+                    className="mt-1"
+                    style={{
+                      fontSize: fsSong(18.5),
+                      color: "#2b1e16",
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                      textShadow: "none",
+                    }}
                   />
                   <BoardScrollText
                     animOn={animOn}
@@ -433,6 +427,39 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                 renderRow={renderRow}
               />
             )}
+          </div>
+        )}
+
+        {/* Playbill Command Footer (normal flow — scales cleanly up to 36px!) */}
+        {showMarquee && (
+          <div className="cb-playbill-footer">
+            <div className="min-w-0 flex-1 overflow-hidden">
+              {marqueeText ? (
+                <BoardMarqueeStrip
+                  text={marqueeText}
+                  speedSecs={marqueeSpeed}
+                  fontSizePx={marqueeFontSize}
+                  className="w-full"
+                  style={{ color: "#fef3c7" }}
+                  prefix={<span style={{ color: "#ebd08c" }}>❖</span>}
+                />
+              ) : (
+                <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-amber-100">
+                  ❖ GRAND PLAYBILL · {isPlaying ? "ACT IN PROGRESS" : "INTERMISSION"}
+                </BoardScrollText>
+              )}
+            </div>
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 800,
+                fontFamily: boardFontFamily || "Georgia, Songti SC, serif",
+                color: "#ebd08c",
+                flexShrink: 0,
+              }}
+            >
+              {isPlaying ? "ON STAGE" : "STANDBY"}
+            </span>
           </div>
         )}
       </div>

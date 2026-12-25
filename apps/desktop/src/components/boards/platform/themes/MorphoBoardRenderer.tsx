@@ -40,7 +40,10 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
 }) => {
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = resolvedCfg.bg_opacity;
   const showFrame = resolvedCfg.show_stage_frame && resolvedCfg.frame_opacity > 0.01;
@@ -64,6 +67,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
                   resolvedCfg.card_bg_opacity <= 0.02
                     ? "transparent"
                     : `rgba(26, 22, 58, ${(resolvedCfg.card_bg_opacity * (isNext ? 0.9 : 0.82)).toFixed(2)})`,
+                borderColor: resolvedCfg.card_bg_opacity <= 0.02 ? "transparent" : undefined,
               }
             : undefined),
         }}
@@ -115,7 +119,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
           className="flex-1"
           style={{
             color: isNext ? "#ffffff" : "#e0e7ff",
-            fontWeight: isNext ? 800 : 600,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
           }}
         >
           {item.media.title}
@@ -311,8 +315,13 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
                 <BoardSongTitle
                   text={nowPlaying.item.media.title}
                   animOn={animOn}
-                  className="mt-1 font-extrabold"
-                  style={{ fontSize: fsSong(19), color: "#ffffff", lineHeight: 1.28 }}
+                  className="mt-1"
+                  style={{
+                    fontSize: fsSong(19),
+                    color: "#ffffff",
+                    lineHeight: resolvedCfg.line_height,
+                    fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                  }}
                 />
                 <BoardScrollText animOn={animOn} className="w-full" style={{ fontSize: fsMeta(13), color: "#c4b5fd" }}>
                   {nowPlaying.item.media.artist || "未知歌手"}
@@ -420,7 +429,6 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
               text={marqueeText}
               speedSecs={marqueeSpeed}
               fontSizePx={marqueeFontSize}
-              maxFontSizePx={13}
               className="rounded-full border px-3 py-1"
               style={{
                 borderColor: "rgba(186, 230, 253, 0.56)",

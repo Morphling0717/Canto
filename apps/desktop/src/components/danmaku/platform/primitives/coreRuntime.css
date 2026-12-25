@@ -40,19 +40,66 @@
   height: 0;
 }
 
-/* OBS-safe 8-direction CJK text outline helper (zero stroke-eating in CEF / WebView2) */
-.canto-platform-stage-root .canto-cjk-outline {
-  --outline-c: rgba(12, 8, 28, 0.88);
-  text-shadow:
-    0.06em 0 0 var(--outline-c),
-    -0.06em 0 0 var(--outline-c),
-    0 0.06em 0 var(--outline-c),
-    0 -0.06em 0 var(--outline-c),
-    0.045em 0.045em 0 var(--outline-c),
-    -0.045em 0.045em 0 var(--outline-c),
-    0.045em -0.045em 0 var(--outline-c),
-    -0.045em -0.045em 0 var(--outline-c),
-    0 0.12em 0.35em rgba(6, 4, 18, 0.62);
+/* User-controlled stroke & drop shadow across ALL DM-01 renderers (0px stroke / 0% shadow = clean none) */
+.canto-platform-stage-root .canto-cjk-outline,
+.canto-platform-stage-root .nocturne-body-text,
+.canto-platform-stage-root .nocturne-letter-body,
+.canto-platform-stage-root .playbill-body-text,
+.canto-platform-stage-root .pastel-body-text,
+.canto-platform-stage-root .canto-canvas-body,
+.canto-platform-stage-root .canto-canvas-monument-headline {
+  paint-order: stroke fill;
+  -webkit-text-stroke: var(--canto-text-stroke, 0px transparent);
+  text-shadow: var(--canto-text-shadow, none);
+}
+
+/* Transparent single-card mode (`card_bg_opacity = 0%`) clears card borders & shadows cleanly */
+.canto-platform-stage-root[data-canto-card-transparent="true"] .morpho-wire-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .morpho-beam-card,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .morpho-constellation-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .morpho-star-ribbon-gift,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .morpho-lantern-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-copy-cushion,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-governor-silk,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-scallop-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-keepsake-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-paid-favor,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .velvet-sachet-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .astral-msg-bar,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .astral-eclipse-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .astral-starchart-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .astral-comet-gift,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .astral-vault-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .sakura-slip-card,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .sakura-brocade-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .sakura-lacquer-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .sakura-paid-tribute,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .sakura-lantern-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .cyber-packet,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .cyber-priority-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .cyber-supply-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .cyber-energy-gift,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .cyber-airdrop-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .playbill-slip-card,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .playbill-ticket-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .playbill-blind-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .playbill-paid-tribute,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .playbill-tassel-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .pastel-bubble-card,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .pastel-lace-sc,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .pastel-teapot-box,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .pastel-paid-tribute,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .pastel-candy-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .nocturne-wax-letter,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .nocturne-royal-guard,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .nocturne-curtain-reveal,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .nocturne-paid-gift,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .nocturne-red-pocket,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .canto-canvas-chat-card,
+.canto-platform-stage-root[data-canto-card-transparent="true"] .canto-canvas-monument {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
 }
 
 /* Flood protection & Motion-off universal kill switch (never drops data, only degrades motion) */

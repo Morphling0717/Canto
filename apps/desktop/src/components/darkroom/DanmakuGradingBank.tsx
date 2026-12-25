@@ -1510,12 +1510,6 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               </div>
             )}
           </div>
-          <ConsoleToggle
-            label="还原 B 站动态装扮 / 充电表情"
-            desc="将直播间被压成静态的装扮/收藏集/充电动态表情自动还原为真动图"
-            checked={cfg.animate_bilibili_emots !== false}
-            onChange={(v) => onUpdateDanmaku({ animate_bilibili_emots: v }, true)}
-          />
         </div>
 
         {/* 4-Way Orthogonal Opacity Sliders (Frame / Backdrop / Cards / Text strictly decoupled!) */}
@@ -1714,9 +1708,9 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         <ConsoleSlider
           label="桌面悬浮窗底透"
           valueText={`${Math.round(cfg.desktop_opacity * 100)}%`}
-          min={0.18}
-          max={0.96}
-          step={0.04}
+          min={0.15}
+          max={1.0}
+          step={0.01}
           value={cfg.desktop_opacity}
           onChange={(v) => onUpdateDanmaku({ desktop_opacity: v })}
         />
@@ -1826,8 +1820,8 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <ConsoleSlider
             label="全局基准字号"
             valueText={`${cfg.font_scale.toFixed(2)}x`}
-            min={0.75}
-            max={1.6}
+            min={0.7}
+            max={1.8}
             step={0.05}
             value={cfg.font_scale}
             onChange={(v) => onUpdateDanmaku({ font_scale: v })}
@@ -1871,8 +1865,8 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <ConsoleSlider
             label="进房 / 在线状态字号"
             valueText={`${cfg.status_font_scale.toFixed(2)}x`}
-            min={0.8}
-            max={1.6}
+            min={0.75}
+            max={1.65}
             step={0.05}
             value={cfg.status_font_scale}
             onChange={(v) => onUpdateDanmaku({ status_font_scale: v })}

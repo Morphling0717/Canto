@@ -824,17 +824,25 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
         </div>
       </div>
 
-      {/* Geometry & Tracking (Dead corner_radius retired!) */}
+      {/* Geometry & Tracking */}
       <div className="grid grid-cols-2 gap-2">
-        <ConsoleSlider
-          label="点歌板宽度"
-          valueText={`${cfg.card_width}px`}
-          min={360}
-          max={960}
-          step={10}
-          value={cfg.card_width}
-          onChange={(v) => onUpdateBoard({ card_width: v })}
-        />
+        {(() => {
+          const isWideLayout =
+            cfg.board_layout === "broadcast_bar" || cfg.board_layout === "turntable_deck";
+          const minBoardWidth = isWideLayout ? 480 : 360;
+          const displayWidth = Math.max(minBoardWidth, cfg.card_width);
+          return (
+            <ConsoleSlider
+              label={isWideLayout ? "点歌板宽度 (横排≥480)" : "点歌板宽度"}
+              valueText={`${displayWidth}px`}
+              min={minBoardWidth}
+              max={960}
+              step={10}
+              value={displayWidth}
+              onChange={(v) => onUpdateBoard({ card_width: v })}
+            />
+          );
+        })()}
         <ConsoleSlider
           label="整体缩放"
           valueText={`${cfg.scale.toFixed(2)}x`}

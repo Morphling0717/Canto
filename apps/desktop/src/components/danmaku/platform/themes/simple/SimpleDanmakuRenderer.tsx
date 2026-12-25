@@ -248,8 +248,14 @@ export const SimpleDanmakuRenderer: React.FC<ThemeRendererProps> = ({
               className="relative flex items-center gap-1.5 overflow-hidden rounded-full px-2.5 py-1 font-semibold"
               style={{
                 fontSize: `${metaPx}px`,
-                backgroundColor: themeRgba(pal.giftBgHex, Math.max(0.82, settings.cardBgOpacity)),
-                border: `1px solid ${themeRgba(pal.accentHex, 0.65)}`,
+                backgroundColor:
+                  settings.cardBgOpacity > 0.01
+                    ? themeRgba(pal.giftBgHex, settings.cardBgOpacity)
+                    : "transparent",
+                border:
+                  settings.cardBgOpacity > 0.01
+                    ? `1px solid ${themeRgba(pal.accentHex, 0.65)}`
+                    : "1px solid transparent",
                 color: pal.textHex,
               }}
             >
@@ -335,8 +341,14 @@ export const SimpleDanmakuRenderer: React.FC<ThemeRendererProps> = ({
                 className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full px-3 py-1"
                 style={{
                   fontSize: `${statusPx}px`,
-                  backgroundColor: themeRgba(pal.cardBgHex, Math.max(0.75, settings.cardBgOpacity)),
-                  border: `1px solid ${themeRgba(pal.cardBorderHex, 0.7)}`,
+                  backgroundColor:
+                    settings.cardBgOpacity > 0.01
+                      ? themeRgba(pal.cardBgHex, settings.cardBgOpacity)
+                      : "transparent",
+                  border:
+                    settings.cardBgOpacity > 0.01
+                      ? `1px solid ${themeRgba(pal.cardBorderHex, 0.7)}`
+                      : "1px solid transparent",
                   color: pal.textHex,
                 }}
               >
@@ -358,8 +370,14 @@ export const SimpleDanmakuRenderer: React.FC<ThemeRendererProps> = ({
                 className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-mono font-semibold"
                 style={{
                   fontSize: `${statusPx}px`,
-                  backgroundColor: themeRgba(pal.cardBgHex, Math.max(0.78, settings.cardBgOpacity)),
-                  border: `1px solid ${themeRgba(pal.cardBorderHex, 0.7)}`,
+                  backgroundColor:
+                    settings.cardBgOpacity > 0.01
+                      ? themeRgba(pal.cardBgHex, settings.cardBgOpacity)
+                      : "transparent",
+                  border:
+                    settings.cardBgOpacity > 0.01
+                      ? `1px solid ${themeRgba(pal.cardBorderHex, 0.7)}`
+                      : "1px solid transparent",
                   color: pal.textHex,
                 }}
               >
@@ -418,9 +436,16 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
         style={{
           ...geom,
           borderRadius: `${pal.cardRadius}px`,
-          backgroundColor: themeRgba(pal.giftBgHex, Math.max(0.84, settings.cardBgOpacity)),
-          border: `1.5px solid ${themeRgba(borderHex, 0.72)}`,
-          borderLeft: `4px solid ${borderHex}`,
+          backgroundColor:
+            settings.cardBgOpacity > 0.01
+              ? themeRgba(pal.giftBgHex, settings.cardBgOpacity)
+              : "transparent",
+          border:
+            settings.cardBgOpacity > 0.01
+              ? `1.5px solid ${themeRgba(borderHex, 0.72)}`
+              : "1.5px solid transparent",
+          borderLeft:
+            settings.cardBgOpacity > 0.01 ? `4px solid ${borderHex}` : "4px solid transparent",
           padding: `${padY + 2}px ${padX + 1}px`,
         }}
       >
@@ -456,7 +481,14 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
               </div>
               <div
                 className="mt-0.5 break-words font-semibold"
-                style={{ fontSize: `${giftPx}px`, color: pal.textHex }}
+                style={{
+                  fontSize: `${giftPx}px`,
+                  color: pal.textHex,
+                  letterSpacing: settings.letterSpacing !== 0 ? `${settings.letterSpacing}px` : undefined,
+                  paintOrder: "stroke fill",
+                  WebkitTextStroke: "var(--canto-text-stroke, 0px transparent)",
+                  textShadow: "var(--canto-text-shadow, none)",
+                }}
               >
                 {title}
               </div>
@@ -614,8 +646,14 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
               className="mt-1 whitespace-normal break-words"
               style={{
                 fontSize: `${bodyPx}px`,
+                fontWeight: settings.fontWeight,
+                letterSpacing:
+                  settings.letterSpacing !== 0 ? `${settings.letterSpacing}px` : undefined,
                 lineHeight: settings.lineHeight,
                 color: pal.textHex,
+                paintOrder: "stroke fill",
+                WebkitTextStroke: "var(--canto-text-stroke, 0px transparent)",
+                textShadow: "var(--canto-text-shadow, none)",
               }}
             >
               {ev.sticker ? (
@@ -645,7 +683,16 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
       <AmountLabel money={sc.money} />,
       <div
         className="whitespace-normal break-words"
-        style={{ fontSize: `${bodyPx}px`, lineHeight: settings.lineHeight, color: pal.textHex }}
+        style={{
+          fontSize: `${bodyPx}px`,
+          fontWeight: settings.fontWeight,
+          letterSpacing: settings.letterSpacing !== 0 ? `${settings.letterSpacing}px` : undefined,
+          lineHeight: settings.lineHeight,
+          color: pal.textHex,
+          paintOrder: "stroke fill",
+          WebkitTextStroke: "var(--canto-text-stroke, 0px transparent)",
+          textShadow: "var(--canto-text-shadow, none)",
+        }}
       >
         {sc.message}
       </div>,

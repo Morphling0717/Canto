@@ -8,8 +8,10 @@ import {
   formatInteractionPillText,
   getTierColors,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   resolveSpatialItemGeometry,
+  resolveSpatialTextStyle,
   type DanmakuSpatialEngineProps,
 } from "../platform/CoutureDanmakuKit";
 import { deriveVisualEmphasisHint } from "../platform/eventContract";
@@ -239,13 +241,18 @@ export const OrbitalCompactEngine: React.FC<DanmakuSpatialEngineProps> = ({
             );
             const tc = getTierColors(tier, kit);
             const isVip = tier === "captain" || tier === "admiral" || tier === "governor";
-            const rowBg = isVip
-              ? kit.isLight
-                ? kit.surfaceVipBg
-                : `linear-gradient(${isRightRail ? "270deg" : "90deg"}, ${themeRgba(tc.border, 0.24)} 0%, rgba(12, 14, 28, 0.72) 70%, transparent 100%)`
-              : isLatest
-                ? themeRgba(kit.accent, kit.isLight ? 0.16 : 0.18)
-                : kit.subtleRowBg;
+            const ocAlpha = Math.max(0, Math.min(1, cfg.card_bg_opacity));
+            const rowBg =
+              ocAlpha <= 0.01
+                ? "transparent"
+                : isVip
+                  ? kit.isLight
+                    ? kit.surfaceVipBg
+                    : `linear-gradient(${isRightRail ? "270deg" : "90deg"}, ${themeRgba(tc.border, 0.24 * ocAlpha)} 0%, rgba(12, 14, 28, ${(0.72 * ocAlpha).toFixed(3)}) 70%, transparent 100%)`
+                  : isLatest
+                    ? themeRgba(kit.accent, (kit.isLight ? 0.16 : 0.18) * ocAlpha)
+                    : kit.subtleRowBg;
+            const bodyTextStyle = resolveSpatialTextStyle(cfg, kit.isLight);
 
             return (
               <div
@@ -259,13 +266,14 @@ export const OrbitalCompactEngine: React.FC<DanmakuSpatialEngineProps> = ({
                   isVip,
                 )}
                 <div
-                  className={`flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1 ${
+                  className={`flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 ${
                     isRightRail ? "justify-end rounded-l-md text-right" : "rounded-r-md text-left"
                   }`}
                   style={{
                     ...rowContentStyle,
+                    padding: resolveCardPaddingPx(cfg, 4, 8),
                     background: rowBg,
-                    borderBottom: `1px solid ${isVip ? themeRgba(tc.border, 0.42) : kit.hairlineSoft}`,
+                    borderBottom: `1px solid ${isVip ? themeRgba(tc.border, 0.42 * ocAlpha) : kit.hairlineSoft}`,
                   }}
                 >
                   {cfg.show_timestamp && (
@@ -281,7 +289,7 @@ export const OrbitalCompactEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       <Avatar
                         avatarUrl={ev.user.avatarUrl}
                         name={ev.user.name}
-                        sizePx={17}
+                        sizePx={cfg.avatar_size}
                         ringColor={isVip ? tc.border : undefined}
                       />
                     </span>
@@ -317,8 +325,10 @@ export const OrbitalCompactEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       style={{
                         fontSize: `${bodyPx}px`,
                         fontWeight: cfg.font_weight,
+                        letterSpacing: cfg.letter_spacing !== 0 ? `${cfg.letter_spacing}px` : undefined,
                         color: kit.textPrimary,
-                        lineHeight: 1.32,
+                        lineHeight: cfg.line_height,
+                        ...bodyTextStyle,
                       }}
                     >
                       <RichText segments={ev.segments} freezeDynamic={freezeStatic} />

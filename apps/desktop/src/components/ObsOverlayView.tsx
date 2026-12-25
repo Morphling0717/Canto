@@ -430,7 +430,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
   const accent = overlay.accent_color || "#f5b95f";
   const radius = `${overlay.corner_radius ?? 20}px`;
   const fontScale = Math.max(0.65, Math.min(2.2, overlay.font_scale ?? 1.15));
-  const titleFontScale = Math.max(0.8, Math.min(2.0, overlay.title_font_scale ?? 1.35));
+  const titleFontScale = Math.max(0.7, Math.min(2.2, overlay.title_font_scale ?? 1.35));
   const cardWidth = Math.max(360, Math.min(960, overlay.card_width ?? 540));
   const animOn = overlay.enable_animations !== false;
   const boardTitle = (overlay.board_title ?? "直播间点歌台").trim();
@@ -588,10 +588,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
 
     const isFullscreen = (isDedicatedVideo && vFillCanvas && isLiveObs) || (!isDedicatedVideo && overlay.video_layout === "fullscreen");
     const isPip = !isDedicatedVideo && overlay.video_layout === "pip";
-    const cappedHudFactor = Math.min(
-      vFontScale * videoHudScale,
-      videoHudScale < 0.85 ? Math.max(0.75, videoHudScale * 1.45) : 2.2,
-    );
+    const cappedHudFactor = Math.max(0.45, Math.min(2.4, vFontScale * videoHudScale));
     const vHudFs = (basePx: number) => scalePx(basePx, cappedHudFactor);
 
     // IMPORTANT for OBS CEF GPU stability: avoid CSS transform keyframes (`animate-track-enter`)
@@ -622,7 +619,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
               ? "bg-black"
               : `border ${vSurface}`
           }`}
-          style={{ borderRadius: useFluidWidth && vIsMinimal ? "0px" : vRadius }}
+          style={{ borderRadius: vRadius }}
         >
           {vTheme === "cyber" && (
             <div className="cyber-scanlines pointer-events-none absolute inset-0 z-10 opacity-45" />

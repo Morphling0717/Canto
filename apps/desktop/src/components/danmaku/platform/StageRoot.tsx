@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo } from "react";
-import { computeSafeTiltTransform, resolveCoutureColorVars } from "../../theme/cantoThemeSuites";
+import {
+  buildTextShadowCss,
+  computeSafeTiltTransform,
+  resolveCoutureColorVars,
+} from "../../theme/cantoThemeSuites";
 import "../../theme/coutureAmbientMotion.css";
 import type {
   ActivitySummary,
@@ -123,6 +127,22 @@ export const StageRoot: React.FC<StageRootProps> = ({
     settings.stageWidthPx,
     settings.stageHeightPx,
   );
+  const isLightTheme = manifest.id === "playbill" || manifest.id === "pastel";
+  const resolvedStrokeColor =
+    settings.strokeColor?.trim() || (isLightTheme ? "#ffffff" : "#000000");
+  const safeStrokeW = Math.max(0, Math.min(4, settings.strokeWidth || 0));
+  const safeShadowS = Math.max(0, Math.min(1.5, settings.textShadowStrength ?? 0.45));
+  const textShadowCss = buildTextShadowCss(
+    safeStrokeW,
+    resolvedStrokeColor,
+    safeShadowS,
+    isLightTheme,
+    settings.surfaceOpacity <= 0.01,
+  );
+  const textStrokeCss =
+    safeStrokeW > 0.05
+      ? `${safeStrokeW.toFixed(2)}px ${resolvedStrokeColor}`
+      : "0px transparent";
 
   return (
     <section
@@ -139,6 +159,7 @@ export const StageRoot: React.FC<StageRootProps> = ({
       data-canto-color-mode={colorVars.colorMode}
       data-bubble-width-mode={settings.bubbleWidthMode}
       data-message-align={settings.messageAlign}
+      data-canto-card-transparent={settings.cardBgOpacity <= 0.01 ? "true" : "false"}
       style={{
         width: "100%",
         height: "100%",
@@ -162,6 +183,9 @@ export const StageRoot: React.FC<StageRootProps> = ({
         ["--canto-line-height" as string]: String(settings.lineHeight),
         ["--canto-text-opacity" as string]: String(settings.textOpacity),
         ["--canto-card-opacity" as string]: String(settings.cardBgOpacity),
+        ["--canto-avatar-size" as string]: `${settings.avatarSizePx}px`,
+        ["--canto-text-shadow" as string]: textShadowCss,
+        ["--canto-text-stroke" as string]: textStrokeCss,
         ["--canto-bubble-width-pct" as string]: `${Math.max(50, Math.min(100, settings.bubbleWidthPct))}%`,
         ["--canto-message-gap" as string]: `${Math.max(2, Math.min(24, settings.messageGapPx))}px`,
       }}

@@ -169,12 +169,17 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  padding: 8px 12px;
+  padding: calc(8px * var(--canto-card-padding, 1)) calc(12px * var(--canto-card-padding, 1));
   border-radius: var(--canto-card-radius, 12px);
-  background: var(--canto-pack-card-bg, rgba(22, 16, 44, 0.9));
+  background: color-mix(
+    in srgb,
+    var(--canto-pack-card-bg, rgba(22, 16, 44, 0.9)) calc(var(--canto-card-opacity, 1) * 100%),
+    transparent
+  );
   border: 1px solid var(--canto-pack-border, rgba(192, 132, 252, 0.45));
   color: var(--canto-pack-text, #f8fafc);
   box-sizing: border-box;
+  opacity: var(--canto-text-opacity, 1);
 }
 
 .canto-canvas-chat-card[data-canto-tier="fan"] {
@@ -304,13 +309,19 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 13px;
+  padding: calc(10px * var(--canto-card-padding, 1)) calc(13px * var(--canto-card-padding, 1));
   border-radius: var(--canto-monument-radius, 13px);
-  background: var(--canto-pack-monument-bg, var(--canto-pack-card-bg, rgba(28, 18, 52, 0.95)));
+  background: color-mix(
+    in srgb,
+    var(--canto-pack-monument-bg, var(--canto-pack-card-bg, rgba(28, 18, 52, 0.95)))
+      calc(var(--canto-card-opacity, 1) * 100%),
+    transparent
+  );
   border: 1.5px solid var(--canto-pack-monument-border, var(--canto-pack-accent, #c084fc));
   color: var(--canto-pack-monument-text, var(--canto-pack-text, #f8fafc));
   box-sizing: border-box;
   overflow: hidden;
+  opacity: var(--canto-text-opacity, 1);
 }
 
 .canto-canvas-monument-top {

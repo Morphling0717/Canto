@@ -912,12 +912,11 @@ export function buildTextShadowCss(
 ): string {
   const parts: string[] = [];
   const sw = Math.max(0, Math.min(4, Number.isFinite(strokeWidth) ? strokeWidth : 0));
-  const effSw = transparentSurface ? Math.max(sw, 1.35) : sw;
 
-  if (effSw > 0.05) {
+  if (sw > 0.05) {
     const sc = strokeColor || (isLight ? "#faf3e4" : "#000000");
-    const r = Math.min(3.2, effSw);
-    const d = Math.max(0.8, r * 0.78);
+    const r = Math.min(4.0, sw);
+    const d = Math.max(0.7, r * 0.78);
     parts.push(
       `0 ${r.toFixed(1)}px 0 ${sc}`,
       `0 -${r.toFixed(1)}px 0 ${sc}`,
@@ -934,12 +933,17 @@ export function buildTextShadowCss(
   if (strength > 0.02) {
     if (isLight && !transparentSurface) {
       parts.push(`0 1px 0 rgba(255, 255, 255, ${(0.55 * Math.min(1, strength)).toFixed(2)})`);
+      if (strength > 0.5) {
+        parts.push(
+          `0 2px ${Math.round(4 + 5 * strength)}px rgba(20, 14, 10, ${(0.18 * (strength - 0.35)).toFixed(2)})`,
+        );
+      }
     } else {
       const a1 = Math.min(0.95, (transparentSurface ? 0.88 : 0.62) * strength);
-      const a2 = Math.min(0.8, (transparentSurface ? 0.68 : 0.36) * strength);
+      const a2 = Math.min(0.85, (transparentSurface ? 0.68 : 0.38) * strength);
       parts.push(
         `0 1px 2px rgba(0, 0, 0, ${a1.toFixed(2)})`,
-        `0 2px ${Math.round(6 + 6 * strength)}px rgba(0, 0, 0, ${a2.toFixed(2)})`,
+        `0 2px ${Math.round(6 + 7 * strength)}px rgba(0, 0, 0, ${a2.toFixed(2)})`,
       );
     }
   }
@@ -1012,43 +1016,49 @@ export function resolveCantoSurfaceTokens(input: ResolveSurfaceTokensInput): Can
     (input.strokeColor || "").trim() || (isLight ? (meta.id === "pastel" ? "#fff6fa" : "#faf3e4") : "#000000");
 
   const innerScale = isTransparent ? 0 : Math.max(0.18, Math.min(1, bgOpacity));
-  const cardAlpha =
-    typeof input.cardBgOpacity === "number" && Number.isFinite(input.cardBgOpacity)
-      ? Math.max(0, Math.min(1, input.cardBgOpacity))
-      : innerScale;
+  const hasExplicitCardAlpha =
+    typeof input.cardBgOpacity === "number" && Number.isFinite(input.cardBgOpacity);
+  const cardAlpha = hasExplicitCardAlpha
+    ? Math.max(0, Math.min(1, input.cardBgOpacity!))
+    : innerScale;
+  const cardTransparent = cardAlpha <= 0.01;
   const customCardBg =
     colorVars.colorMode === "custom" && (input.cardBgColor || "").trim() && hexToRgbTuple(input.cardBgColor!)
-      ? themeRgba(input.cardBgColor!.trim(), cardAlpha)
+      ? cardTransparent
+        ? "transparent"
+        : themeRgba(input.cardBgColor!.trim(), cardAlpha)
       : null;
   const customCardBorder =
     colorVars.colorMode === "custom" &&
     (input.cardBorderColor || "").trim() &&
     hexToRgbTuple(input.cardBorderColor!)
-      ? themeRgba(input.cardBorderColor!.trim(), Math.max(0.28, cardAlpha))
+      ? cardTransparent
+        ? "transparent"
+        : themeRgba(input.cardBorderColor!.trim(), Math.max(0.18, cardAlpha))
       : null;
   const innerCardBg = customCardBg
     ? customCardBg
-    : isTransparent
+    : cardTransparent
       ? "transparent"
       : isLight
-        ? `rgba(255, 255, 255, ${(0.66 * innerScale).toFixed(3)})`
-        : `rgba(255, 255, 255, ${(0.06 * innerScale).toFixed(3)})`;
-  const innerCardBgStrong = customCardBg
-    ? themeRgba(accent, 0.16 * Math.max(0.35, cardAlpha))
-    : isTransparent
-      ? "transparent"
-      : themeRgba(accent, 0.14 * innerScale);
+        ? `rgba(255, 255, 255, ${(0.82 * cardAlpha).toFixed(3)})`
+        : `rgba(18, 22, 38, ${(0.62 * cardAlpha).toFixed(3)})`;
+  const innerCardBgStrong = cardTransparent
+    ? "transparent"
+    : customCardBg
+      ? themeRgba(accent, 0.22 * cardAlpha)
+      : themeRgba(accent, (isLight ? 0.2 : 0.24) * cardAlpha);
 
   const innerCardBorder = customCardBorder
     ? customCardBorder
-    : isTransparent
+    : cardTransparent
       ? "transparent"
       : isLight
-        ? `rgba(42, 33, 25, ${(0.16 * innerScale).toFixed(3)})`
-        : `rgba(255, 255, 255, ${(0.14 * innerScale).toFixed(3)})`;
-  const innerCardBorderStrong = isTransparent
-    ? themeRgba(accent, 0.44)
-    : themeRgba(accent, (isLight ? 0.5 : 0.44) * innerScale);
+        ? `rgba(42, 33, 25, ${(0.22 * cardAlpha).toFixed(3)})`
+        : `rgba(255, 255, 255, ${(0.2 * cardAlpha).toFixed(3)})`;
+  const innerCardBorderStrong = cardTransparent
+    ? themeRgba(accent, 0.32)
+    : themeRgba(accent, (isLight ? 0.56 : 0.52) * Math.max(0.25, cardAlpha));
 
   const dividerColor = isTransparent
     ? themeRgba(accent, 0.34)
@@ -1075,11 +1085,7 @@ export function resolveCantoSurfaceTokens(input: ResolveSurfaceTokensInput): Can
     isLight,
     isTransparent,
   );
-  const textStrokeCss = isTransparent
-    ? `${Math.max(2.4, sw * 1.4).toFixed(2)}px ${strokeColor}`
-    : sw > 0.25
-      ? `${(sw * 0.9).toFixed(2)}px ${strokeColor}`
-      : undefined;
+  const textStrokeCss = sw > 0.05 ? `${(sw * 0.9).toFixed(2)}px ${strokeColor}` : undefined;
 
   return {
     theme: meta.id,
@@ -1258,7 +1264,7 @@ export function resolveOverlayBoardConfig(
     show_cover: overlay?.show_cover ?? true,
     cover_scale:
       typeof overlay?.cover_scale === "number" && Number.isFinite(overlay.cover_scale)
-        ? Math.max(0.7, Math.min(1.4, overlay.cover_scale))
+        ? Math.max(0.6, Math.min(1.5, overlay.cover_scale))
         : 1.0,
     cover_shape: normalizeBoardCoverShape(overlay?.cover_shape),
     show_badges: overlay?.show_badges ?? true,

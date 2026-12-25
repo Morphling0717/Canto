@@ -43,6 +43,7 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
   animOn,
   cardWidth,
   fontScale,
+  resolveCoverRadius,
   pct,
   fsTitle,
   fsSong,
@@ -55,15 +56,22 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
   stageSource,
 }) => {
   const isPlaying = status === "playing";
-  const deckWidth = Math.max(cardWidth, 580);
+  const deckWidth = Math.max(cardWidth, 480);
   const brass = tokens.accent;
   const secondary = tokens.secondary;
   const glowColor = coverAmbientEnabled && coverPalette ? coverPalette.primary : brass;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(13.5 * fontScale * resolvedCfg.queue_font_scale * 1.5 + 20);
+  const estRowPx = Math.round(
+    13.5 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
   const isTrans = tokens.isTransparent;
   const rightPad = Math.round(16 * resolvedCfg.card_padding);
+  const lpDiscPx = Math.round(124 * resolvedCfg.cover_scale);
+  const lpLabelPx = Math.round(lpDiscPx * 0.46);
+  const lpColPx = Math.max(156, Math.round(lpDiscPx + 62));
+  const lpLabelRadius = resolveCoverRadius("50%");
 
   const renderSleeveRow = (item: QueueItem, rankIdx: number, keyPrefix: string) => {
     const isNext = rankIdx === 0;
@@ -172,8 +180,9 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
           {/* LEFT COLUMN: Precision Mechanical Platter & Articulated S-Tonearm */}
           {resolvedCfg.show_cover && (
           <div
-            className="relative flex w-[212px] shrink-0 flex-col items-center justify-between border-r px-3.5 py-3.5"
+            className="relative flex shrink-0 flex-col items-center justify-between border-r px-3 py-3.5"
             style={{
+              width: `${lpColPx}px`,
               borderColor: tokens.dividerColor,
               backgroundColor: isTrans
                 ? "transparent"
@@ -209,11 +218,16 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
               </span>
             </div>
 
-            {/* 148px Grooved LP Disc + Stationary Light Reflection + S-Tonearm */}
-            <div className="relative my-2.5 flex h-[156px] w-[172px] items-center justify-start pl-1">
+            {/* Scaled Grooved LP Disc + Stationary Light Reflection + S-Tonearm */}
+            <div
+              className="relative my-2.5 flex items-center justify-start pl-1"
+              style={{ width: `${lpDiscPx + 24}px`, height: `${lpDiscPx + 8}px` }}
+            >
               <div
-                className="relative h-[148px] w-[148px] rounded-full p-[3px]"
+                className="relative rounded-full p-[3px]"
                 style={{
+                  width: `${lpDiscPx}px`,
+                  height: `${lpDiscPx}px`,
                   background: `linear-gradient(145deg, ${hexToRgba(secondary, 0.32)}, rgba(20,14,10,0.95) 55%, ${hexToRgba(brass, 0.24)})`,
                   boxShadow: isLiveObs ? undefined : "0 6px 20px rgba(0,0,0,0.55)",
                 }}
@@ -242,7 +256,14 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                     ))}
                   </svg>
 
-                  <div className="absolute left-1/2 top-1/2 h-[66px] w-[66px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full border-2 border-[#f5d6b2]/35 bg-[#1a1310]">
+                  <div
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden border-2 border-[#f5d6b2]/35 bg-[#1a1310]"
+                    style={{
+                      width: `${lpLabelPx}px`,
+                      height: `${lpLabelPx}px`,
+                      borderRadius: lpLabelRadius,
+                    }}
+                  >
                     <CoverImage
                       src={resolvedCoverUrl}
                       alt={nowPlaying?.item.media.title || ""}
@@ -438,10 +459,11 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="canto-serif mt-1 font-bold"
+                    className="canto-serif mt-1"
                     style={{
                       fontSize: fsSong(18.5),
-                      lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
                       color: tokens.textPrimary,
                     }}
                   />

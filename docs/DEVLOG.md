@@ -20,6 +20,28 @@
 
 ---
 
+## v2.0.1（2026-12-25）— 全源组件调节项全链路排查、暗截断清零与单调性守卫
+
+`v2.0.0` 发出去不久就收到真实用户反馈：点歌板跑马灯字号拉到一半往后拉字不再变大。顺藤摸瓜把点歌板、视频源、逐字歌词、频谱、特效 PV、弹幕姬和桌面悬浮窗的所有 UI 控件按「控制台滑块区间 → 前端解析器 → 渲染组件 / CSS → Rust `sanitize()`」全链路过了一遍，把同类“滑块能拖但下游夹死/漏接/强覆写”的隐患一次清干净。
+
+### 1. 排查出的四类共性根因与修复
+- **组件内二次写死上下限**：
+  - 点歌板多个主题组件把 `BoardMarqueeStrip` 的 `maxFontSizePx` 锁在 `11.5 / 13 / 18`，且 6 套主题把跑马灯塞在 `.cb-layer-ornaments` 里固定 `height: 24px; position: absolute`；现统一放宽至 `42px` 并迁回 `.cb-layer-content` 正常流（`min-height: 24px`），大字号自然撑高且关外框不丢失。
+  - 弹幕姬 10 套 `DM-01` 主题与 `DM-02..DM-08` 空间引擎普遍对 `avatarSizePx / avatar_size` 写了 `Math.min(24/28/30, ...)` 或固定 `17 / 20 / 30 / 32`，导致 `18..36px` 滑块后半段完全失效；现全部改为线性直传，并将印章/铭牌回退头像一并绑定 `--canto-avatar-size`。
+  - 特效 PV 中 7 套使用 CSS `clamp(2rem, ..., 5.6rem)` 的可视化器未对上下限乘以 `lyricsFontScale`，外加 `VisualizerMonet` 漏乘 `props.lyricsFontScale`；现全部按比例缩放并补齐 Monet 接线。
+- **透明模式强行垫高描边/阴影与单卡底透失效**：
+  - 清理 `cantoThemeSuites.ts`、`LyricStage.tsx`、`LyricWordTrack.tsx` 与 `FloatingStreamEngine.tsx` 中无视用户 `0` 值强行插入描边/阴影/发光下限的逻辑；修正 `StageRoot.tsx` 调用 `buildTextShadowCss` 时前两个参数（描边宽度与描边颜色）传反的 Bug。
+  - 全部 10 套点歌板与 10 套弹幕主题（含 `CoutureDanmakuKit` 空间引擎）均改为严格按 `card_bg_opacity`（`0..1`）缩放背景与边框，`0%` 时通过 `[data-canto-card-transparent="true"]` 干净清零，并对夜曲/绒缎/宣纸/鎏金的总督反色卡补上透明底文字极性回退保护。
+- **前后段区间错位与漏接**：
+  - `crates/firefly-core/src/config.rs` 补齐 `VideoWidgetConfig::sanitize()` 与 `SpectrumWidgetConfig::sanitize()`，并把 `cover_scale`（`0.6..=1.5`）、歌词副轨缩放（`0.55..=1.5`）、`desktop_opacity`（`0.15..=1.0`）与控制台 UI 滑块区间 1:1 对齐。
+  - 补齐 `BoardOrbital` 缺失的 5 个显示开关、`K-04` 竖排歌词解除 `460px` 宽度死锁并补上罗马音竖排、`K-08` 接上 `show_prev_next`、`DM-05` 取消对用户自定义宽高的强覆写、`DanmakuGradingBank` 删掉重复的 `animate_bilibili_emots` 开关，以及桌面悬浮窗与主控 `desktop_opacity` 双向同步持久化（`desktop-danmaku.html` 仍维持 `296.4 KB <= 350 KB` 预算内）。
+
+### 2. 防回退门禁与自动化验收
+- 新增 `apps/desktop/src/__tests__/controlsEffectivenessGuard.test.ts`，在每次 `pnpm test` 中静态守护跑马灯上限、弹幕头像线性透传、`DM-01` 主题 CSS 变量接线、Folia `clamp()` 缩放、重复开关与 Rust `config.rs` 钳位一致性（全量前端单测增至 68/68 全绿）。
+- 新增无头 Chromium 真实 DOM 单调性验收（50 组 `min → mid → max` `getComputedStyle` 校验）全部 50/50 通过；Rust 全工作区 `clippy -D warnings` 0 警告、全量单测与打包预算/隔离门禁全通过。
+
+---
+
 ## v2.0.0（2026-12-25）— 三源视觉大重做、原生弹幕姬完全体、抖音双平台直连、官方 VAP 动效与零截断收口
 
 从 `v1.6.0-beta.1` 把弹幕姬底座跑通之后，一路经历了几轮真刀真枪的视觉返工、内测实播反馈和全量实机核验，最终决定把这一整轮大跨度改动直接收口发布为正式版 **`v2.0.0`**。下面按模块记清楚这一版到底重做了什么、踩了哪些真坑。

@@ -68,7 +68,10 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
   const washGlow = coverAmbientEnabled && coverPalette ? coverPalette.primary : blossom;
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(13.5 * fontScale * resolvedCfg.queue_font_scale * 1.55 + 18);
+  const estRowPx = Math.round(
+    13.5 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      18 * resolvedCfg.card_padding,
+  );
   const serifStack = boardFontFamily || "var(--canto-font-serif)";
   const isTrans = tokens.isTransparent;
   const rightPad = Math.round(16 * resolvedCfg.card_padding);
@@ -391,11 +394,12 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                     <BoardSongTitle
                       text={nowPlaying.item.media.title}
                       animOn={animOn}
-                      className="mt-1 font-bold tracking-wide"
+                      className="mt-1 tracking-wide"
                       style={{
                         fontFamily: serifStack,
                         fontSize: fsSong(19),
-                        lineHeight: Math.min(1.4, resolvedCfg.line_height),
+                        lineHeight: resolvedCfg.line_height,
+                        fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
                         color: tokens.textPrimary,
                       }}
                     />

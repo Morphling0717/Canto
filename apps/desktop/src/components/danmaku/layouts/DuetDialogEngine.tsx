@@ -9,6 +9,7 @@ import {
   getTierColors,
   isElevatedTurn,
   isSpecialEvent,
+  resolveCardPaddingPx,
   resolveDanmakuThemeKit,
   type DanmakuSpatialEngineProps,
 } from "../platform/CoutureDanmakuKit";
@@ -41,7 +42,7 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
   const namePx = Math.round(12 * cfg.font_scale * cfg.name_font_scale * 10) / 10;
   const bodyPx = Math.round(13.4 * cfg.font_scale * cfg.body_font_scale * 10) / 10;
   const metaPx = Math.max(11, Math.round(11 * cfg.font_scale * cfg.meta_font_scale * 10) / 10);
-  const avatarPx = Math.min(36, Math.max(26, cfg.avatar_size + 5));
+  const avatarPx = cfg.avatar_size;
   const widthPct = Math.max(50, Math.min(100, Math.round(cfg.bubble_width_pct || 86)));
 
   const bubbleWrapStyle: React.CSSProperties =
@@ -282,16 +283,20 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
                   </svg>
 
                   <div
-                    className="relative w-full overflow-hidden px-3 py-2"
+                    className="relative w-full overflow-hidden"
                     style={{
+                      padding: resolveCardPaddingPx(cfg, 8, 12),
                       borderRadius: isRightLane
                         ? "16px 4px 16px 16px"
                         : "4px 16px 16px 16px",
                       background: isRightLane ? kit.surfaceVipBg : kit.surfaceBg,
                       border: `1.3px solid ${isRightLane ? tc.border : kit.surfaceBorder}`,
-                      boxShadow: isRightLane
-                        ? `${tc.glow}, inset 0 0 0 2px ${kit.isLight ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.06)"}`
-                        : `0 3px 10px rgba(0, 0, 0, ${kit.isLight ? "0.1" : "0.25"})`,
+                      boxShadow:
+                        cfg.card_bg_opacity <= 0.01
+                          ? "none"
+                          : isRightLane
+                            ? `${tc.glow}, inset 0 0 0 2px ${kit.isLight ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.06)"}`
+                            : `0 3px 10px rgba(0, 0, 0, ${kit.isLight ? "0.1" : "0.25"})`,
                     }}
                   >
                     {ev.replyTo && (

@@ -47,6 +47,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   animOn,
   showFxCanvas,
   cardWidth,
+  resolveCoverRadius,
   pct,
   fsTitle,
   fsSong,
@@ -60,7 +61,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   audioRef,
 }) => {
   const isPlaying = status === "playing";
-  const barWidth = Math.max(cardWidth, 640);
+  const barWidth = Math.max(cardWidth, 480);
   const primaryGlow = tokens.accent;
   const secondaryGlow = tokens.secondary;
 
@@ -74,6 +75,9 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
   const padX = Math.round(16 * resolvedCfg.card_padding);
   const padY = Math.round(11 * resolvedCfg.card_padding);
 
+  const barRingPx = Math.round(60 * resolvedCfg.cover_scale);
+  const barCoverPx = Math.round(48 * resolvedCfg.cover_scale);
+  const barCoverRadius = resolveCoverRadius("50%");
   const ringR = 27;
   const ringC = 2 * Math.PI * ringR;
   const ringOffset = ringC * (1 - Math.max(0, Math.min(100, pct)) / 100);
@@ -109,7 +113,13 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
             {prio.shortLabel}
           </span>
         )}
-        <span className="shrink-0 font-medium" style={{ color: tokens.textPrimary }}>
+        <span
+          className="shrink-0"
+          style={{
+            color: tokens.textPrimary,
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
+          }}
+        >
           {item.media.title}
         </span>
         {overlay.show_requester && item.requester.name.trim() && (
@@ -234,7 +244,10 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
         >
           {/* Circular Cover Wrapped in 360° SVG Progress Ring */}
           {resolvedCfg.show_cover && (
-            <div className="relative flex h-[60px] w-[60px] shrink-0 items-center justify-center">
+            <div
+              className="relative flex shrink-0 items-center justify-center"
+              style={{ width: `${barRingPx}px`, height: `${barRingPx}px` }}
+            >
               <svg
                 viewBox="0 0 60 60"
                 className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
@@ -264,8 +277,11 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
                 )}
               </svg>
               <div
-                className="h-[48px] w-[48px] overflow-hidden rounded-full border"
+                className="overflow-hidden border"
                 style={{
+                  width: `${barCoverPx}px`,
+                  height: `${barCoverPx}px`,
+                  borderRadius: barCoverRadius,
                   borderColor: tokens.innerCardBorderStrong,
                   backgroundColor: tokens.isLight ? "rgba(0,0,0,0.06)" : "rgba(15,23,42,0.85)",
                 }}
@@ -347,8 +363,12 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
               <BoardSongTitle
                 text={fullTrackHeading}
                 animOn={animOn}
-                className="font-bold leading-snug"
-                style={{ fontSize: fsSong(16.5), color: tokens.textPrimary }}
+                style={{
+                  fontSize: fsSong(16.5),
+                  lineHeight: resolvedCfg.line_height,
+                  fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                  color: tokens.textPrimary,
+                }}
               />
             )}
 

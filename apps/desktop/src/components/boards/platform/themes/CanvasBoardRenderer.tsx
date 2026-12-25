@@ -29,6 +29,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
   badge,
   requesterName,
   boardTitle,
+  boardFontFamily,
   marqueeText,
   showMarquee,
   marqueeSpeed,
@@ -54,7 +55,11 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
   const isFrameless = isExternalVariantFrameless(extPack);
   const isPlaying = status === "playing";
   const maxVisible = Math.max(1, overlay.max_visible_queue || 5);
-  const estRowPx = Math.round(14 * fontScale * resolvedCfg.queue_font_scale * 1.65 + 20);
+  const estRowPx = Math.round(
+    14 * fontScale * resolvedCfg.queue_font_scale * Math.max(1.25, resolvedCfg.line_height) +
+      20 * resolvedCfg.card_padding,
+  );
+  const cardOpPct = Math.round(Math.max(0, Math.min(1, resolvedCfg.card_bg_opacity)) * 100);
   const hasLyrics = Boolean(showEmbeddedLyrics && nowPlaying?.lyric_now);
   const bgOp = isFrameless ? 0 : resolvedCfg.bg_opacity;
   const showFrame =
@@ -94,7 +99,20 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
         className="canto-canvas-board-queue-row"
         data-canto-part="queue-row"
         data-canto-queue-next={isNext ? "true" : undefined}
-        style={{ fontSize: fsQueue(13.5) }}
+        style={{
+          fontSize: fsQueue(13.5),
+          ...(cardOpPct <= 2
+            ? { background: "transparent", borderColor: "transparent" }
+            : cardOpPct < 99
+              ? {
+                  background: `color-mix(in srgb, ${
+                    isNext
+                      ? "var(--canto-pack-monument-bg, var(--canto-pack-card-bg, rgba(24, 18, 48, 0.92)))"
+                      : "var(--canto-pack-card-bg, rgba(20, 16, 40, 0.84))"
+                  } ${cardOpPct}%, transparent)`,
+                }
+              : undefined),
+        }}
       >
         <span
           className="canto-canvas-board-rank"
@@ -121,7 +139,9 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
         <BoardScrollText
           animOn={animOn}
           className="flex-1"
-          style={{ fontWeight: isNext ? 800 : 600 }}
+          style={{
+            fontWeight: isNext ? Math.min(900, resolvedCfg.font_weight + 100) : resolvedCfg.font_weight,
+          }}
         >
           <span data-canto-part="queue-title">{item.media.title}</span>
         </BoardScrollText>
@@ -212,9 +232,13 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
             className={`canto-canvas-board-hero ${animOn ? "animate-track-enter" : ""}`}
             data-canto-part="hero-card"
             style={
-              resolvedCfg.card_bg_opacity <= 0.02
+              cardOpPct <= 2
                 ? { background: "transparent", borderColor: "transparent" }
-                : undefined
+                : cardOpPct < 99
+                  ? {
+                      background: `color-mix(in srgb, var(--canto-pack-monument-bg, var(--canto-pack-card-bg, rgba(24, 18, 48, 0.92))) ${cardOpPct}%, transparent)`,
+                    }
+                  : undefined
             }
           >
             {heroOrnamentUrl && (
@@ -299,11 +323,12 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                   <BoardSongTitle
                     text={nowPlaying.item.media.title}
                     animOn={animOn}
-                    className="mt-1 font-extrabold"
+                    className="mt-1"
                     style={{
                       fontSize: fsSong(18.5),
-                      lineHeight: 1.28,
-                      fontFamily: "var(--canto-font-display, inherit)",
+                      lineHeight: resolvedCfg.line_height,
+                      fontWeight: Math.min(900, resolvedCfg.font_weight + 100),
+                      fontFamily: boardFontFamily || "var(--canto-font-display, inherit)",
                     }}
                   />
                   <BoardScrollText
@@ -415,7 +440,6 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                   text={marqueeText}
                   speedSecs={marqueeSpeed}
                   fontSizePx={marqueeFontSize}
-                  maxFontSizePx={11.5}
                   className="w-full"
                   prefix={<span style={{ color: "var(--canto-pack-accent)" }}>✦</span>}
                 />

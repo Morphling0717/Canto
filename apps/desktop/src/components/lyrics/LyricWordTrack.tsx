@@ -440,11 +440,11 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
   const strokeCss = strokeWidth > 0.05 ? `${strokeWidth}px ${strokeColor}` : "0px transparent";
   const outerBackingStrokeCss =
     strokeWidth > 0.05
-      ? `${Math.min(5.5, strokeWidth * 1.85).toFixed(2)}px ${strokeColor}`
+      ? `${Math.min(12, strokeWidth * 1.85).toFixed(2)}px ${strokeColor}`
       : "0px transparent";
   const rubyStrokeCss =
     strokeWidth > 0.05
-      ? `${Math.max(1.0, Math.min(2.4, strokeWidth * 0.9)).toFixed(1)}px ${strokeColor}`
+      ? `${Math.min(4.5, strokeWidth * 0.85).toFixed(2)}px ${strokeColor}`
       : "0px transparent";
   const baseShadow = buildTextShadow(strokeColor, textShadowStrength);
   const neonCore = mixHex(secondaryColor, "#ffffff", 0.55);
@@ -803,7 +803,9 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
               spanStyle.textShadow = buildTextShadow(
                 strokeColor,
                 textShadowStrength * 0.55,
-                `0 0 ${Math.round(6 * Math.max(0.45, effGlow) * boost)}px ${accentColor}, 0 0 ${Math.round(18 * Math.max(0.45, effGlow) * boost)}px ${hexToRgba(accentColor, 0.9)}, 0 0 ${Math.round(32 * Math.max(0.4, effGlow) * boost)}px ${hexToRgba(secondaryColor, 0.65)}`,
+                effGlow > 0.02
+                  ? `0 0 ${Math.round(6 * effGlow * boost)}px ${accentColor}, 0 0 ${Math.round(18 * effGlow * boost)}px ${hexToRgba(accentColor, 0.9)}, 0 0 ${Math.round(32 * effGlow * boost)}px ${hexToRgba(secondaryColor, 0.65)}`
+                  : undefined,
               );
             } else {
               spanStyle.color = unfilledColor;
@@ -823,7 +825,7 @@ export const LyricWordTrack: React.FC<LyricWordTrackProps> = ({
                 strokeColor,
                 textShadowStrength * 0.75,
                 splitPx > 0.2
-                  ? `${(-splitPx).toFixed(1)}px 0 0 rgba(0,255,249,0.85), ${splitPx.toFixed(1)}px 0 0 rgba(255,0,193,0.85), 0 0 ${Math.round(14 * Math.max(0.5, effGlow))}px ${accentColor}`
+                  ? `${(-splitPx).toFixed(1)}px 0 0 rgba(0,255,249,0.85), ${splitPx.toFixed(1)}px 0 0 rgba(255,0,193,0.85)${effGlow > 0.02 ? `, 0 0 ${Math.round(14 * effGlow)}px ${accentColor}` : ""}`
                   : effGlow > 0.02
                     ? `0 0 ${Math.round(12 * effGlow)}px ${hexToRgba(accentColor, 0.65)}`
                     : undefined,

@@ -181,7 +181,7 @@ const VisualizerMonet: React.FC<VisualizerMonetProps> = (props) => {
         () => resolveThemeTranslationFontStack(subtitleTheme ?? theme),
         [subtitleTheme, theme],
     );
-    const fontScale = monetTuning.fontScale;
+    const fontScale = (monetTuning.fontScale ?? 1) * (props.lyricsFontScale ?? 1);
     const resScale = typeof window !== 'undefined'
         ? Math.max(0.5, Math.min(2.5, Math.min(window.innerWidth || 1920, window.innerHeight || 1080) / 1080))
         : 1;
