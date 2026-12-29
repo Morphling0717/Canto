@@ -184,6 +184,7 @@ function resolveMediaFxForChatItem(
   if (styleMode === "off" || styleMode === "canto_spotlight") return null;
 
   if (item.kind === "guard") {
+    const plat = item.platform === "douyin" || item.user?.platform === "douyin" ? "douyin" : "bilibili";
     const gl: 1 | 2 | 3 =
       item.guard_level === 1 || item.guard_level === 2 ? item.guard_level : 3;
     const roleName = item.gift_name || (gl === 1 ? "总督" : gl === 2 ? "提督" : "舰长");
@@ -193,7 +194,7 @@ function resolveMediaFxForChatItem(
     const priority = gl === 1 ? 100 : gl === 2 ? 90 : 80;
     const base = {
       key: `mfx-guard-${item.id}`,
-      coalesceKey: `guard:${item.user?.uid || item.id}:${gl}`,
+      coalesceKey: `${plat}:guard:${item.user?.uid || item.id}:${gl}`,
       eventKind: "guard" as const,
       userName: item.user?.name || "新晋航海家",
       avatarUrl: avatar,
@@ -253,19 +254,22 @@ function resolveMediaFxForChatItem(
     // During chat floods (>20 msg/s), reserve full-screen video animations for high-value gifts (>= ¥50)
     if (floodMode && spendMilli < 50_000) return null;
 
+    const plat = item.platform === "douyin" || item.user?.platform === "douyin" ? "douyin" : "bilibili";
     const uid = item.user?.uid || item.user?.name || item.id;
     const coalesceKey = item.batch_combo_id
-      ? `combo:${item.batch_combo_id}`
-      : `gift:${uid}:${item.gift_id || item.gift_name}`;
+      ? `${plat}:combo:${item.batch_combo_id}`
+      : `${plat}:gift:${uid}:${item.gift_id || item.gift_name}`;
     const avatar =
       buildChatImageProxyUrl(item.user?.avatar_url, serverPort, { avatarThumb: true }) ??
       undefined;
     const gl: 0 | 1 | 2 | 3 =
-      item.user?.guard_level === 1 ||
-      item.user?.guard_level === 2 ||
-      item.user?.guard_level === 3
-        ? item.user.guard_level
-        : 0;
+      plat === "douyin"
+        ? 0
+        : item.user?.guard_level === 1 ||
+            item.user?.guard_level === 2 ||
+            item.user?.guard_level === 3
+          ? item.user.guard_level
+          : 0;
     const amountLabel =
       item.blind_gift?.unboxed_value_milli_cny != null
         ? formatMilliCny(item.blind_gift.unboxed_value_milli_cny)
@@ -326,10 +330,16 @@ function resolveMediaFxForChatItem(
       fallbackItem: item,
     };
 
-    // 1. If `theme_custom`, check creator's custom per-gift or high-value animation first
+    // 1. If `theme_custom`, check creator's custom per-gift or high-value animation first.
+    //    Strictly isolate Douyin (`douyin:<gift_id>`) from Bilibili (`bilibili:<gift_id>` / `<gift_id>`)
+    //    so colliding numeric gift IDs across platforms never trigger the wrong platform's custom FX.
     if (styleMode === "theme_custom") {
       const anims = extPack?.ceremony?.animations;
-      const byGift = anims?.gift_map?.[String(item.gift_id)];
+      const byGift =
+        plat === "douyin"
+          ? anims?.gift_map?.[`douyin:${item.gift_id}`]
+          : anims?.gift_map?.[`bilibili:${item.gift_id}`] ??
+            anims?.gift_map?.[String(item.gift_id)];
       const customAnim =
         byGift ?? (spendMilli >= 25_000 || item.blind_gift ? anims?.gift_high_value : null);
       if (customAnim) {

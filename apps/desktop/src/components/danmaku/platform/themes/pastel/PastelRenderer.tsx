@@ -20,7 +20,11 @@ import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./pastel.css";
 
 function fmtTime(ts: number): string {
@@ -291,7 +295,7 @@ const PastelEventRouter: React.FC<PastelEventRouterProps> = React.memo(
               fontSize: "max(11px, 0.8em)",
               color: "#831843",
               padding: "3px 12px",
-              borderRadius: "999px",
+              borderRadius: "14px",
               background: "rgba(255, 250, 253, 0.96)",
               border: "1.2px solid #f472b6",
             }}
@@ -484,19 +488,22 @@ const PastelCloudBubble: React.FC<{
               </div>
             )}
 
-            {event.sticker ? (
+            {event.sticker && (
               <StickerPrimitive
                 sticker={event.sticker}
                 freezeDynamic={settings.freezeDynamicStickers}
                 maxHeightPx={58}
+                fallbackText={event.text}
               />
-            ) : (
+            )}
+            {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
               <div
                 className="pastel-body-text"
                 style={{
                   fontWeight: isGovernor ? 700 : settings.fontWeight,
                   letterSpacing: `${settings.letterSpacing}px`,
                   lineHeight: settings.lineHeight,
+                  marginTop: event.sticker ? "4px" : undefined,
                 }}
               >
                 <RichText segments={event.segments} freezeDynamic={settings.freezeDynamicStickers} />

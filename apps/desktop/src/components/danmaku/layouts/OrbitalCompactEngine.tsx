@@ -18,7 +18,11 @@ import { deriveVisualEmphasisHint } from "../platform/eventContract";
 import { AmountLabel } from "../platform/primitives/AmountLabel";
 import { Avatar } from "../platform/primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../platform/primitives/BottomPinnedScrollFeed";
-import { RichText, StickerPrimitive } from "../platform/primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../platform/primitives/RichText";
 
 /**
  * DM-07: `星轨战术轴` (Orbital Telemetry Spine + High-Density Matrix)
@@ -313,13 +317,15 @@ export const OrbitalCompactEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       @{ev.replyTo.userName}
                     </span>
                   )}
-                  {ev.sticker ? (
+                  {ev.sticker && (
                     <StickerPrimitive
                       sticker={ev.sticker}
                       freezeDynamic={freezeStatic}
                       maxHeightPx={32}
+                      fallbackText={ev.text}
                     />
-                  ) : (
+                  )}
+                  {hasAccompanyingTextWithSticker(ev.text, ev.segments, ev.sticker) && (
                     <span
                       className="min-w-0 break-words"
                       style={{

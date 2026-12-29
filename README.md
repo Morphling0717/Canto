@@ -251,7 +251,7 @@ Windows 的 D3D11 共享纹理不能跨显卡直接读取——歌匣和接收�
 
 - [主题包开发文档（Theme Pack SDK v2）](./docs/theme-pack-sdk/README.md)：用纯 JSON + CSS + 图素制作三源通用主题包、异形镂空花窗与自定义礼物动效，内置 9 套参考包（`theme-packs/examples/`）
 - [用户更新日志（RELEASE_NOTES）](./docs/RELEASE_NOTES.md)：写给主播看的人话版本变更说明
-- [开发日志（DEVLOG）](./docs/DEVLOG.md)：从立项到 `v2.0.0` 的真实开发脉络、架构取舍和踩过的坑
+- [开发日志（DEVLOG）](./docs/DEVLOG.md)：从立项到最新版本的真实开发脉络、架构取舍和踩过的坑
 - [交接与维护手册（HANDOFF）](./docs/HANDOFF.md)：代码目录导航、构建门禁和调试说明
 
 > [!TIP]

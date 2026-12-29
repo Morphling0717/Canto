@@ -57,9 +57,44 @@ impl Drop for DanmakuReservationGuard {
 }
 
 
+/// Strip ONLY verified inline platform emoticon tokens (`dm.emots`) from command text so
+/// `点歌 晴天[doge]` resolves keyword `"晴天"` cleanly while literal user tags like
+/// `点视频 [4K60FPS] 晴天` (where `[4K60FPS]` is NOT in `dm.emots`) remain 100% intact.
+pub(crate) fn strip_known_inline_emots(
+    raw_text: &str,
+    emots: &[firefly_liveroom::DanmakuEmot],
+) -> String {
+    if emots.is_empty() || raw_text.is_empty() {
+        return raw_text.to_string();
+    }
+    let mut tokens: Vec<&str> = emots
+        .iter()
+        .map(|e| e.token.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return raw_text.to_string();
+    }
+    tokens.sort_by_key(|b| std::cmp::Reverse(b.len()));
+    tokens.dedup();
+    let mut cleaned = raw_text.to_string();
+    for tok in tokens {
+        if cleaned.contains(tok) {
+            cleaned = cleaned.replace(tok, " ");
+        }
+    }
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        raw_text.to_string()
+    } else {
+        normalized
+    }
+}
+
 impl FireflyEngine {
     /// Process a live danmaku message through Developer Priority, Yinliang, Qiege, Cancel, Album & Diange plugins.
     pub async fn handle_danmaku(self: &Arc<Self>, dm: DanmakuMessage) {
+        let cmd_text = strip_known_inline_emots(&dm.text, &dm.emots);
         // Privileged developer UIDs are strictly Bilibili-scoped so a colliding numeric UID on Douyin
         // can never elevate privileges.
         let is_privileged = dm.user.platform == firefly_liveroom::LivePlatform::Bilibili
@@ -72,7 +107,7 @@ impl FireflyEngine {
         // -1. Developer dynamic request priority adjustment (`优先度 舰长` / `优先度 无粉丝` / `优先度 开发者`)
         // Strictly gated on `is_privileged_uid`; completely ignored for all other users!
         if is_privileged {
-            if let Some(dev_cmd) = diange::parse_developer_priority_command(&dm.text) {
+            if let Some(dev_cmd) = diange::parse_developer_priority_command(&cmd_text) {
                 match dev_cmd {
                     diange::DeveloperPriorityCommand::Query => {
                         let (cur, sc_opt) = {
@@ -149,7 +184,7 @@ impl FireflyEngine {
             };
             let dec = yinliang::evaluate_volume_command_with_privilege(
                 &st.config.yinliang,
-                &dm.text,
+                &cmd_text,
                 &effective_user,
                 current_vol,
                 is_privileged,
@@ -176,7 +211,7 @@ impl FireflyEngine {
             let st = self.state.read();
             shengdiao::evaluate_pitch_command_with_privilege(
                 &st.config.shengdiao,
-                &dm.text,
+                &cmd_text,
                 &effective_user,
                 st.pitch_semitones,
                 is_privileged,
@@ -216,7 +251,7 @@ impl FireflyEngine {
                     st.config.diange.effective_auto_play_mode() == AutoPlayMode::ManualAll;
                 let dec = qiege::evaluate_skip_command_with_privilege(
                     &cfg,
-                    &dm.text,
+                    &cmd_text,
                     &effective_user,
                     current_uid.as_deref(),
                     &mut st.vote_skip_voters,
@@ -264,7 +299,7 @@ impl FireflyEngine {
         // 1.5 Check viewer cancel / withdraw queued request (`取消点歌` / `撤回点歌`)
         let cancel_parsed = {
             let st = self.state.read();
-            diange::parse_cancel_command(&st.config.diange, &dm.text)
+            diange::parse_cancel_command(&st.config.diange, &cmd_text)
         };
         if let Some(target_arg) = cancel_parsed {
             let removed = {
@@ -299,7 +334,7 @@ impl FireflyEngine {
         // automatically pauses & saves breakpoint when a song request arrives, and resumes when requests finish!).
         let album_parsed = {
             let st = self.state.read();
-            diange::parse_album_command(&st.config.diange, &dm.text)
+            diange::parse_album_command(&st.config.diange, &cmd_text)
         };
         if let Some(album_cmd) = album_parsed {
             self.handle_album_danmaku(dm, effective_user, is_privileged, album_cmd)
@@ -310,7 +345,7 @@ impl FireflyEngine {
         // 2. Check song / video request (`点歌`, `点视频`, `点w歌`, `点q歌`, `点b歌`, `点l歌`)
         let parsed = {
             let st = self.state.read();
-            diange::parse_request_command_with_privilege(&st.config.diange, &dm.text, is_privileged)
+            diange::parse_request_command_with_privilege(&st.config.diange, &cmd_text, is_privileged)
         };
         let Some(cmd) = parsed else {
             return;
@@ -1123,5 +1158,37 @@ impl FireflyEngine {
             self.liveroom.lock().inject_mock_danmaku(user, text);
         }
     }
+}
 
+#[cfg(test)]
+mod emot_strip_tests {
+    use super::strip_known_inline_emots;
+    use firefly_liveroom::DanmakuEmot;
+
+    #[test]
+    fn strips_verified_inline_emots_without_touching_literal_bracket_tags() {
+        let doge = DanmakuEmot {
+            token: "[doge]".into(),
+            url: "https://i0.hdslb.com/bfs/emote/doge.png".into(),
+            ..DanmakuEmot::default()
+        };
+        let dacall = DanmakuEmot {
+            token: "[打call]".into(),
+            url: "https://i0.hdslb.com/bfs/emote/dacall.webp".into(),
+            ..DanmakuEmot::default()
+        };
+        assert_eq!(
+            strip_known_inline_emots("点歌 晴天[doge]", std::slice::from_ref(&doge)),
+            "点歌 晴天"
+        );
+        assert_eq!(
+            strip_known_inline_emots("点歌 夜曲 [打call][doge]", &[doge, dacall]),
+            "点歌 夜曲"
+        );
+        // Literal bracketed tags NOT in `dm.emots` remain untouched!
+        assert_eq!(
+            strip_known_inline_emots("点视频 [4K60FPS] 晴天 Live", &[]),
+            "点视频 [4K60FPS] 晴天 Live"
+        );
+    }
 }

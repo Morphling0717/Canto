@@ -20,7 +20,11 @@ import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./sakura.css";
 
 function fmtTime(ts: number): string {
@@ -516,13 +520,15 @@ const SakuraPoetrySlip: React.FC<{
               </div>
             )}
 
-            {event.sticker ? (
+            {event.sticker && (
               <StickerPrimitive
                 sticker={event.sticker}
                 freezeDynamic={settings.freezeDynamicStickers}
                 maxHeightPx={58}
+                fallbackText={event.text}
               />
-            ) : (
+            )}
+            {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
               <div
                 className={`sakura-body-text ${govLightPaper ? "sakura-body-governor" : "canto-cjk-outline"}`}
                 style={{
@@ -530,6 +536,7 @@ const SakuraPoetrySlip: React.FC<{
                   letterSpacing: `${settings.letterSpacing}px`,
                   lineHeight: settings.lineHeight,
                   color: isGovernor && !govLightPaper ? "#fff7f2" : undefined,
+                  marginTop: event.sticker ? "4px" : undefined,
                 }}
               >
                 <RichText segments={event.segments} freezeDynamic={settings.freezeDynamicStickers} />

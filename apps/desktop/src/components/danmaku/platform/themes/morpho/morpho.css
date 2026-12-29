@@ -571,9 +571,11 @@
 .morpho-guard-pill {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   padding: 4px 16px;
-  border-radius: 999px;
+  border-radius: 14px;
   background: rgba(16, 13, 44, 0.92);
   border: 1.2px solid var(--mph-guard-tone, #7dd3fc);
   color: #ffffff;
@@ -715,7 +717,7 @@
   max-width: 100%;
   min-width: 0;
   padding: 3px 13px;
-  border-radius: 999px;
+  border-radius: 14px;
   border: 1.2px solid rgba(125, 211, 252, 0.68);
   background: rgba(16, 13, 44, 0.94);
   color: #f8fafc;

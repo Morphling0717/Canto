@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { MessageSegment, StickerAsset } from "../eventContract";
+import {
+  hasAccompanyingTextWithSticker,
+  type MessageSegment,
+  type StickerAsset,
+} from "../eventContract";
+
+export { hasAccompanyingTextWithSticker };
 
 export interface RichTextProps {
   segments: readonly MessageSegment[];
@@ -187,10 +193,11 @@ export interface StickerPrimitiveProps {
   freezeDynamic?: boolean;
   maxHeightPx?: number;
   className?: string;
+  fallbackText?: string;
 }
 
 export const StickerPrimitive: React.FC<StickerPrimitiveProps> = React.memo(
-  ({ sticker, freezeDynamic = false, maxHeightPx = 64, className }) => {
+  ({ sticker, freezeDynamic = false, maxHeightPx = 64, className, fallbackText }) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [frozenReady, setFrozenReady] = useState(false);
     const [useFallback, setUseFallback] = useState(false);
@@ -249,7 +256,11 @@ export const StickerPrimitive: React.FC<StickerPrimitiveProps> = React.memo(
       useFallback,
     ]);
 
-    const cleanLabel = humanizeUnresolvedEmotTokens(sticker.token).replace(/^\[|\]$/g, "");
+    const rawLabel =
+      fallbackText && fallbackText.trim().length > 0
+        ? fallbackText.trim()
+        : sticker.token;
+    const cleanLabel = humanizeUnresolvedEmotTokens(rawLabel).replace(/^\[|\]$/g, "");
 
     const handleImgError = () => {
       if (!useFallback && sticker.fallbackUrl && sticker.fallbackUrl !== sticker.url) {

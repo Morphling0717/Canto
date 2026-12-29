@@ -637,6 +637,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 showAvatar={chatFeed.config.show_avatar}
                 showMedal={chatFeed.config.show_medal}
                 showTimestamp={chatFeed.config.show_timestamp}
+                animateEmots={chatFeed.config.animate_bilibili_emots}
                 fontScale={0.92}
                 variant="rack"
                 emptyHint="连接直播间后，实时弹幕、表情贴纸、礼物盲盒、SC 与上舰会在此零延迟滚动；也可切至 CH-02 一键演练"

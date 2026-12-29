@@ -115,9 +115,17 @@ function makeEnter(id: string, name: string, guardLevel = 0): ChatFeedItem {
 describe("Phase B Danmaku Broadcast Hardening", () => {
   it("reactively filters song commands, min gift spend, and 4 enter_mode tiers", () => {
     assert.equal(isSongCommandText("点歌 夜に駆ける"), true);
+    assert.equal(isSongCommandText("点歌：晴天"), true);
+    assert.equal(isSongCommandText("点歌:晴天"), true);
     assert.equal(isSongCommandText("点w歌 晴天"), true);
     assert.equal(isSongCommandText("取消点歌"), true);
+    assert.equal(isSongCommandText("音量 80"), true);
+    assert.equal(isSongCommandText("升2调"), true);
+    assert.equal(isSongCommandText("变调 +2"), true);
     assert.equal(isSongCommandText("我想点一首夜に駆ける可以吗"), false);
+    // Ordinary #1 / #666 viewer messages MUST NEVER be swallowed by hide_song_commands!
+    assert.equal(isSongCommandText("#1 冲冲冲"), false);
+    assert.equal(isSongCommandText("#666"), false);
 
     const items: ChatFeedItem[] = [
       makeChat("c1", "主播唱得太棒了！"),

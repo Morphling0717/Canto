@@ -64,7 +64,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
           {pinnedSuperChats.slice(0, 3).map((sc) => (
             <div
               key={sc.scId}
-              className="flex items-center gap-1.5 rounded-full px-3 py-1 tabular-nums font-extrabold"
+              className="flex items-center gap-1.5 rounded-[14px] px-3 py-1 tabular-nums font-extrabold"
               style={{
                 fontSize: `${Math.max(12, Math.round(metaPx * 1.05))}px`,
                 background: kit.pinnedChipBg,
@@ -261,6 +261,7 @@ export const FloatingStreamEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       kit={kit}
                       freezeStatic={freezeStatic}
                       bodyPx={bodyPx}
+                      alignRight={isRight}
                     />
                   </div>
                 </div>

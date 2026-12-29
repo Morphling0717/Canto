@@ -7,6 +7,7 @@ import {
   type DanmakuAssistantConfig,
 } from "../../types";
 import { formatMilliCny, formatMonetaryTag } from "./formatMoney";
+import { hasAccompanyingTextWithSticker } from "./platform/eventContract";
 
 /** Hard V3.1 Phase 3 queue bound: max 5 pending utterances so chat bursts never pile up. */
 export const MAX_TTS_QUEUE = 5;
@@ -224,7 +225,8 @@ export class DanmakuTtsQueue {
 function sanitizeSpokenText(raw: string, maxChars: number): string {
   const cleaned = (raw || "")
     .replace(/https?:\/\/\S+/gi, "链接")
-    .replace(/\[[^\]]{1,16}\]/g, " ")
+    .replace(/(?:upower_)?\[[^[\]]{1,80}\]/gi, " ")
+    .replace(/\b(?:room_\d+_\S+|official_\d+)\b/gi, " ")
     .replace(/(.)\1{5,}/gu, "$1$1$1")
     .replace(/\s+/g, " ")
     .trim();
@@ -250,6 +252,13 @@ export function formatChatItemForSpeech(
   switch (item.kind) {
     case "danmaku": {
       if (!cfg.tts_read_danmaku) return null;
+      if (
+        item.sticker &&
+        !hasAccompanyingTextWithSticker(item.text, undefined, item.sticker) &&
+        /^(?:upower_|room_|official_|\[)/i.test(item.text.trim())
+      ) {
+        return null;
+      }
       const body = sanitizeSpokenText(item.text, maxChars);
       if (!body) return null;
       const text = cfg.tts_read_username ? `${safeName}说：${body}` : body;

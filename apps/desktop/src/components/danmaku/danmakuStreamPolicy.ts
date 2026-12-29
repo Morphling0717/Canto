@@ -4,9 +4,13 @@ import type {
   ResolvedDanmakuConfig,
 } from "../../types";
 
-/** Matches standard Canto song/video/skip/volume/pitch danmaku commands for reactive hiding. */
+/**
+ * Matches standard Canto song/video/skip/volume/pitch danmaku commands for reactive hiding.
+ * Accepts whitespace or ASCII/fullwidth colon separators (`点歌 晴天`, `点歌：晴天`) to match
+ * Rust `diange.rs::split_command_head`, and NEVER matches `#1` / `#666` viewer cheer messages.
+ */
 const SONG_COMMAND_RE =
-  /^(?:点歌|点播|点视频|点播视频|点专辑|点播专辑|点[wqkmbl]歌|点kg歌|点au歌|点伴奏|切歌|下一首|取消点歌|撤回点歌|音量调大|音量调小|大声点|小声点|音量\s*\d+|升调|降调|升key|降key|原调|重置音调|回原调|#\d+)(?:\s|$)/i;
+  /^(?:点歌|点播|点视频|点播视频|点专辑|点播专辑|点[wqkmbl]歌|点kg歌|点au歌|点伴奏|切歌|下一首|取消点歌|撤回点歌|音量调大|音量调小|大声点|小声点|音量\s*\d+|升调|降调|变调|升\d+调|降\d+调|升\d*key|降\d*key|原调|重置音调|回原调)(?:[\s:：]|$)/i;
 
 export function isSongCommandText(text: string): boolean {
   const trimmed = (text || "").trim();

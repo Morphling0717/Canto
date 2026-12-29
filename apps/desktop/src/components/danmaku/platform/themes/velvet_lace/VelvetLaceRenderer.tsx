@@ -20,7 +20,11 @@ import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./velvetLace.css";
 
 function fmtTime(ts: number): string {
@@ -474,19 +478,22 @@ const VelvetStitchedNote: React.FC<{
             </div>
           )}
 
-          {event.sticker ? (
+          {event.sticker && (
             <StickerPrimitive
               sticker={event.sticker}
               freezeDynamic={settings.freezeDynamicStickers}
               maxHeightPx={58}
+              fallbackText={event.text}
             />
-          ) : (
+          )}
+          {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
             <div
               className={`velvet-body-text ${isGovernor && !governorTransparent ? "velvet-body-text-governor" : "canto-cjk-outline"}`}
               style={{
                 fontWeight: isGovernor ? 700 : settings.fontWeight,
                 letterSpacing: `${settings.letterSpacing}px`,
                 lineHeight: settings.lineHeight,
+                marginTop: event.sticker ? "4px" : undefined,
               }}
             >
               <RichText segments={event.segments} freezeDynamic={settings.freezeDynamicStickers} />

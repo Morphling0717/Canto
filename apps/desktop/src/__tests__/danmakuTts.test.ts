@@ -223,6 +223,33 @@ describe("Phase 3 offline local-only TTS engine (T15)", () => {
     assert.equal(scSpeech.priority, 3);
     assert.ok(scSpeech.text.includes("¥50"));
     assert.ok(scSpeech.text.includes("点一首夜曲"));
+
+    // Pure upower / long creator pack / room_* sticker codes must never read raw IDs aloud
+    const pureUpowerDm: ChatFeedItem = {
+      ...dm,
+      id: "dm-upower-pure",
+      text: "upower_[夜奏未终动态表情包_摘面具]",
+    };
+    assert.equal(formatChatItemForSpeech(pureUpowerDm, { tts_read_username: true }), null);
+
+    const pureLongPackDm: ChatFeedItem = {
+      ...dm,
+      id: "dm-long-pack-pure",
+      text: "[UPOWER_1900561793_夜奏未终动态表情包_超级无敌长名字测试]",
+    };
+    assert.equal(formatChatItemForSpeech(pureLongPackDm, { tts_read_username: true }), null);
+
+    const hybridUpowerDm: ChatFeedItem = {
+      ...dm,
+      id: "dm-upower-hybrid",
+      text: "晚上好呀 upower_[夜奏未终动态表情包_摘面具] room_1900561793_1",
+    };
+    const hybridSpeech = formatChatItemForSpeech(hybridUpowerDm, { tts_read_username: true });
+    assert.ok(hybridSpeech);
+    assert.ok(hybridSpeech.text.includes("晚上好呀"));
+    assert.ok(!hybridSpeech.text.toLowerCase().includes("upower"));
+    assert.ok(!hybridSpeech.text.toLowerCase().includes("room_"));
+    assert.ok(!hybridSpeech.text.includes("夜奏未终"));
   });
 
   it("formats privacy-safe aggregate-only session recap across all 4 monetary tiers", () => {

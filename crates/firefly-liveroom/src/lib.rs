@@ -198,6 +198,10 @@ pub struct DanmakuEmot {
     /// toggles and CDN error fallback work instantaneously without re-fetching.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub static_url: Option<String>,
+    /// Authoritative display label of this sticker/emote (e.g. `"吃瓜"`, `"晚安~"`), allowing
+    /// renderers to distinguish pure sticker placeholder text from extra viewer-typed words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(default)]
     pub width: u32,
     #[serde(default)]

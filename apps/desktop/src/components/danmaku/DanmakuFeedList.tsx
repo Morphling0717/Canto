@@ -13,6 +13,7 @@ interface DanmakuFeedListProps {
   showAvatar?: boolean;
   showMedal?: boolean;
   showTimestamp?: boolean;
+  animateEmots?: boolean;
   fontScale?: number;
   variant?: "floating" | "rack";
   emptyHint?: string;
@@ -28,6 +29,7 @@ export const DanmakuFeedList: React.FC<DanmakuFeedListProps> = ({
   showAvatar = true,
   showMedal = true,
   showTimestamp = true,
+  animateEmots = true,
   fontScale = 1,
   variant = "floating",
   emptyHint = "等待直播间实时弹幕与礼物信号…",
@@ -96,10 +98,16 @@ export const DanmakuFeedList: React.FC<DanmakuFeedListProps> = ({
   const tickerText = useMemo(() => {
     if (!latestTicker) return null;
     if (latestTicker.kind === "interact") {
-      return `${latestTicker.user?.name || "观众"} 进入了直播间`;
+      const name = latestTicker.user?.name || "观众";
+      if (latestTicker.action === "share") return `${name} 分享了直播间`;
+      if (latestTicker.action === "special_follow") return `${name} 特别关注了主播`;
+      if (latestTicker.action === "follow" || latestTicker.action === "mutual_follow") {
+        return `${name} 关注了主播`;
+      }
+      return `${name} 进入了直播间`;
     }
     if (latestTicker.kind === "like") {
-      return `♥ ${latestTicker.user?.name || "观众"} ${latestTicker.like_text}`;
+      return `♥ ${latestTicker.user?.name || "观众"} ${latestTicker.like_text || "为主播点赞了"}`;
     }
     if (latestTicker.kind === "entry_effect") {
       return latestTicker.copy_writing.replace(/<%|%>/g, "");
@@ -127,6 +135,7 @@ export const DanmakuFeedList: React.FC<DanmakuFeedListProps> = ({
               showAvatar={showAvatar}
               showMedal={showMedal}
               showTimestamp={showTimestamp}
+              animateEmots={animateEmots}
               fontScale={fontScale}
               variant={variant}
               onCopyText={onCopyText}

@@ -196,16 +196,23 @@ pub fn parse_openblive_command_with_anchor(
                 .map(|s| s * 1000)
                 .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
             let avatar_url = normalize_bili_https_url(data["uface"].as_str());
-            let sticker = normalize_bili_https_url(data["emoji_img_url"].as_str()).map(|url| {
-                DanmakuEmot {
+            let dm_type = data["dm_type"].as_u64();
+            // Only treat `emoji_img_url` as a standalone sticker when Bilibili Open Platform did
+            // NOT explicitly mark this message as a normal text danmaku (`dm_type == 0`).
+            let sticker = if dm_type == Some(0) {
+                None
+            } else {
+                normalize_bili_https_url(data["emoji_img_url"].as_str()).map(|url| DanmakuEmot {
                     token: text.clone(),
                     url,
+                    label: (dm_type == Some(1) && !text.trim().is_empty())
+                        .then(|| text.trim().to_string()),
                     width: 120,
                     height: 120,
                     is_dynamic: false,
                     ..DanmakuEmot::default()
-                }
-            });
+                })
+            };
             let reply_uname = data["reply_uname"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
@@ -1050,6 +1057,29 @@ mod tests {
                 assert_eq!(dm.user.medal.as_ref().unwrap().name, "萤火");
                 assert_eq!(dm.user.medal.as_ref().unwrap().level, 18);
                 assert_eq!(dm.text, "点歌 晴天");
+                assert!(dm.sticker.is_none());
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        // Regression: OpenBLive `dm_type == 0` text danmaku must NEVER be turned into a
+        // sticker-only message even if `emoji_img_url` is non-empty.
+        let dm_type0 = serde_json::json!({
+            "cmd": "LIVE_OPEN_PLATFORM_DM",
+            "data": {
+                "room_id": 223344,
+                "open_id": "open-uid-002",
+                "uname": "打字观众",
+                "msg": "可能有些长（",
+                "dm_type": 0,
+                "emoji_img_url": "https://i0.hdslb.com/bfs/live/watermelon.png",
+                "timestamp": 1700000002
+            }
+        });
+        match parse_openblive_command(0, &dm_type0).unwrap() {
+            LiveRoomEvent::Danmaku(dm) => {
+                assert_eq!(dm.text, "可能有些长（");
+                assert!(dm.sticker.is_none());
             }
             other => panic!("unexpected event: {other:?}"),
         }

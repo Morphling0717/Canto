@@ -550,11 +550,59 @@ struct ParsedRtf {
     first_sticker: Option<DanmakuEmot>,
 }
 
+fn apply_douyin_rtf_pattern(pattern: &str, pieces: &[String]) -> String {
+    let mut out = String::with_capacity(pattern.len() + 32);
+    let mut rest = pattern;
+    while let Some(open_idx) = rest.find('{') {
+        out.push_str(&rest[..open_idx]);
+        let after_open = &rest[open_idx + 1..];
+        if let Some(close_rel) = after_open.find('}') {
+            let spec = &after_open[..close_rel];
+            let idx_part = spec.split(':').next().unwrap_or(spec).trim();
+            if let Ok(piece_idx) = idx_part.parse::<usize>() {
+                if let Some(rep) = pieces.get(piece_idx) {
+                    out.push_str(rep);
+                }
+                rest = &after_open[close_rel + 1..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = after_open;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn strip_brackets_and_ws(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut depth = 0usize;
+    for ch in s.chars() {
+        if ch == '[' {
+            depth += 1;
+        } else if ch == ']' && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 && !ch.is_whitespace() {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 fn parse_rtf_text(bytes: &[u8]) -> ParsedRtf {
     let mut out = ParsedRtf::default();
     let mut cur = PbCursor::new(bytes);
     let mut emote_idx = 0usize;
+    let mut default_pattern: Option<String> = None;
+    let mut piece_strings: Vec<String> = Vec::new();
+
     while let Some((f, val)) = cur.next_field() {
+        if f == 2 {
+            if let WireField::Bytes(b) = val {
+                default_pattern = bytes_to_str(b);
+            }
+            continue;
+        }
         if f != 4 {
             continue;
         }
@@ -616,6 +664,7 @@ fn parse_rtf_text(bytes: &[u8]) -> ParsedRtf {
                     url: url.clone(),
                     animated_url: img.is_animated.then_some(url.clone()),
                     static_url: Some(url),
+                    label: Some(token.clone()),
                     width: img.width,
                     height: img.height,
                     is_dynamic: img.is_animated,
@@ -623,7 +672,7 @@ fn parse_rtf_text(bytes: &[u8]) -> ParsedRtf {
                 if out.first_sticker.is_none() {
                     out.first_sticker = Some(emot.clone());
                 }
-                out.text_rendered.push_str(&token);
+                piece_strings.push(token);
                 out.emots.push(emot);
                 continue;
             }
@@ -632,14 +681,25 @@ fn parse_rtf_text(bytes: &[u8]) -> ParsedRtf {
             if out.reply_uname.is_none() {
                 out.reply_uname = Some(uname.clone());
             }
-            out.text_rendered.push('@');
-            out.text_rendered.push_str(&uname);
-            out.text_rendered.push(' ');
+            piece_strings.push(format!("@{uname} "));
             continue;
         }
-        if let Some(s) = str_val {
-            out.text_rendered.push_str(&s);
+        piece_strings.push(str_val.unwrap_or_default());
+    }
+
+    if let Some(pat) = default_pattern
+        .as_deref()
+        .filter(|p| p.contains('{') && p.contains('}'))
+    {
+        let mut rendered = apply_douyin_rtf_pattern(pat, &piece_strings);
+        for em in &out.emots {
+            if !rendered.contains(&em.token) {
+                rendered.push_str(&em.token);
+            }
         }
+        out.text_rendered = rendered;
+    } else {
+        out.text_rendered = piece_strings.concat();
     }
     out
 }
@@ -713,10 +773,36 @@ fn decode_webcast_message(
             let rtf = rtf_v2.or(rtf_v1);
             let (final_text, emots, reply_uname) = match rtf {
                 Some(r) if !r.emots.is_empty() => {
-                    let txt = if r.text_rendered.trim().is_empty() {
+                    let content_trimmed = content.trim();
+                    let content_has_all_tokens = !content_trimmed.is_empty()
+                        && r.emots.iter().all(|e| content.contains(&e.token));
+                    let txt = if content_has_all_tokens {
                         content
+                    } else if r.text_rendered.trim().is_empty() {
+                        let mut merged = content;
+                        for em in &r.emots {
+                            if !merged.contains(&em.token) {
+                                merged.push_str(&em.token);
+                            }
+                        }
+                        merged
                     } else {
-                        r.text_rendered
+                        // Zero-Loss guard: if `content (f3)` has typed words that `r.text_rendered`
+                        // missed (e.g. RTF `pieces` only carried emoji slots without literal text),
+                        // preserve `content` and append any missing synthesized emote tokens!
+                        let content_plain = strip_brackets_and_ws(&content);
+                        let rendered_plain = strip_brackets_and_ws(&r.text_rendered);
+                        if !content_plain.is_empty() && !rendered_plain.contains(&content_plain) {
+                            let mut merged = content;
+                            for em in &r.emots {
+                                if !merged.contains(&em.token) {
+                                    merged.push_str(&em.token);
+                                }
+                            }
+                            merged
+                        } else {
+                            r.text_rendered
+                        }
                     };
                     (txt, r.emots, r.reply_uname)
                 }
@@ -783,14 +869,25 @@ fn decode_webcast_message(
                 }
             }
             let sticker = emoji_rtf.as_ref().and_then(|r| r.first_sticker.clone());
+            let rtf_text = emoji_rtf
+                .as_ref()
+                .map(|r| r.text_rendered.trim())
+                .unwrap_or_default();
             let fallback_txt = if !default_content.trim().is_empty() {
                 default_content
+            } else if !rtf_text.is_empty() {
+                rtf_text.to_string()
             } else {
                 sticker
                     .as_ref()
                     .map(|s| s.token.clone())
                     .unwrap_or_else(|| "[会员表情]".into())
             };
+            let extra_emots = emoji_rtf
+                .as_ref()
+                .filter(|r| r.emots.len() > 1)
+                .map(|r| r.emots.clone())
+                .unwrap_or_default();
             let msg_id = if !common.msg_id.is_empty() {
                 common.msg_id
             } else {
@@ -808,6 +905,7 @@ fn decode_webcast_message(
                     chrono::Utc::now().timestamp_millis()
                 },
                 msg_id: (!msg_id.is_empty()).then_some(msg_id.clone()),
+                emots: extra_emots,
                 sticker,
                 ..DanmakuMessage::default()
             };
@@ -1399,6 +1497,67 @@ mod tests {
 
         // Catalog learned inline gift automatically
         assert_eq!(catalog.lookup(463).unwrap().name, "小心心");
+
+        // Regression: Douyin `WebcastChatMessage` whose `rtf_content` puts literal words in
+        // `default_pattern (f2)` (or `content (f3)`) and ONLY puts the emoji piece in `pieces (f4)`
+        // MUST NEVER lose the viewer's typed text!
+        let mut img_pb = Vec::new();
+        pb_field_bytes(&mut img_pb, 1, b"https://p3-webcast.douyinpic.com/img/webcast/heart.webp");
+        let mut img_piece_inner = Vec::new();
+        pb_field_bytes(&mut img_piece_inner, 1, &img_pb);
+        let mut piece0 = Vec::new();
+        pb_field_bytes(&mut piece0, 25, &img_piece_inner);
+
+        let mut rtf_template = Vec::new();
+        pb_field_bytes(&mut rtf_template, 2, "早上好 {0:image} 好听".as_bytes());
+        pb_field_bytes(&mut rtf_template, 4, &piece0);
+
+        let mut chat_pb = Vec::new();
+        pb_field_bytes(&mut chat_pb, 3, "早上好 好听".as_bytes());
+        pb_field_bytes(&mut chat_pb, 40, &rtf_template);
+
+        let decoded_tpl = decode_webcast_message(
+            "WebcastChatMessage",
+            &chat_pb,
+            "msg-tpl-1",
+            &ident,
+            "dy_1",
+            &catalog,
+        )
+        .unwrap();
+        match &decoded_tpl.events[0] {
+            LiveRoomEvent::Danmaku(dm) => {
+                assert!(dm.text.contains("早上好") && dm.text.contains("好听"), "got: {}", dm.text);
+                assert_eq!(dm.emots.len(), 1);
+                assert!(dm.text.contains(&dm.emots[0].token));
+            }
+            other => panic!("expected Danmaku, got {other:?}"),
+        }
+
+        // Also test when `default_pattern (f2)` is absent and `pieces` only has the emoji while
+        // `content (f3)` holds the full typed text!
+        let mut rtf_no_pat = Vec::new();
+        pb_field_bytes(&mut rtf_no_pat, 4, &piece0);
+        let mut chat_pb2 = Vec::new();
+        pb_field_bytes(&mut chat_pb2, 3, "主播晚上好".as_bytes());
+        pb_field_bytes(&mut chat_pb2, 40, &rtf_no_pat);
+        let decoded_nopat = decode_webcast_message(
+            "WebcastChatMessage",
+            &chat_pb2,
+            "msg-tpl-2",
+            &ident,
+            "dy_1",
+            &catalog,
+        )
+        .unwrap();
+        match &decoded_nopat.events[0] {
+            LiveRoomEvent::Danmaku(dm) => {
+                assert!(dm.text.starts_with("主播晚上好"), "got: {}", dm.text);
+                assert_eq!(dm.emots.len(), 1);
+                assert!(dm.text.contains(&dm.emots[0].token));
+            }
+            other => panic!("expected Danmaku, got {other:?}"),
+        }
     }
 
     #[test]

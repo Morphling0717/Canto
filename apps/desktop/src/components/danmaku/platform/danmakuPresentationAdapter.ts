@@ -146,15 +146,17 @@ export function parseRichSegments(
   }
 
   const byToken = new Map<string, DanmakuEmot>();
-  const escapedTokens: string[] = [];
   for (const em of emots) {
     if (!em.token || (!em.url && !em.animated_url) || byToken.has(em.token)) continue;
     byToken.set(em.token, em);
-    escapedTokens.push(em.token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   }
-  if (escapedTokens.length === 0) {
+  if (byToken.size === 0) {
     return [{ type: "text", text }];
   }
+  // Sort longest tokens first so shorter prefix tokens never split longer tokens prematurely.
+  const escapedTokens = [...byToken.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
   const re = new RegExp(`(${escapedTokens.join("|")})`, "g");
   const parts = text.split(re);
@@ -240,17 +242,18 @@ export function adaptChatFeedItem(
         segments: parseRichSegments(item.text, item.emots, serverPort, animateBilibiliEmots),
         sticker:
           item.sticker && stickerUrl
-            ? {
-                token: item.sticker.token || "[表情]",
-                url: stickerUrl,
-                fallbackUrl: stickerFallbackUrl,
-                width: item.sticker.width,
-                height: item.sticker.height,
-                isDynamic: animateBilibiliEmots
-                  ? Boolean(animStickerRaw || item.sticker.is_dynamic)
-                  : false,
-              }
-            : null,
+              ? {
+                  token: item.sticker.token || "[表情]",
+                  url: stickerUrl,
+                  fallbackUrl: stickerFallbackUrl,
+                  label: item.sticker.label || undefined,
+                  width: item.sticker.width,
+                  height: item.sticker.height,
+                  isDynamic: animateBilibiliEmots
+                    ? Boolean(animStickerRaw || item.sticker.is_dynamic)
+                    : false,
+                }
+              : null,
         replyTo: item.reply_uname
           ? {
               userName: item.reply_uname,

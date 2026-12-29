@@ -607,7 +607,6 @@ fn parse_danmu_msg(
     val: &serde_json::Value,
 ) -> Option<LiveRoomEvent> {
     let info = val["info"].as_array()?;
-    let text = info.get(1)?.as_str()?.to_string();
     let user_arr = info.get(2)?.as_array()?;
     let meta_arr = info.first().and_then(|v| v.as_array());
     let slot15 = meta_arr.and_then(|arr| arr.get(15));
@@ -621,6 +620,15 @@ fn parse_danmu_msg(
                 .or_else(|| v.is_object().then(|| v.clone()))
         })
         .unwrap_or(serde_json::Value::Null);
+
+    let raw_text = info.get(1).and_then(|v| v.as_str()).unwrap_or_default();
+    let text = if !raw_text.trim().is_empty() {
+        raw_text.to_string()
+    } else if let Some(extra_content) = extra_json["content"].as_str().filter(|s| !s.trim().is_empty()) {
+        extra_content.to_string()
+    } else {
+        info.get(1)?.as_str()?.to_string()
+    };
 
     let uid_num = user_arr
         .first()
@@ -755,13 +763,22 @@ fn parse_danmu_msg(
         .or_else(|| meta_arr.and_then(|a| a.get(3)).and_then(|v| v.as_u64()))
         .map(|c| c as u32);
 
+    let dm_type = extra_json["dm_type"]
+        .as_u64()
+        .or_else(|| meta_arr.and_then(|a| a.get(12)).and_then(|v| v.as_u64()));
+
     // Inline emoticons (`extra.emots`)
     let mut emots = Vec::new();
     if let Some(emot_map) = extra_json["emots"].as_object() {
         for (token, ev) in emot_map {
             if let Some(url) = normalize_https_url(ev["url"].as_str()) {
+                let matched_token = if text.contains(token.as_str()) {
+                    token.as_str()
+                } else {
+                    ev["emoji"].as_str().unwrap_or(token.as_str())
+                };
                 emots.push(DanmakuEmot {
-                    token: ev["emoji"].as_str().unwrap_or(token).to_string(),
+                    token: matched_token.to_string(),
                     url,
                     width: ev["width"].as_u64().unwrap_or(24) as u32,
                     height: ev["height"].as_u64().unwrap_or(24) as u32,
@@ -772,8 +789,11 @@ fn parse_danmu_msg(
         }
     }
 
-    // Room / general / Garb / UPOWER sticker (`info[0][13]` as Object OR stringified JSON)
-    let sticker = meta_arr.and_then(|a| a.get(13)).and_then(|raw_v| {
+    // Room / general / Garb / UPOWER sticker (`info[0][13]` as Object OR stringified JSON).
+    // CRITICAL: When Bilibili explicitly marks `dm_type == 0` (normal typed text danmaku), NEVER
+    // hijack the message as a standalone `sticker` that hides typed words! If `info[0][13]` still
+    // carries a URL whose token actually appears inside `text`, convert it into an inline `emot`.
+    let parsed_slot13 = meta_arr.and_then(|a| a.get(13)).and_then(|raw_v| {
         let parsed_str_obj;
         let v = if raw_v.is_object() {
             raw_v
@@ -793,27 +813,80 @@ fn parse_danmu_msg(
             .as_str()
             .map(str::trim)
             .filter(|s| !s.is_empty());
+        let emoji_label = v["emoji"]
+            .as_str()
+            .or_else(|| v["descript"].as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let width = v["width"].as_u64().unwrap_or(120) as u32;
+        let height = v["height"].as_u64().unwrap_or(120) as u32;
+        let is_dynamic = parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false);
+
+        if dm_type == Some(0) {
+            if let Some(u) = url {
+                // Strictly require bracketed `[...]` token matching on `dm_type == 0` text
+                // messages so ordinary prose like `"我是吃瓜群众"` is NEVER split by unbracketed `"吃瓜"`.
+                let candidate_tok = emoji_label
+                    .and_then(|lbl| {
+                        let bracketed = if lbl.starts_with('[') && lbl.ends_with(']') {
+                            lbl.to_string()
+                        } else {
+                            format!("[{lbl}]")
+                        };
+                        text.contains(&bracketed).then_some(bracketed)
+                    })
+                    .or_else(|| {
+                        unique.and_then(|uq| {
+                            (uq.starts_with('[') && uq.ends_with(']') && text.contains(uq))
+                                .then(|| uq.to_string())
+                        })
+                    });
+                if let Some(tok) = candidate_tok {
+                    if !emots.iter().any(|e| e.token == tok) {
+                        emots.push(DanmakuEmot {
+                            token: tok,
+                            url: u,
+                            width,
+                            height,
+                            is_dynamic,
+                            ..DanmakuEmot::default()
+                        });
+                    }
+                }
+            }
+            return None;
+        }
+
+        let authoritative_label = emoji_label
+            .map(str::to_string)
+            .or_else(|| {
+                (dm_type == Some(1) && emots.is_empty() && !text.trim().is_empty())
+                    .then(|| text.trim().to_string())
+            });
 
         match (url, unique) {
             (Some(u), uq) => Some(DanmakuEmot {
                 token: uq.unwrap_or(text.as_str()).to_string(),
                 url: u,
-                width: v["width"].as_u64().unwrap_or(120) as u32,
-                height: v["height"].as_u64().unwrap_or(120) as u32,
-                is_dynamic: parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false),
+                label: authoritative_label,
+                width,
+                height,
+                is_dynamic,
                 ..DanmakuEmot::default()
             }),
             (None, Some(uq)) => Some(DanmakuEmot {
                 token: uq.to_string(),
                 url: String::new(),
-                width: v["width"].as_u64().unwrap_or(120) as u32,
-                height: v["height"].as_u64().unwrap_or(120) as u32,
-                is_dynamic: parse_bool_or_u64(&v["is_dynamic"]).unwrap_or(false),
+                label: authoritative_label,
+                width,
+                height,
+                is_dynamic,
                 ..DanmakuEmot::default()
             }),
             (None, None) => None,
         }
     });
+    let sticker = parsed_slot13;
 
     let reply_uname = extra_json["reply_uname"]
         .as_str()
@@ -1971,6 +2044,77 @@ mod tests {
                 let st = dm.sticker.expect("sticker");
                 assert!(st.is_dynamic);
                 assert_eq!(st.url, "https://i0.hdslb.com/bfs/garb/sticker.png");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // Regression: `dm_type == 0` text danmaku MUST NEVER be hijacked into a sticker-only
+        // message even if `info[0][13]` carries an emoticon object, and empty `info[1]` recovers
+        // typed text from `extra.content`.
+        let text_extra = serde_json::json!({
+            "dm_type": 0,
+            "content": "[吃瓜] 这段发言可能有些长（"
+        });
+        let dm_type0_sample = serde_json::json!({
+            "cmd": "DANMU_MSG",
+            "info": [
+                [
+                    0, 1, 25, 16777215, 1797924251000i64, 0, 0, "", 0, 0, 0, "", 0,
+                    {
+                        "emoticon_unique": "room_1900561793_1",
+                        "emoji": "吃瓜",
+                        "url": "http://i0.hdslb.com/bfs/live/watermelon.png",
+                        "width": 162,
+                        "height": 162,
+                        "is_dynamic": 0
+                    },
+                    0,
+                    { "extra": text_extra.to_string() }
+                ],
+                "",
+                [100005, "M1A2_abrams_sep", 1, 0, 0, 10000, 1, ""],
+                [39, "蝶谛", "主播", 1900561793], [], [], 0, 3
+            ]
+        });
+        match parse_bilibili_command_with_anchor(1900561793, 500001, &dm_type0_sample).unwrap() {
+            LiveRoomEvent::Danmaku(dm) => {
+                assert_eq!(dm.text, "[吃瓜] 这段发言可能有些长（");
+                assert!(dm.sticker.is_none(), "dm_type=0 typed text must never become sticker-only");
+                assert_eq!(dm.emots.len(), 1);
+                assert_eq!(dm.emots[0].token, "[吃瓜]");
+                assert_eq!(dm.emots[0].url, "https://i0.hdslb.com/bfs/live/watermelon.png");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        // Regression: unbracketed prose like `"我是吃瓜群众"` on `dm_type == 0` MUST NEVER be
+        // split by an unbracketed `emoji: "吃瓜"` in `info[0][13]`.
+        let prose_sample = serde_json::json!({
+            "cmd": "DANMU_MSG",
+            "info": [
+                [
+                    0, 1, 25, 16777215, 1797924252000i64, 0, 0, "", 0, 0, 0, "", 0,
+                    {
+                        "emoticon_unique": "room_1900561793_1",
+                        "emoji": "吃瓜",
+                        "url": "http://i0.hdslb.com/bfs/live/watermelon.png",
+                        "width": 162,
+                        "height": 162,
+                        "is_dynamic": 0
+                    },
+                    0,
+                    { "extra": serde_json::json!({ "dm_type": 0 }).to_string() }
+                ],
+                "我是吃瓜群众",
+                [100005, "路人观众", 0, 0, 0, 10000, 1, ""],
+                [], [], [], 0, 0
+            ]
+        });
+        match parse_bilibili_command_with_anchor(1900561793, 500001, &prose_sample).unwrap() {
+            LiveRoomEvent::Danmaku(dm) => {
+                assert_eq!(dm.text, "我是吃瓜群众");
+                assert!(dm.sticker.is_none());
+                assert!(dm.emots.is_empty(), "unbracketed prose substring must never become inline emot");
             }
             other => panic!("unexpected: {other:?}"),
         }

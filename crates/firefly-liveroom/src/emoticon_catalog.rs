@@ -31,7 +31,7 @@ use tokio::sync::watch;
 
 const BILI_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-const INDEX_SCHEMA_VERSION: u32 = 2;
+const INDEX_SCHEMA_VERSION: u32 = 4;
 const MAX_CATALOG_TOKENS: usize = 320_000;
 const MAX_QUERIED_PREFIXES: usize = 512;
 const BATCH_PKG_IDS: u32 = 250;
@@ -222,6 +222,44 @@ fn derive_short_alias(token: &str) -> String {
     inner.to_string()
 }
 
+fn is_room_unique_key(key: &str) -> bool {
+    key.trim()
+        .as_bytes()
+        .get(..5)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"room_"))
+}
+
+fn is_official_unique_key(key: &str) -> bool {
+    key.trim()
+        .as_bytes()
+        .get(..9)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"official_"))
+}
+
+fn same_static_image(url_a: &str, url_b: &str) -> bool {
+    let a = url_a.trim();
+    let b = url_b.trim();
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    match (extract_hdslb_sha1(a), extract_hdslb_sha1(b)) {
+        (Some(sa), Some(sb)) => sa == sb,
+        _ => a == b,
+    }
+}
+
+/// True for explicitly namespaced pack tokens like `"[夜奏未终动态表情包_摘面具]"`,
+/// `"upower_[夜奏未终动态表情包_摘面具]"`, or `"[UPOWER_123456_打call]"` which cannot collide
+/// with bare generic room aliases like `"打call"` or `"吃瓜"`.
+fn is_namespaced_pack_token(raw: &str) -> bool {
+    let unwrapped = unwrap_live_emot_token(raw);
+    if !(unwrapped.starts_with('[') && unwrapped.ends_with(']')) {
+        return false;
+    }
+    let inner = &unwrapped[1..unwrapped.len() - 1];
+    inner.contains('_') && !inner.is_empty()
+}
+
 fn url_is_inherently_animated(url: &str) -> bool {
     let base = url
         .split(['?', '#', '@'])
@@ -364,18 +402,38 @@ impl CatalogState {
             incoming.alias = derive_short_alias(&incoming.token);
         }
 
-        // Never downgrade an already-known animated WebP/GIF URL when a static-only live room
-        // endpoint (`GetEmoticons`) merges the same token later!
+        let trimmed_uk = unique_key.map(str::trim).filter(|s| !s.is_empty());
+        let room_scoped = trimmed_uk.is_some_and(is_room_unique_key)
+            || is_room_unique_key(&incoming.token);
+
+        // Room-exclusive streamer stickers (`room_{room_id}_{id}`) share bare display aliases like
+        // `"打call"` or `"吃瓜"` with Bilibili's official stickers and other rooms. Store them
+        // strictly in `by_unique` so they NEVER inherit an official `anim_url` or pollute global
+        // `by_token` / `by_static_sha1`.
+        if room_scoped {
+            if let Some(uk) = trimmed_uk {
+                if self.by_unique.len() < MAX_CATALOG_TOKENS || self.by_unique.contains_key(uk) {
+                    self.by_unique.insert(uk.to_string(), incoming);
+                }
+            }
+            return false;
+        }
+
+        // Preserve already-known animated WebP/GIF URL ONLY when the static image SHA-1 (or exact
+        // URL) actually matches — NEVER cross-inherit `anim_url` across two different artworks that
+        // happen to share the same display text!
         if incoming.anim_url.is_none() {
-            if let Some(existing) = self.by_token.get(&incoming.token) {
-                if existing.anim_url.is_some() {
-                    incoming.anim_url = existing.anim_url.clone();
+            if let Some(sha1) = extract_hdslb_sha1(&incoming.static_url) {
+                if let Some(upg) = self.by_static_sha1.get(&sha1) {
+                    incoming.anim_url = Some(upg.anim_url.clone());
                 }
             }
             if incoming.anim_url.is_none() {
-                if let Some(sha1) = extract_hdslb_sha1(&incoming.static_url) {
-                    if let Some(upg) = self.by_static_sha1.get(&sha1) {
-                        incoming.anim_url = Some(upg.anim_url.clone());
+                if let Some(existing) = self.by_token.get(&incoming.token) {
+                    if existing.anim_url.is_some()
+                        && same_static_image(&incoming.static_url, &existing.static_url)
+                    {
+                        incoming.anim_url = existing.anim_url.clone();
                     }
                 }
             }
@@ -400,9 +458,30 @@ impl CatalogState {
             }
         }
 
-        if let Some(uk) = unique_key.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(uk) = trimmed_uk {
             if self.by_unique.len() < MAX_CATALOG_TOKENS || self.by_unique.contains_key(uk) {
                 self.by_unique.insert(uk.to_string(), incoming.clone());
+            }
+        }
+
+        // Unbracketed `official_*` general live stickers (`official_147` -> `"打call"`, `"吃瓜"`)
+        // are always addressed via `emoticon_unique` / SHA-1 and MUST NOT enter global `by_token`
+        // where they would collide with or overwrite Pack #1 `小黄脸` inline `[吃瓜]` / `[打call]`.
+        let official_unbracketed = (trimmed_uk.is_some_and(is_official_unique_key)
+            || is_official_unique_key(&incoming.token))
+            && !incoming.token.trim().starts_with('[');
+        if official_unbracketed {
+            return added_anim;
+        }
+
+        // Never let a static-only entry with a DIFFERENT static image overwrite an existing
+        // animated global token entry in `by_token`.
+        if let Some(existing) = self.by_token.get(&incoming.token) {
+            if existing.anim_url.is_some()
+                && incoming.anim_url.is_none()
+                && !same_static_image(&incoming.static_url, &existing.static_url)
+            {
+                return added_anim;
             }
         }
 
@@ -655,10 +734,13 @@ impl DynamicEmoticonCatalog {
             if trimmed.is_empty() {
                 return None;
             }
+            if is_room_unique_key(trimmed) {
+                return g.by_unique.get(trimmed);
+            }
             let unwrapped = unwrap_live_emot_token(trimmed);
-            g.by_token
+            g.by_unique
                 .get(trimmed)
-                .or_else(|| g.by_unique.get(trimmed))
+                .or_else(|| g.by_token.get(trimmed))
                 .or_else(|| {
                     if unwrapped != trimmed {
                         g.by_token
@@ -713,13 +795,32 @@ impl DynamicEmoticonCatalog {
 
         // 1. Resolve & upgrade `dm.sticker` if present
         if let Some(ref mut st) = dm.sticker {
+            let room_sticker = is_room_unique_key(&st.token);
+            if st.label.is_none() {
+                if let Some(known) = g.by_unique.get(st.token.trim()) {
+                    if !known.token.trim().is_empty() && !is_room_unique_key(&known.token) {
+                        st.label = Some(known.token.clone());
+                    }
+                }
+            }
             // Preserve local `/custom-emotes/` or `/danmaku-assets/` overrides untouched
             if st.url.starts_with("/custom-emotes/") || st.url.starts_with("/danmaku-assets/") {
                 // Keep caller/local override as-is
             } else if st.url.is_empty() {
-                if let Some(entry) = lookup_entry(&st.token).or_else(|| lookup_entry(&dm.text)) {
-                    apply_dual_urls(st, &entry.static_url, entry.effective_anim_url(), true);
+                let resolved = if room_sticker {
+                    g.by_unique.get(st.token.trim())
                 } else {
+                    lookup_entry(&st.token).or_else(|| lookup_entry(&dm.text))
+                };
+                if let Some(entry) = resolved {
+                    if st.label.is_none()
+                        && !entry.token.trim().is_empty()
+                        && !is_room_unique_key(&entry.token)
+                    {
+                        st.label = Some(entry.token.clone());
+                    }
+                    apply_dual_urls(st, &entry.static_url, entry.effective_anim_url(), true);
+                } else if !room_sticker {
                     push_missing_prefix(&st.token);
                     push_missing_prefix(&dm.text);
                 }
@@ -733,10 +834,25 @@ impl DynamicEmoticonCatalog {
                         }
                     }
                 }
-                if found_anim.is_none() {
-                    if let Some(entry) = lookup_entry(&st.token).or_else(|| lookup_entry(&dm.text))
-                    {
-                        found_anim = entry.effective_anim_url().map(str::to_string);
+                // Never fall back to bare display-name lookup (`dm.text` like "打call") for
+                // room-exclusive stickers (`room_*`) or across mismatched static PNG hashes:
+                // otherwise a streamer's room "打call" sticker gets hijacked by Bilibili's
+                // official animated "打call" sticker!
+                if found_anim.is_none() && !room_sticker {
+                    let candidate = lookup_entry(&st.token).or_else(|| {
+                        if is_namespaced_pack_token(&dm.text) {
+                            lookup_entry(&dm.text)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(entry) = candidate {
+                        if same_static_image(&base_static, &entry.static_url)
+                            || is_namespaced_pack_token(&st.token)
+                            || is_namespaced_pack_token(&dm.text)
+                        {
+                            found_anim = entry.effective_anim_url().map(str::to_string);
+                        }
                     } else {
                         push_missing_prefix(&st.token);
                         push_missing_prefix(&dm.text);
@@ -763,9 +879,13 @@ impl DynamicEmoticonCatalog {
                     }
                 }
             }
-            if found_anim.is_none() {
+            if found_anim.is_none() && !is_room_unique_key(&emot.token) {
                 if let Some(entry) = lookup_entry(&emot.token) {
-                    found_anim = entry.effective_anim_url().map(str::to_string);
+                    if same_static_image(&base_static, &entry.static_url)
+                        || is_namespaced_pack_token(&emot.token)
+                    {
+                        found_anim = entry.effective_anim_url().map(str::to_string);
+                    }
                 } else {
                     push_missing_prefix(&emot.token);
                 }
@@ -773,9 +893,14 @@ impl DynamicEmoticonCatalog {
             apply_dual_urls(emot, &base_static, found_anim.as_deref(), false);
         }
 
-        // 3. Whole-message standalone large sticker promotion when `dm.sticker` is absent
+        // 3. Whole-message standalone large sticker promotion when `dm.sticker` is absent.
+        //    STRICTLY requires explicit bracketed `[...]` syntax so ordinary unbracketed chat
+        //    words like `"吃瓜"` or `"打call"` are NEVER hijacked into giant stickers!
         let trimmed_text = dm.text.trim();
-        if dm.sticker.is_none() && dm.emots.is_empty() && !trimmed_text.is_empty() {
+        let is_single_bracket_token = trimmed_text.starts_with('[')
+            && trimmed_text.ends_with(']')
+            && extract_bracket_tokens(trimmed_text).len() == 1;
+        if dm.sticker.is_none() && dm.emots.is_empty() && is_single_bracket_token {
             if let Some(entry) = lookup_entry(trimmed_text) {
                 if entry.is_large_sticker {
                     let mut st = DanmakuEmot {
@@ -783,6 +908,7 @@ impl DynamicEmoticonCatalog {
                         url: entry.static_url.clone(),
                         animated_url: None,
                         static_url: Some(entry.static_url.clone()),
+                        label: Some(entry.token.clone()),
                         width: 0,
                         height: 0,
                         is_dynamic: false,
@@ -814,6 +940,7 @@ impl DynamicEmoticonCatalog {
                         url: entry.static_url.clone(),
                         animated_url: None,
                         static_url: Some(entry.static_url.clone()),
+                        label: None,
                         width: entry.width,
                         height: entry.height,
                         is_dynamic: false,
@@ -1318,9 +1445,16 @@ pub fn parse_live_get_emoticons_json(
                 is_large_sticker: is_large,
             };
 
-            // If room/live emoticon `emoji` lacks brackets (e.g. `"打call"`), also register `"[打call]"`
-            // so inline bracketed usage resolves seamlessly!
-            if !token.starts_with('[') && !token.starts_with("room_") {
+            let is_unique_only_sticker = unique
+                .as_deref()
+                .is_some_and(|u| is_room_unique_key(u) || is_official_unique_key(u))
+                || is_room_unique_key(&token)
+                || is_official_unique_key(&token);
+
+            // Never push `room_*` or unbracketed `official_*` stickers into global bracketed
+            // `by_token` (synthesizing `"[吃瓜]"` / `"[打call]"` would overwrite Pack #1 `小黄脸`
+            // 28x28 inline emojis of the same name!).
+            if !is_unique_only_sticker && !token.starts_with('[') {
                 let mut bracketed = entry.clone();
                 bracketed.token = format!("[{token}]");
                 out.push((None, bracketed));
@@ -1805,12 +1939,17 @@ mod tests {
             "https://i0.hdslb.com/bfs/live/cccc111122223333444455556666777788889999.png"
         );
 
-        // 3. Compact v2 disk persistence round-trip
-        cat.save_to_disk_sync().expect("save v2 index to disk");
+        // 3. Compact v3 disk persistence round-trip (only global `by_token` persists; room-only
+        //    `room_888_01` stays isolated in memory `by_unique` and never pollutes the global index)
+        cat.save_to_disk_sync().expect("save v3 index to disk");
         let saved_str = std::fs::read_to_string(&cache_file).unwrap();
-        assert!(saved_str.contains("\"@0/garb/"), "expected compact @0/ prefix in v2 disk file");
+        assert!(saved_str.contains("\"@0/garb/"), "expected compact @0/ prefix in disk file");
+        assert!(
+            !saved_str.contains("主播贴贴"),
+            "room-exclusive sticker alias must never leak into global persisted token cache"
+        );
         let cat_reloaded = DynamicEmoticonCatalog::with_cache_path(cache_file);
-        assert!(cat_reloaded.load_from_disk_sync() >= 2);
+        assert_eq!(cat_reloaded.load_from_disk_sync(), 1);
         let mut dm3 = DanmakuMessage {
             room_id: 888,
             text: "[星蝶_比心]".into(),
@@ -1820,5 +1959,211 @@ mod tests {
         assert!(dm3.sticker.as_ref().unwrap().url.ends_with(".webp"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn room_sticker_never_collides_with_same_name_official_animated_sticker_or_plain_text() {
+        let cat = DynamicEmoticonCatalog::new();
+
+        // 1. Official Bilibili animated `[打call]` sticker is already in global catalog
+        let official_static = "https://i0.hdslb.com/bfs/emote/1111111111111111111111111111111111111111.png";
+        let official_webp = "https://i0.hdslb.com/bfs/emote/2222222222222222222222222222222222222222.webp";
+        let room_chibi_png = "https://i0.hdslb.com/bfs/live/3333333333333333333333333333333333333333.png";
+
+        cat.ingest_entries(vec![
+            (
+                Some("official_147".into()),
+                EmotCatalogEntry {
+                    token: "打call".into(),
+                    alias: "打call".into(),
+                    static_url: official_static.into(),
+                    anim_url: Some(official_webp.into()),
+                    width: 120,
+                    height: 120,
+                    is_large_sticker: true,
+                },
+            ),
+            (
+                None,
+                EmotCatalogEntry {
+                    token: "[打call]".into(),
+                    alias: "打call".into(),
+                    static_url: official_static.into(),
+                    anim_url: Some(official_webp.into()),
+                    width: 120,
+                    height: 120,
+                    is_large_sticker: true,
+                },
+            ),
+        ]);
+
+        // 2. Room `GetEmoticons` merges a room-exclusive streamer sticker ALSO named `"打call"`!
+        let room_json = serde_json::json!({
+            "code": 0,
+            "data": {
+                "data": [
+                    {
+                        "pkg_type": 2,
+                        "emoticons": [
+                            {
+                                "emoji": "打call",
+                                "emoticon_unique": "room_1900561793_999",
+                                "url": room_chibi_png,
+                                "width": 162,
+                                "height": 162,
+                                "is_dynamic": 0
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        cat.ingest_entries(parse_live_get_emoticons_json(&room_json));
+
+        // 3A. Viewer sends the room-exclusive `"打call"` sticker (`room_1900561793_999` + chibi PNG):
+        //     MUST stay chibi PNG and MUST NOT be hijacked by official animated `"打call"`!
+        let mut room_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "打call".into(),
+            sticker: Some(DanmakuEmot {
+                token: "room_1900561793_999".into(),
+                url: room_chibi_png.into(),
+                width: 162,
+                height: 162,
+                is_dynamic: false,
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut room_dm, true);
+        let st_room = room_dm.sticker.expect("room sticker preserved");
+        assert_eq!(st_room.url, room_chibi_png);
+        assert!(!st_room.is_dynamic);
+        assert!(st_room.animated_url.is_none());
+
+        // 3B. Even if `emoticon_unique` is omitted and `token` falls back to bare `"打call"`,
+        //     mismatched SHA-1 MUST still block hijacking by official `"打call"`!
+        let mut bare_token_room_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "打call".into(),
+            sticker: Some(DanmakuEmot {
+                token: "打call".into(),
+                url: room_chibi_png.into(),
+                width: 162,
+                height: 162,
+                is_dynamic: false,
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut bare_token_room_dm, true);
+        let st_bare = bare_token_room_dm.sticker.expect("bare-token room sticker preserved");
+        assert_eq!(st_bare.url, room_chibi_png);
+        assert!(!st_bare.is_dynamic);
+
+        // 3C. Viewer sends Bilibili's OFFICIAL `"打call"` sticker -> STILL resurrects official animated WebP!
+        let mut official_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "打call".into(),
+            sticker: Some(DanmakuEmot {
+                token: "official_147".into(),
+                url: official_static.into(),
+                width: 162,
+                height: 162,
+                is_dynamic: false,
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut official_dm, true);
+        let st_off = official_dm.sticker.expect("official sticker upgraded");
+        assert_eq!(st_off.url, official_webp);
+        assert!(st_off.is_dynamic);
+
+        // 3D. Viewer types plain unbracketed text `"打call"` -> MUST stay plain text (NOT promoted to sticker)!
+        let mut plain_text_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "打call".into(),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut plain_text_dm, true);
+        assert!(plain_text_dm.sticker.is_none());
+        assert!(plain_text_dm.emots.is_empty());
+
+        // 3E. Unbracketed `official_*` large stickers in `GetEmoticons` MUST NEVER synthesize
+        //     fake `"[吃瓜]"` keys that clobber Pack #1 `小黄脸` 28x28 inline `[吃瓜]`!
+        let yellow_face_chigua = "https://i0.hdslb.com/bfs/emote/4444444444444444444444444444444444444444.png";
+        let official_large_chigua = "https://i0.hdslb.com/bfs/live/5555555555555555555555555555555555555555.png";
+        cat.ingest_entries(vec![(
+            None,
+            EmotCatalogEntry {
+                token: "[吃瓜]".into(),
+                alias: "吃瓜".into(),
+                static_url: yellow_face_chigua.into(),
+                anim_url: None,
+                width: 28,
+                height: 28,
+                is_large_sticker: false,
+            },
+        )]);
+        let get_emots_with_official = serde_json::json!({
+            "code": 0,
+            "data": {
+                "data": [
+                    {
+                        "pkg_type": 2,
+                        "emoticons": [
+                            {
+                                "emoji": "吃瓜",
+                                "emoticon_unique": "official_150",
+                                "url": official_large_chigua,
+                                "width": 162,
+                                "height": 162,
+                                "is_dynamic": 0
+                            },
+                            {
+                                "emoji": "晚安~",
+                                "emoticon_unique": "room_1900561793_888",
+                                "url": room_chibi_png,
+                                "width": 162,
+                                "height": 162,
+                                "is_dynamic": 0
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        cat.ingest_entries(parse_live_get_emoticons_json(&get_emots_with_official));
+
+        let mut inline_chigua_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "前排[吃瓜]看戏".into(),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut inline_chigua_dm, true);
+        assert!(inline_chigua_dm.sticker.is_none());
+        assert_eq!(inline_chigua_dm.emots.len(), 1);
+        assert_eq!(
+            inline_chigua_dm.emots[0].url, yellow_face_chigua,
+            "Pack #1 小黄脸 [吃瓜] must NEVER be overwritten by 162x162 official_150 large sticker"
+        );
+
+        let mut wanan_room_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "晚安~".into(),
+            sticker: Some(DanmakuEmot {
+                token: "room_1900561793_888".into(),
+                url: room_chibi_png.into(),
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        cat.enrich_danmaku(&mut wanan_room_dm, true);
+        assert_eq!(
+            wanan_room_dm.sticker.as_ref().and_then(|s| s.label.as_deref()),
+            Some("晚安~"),
+            "enrich_danmaku must populate authoritative sticker.label from room catalog"
+        );
     }
 }

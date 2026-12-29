@@ -37,7 +37,11 @@ import { AmountLabel } from "./primitives/AmountLabel";
 import { AssetSlot } from "./primitives/AssetSlot";
 import { Avatar } from "./primitives/Avatar";
 import { OverflowAutoScroller } from "./primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "./primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "./primitives/RichText";
 
 export const DanmakuPlatformBadgeContext = createContext<boolean>(false);
 
@@ -1083,6 +1087,10 @@ export const CoutureIdentityRibbon: React.FC<{
   alignRight?: boolean;
   noContour?: boolean;
   showPlatformBadge?: boolean;
+  leadingSlot?: React.ReactNode;
+  trailingSlot?: React.ReactNode;
+  containerClassName?: string;
+  containerStyle?: React.CSSProperties;
 }> = ({
   user,
   cfg,
@@ -1094,6 +1102,10 @@ export const CoutureIdentityRibbon: React.FC<{
   alignRight = false,
   noContour = false,
   showPlatformBadge: showPlatformBadgeProp,
+  leadingSlot,
+  trailingSlot,
+  containerClassName,
+  containerStyle,
 }) => {
   const ctxPlatformBadge = useContext(DanmakuPlatformBadgeContext);
   const showPlatformBadge = showPlatformBadgeProp ?? ctxPlatformBadge;
@@ -1216,10 +1228,12 @@ export const CoutureIdentityRibbon: React.FC<{
 
   return (
     <div
-      className={`flex min-w-0 flex-wrap items-center gap-1 leading-none ${
+      className={`flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 leading-none ${
         alignRight ? "justify-end" : "justify-start"
-      }`}
+      } ${containerClassName ?? ""}`.trim()}
+      style={containerStyle}
     >
+      {leadingSlot}
       {showPlatformBadge && (
         <span
           className="rounded px-1.5 py-0.5 font-extrabold"
@@ -1339,6 +1353,7 @@ export const CoutureIdentityRibbon: React.FC<{
           荣誉 Lv.{user.wealthLevel}
         </span>
       )}
+      {trailingSlot}
     </div>
   );
 };
@@ -1521,7 +1536,8 @@ export const CoutureMonumentCard: React.FC<{
               color: kit.textGold,
               display: "flex",
               alignItems: "center",
-              justifyContent: "center",
+              justifyContent: "flex-start",
+              wordBreak: "break-all",
             }}
           >
             {user?.name || "观众"}
@@ -1568,6 +1584,27 @@ export const CoutureMonumentCard: React.FC<{
           }}
         >
           <span>{headline}</span>
+          {ledger && (ledger.paidText || ledger.netProfitText) && (
+            <span
+              style={{
+                display: "inline-block",
+                marginTop: "6px",
+                fontSize: `${Math.max(11.5, Math.round(giftPx * 0.88))}px`,
+                fontWeight: 800,
+                color: ledger.isProfitPositive
+                  ? kit.isLight
+                    ? "#14532d"
+                    : "#6ee7b7"
+                  : kit.isLight
+                    ? "#881337"
+                    : "#fda4af",
+              }}
+            >
+              {[ledger.paidText, ledger.unboxedValueText, ledger.netProfitText]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
         </VerticalCalligraphyColumns>
       </div>
     );
@@ -2161,19 +2198,21 @@ export const CoutureRichBody: React.FC<{
   freezeStatic: boolean;
   bodyPx: number;
   vertical?: boolean;
+  alignRight?: boolean;
   style?: React.CSSProperties;
-}> = ({ event, cfg, kit, freezeStatic, bodyPx, vertical = false, style }) => {
-  if (event.sticker) {
-    return (
-      <StickerPrimitive
-        sticker={event.sticker}
-        freezeDynamic={freezeStatic}
-        maxHeightPx={vertical ? 72 : 64}
-      />
-    );
-  }
+}> = ({
+  event,
+  cfg,
+  kit,
+  freezeStatic,
+  bodyPx,
+  vertical = false,
+  alignRight = false,
+  style,
+}) => {
+  const showText = hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker);
   const textStyle = resolveSpatialTextStyle(cfg, kit.isLight);
-  return (
+  const textNode = showText ? (
     <div
       data-canto-body="true"
       className="break-words"
@@ -2183,11 +2222,38 @@ export const CoutureRichBody: React.FC<{
         letterSpacing: cfg.letter_spacing !== 0 ? `${cfg.letter_spacing}px` : undefined,
         lineHeight: cfg.line_height,
         color: kit.textPrimary,
+        textAlign: !vertical && alignRight ? "right" : undefined,
         ...textStyle,
         ...style,
       }}
     >
       <RichText segments={event.segments} freezeDynamic={freezeStatic} />
     </div>
-  );
+  ) : null;
+
+  if (event.sticker) {
+    const stickerNode = (
+      <StickerPrimitive
+        sticker={event.sticker}
+        freezeDynamic={freezeStatic}
+        maxHeightPx={vertical ? 72 : 64}
+        fallbackText={event.sticker.label || event.text}
+        className={!vertical && alignRight ? "ml-auto" : undefined}
+      />
+    );
+    if (!textNode) return stickerNode;
+    return (
+      <div
+        className={
+          vertical
+            ? "flex flex-row items-start gap-2"
+            : `flex flex-col gap-1 ${alignRight ? "items-end" : "items-start"}`
+        }
+      >
+        {stickerNode}
+        {textNode}
+      </div>
+    );
+  }
+  return textNode;
 };

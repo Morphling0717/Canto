@@ -20,7 +20,11 @@ import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./nocturne.css";
 
 function fmtTime(ms: number): string {
@@ -491,13 +495,15 @@ const NocturneOperaPlaque: React.FC<{
               ↳ 回复 @{event.replyTo.userName}
             </div>
           )}
-          {event.sticker ? (
+          {event.sticker && (
             <StickerPrimitive
               sticker={event.sticker}
               freezeDynamic={settings.freezeDynamicStickers}
               maxHeightPx={58}
+              fallbackText={event.text}
             />
-          ) : (
+          )}
+          {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
             <div
               className={`nocturne-body-text ${isGovernor && !governorTransparent ? "nocturne-body-text-governor" : ""}`}
               style={{
@@ -505,6 +511,7 @@ const NocturneOperaPlaque: React.FC<{
                 fontWeight: isGovernor ? 700 : settings.fontWeight,
                 letterSpacing: `${settings.letterSpacing}px`,
                 lineHeight: settings.lineHeight,
+                marginTop: event.sticker ? "4px" : undefined,
               }}
             >
               <RichText

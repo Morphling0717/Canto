@@ -99,7 +99,7 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
           {pinnedSuperChats.slice(0, 3).map((sc) => (
             <div
               key={sc.scId}
-              className="flex items-center gap-1.5 rounded-full px-3 py-1 tabular-nums font-extrabold"
+              className="flex items-center gap-1.5 rounded-[14px] px-3 py-1 tabular-nums font-extrabold"
               style={{
                 fontSize: `${Math.max(12, Math.round(metaPx * 1.05))}px`,
                 background: kit.pinnedChipBg,
@@ -174,7 +174,7 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
               <div
                 key={ev.eventId}
                 data-depth-step={dist}
-                className="shrink-0 break-words rounded-full px-3 py-1 text-center text-[11.5px] font-bold"
+                className="shrink-0 break-words rounded-[14px] px-3 py-1 text-center text-[11.5px] font-bold"
                 style={{
                   ...widthStyle,
                   background: themeRgba(kit.accent, kit.isLight ? 0.14 : 0.2),
@@ -320,6 +320,7 @@ export const DepthCascadeEngine: React.FC<DanmakuSpatialEngineProps> = ({
                     kit={kit}
                     freezeStatic={freezeStatic}
                     bodyPx={isHero ? bodyPx + 1.2 : bodyPx - 0.3}
+                    alignRight={geo.isRight}
                   />
                 </div>
               </div>

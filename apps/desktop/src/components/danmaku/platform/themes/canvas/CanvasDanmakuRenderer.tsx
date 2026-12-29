@@ -29,7 +29,11 @@ import { AmountLabel } from "../../primitives/AmountLabel";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./canvasDanmaku.css";
 
 function fmtTime(ts: number): string {
@@ -553,15 +557,17 @@ const CanvasChatCard: React.FC<{
               </div>
             )}
 
-            {event.sticker ? (
+            {event.sticker && (
               <div data-canto-part="sticker-box">
                 <StickerPrimitive
                   sticker={event.sticker}
                   freezeDynamic={settings.freezeDynamicStickers}
                   maxHeightPx={58}
+                  fallbackText={event.text}
                 />
               </div>
-            ) : (
+            )}
+            {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
               <div
                 className="canto-canvas-body"
                 data-canto-part="message-body"
@@ -569,6 +575,7 @@ const CanvasChatCard: React.FC<{
                   fontWeight: tier === "governor" ? 700 : settings.fontWeight,
                   letterSpacing: `${settings.letterSpacing}px`,
                   lineHeight: settings.lineHeight,
+                  marginTop: event.sticker ? "4px" : undefined,
                 }}
               >
                 <RichText

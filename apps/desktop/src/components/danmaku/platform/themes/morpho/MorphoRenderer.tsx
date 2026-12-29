@@ -20,7 +20,11 @@ import { AssetSlot } from "../../primitives/AssetSlot";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 import "./morpho.css";
 
 function fmtTime(ms: number): string {
@@ -506,17 +510,21 @@ const MorphoFloatingWire: React.FC<{
                 ↳ 回复 @{event.replyTo.userName}
               </div>
             )}
-            {event.sticker ? (
+            {event.sticker && (
               <StickerPrimitive
                 sticker={event.sticker}
                 freezeDynamic={settings.freezeDynamicStickers}
                 maxHeightPx={58}
+                fallbackText={event.text}
               />
-            ) : (
-              <RichText
-                segments={event.segments}
-                freezeDynamic={settings.freezeDynamicStickers}
-              />
+            )}
+            {hasAccompanyingTextWithSticker(event.text, event.segments, event.sticker) && (
+              <div style={{ marginTop: event.sticker ? "4px" : undefined }}>
+                <RichText
+                  segments={event.segments}
+                  freezeDynamic={settings.freezeDynamicStickers}
+                />
+              </div>
             )}
             {settings.showTimestamp && (
               <div

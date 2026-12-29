@@ -86,6 +86,22 @@ pub fn sniff_raster_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn is_namespaced_pack_candidate(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed
+        .as_bytes()
+        .get(..9)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"official_"))
+    {
+        return true;
+    }
+    let unwrapped = unwrap_live_emot_token(trimmed);
+    if !(unwrapped.starts_with('[') && unwrapped.ends_with(']')) {
+        return false;
+    }
+    let inner = &unwrapped[1..unwrapped.len() - 1];
+    inner.contains('_') && !inner.is_empty()
+}
 fn is_supported_ext(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -310,10 +326,15 @@ B 站主播后台上传「房间专属表情 / 舰长表情」时官方只允许
                     return Some(hit);
                 }
             }
-            let alias = derive_alias_lower(trimmed);
-            if !alias.is_empty() {
-                if let Some(hit) = idx.by_key.get(&alias) {
-                    return Some(hit);
+            // Never strip pack prefixes (`[星瞳_打call]` -> `"打call"`) to match a bare local
+            // file (`打call.gif`): bare local files only match unnamespaced room stickers or
+            // unnamespaced `[打call]`, never hijacking other creators' namespaced packs!
+            if !is_namespaced_pack_candidate(trimmed) {
+                let alias = derive_alias_lower(trimmed);
+                if !alias.is_empty() {
+                    if let Some(hit) = idx.by_key.get(&alias) {
+                        return Some(hit);
+                    }
                 }
             }
         }
@@ -331,7 +352,20 @@ B 站主播后台上传「房间专属表情 / 舰长表情」时官方只允许
 
         // 1. Existing `dm.sticker` (e.g. Bilibili static-only room/Guard sticker `room_*` or `upower_*`)
         if let Some(ref mut st) = dm.sticker {
-            if let Some(hit) = Self::lookup_locked(&idx, &[&st.token, &dm.text]) {
+            // Never let a bare alias file like `打call.webp` hijack Bilibili's official `official_*`
+            // sticker unless the streamer explicitly named the file `official_147.webp`.
+            let is_official_sticker = st
+                .token
+                .trim()
+                .as_bytes()
+                .get(..9)
+                .is_some_and(|b| b.eq_ignore_ascii_case(b"official_"));
+            let hit_opt = if is_official_sticker {
+                Self::lookup_locked(&idx, &[&st.token])
+            } else {
+                Self::lookup_locked(&idx, &[&st.token, &dm.text])
+            };
+            if let Some(hit) = hit_opt {
                 if st.static_url.is_none() && !st.url.is_empty() && st.url != hit.url {
                     st.static_url = Some(st.url.clone());
                 }
@@ -389,15 +423,20 @@ B 站主播后台上传「房间专属表情 / 舰长表情」时官方只允许
             }
         }
 
-        // 3. Standalone whole-message text matching a local custom emote file (e.g. `[主播贴贴]`)
+        // 3. Standalone whole-message text matching a local custom emote file — strictly requires
+        //    explicit bracketed `[...]` syntax so plain text like `"吃瓜"` is never hijacked.
         let trimmed = dm.text.trim();
-        if dm.sticker.is_none() && dm.emots.is_empty() && !trimmed.is_empty() {
+        let is_single_bracket = trimmed.starts_with('[')
+            && trimmed.ends_with(']')
+            && extract_bracket_tokens(trimmed).len() == 1;
+        if dm.sticker.is_none() && dm.emots.is_empty() && is_single_bracket {
             if let Some(hit) = Self::lookup_locked(&idx, &[trimmed]) {
                 dm.sticker = Some(DanmakuEmot {
                     token: trimmed.to_string(),
                     url: hit.url.clone(),
                     animated_url: hit.is_dynamic.then(|| hit.url.clone()),
                     static_url: None,
+                    label: Some(trimmed.to_string()),
                     width: 0,
                     height: 0,
                     is_dynamic: hit.is_dynamic && animate_emots,
@@ -418,6 +457,7 @@ B 站主播后台上传「房间专属表情 / 舰长表情」时官方只允许
                         url: hit.url.clone(),
                         animated_url: hit.is_dynamic.then(|| hit.url.clone()),
                         static_url: None,
+                        label: None,
                         width: 48,
                         height: 48,
                         is_dynamic: hit.is_dynamic && animate_emots,
@@ -475,6 +515,74 @@ mod tests {
         );
         assert_eq!(st.width, 0);
         assert_eq!(st.height, 0);
+
+        // Must NOT hijack Bilibili official sticker `official_147` or plain unbracketed text
+        let mut official_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "主播贴贴".into(),
+            sticker: Some(DanmakuEmot {
+                token: "official_147".into(),
+                url: "https://i0.hdslb.com/bfs/emote/official.webp".into(),
+                width: 120,
+                height: 120,
+                is_dynamic: true,
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        assert!(!store.apply_to_danmaku(&mut official_dm, true));
+        assert_eq!(
+            official_dm.sticker.as_ref().unwrap().url,
+            "https://i0.hdslb.com/bfs/emote/official.webp"
+        );
+
+        let mut plain_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "主播贴贴".into(),
+            ..DanmakuMessage::default()
+        };
+        assert!(!store.apply_to_danmaku(&mut plain_dm, true));
+        assert!(plain_dm.sticker.is_none());
+
+        // Never let a bare `主播贴贴.gif` hijack a namespaced pack sticker (`upower_[其他主播_主播贴贴]`)
+        // or namespaced inline emot (`[其他主播_主播贴贴]`) unless the local file carries that namespace!
+        let mut other_pack_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "[其他主播_主播贴贴]".into(),
+            sticker: Some(DanmakuEmot {
+                token: "upower_[其他主播_主播贴贴]".into(),
+                url: "https://i0.hdslb.com/bfs/garb/other_pack.webp".into(),
+                width: 120,
+                height: 120,
+                is_dynamic: true,
+                ..DanmakuEmot::default()
+            }),
+            ..DanmakuMessage::default()
+        };
+        assert!(!store.apply_to_danmaku(&mut other_pack_dm, true));
+        assert_eq!(
+            other_pack_dm.sticker.as_ref().unwrap().url,
+            "https://i0.hdslb.com/bfs/garb/other_pack.webp"
+        );
+
+        let mut other_inline_dm = DanmakuMessage {
+            room_id: 1900561793,
+            text: "哈哈[其他主播_主播贴贴]".into(),
+            emots: vec![DanmakuEmot {
+                token: "[其他主播_主播贴贴]".into(),
+                url: "https://i0.hdslb.com/bfs/garb/other_inline.png".into(),
+                width: 28,
+                height: 28,
+                is_dynamic: false,
+                ..DanmakuEmot::default()
+            }],
+            ..DanmakuMessage::default()
+        };
+        assert!(!store.apply_to_danmaku(&mut other_inline_dm, true));
+        assert_eq!(
+            other_inline_dm.emots[0].url,
+            "https://i0.hdslb.com/bfs/garb/other_inline.png"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

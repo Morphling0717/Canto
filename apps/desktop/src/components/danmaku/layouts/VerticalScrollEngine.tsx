@@ -203,9 +203,9 @@ export const VerticalScrollEngine: React.FC<DanmakuSpatialEngineProps> = ({
                   />
                 </div>
 
-                {/* Bottom Colophon Seal / Timestamp */}
-                <div className="flex shrink-0 items-center justify-center">
-                  {isVip && kit.motifAsset ? (
+                {/* Bottom Colophon Seal + Timestamp (never mutually exclusive!) */}
+                <div className="flex shrink-0 flex-col items-center justify-center gap-1">
+                  {isVip && kit.motifAsset && (
                     <AssetSlot
                       src={kit.motifAsset}
                       alt=""
@@ -213,19 +213,20 @@ export const VerticalScrollEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       height={18}
                       style={{ width: "16px", height: "16px", objectFit: "contain" }}
                     />
-                  ) : cfg.show_timestamp ? (
+                  )}
+                  {cfg.show_timestamp ? (
                     <span
-                      className="font-mono opacity-80"
+                      className="font-mono opacity-85"
                       style={{ fontSize: "9px", color: kit.textMuted }}
                     >
                       {fmtShortTime(ev.timestampMs)}
                     </span>
-                  ) : (
+                  ) : !isVip || !kit.motifAsset ? (
                     <span
                       className="h-1.5 w-1.5 rotate-45"
                       style={{ backgroundColor: kit.accent }}
                     />
-                  )}
+                  ) : null}
                 </div>
               </div>
 

@@ -24,7 +24,11 @@ import { AmountLabel } from "../../primitives/AmountLabel";
 import { Avatar } from "../../primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../../primitives/BottomPinnedScrollFeed";
 import { OverflowAutoScroller } from "../../primitives/OverflowAutoScroller";
-import { RichText, StickerPrimitive } from "../../primitives/RichText";
+import {
+  hasAccompanyingTextWithSticker,
+  RichText,
+  StickerPrimitive,
+} from "../../primitives/RichText";
 
 function safeHex(raw: string | undefined | null, fallback: string): string {
   const t = (raw ?? "").trim();
@@ -656,12 +660,14 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
                 textShadow: "var(--canto-text-shadow, none)",
               }}
             >
-              {ev.sticker ? (
+              {ev.sticker && (
                 <StickerPrimitive
                   sticker={ev.sticker}
                   freezeDynamic={settings.freezeDynamicStickers}
+                  fallbackText={ev.text}
                 />
-              ) : (
+              )}
+              {hasAccompanyingTextWithSticker(ev.text, ev.segments, ev.sticker) && (
                 <RichText
                   segments={ev.segments}
                   freezeDynamic={settings.freezeDynamicStickers}

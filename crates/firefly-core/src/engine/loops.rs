@@ -284,13 +284,27 @@ impl FireflyEngine {
                         LiveRoomEvent::Danmaku(dm) => {
                             let is_song_cmd = {
                                 let st = engine.state.read();
-                                let head = dm.text.split_whitespace().next().unwrap_or_default();
-                                crate::plugins::diange::parse_request_command(&st.config.diange, &dm.text)
+                                let cmd_text =
+                                    super::danmaku::strip_known_inline_emots(&dm.text, &dm.emots);
+                                let head = cmd_text
+                                    .split(|c: char| c.is_whitespace() || c == ':' || c == '：')
+                                    .next()
+                                    .unwrap_or_default();
+                                crate::plugins::diange::parse_request_command(
+                                    &st.config.diange,
+                                    &cmd_text,
+                                )
+                                .is_some()
+                                    || crate::plugins::diange::parse_album_command(
+                                        &st.config.diange,
+                                        &cmd_text,
+                                    )
                                     .is_some()
-                                    || crate::plugins::diange::parse_album_command(&st.config.diange, &dm.text)
-                                        .is_some()
-                                    || crate::plugins::diange::parse_cancel_command(&st.config.diange, &dm.text)
-                                        .is_some()
+                                    || crate::plugins::diange::parse_cancel_command(
+                                        &st.config.diange,
+                                        &cmd_text,
+                                    )
+                                    .is_some()
                                     || (!head.is_empty()
                                         && st
                                             .config
@@ -298,6 +312,26 @@ impl FireflyEngine {
                                             .commands
                                             .split('|')
                                             .any(|c| c.trim().eq_ignore_ascii_case(head)))
+                                    || !matches!(
+                                        crate::plugins::yinliang::evaluate_volume_command_with_privilege(
+                                            &st.config.yinliang,
+                                            &cmd_text,
+                                            &dm.user,
+                                            0.5,
+                                            true,
+                                        ),
+                                        crate::plugins::yinliang::VolumeDecision::Ignored
+                                    )
+                                    || !matches!(
+                                        crate::plugins::shengdiao::evaluate_pitch_command_with_privilege(
+                                            &st.config.shengdiao,
+                                            &cmd_text,
+                                            &dm.user,
+                                            0,
+                                            true,
+                                        ),
+                                        crate::plugins::shengdiao::PitchDecision::Ignored
+                                    )
                             };
                             engine
                                 .chat_feed

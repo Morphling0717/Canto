@@ -166,6 +166,7 @@ export interface StickerAsset {
   token: string;
   url: string;
   fallbackUrl?: string;
+  label?: string;
   width?: number;
   height?: number;
   isDynamic: boolean;
@@ -405,4 +406,52 @@ export function formatRoomOnlineLabel(
 export interface FloodState {
   active: boolean;
   eventsPerSec: number;
+}
+
+/**
+ * Returns true when a chat message carrying a `sticker` ALSO has real accompanying typed text
+ * (mixed inline emots, text alongside `[token]`, spaces/punctuation, or sentence-length text)
+ * so renderers show BOTH the sticker and the typed text instead of swallowing typed words.
+ */
+export function hasAccompanyingTextWithSticker(
+  text: string | undefined | null,
+  segments: readonly MessageSegment[] | undefined | null,
+  sticker: { token?: string | null; label?: string | null } | undefined | null,
+): boolean {
+  if (!sticker) return true;
+  const trimmed = (text ?? "").trim();
+  if (!trimmed) return false;
+  if (segments?.some((s) => s.type === "emot")) return true;
+
+  const matchesCandidate = (rawCand: string | undefined | null): boolean => {
+    const c = (rawCand ?? "").trim();
+    if (!c) return false;
+    const unwrapped = c.replace(/^upower_/i, "");
+    const bare = unwrapped.replace(/^\[|\]$/g, "");
+    return (
+      trimmed === c ||
+      trimmed === unwrapped ||
+      trimmed === bare ||
+      trimmed === `[${bare}]`
+    );
+  };
+
+  if (matchesCandidate(sticker.label) || matchesCandidate(sticker.token)) {
+    return false;
+  }
+
+  // When the backend resolved the sticker's authoritative display label (e.g. `"晚安~"`, `"吃瓜"`),
+  // any non-matching text is genuine viewer-typed words (even short 2-5 char unpunctuated replies).
+  if (sticker.label && sticker.label.trim().length > 0) {
+    return true;
+  }
+
+  if (/^\[[^[\]]+\]$/.test(trimmed)) return false;
+  if (/\[[^[\]]+\]/.test(trimmed)) {
+    const withoutBrackets = trimmed.replace(/\[[^[\]]+\]/g, "").trim();
+    if (withoutBrackets.length > 0) return true;
+  }
+  if (/[\s，。！？、；：（）()~～,.!?;:]/.test(trimmed)) return true;
+  if (Array.from(trimmed).length > 10) return true;
+  return false;
 }

@@ -20,6 +20,38 @@
 
 ---
 
+## v2.0.2（2026-12-29）— 弹幕全链路表情词表隔离、图文贴纸零吞字与跨排版边缘隐患清理
+
+收到主播实播截图反馈两处典型问题：一是直播间专属「打call」贴纸被渲染成了 B 站官方动态「打call」表情；二是 `DM-03 交错对谈台` 里观众发了贴纸并打了字，气泡却只显示贴纸把文字吞了，顺带暴露了窄宽下时间折行裁切与气泡尖角竖缝。顺着这两条线索把 `firefly-liveroom`、`firefly-core`、`firefly-server` 和前端全套弹幕渲染器彻底排查了一遍，一次性清掉 12 项同族隐患。
+
+### 1. 表情词表三级隔离与协议解析零丢字（Rust 后端）
+- **`room_*` 与无括号 `official_*` 从全局 `by_token` 彻底剥离（`emoticon_catalog.rs`）**：
+  - B 站 `GetEmoticons` 接口会同时返回 `pkg_type == 2` 的官方大贴纸（`official_147` `"打call"`、`official_150` `"吃瓜"`，注意 `emoticon_unique` 与 `descript` 均无方括号）以及本房专属表情（`room_<room_id>_<id>`）。此前全局持久化索引一方面把 `room_*` 的中文名写进了 `by_token`，另一方面为无括号词条合成了 `[吃瓜]` / `[打call]` 写入 `by_token`，直接覆盖掉 1 号包「小黄脸」的 28×28 行内静态表情，并在跨房或同名时发生碰撞。
+  - 现将磁盘索引 `INDEX_SCHEMA_VERSION` 升至 `4`（启动自动重建历史污染缓存）：`room_*` 绝不进入持久化快照且仅走当房内存 `by_unique` / SHA1；无括号 `official_*` 仅注册进 `by_unique` 与 `by_static_sha1`，禁止合成假 `[...]` 覆盖 `by_token`。
+  - **踩坑记录**：过滤 `room_` 前缀时如果直接对 `&str` 切 `&k[..5]`，遇到 `"奏未终"` 这类首字 3 字节 UTF-8 中文会因为字节下标 `5` 落在第二个汉字内部直接 panic；统一改用 `k.as_bytes().get(..5)` 按 ASCII 字节前缀安全比对。
+- **本地 `custom-emotes` 命名空间防误伤（`custom_emotes.rs`）**：
+  - 本地 `custom-emotes/打call.gif` 的裸别名后缀匹配现在显式跳过带包名下划线的命名空间 token（如 `[其他主播_打call]`、`upower_[...]`、`official_*`），只匹配本房 `room_*` 或无前缀的本房表情名。
+- **B 站 `dm_type` 精确分流与抖音 RTF `default_pattern + content` 合并**：
+  - `bilibili.rs` 与 `openblive.rs` 严格核对 `extra_json["dm_type"]`（`1` 为独立贴纸，`0` 为普通图文），`info[1]` 为空时回退 `extra_json["content"]`，且 `dm_type == 0` 时仅对带 `[...]` 的完整 token 做行内表情拆分，绝不把 `"我是吃瓜群众"` 按无括号 `"吃瓜"` 切碎。
+  - `douyin/pb_webcast.rs` 补齐 `Webcast.Data.Text` 的 `field 2 (default_pattern)` `{0:image}` 槽位替换；当 `rtf` `pieces` 只下发表情片段而观众真实打字在 `WebcastChatMessage.content (f3)` 时做零丢失合并，不再因 `r.emots` 非空而把 `content` 抹空。
+
+### 2. `sticker.label` 权威透传、点歌过滤、TTS 与跨平台特效隔离
+- **为什么纯靠前端标点/长度启发式不够用**：很多主播给纯房间贴纸起名叫 `"晚安~"`、`"好耶！"`（自带标点），只靠标点正则会把纯贴纸误判成“附带正文”而在贴纸底下再印一遍 `"晚安~"`；反过来观众发贴纸配一句 5 个字没标点的 `"主播晚上好"` 又会被长度阈值吞掉。现在由 Rust 端在 `DanmakuEmot.label` 直接下发贴纸真实名称，前端 `hasAccompanyingTextWithSticker` 优先剥离 `sticker.token` 与 `sticker.label` 后看是否仍有剩余正文或行内表情，两头都不误判。
+- **点歌指令清洗与隐藏对齐**：
+  - `engine/danmaku.rs` 新增 `strip_known_inline_emots`，仅剥离 `dm.emots` 中已核验的表情 token，不再用粗暴的 `\[[^\[\]]+\]` 删掉点歌名里的 `[4K60FPS]`；`engine/loops.rs` 支持中英文冒号分隔（`点歌：晴天`）及 `yinliang` / `shengdiao` 指令头。
+  - 前端 `danmakuStreamPolicy.ts` 移除误伤 `#1 冲冲冲` / `#666` 的 `#\d+` 分支，并与后端指令集对齐。
+- **TTS 语音净化与跨平台 VAP 特效隔离**：
+  - `danmakuTts.ts` 过滤 `(?:upower_)?\[[^[\]]{1,80}\]` 与 `room_*` / `official_*` 裸码，纯贴纸弹幕静音跳过；
+  - `CantoStageMediaFxHost.tsx` 给 `coalesceKey` 加上 `${item.platform}:` 前缀，抖音礼物仅匹配通用金额档位而不再串查 B 站专属 `gift_map`。
+- **图片代理域名后缀严校验（`proxy.rs`）**：把 `host.contains("hdslb.com")` 收紧为严格的 `.hdslb.com` / `.bilibili.com` 域名后缀校验，并将 `/bfs/live/` 纳入表情磁盘缓存路径白名单。
+
+### 3. 全端渲染兜底与多排版像素核验
+- **桌面悬浮窗 / 导播舱 / 手机遥控端**：`DanmakuItemRow.tsx` 贴纸 `onError` 不再把节点 `display: none` 留出空壳气泡，而是切换显示 `[label]` 胶囊；`DanmakuFeedList.tsx` 按 `enter / follow / special_follow / share` 准确输出互动文案；三端全部接通 `animate_bilibili_emots` 开关。
+- **多排版细节修复**：`CoutureDanmakuKit` 与 `DM-02..DM-08` 在 `message_align: "right"` 下让大贴纸同步靠右；`DM-05 竖排诗笺卷` 解除 VIP 印章与时间戳的二选一互斥，并给竖排盲盒补齐顶部对齐长昵称与 `花 · 标价 · 赚` 账单列；`DM-03` 消除气泡尖角竖缝、留出右侧挂件安全边距，并将各主题可换行的欢迎条/丝带/轻礼胶囊从 `border-radius: 999px` 收至 `14px` 防止多行半圆切字。
+- **验证门禁**：Rust `firefly-liveroom` (35) + `firefly-core` (120) + `firefly-server` (20) 单测全绿且全工作区 `clippy -D warnings` 0 警告；前端单测增至 70/70 全绿，4 组 2× DPR 无头 Chromium 实机截图逐张核验通过。
+
+---
+
 ## v2.0.1（2026-12-25）— 全源组件调节项全链路排查、暗截断清零与单调性守卫
 
 `v2.0.0` 发出去不久就收到真实用户反馈：点歌板跑马灯字号拉到一半往后拉字不再变大。顺藤摸瓜把点歌板、视频源、逐字歌词、频谱、特效 PV、弹幕姬和桌面悬浮窗的所有 UI 控件按「控制台滑块区间 → 前端解析器 → 渲染组件 / CSS → Rust `sanitize()`」全链路过了一遍，把同类“滑块能拖但下游夹死/漏接/强覆写”的隐患一次清干净。

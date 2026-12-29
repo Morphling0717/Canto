@@ -66,7 +66,7 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
           {pinnedSuperChats.slice(0, 3).map((sc) => (
             <div
               key={sc.scId}
-              className="relative flex items-center gap-1.5 overflow-hidden rounded-full px-3 py-1 tabular-nums font-extrabold"
+              className="relative flex items-center gap-1.5 overflow-hidden rounded-[14px] px-3 py-1 tabular-nums font-extrabold"
               style={{
                 fontSize: `${Math.max(12, Math.round(metaPx * 1.05))}px`,
                 background: kit.pinnedChipBg,
@@ -101,8 +101,8 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
         gap={Math.max(7, cfg.item_gap + 2)}
         topPadPx={6}
         bottomPadPx={12}
-        sidePadLeftPx={2}
-        sidePadRightPx={2}
+        sidePadLeftPx={6}
+        sidePadRightPx={8}
         depsKey={`${visibleEvents.length}:${cfg.font_scale}:${cfg.bubble_width_mode}:${cfg.bubble_width_pct}`}
       >
         {visibleEvents.map((ev) => {
@@ -133,7 +133,7 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
             return (
               <div
                 key={ev.eventId}
-                className={`mx-auto max-w-[96%] shrink-0 break-words rounded-full px-3 py-1 text-center text-[11.5px] font-bold ${
+                className={`mx-auto max-w-[96%] shrink-0 break-words rounded-[14px] px-3 py-1 text-center text-[11.5px] font-bold ${
                   fresh ? "cdm-anim-up" : ""
                 }`}
                 style={{
@@ -189,9 +189,9 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
                       style={{
                         position: "absolute",
                         top: "-4px",
-                        right: "-5px",
-                        width: "17px",
-                        height: "17px",
+                        right: "-2px",
+                        width: "16px",
+                        height: "16px",
                         objectFit: "contain",
                       }}
                     />
@@ -208,122 +208,168 @@ export const DuetDialogEngine: React.FC<DanmakuSpatialEngineProps> = ({
                 {(() => {
                   const transparentLightMeta =
                     kit.isLight && (!cfg.show_stage_frame || cfg.panel_bg_opacity < 0.38);
+                  const timestampEl = cfg.show_timestamp ? (
+                    <span
+                      className="shrink-0 tabular-nums font-bold"
+                      style={{
+                        fontSize: `${Math.max(11, metaPx)}px`,
+                        color: kit.isLight ? kit.textSecondary : kit.textMuted,
+                        textShadow: kit.isLight ? "none" : kit.contourShadow,
+                        marginRight: isRightLane ? "2px" : undefined,
+                        marginLeft: !isRightLane ? "2px" : undefined,
+                      }}
+                    >
+                      {fmtShortTime(ev.timestampMs)}
+                    </span>
+                  ) : null;
                   return (
-                    <div
-                      className={`mb-1 flex flex-wrap items-center gap-1.5 ${
-                        isRightLane ? "flex-row-reverse" : "flex-row"
-                      }`}
-                      style={
+                    <CoutureIdentityRibbon
+                      user={ev.user}
+                      cfg={cfg}
+                      kit={kit}
+                      namePx={namePx}
+                      metaPx={metaPx}
+                      alignRight={isRightLane}
+                      noContour={kit.isLight}
+                      leadingSlot={isRightLane ? timestampEl : undefined}
+                      trailingSlot={!isRightLane ? timestampEl : undefined}
+                      containerClassName="mb-1 max-w-full"
+                      containerStyle={
                         transparentLightMeta
                           ? {
                               background: "rgba(255, 250, 245, 0.92)",
                               border: `1px solid ${kit.surfaceBorder}`,
-                              borderRadius: "999px",
-                              padding: "2px 8px",
-                              boxShadow: "0 2px 8px rgba(0, 0, 0, 0.22)",
+                              borderRadius: "12px",
+                              padding: "3px 10px",
+                              boxShadow: "0 2px 8px rgba(0, 0, 0, 0.2)",
                             }
                           : undefined
                       }
-                    >
-                      <CoutureIdentityRibbon
-                        user={ev.user}
-                        cfg={cfg}
-                        kit={kit}
-                        namePx={namePx}
-                        metaPx={metaPx}
-                        alignRight={isRightLane}
-                        noContour={kit.isLight}
-                      />
-                      {cfg.show_timestamp && (
-                        <span
-                          className="tabular-nums font-bold"
-                          style={{
-                            fontSize: `${Math.max(11.5, metaPx)}px`,
-                            color: kit.isLight ? kit.textSecondary : kit.textMuted,
-                            textShadow: kit.isLight ? "none" : kit.contourShadow,
-                          }}
-                        >
-                          {fmtShortTime(ev.timestampMs)}
-                        </span>
-                      )}
-                    </div>
+                    />
                   );
                 })()}
 
-                {/* Speech Bubble with Directional SVG Tail */}
-                <div
-                  className={`relative block ${isRightLane ? "pr-[7px]" : "pl-[7px]"}`}
-                  style={bubbleWrapStyle}
-                >
-                  <svg
-                    width="9"
-                    height="13"
-                    viewBox="0 0 9 13"
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-[8px] z-10"
-                    style={
-                      isRightLane
-                        ? { right: 0, transform: "scaleX(-1)" }
-                        : { left: 0 }
-                    }
-                  >
-                    <path
-                      d="M 9 0 L 1.2 4.8 Q 0 5.8 1.5 6.8 L 9 12 Z"
-                      fill={
-                        isRightLane
-                          ? kit.isLight
-                            ? "#fff5f9"
-                            : themeRgba(tc.border, 0.34)
-                          : kit.surfaceBg
+                {/* Speech Bubble with Seamless Directional SVG Tail (zero border seam at any opacity) */}
+                {(() => {
+                  const cardAlpha = Math.max(0, Math.min(1, cfg.card_bg_opacity));
+                  const showTail = cardAlpha > 0.01;
+                  const tailFill = isRightLane
+                    ? kit.coutureId === "pastel"
+                      ? `rgba(242, 240, 250, ${(0.97 * cardAlpha).toFixed(3)})`
+                      : kit.coutureId === "playbill"
+                        ? `rgba(252, 239, 209, ${(0.97 * cardAlpha).toFixed(3)})`
+                        : kit.isLight
+                          ? kit.surfaceBg
+                          : themeRgba(tc.border, 0.34 * cardAlpha)
+                    : kit.surfaceBg;
+                  const tailStroke = isRightLane ? tc.border : kit.surfaceBorder;
+                  const bubbleRadius = isRightLane
+                    ? "16px 4px 16px 16px"
+                    : "4px 16px 16px 16px";
+                  const borderMaskStyle: React.CSSProperties = showTail
+                    ? {
+                        maskImage: "linear-gradient(#000, #000), linear-gradient(#000, #000)",
+                        maskPosition: isRightLane ? "0 0, right 9.7px" : "0 0, left 9.7px",
+                        maskSize: "100% 100%, 4px 10.4px",
+                        maskRepeat: "no-repeat",
+                        maskComposite: "exclude",
+                        WebkitMaskImage:
+                          "linear-gradient(#000, #000), linear-gradient(#000, #000)",
+                        WebkitMaskPosition: isRightLane ? "0 0, right 9.7px" : "0 0, left 9.7px",
+                        WebkitMaskSize: "100% 100%, 4px 10.4px",
+                        WebkitMaskRepeat: "no-repeat",
+                        WebkitMaskComposite: "xor",
                       }
-                      stroke={isRightLane ? tc.border : kit.surfaceBorder}
-                      strokeWidth="1.2"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                    : {};
+                  return (
+                    <div
+                      className={`relative block ${showTail ? (isRightLane ? "pr-[7px]" : "pl-[7px]") : ""}`}
+                      style={bubbleWrapStyle}
+                    >
+                      {showTail && (
+                        <svg
+                          width="7"
+                          height="13"
+                          viewBox="0 0 7 13"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-[8.5px] z-10 overflow-visible"
+                          style={
+                            isRightLane
+                              ? { right: 0, transform: "scaleX(-1)" }
+                              : { left: 0 }
+                          }
+                        >
+                          <path
+                            d="M 7.1 1.2 L 1.0 5.4 Q 0.1 6.2 1.2 7.1 L 7.1 11.6 Z"
+                            fill={tailFill}
+                            stroke="none"
+                          />
+                          <path
+                            d="M 7.6 1.1 L 1.0 5.4 Q 0.1 6.2 1.2 7.1 L 7.6 11.7"
+                            fill="none"
+                            stroke={tailStroke}
+                            strokeWidth="1.3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      )}
 
-                  <div
-                    className="relative w-full overflow-hidden"
-                    style={{
-                      padding: resolveCardPaddingPx(cfg, 8, 12),
-                      borderRadius: isRightLane
-                        ? "16px 4px 16px 16px"
-                        : "4px 16px 16px 16px",
-                      background: isRightLane ? kit.surfaceVipBg : kit.surfaceBg,
-                      border: `1.3px solid ${isRightLane ? tc.border : kit.surfaceBorder}`,
-                      boxShadow:
-                        cfg.card_bg_opacity <= 0.01
-                          ? "none"
-                          : isRightLane
-                            ? `${tc.glow}, inset 0 0 0 2px ${kit.isLight ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.06)"}`
-                            : `0 3px 10px rgba(0, 0, 0, ${kit.isLight ? "0.1" : "0.25"})`,
-                    }}
-                  >
-                    {ev.replyTo && (
                       <div
-                        className="mb-1 flex flex-wrap items-center gap-1 rounded px-2 py-0.5 font-extrabold"
+                        className="relative w-full overflow-hidden"
                         style={{
-                          fontSize: `${Math.max(12.5, Math.round(bodyPx * 0.82))}px`,
-                          background: kit.replyChipBg,
-                          borderLeft: `2.5px solid ${kit.gold}`,
-                          color: kit.textSecondary,
+                          padding: resolveCardPaddingPx(cfg, 8, 12),
+                          borderRadius: bubbleRadius,
+                          background: isRightLane ? kit.surfaceVipBg : kit.surfaceBg,
+                          boxShadow:
+                            cardAlpha <= 0.01
+                              ? "none"
+                              : isRightLane
+                                ? tc.glow
+                                : `0 3px 10px rgba(0, 0, 0, ${kit.isLight ? "0.1" : "0.25"})`,
                         }}
                       >
-                        <span>↳ 回复</span>
-                        <span className="break-words" style={{ color: kit.textGold }}>
-                          @{ev.replyTo.userName}
-                        </span>
+                        {showTail && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0"
+                            style={{
+                              borderRadius: bubbleRadius,
+                              border: `1.3px solid ${tailStroke}`,
+                              boxShadow: isRightLane
+                                ? `inset 0 0 0 2px ${kit.isLight ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.06)"}`
+                                : undefined,
+                              ...borderMaskStyle,
+                            }}
+                          />
+                        )}
+                        {ev.replyTo && (
+                          <div
+                            className="mb-1 flex flex-wrap items-center gap-1 rounded px-2 py-0.5 font-extrabold"
+                            style={{
+                              fontSize: `${Math.max(12.5, Math.round(bodyPx * 0.82))}px`,
+                              background: kit.replyChipBg,
+                              borderLeft: `2.5px solid ${kit.gold}`,
+                              color: kit.textSecondary,
+                            }}
+                          >
+                            <span>↳ 回复</span>
+                            <span className="break-words" style={{ color: kit.textGold }}>
+                              @{ev.replyTo.userName}
+                            </span>
+                          </div>
+                        )}
+                        <CoutureRichBody
+                          event={ev}
+                          cfg={cfg}
+                          kit={kit}
+                          freezeStatic={freezeStatic}
+                          bodyPx={bodyPx}
+                        />
                       </div>
-                    )}
-                    <CoutureRichBody
-                      event={ev}
-                      cfg={cfg}
-                      kit={kit}
-                      freezeStatic={freezeStatic}
-                      bodyPx={bodyPx}
-                    />
-                  </div>
-                </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           );

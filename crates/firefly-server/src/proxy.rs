@@ -528,6 +528,16 @@ fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn is_bilibili_cdn_host(host: &str) -> bool {
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    lower == "hdslb.com"
+        || lower.ends_with(".hdslb.com")
+        || lower == "bilibili.com"
+        || lower.ends_with(".bilibili.com")
+        || lower == "bilivideo.com"
+        || lower.ends_with(".bilivideo.com")
+}
+
 fn is_douyin_cdn_host(host: &str) -> bool {
     let lower = host.trim_end_matches('.').to_ascii_lowercase();
     lower == "douyinpic.com"
@@ -545,8 +555,10 @@ fn is_douyin_cdn_host(host: &str) -> bool {
 fn is_bili_emote_disk_cache_eligible(url: &Url) -> bool {
     let host = url.host_str().unwrap_or("");
     let path = url.path();
-    (host.contains("hdslb.com")
-        && (path.contains("/bfs/emote/") || path.contains("/bfs/garb/")))
+    (is_bilibili_cdn_host(host)
+        && (path.contains("/bfs/emote/")
+            || path.contains("/bfs/garb/")
+            || path.contains("/bfs/live/")))
         || (is_douyin_cdn_host(host)
             && (path.contains("/webcast/")
                 || path.contains("emote")
@@ -732,7 +744,7 @@ pub async fn proxy_image_handler(
         }
         let mut req = client.get(current_url.as_str());
         if let Some(host) = current_url.host_str() {
-            if host.contains("hdslb.com") || host.contains("bilibili.com") {
+            if is_bilibili_cdn_host(host) {
                 req = req
                     .header(header::REFERER, "https://live.bilibili.com/")
                     .header(
@@ -905,6 +917,13 @@ mod tests {
         assert!(!is_douyin_cdn_host("evil-douyinpic.com"));
         assert!(!is_douyin_cdn_host("douyinpic.com.attacker.test"));
         assert!(!is_douyin_cdn_host("i0.hdslb.com"));
+        assert!(is_bilibili_cdn_host("i0.hdslb.com"));
+        assert!(is_bilibili_cdn_host("s1.hdslb.com"));
+        assert!(!is_bilibili_cdn_host("evil-hdslb.com"));
+        assert!(!is_bilibili_cdn_host("hdslb.com.attacker.test"));
+        assert!(is_bili_emote_disk_cache_eligible(
+            &Url::parse("https://i0.hdslb.com/bfs/live/room_emote.webp").unwrap()
+        ));
     }
 
     #[test]

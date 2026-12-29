@@ -12,6 +12,7 @@ import {
   formatBlindBoxDetail,
   formatMonetaryTag,
 } from "./formatMoney";
+import { hasAccompanyingTextWithSticker } from "./platform/eventContract";
 
 interface DanmakuItemRowProps {
   item: ChatFeedItem;
@@ -19,6 +20,7 @@ interface DanmakuItemRowProps {
   showAvatar?: boolean;
   showMedal?: boolean;
   showTimestamp?: boolean;
+  animateEmots?: boolean;
   fontScale?: number;
   variant?: "floating" | "rack";
   onCopyText?: (text: string) => void;
@@ -68,6 +70,7 @@ function renderTextWithEmots(
   text: string,
   emots: DanmakuEmot[] | undefined,
   serverPort: number,
+  animateEmots = true,
 ): React.ReactNode {
   const cleanText = text.includes("[UPOWER_")
     ? text.replace(/\[UPOWER_\d+_([^[\]]{1,32})\]/g, "[$1]")
@@ -93,9 +96,12 @@ function renderTextWithEmots(
         : part;
       return <React.Fragment key={idx}>{humanized}</React.Fragment>;
     }
-    const src = buildChatImageProxyUrl(em.animated_url || em.url, serverPort);
+    const preferredRaw = animateEmots
+      ? em.animated_url || em.url
+      : em.static_url || em.url || em.animated_url;
+    const src = buildChatImageProxyUrl(preferredRaw, serverPort);
     const fallbackSrc =
-      em.static_url && em.static_url !== (em.animated_url || em.url)
+      em.static_url && em.static_url !== preferredRaw
         ? buildChatImageProxyUrl(em.static_url, serverPort)
         : null;
     if (!src) return <React.Fragment key={idx}>{part}</React.Fragment>;
@@ -237,12 +243,14 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
     showAvatar = true,
     showMedal = true,
     showTimestamp = true,
+    animateEmots = true,
     fontScale = 1,
     variant = "floating",
     onCopyText,
     onBlockUid,
   }) => {
     const isFloating = variant === "floating";
+    const [stickerLoadFailed, setStickerLoadFailed] = useState(false);
     const textStyle: React.CSSProperties = {
       fontSize: `${Math.round(13 * fontScale)}px`,
     };
@@ -277,7 +285,9 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
 
     // ── 1. Normal / Rich Danmaku ────────────────────────────────────────────
     if (item.kind === "danmaku") {
-      const primaryStickerRaw = item.sticker?.animated_url || item.sticker?.url;
+      const primaryStickerRaw = animateEmots
+        ? item.sticker?.animated_url || item.sticker?.url
+        : item.sticker?.static_url || item.sticker?.url || item.sticker?.animated_url;
       const stickerUrl = primaryStickerRaw
         ? buildChatImageProxyUrl(primaryStickerRaw, serverPort)
         : null;
@@ -285,6 +295,23 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
         item.sticker?.static_url && item.sticker.static_url !== primaryStickerRaw
           ? buildChatImageProxyUrl(item.sticker.static_url, serverPort)
           : null;
+      const hasInlineEmots = Array.isArray(item.emots) && item.emots.length > 0;
+      const showTextWithSticker = hasAccompanyingTextWithSticker(
+        item.text,
+        hasInlineEmots
+          ? [{ type: "emot", token: item.emots![0].token, url: item.emots![0].url }]
+          : [{ type: "text", text: item.text }],
+        item.sticker,
+      );
+      const rawFallbackLabel =
+        (item.sticker?.label && item.sticker.label.trim()) ||
+        (item.text && item.text.trim()) ||
+        item.sticker?.token ||
+        "表情";
+      const cleanStickerLabel = rawFallbackLabel
+        .replace(/^upower_/i, "")
+        .replace(/\[UPOWER_\d+_([^[\]]{1,32})\]/g, "$1")
+        .replace(/^\[|\]$/g, "");
       return (
         <div
           style={textStyle}
@@ -308,11 +335,11 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
                 回复 <span className="font-medium text-pink-300">@{item.reply_uname}</span>
               </div>
             )}
-            {stickerUrl ? (
+            {stickerUrl && !stickerLoadFailed && (
               <div className="mt-1 flex items-center gap-2">
                 <img
                   src={stickerUrl}
-                  alt={item.text}
+                  alt={cleanStickerLabel}
                   loading="lazy"
                   className="max-h-16 max-w-[144px] w-auto rounded-md object-contain"
                   onError={(e) => {
@@ -322,13 +349,21 @@ export const DanmakuItemRow: React.FC<DanmakuItemRowProps> = React.memo(
                       img.src = stickerFallbackUrl;
                       return;
                     }
-                    img.style.display = "none";
+                    setStickerLoadFailed(true);
                   }}
                 />
               </div>
-            ) : (
+            )}
+            {stickerUrl && stickerLoadFailed && !showTextWithSticker && (
+              <div className="mt-1">
+                <span className="inline-block rounded bg-fuchsia-500/20 px-2 py-0.5 text-[11px] font-semibold ring-1 ring-fuchsia-400/40">
+                  [{cleanStickerLabel}]
+                </span>
+              </div>
+            )}
+            {(!stickerUrl || showTextWithSticker) && (
               <div className="mt-0.5 break-words leading-snug">
-                {renderTextWithEmots(item.text, item.emots, serverPort)}
+                {renderTextWithEmots(item.text, item.emots, serverPort, animateEmots)}
               </div>
             )}
           </div>

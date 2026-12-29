@@ -2616,6 +2616,7 @@ export interface DanmakuEmot {
   url: string;
   animated_url?: string | null;
   static_url?: string | null;
+  label?: string | null;
   width?: number;
   height?: number;
   is_dynamic?: boolean;

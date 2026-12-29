@@ -20,6 +20,7 @@ import {
   deriveVisualEmphasisHint,
   formatRoomOnlineLabel,
   getIdentityPrivilegeDisplay,
+  hasAccompanyingTextWithSticker,
 } from "../components/danmaku/platform/eventContract.ts";
 import { nocturneManifest } from "../components/danmaku/platform/themes/nocturne/manifest.ts";
 import { morphoManifest } from "../components/danmaku/platform/themes/morpho/manifest.ts";
@@ -412,6 +413,118 @@ describe("Phase 1 DanmakuPresentationAdapter & Theme Manifests", () => {
     assert.equal(
       formatRoomOnlineLabel(dualMeta),
       "B站 200 · 抖音 7,300 · 合计 7,500",
+    );
+  });
+
+  it("never swallows typed text when a message carries both a sticker and typed words", () => {
+    // Pure standalone room/official/bracketed stickers keep sticker-only presentation
+    assert.equal(
+      hasAccompanyingTextWithSticker("吃瓜", [{ type: "text", text: "吃瓜" }], {
+        token: "room_1900561793_1",
+      }),
+      false,
+    );
+    assert.equal(
+      hasAccompanyingTextWithSticker("打call", [{ type: "text", text: "打call" }], {
+        token: "official_147",
+      }),
+      false,
+    );
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "[夜奏未终动态表情包_摘面具]",
+        [{ type: "text", text: "[夜奏未终动态表情包_摘面具]" }],
+        { token: "upower_[夜奏未终动态表情包_摘面具]" },
+      ),
+      false,
+    );
+
+    // Hybrid sticker + typed text / punctuation / inline emots MUST keep typed text visible
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "[吃瓜] 这段发言可能有些长（",
+        [{ type: "text", text: "[吃瓜] 这段发言可能有些长（" }],
+        { token: "room_1900561793_1" },
+      ),
+      true,
+    );
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "可能有些长（",
+        [{ type: "text", text: "可能有些长（" }],
+        { token: "room_1900561793_1" },
+      ),
+      true,
+    );
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "太好听了[大笑]",
+        [
+          { type: "text", text: "太好听了" },
+          { type: "emot", token: "[大笑]", url: "http://127.0.0.1/laugh.png" },
+        ],
+        { token: "garb_1" },
+      ),
+      true,
+    );
+
+    // Authoritative sticker.label disambiguation:
+    // 1) Pure room sticker named "晚安~" (contains punctuation!) must NOT duplicate caption below sticker
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "晚安~",
+        [{ type: "text", text: "晚安~" }],
+        { token: "room_1900561793_8", label: "晚安~" },
+      ),
+      false,
+    );
+    // 2) Hybrid sticker + short unpunctuated typed text ("主播晚上好") MUST preserve typed text!
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "主播晚上好",
+        [{ type: "text", text: "主播晚上好" }],
+        { token: "room_1900561793_1", label: "吃瓜" },
+      ),
+      true,
+    );
+    assert.equal(
+      hasAccompanyingTextWithSticker(
+        "[吃瓜] 主播晚上好",
+        [{ type: "text", text: "[吃瓜] 主播晚上好" }],
+        { token: "room_1900561793_1", label: "吃瓜" },
+      ),
+      true,
+    );
+  });
+
+  it("matches overlapping inline emot tokens longest-first and forwards sticker.label", () => {
+    const item: ChatFeedItem = {
+      id: "dm-prefix-emots",
+      seq: 88,
+      room_id: 1900561793,
+      timestamp_ms: 1_798_300_000_000,
+      kind: "danmaku",
+      text: "好听[哈哈哈]再来[哈哈]",
+      emots: [
+        { token: "[哈哈]", url: "https://i0.hdslb.com/bfs/emote/haha2.png", is_dynamic: false },
+        { token: "[哈哈哈]", url: "https://i0.hdslb.com/bfs/emote/haha3.png", is_dynamic: false },
+      ],
+      sticker: {
+        token: "room_1900561793_8",
+        label: "晚安~",
+        url: "https://i0.hdslb.com/bfs/live/goodnight.png",
+        is_dynamic: false,
+      },
+      user: { uid: "88", name: "测试观众", is_admin: false, guard_level: 0 },
+    };
+
+    const adapted = adaptChatFeedItem(item, 1, 29580);
+    if (adapted.kind !== "chat") throw new Error("expected chat");
+    assert.equal(adapted.sticker?.label, "晚安~");
+    assert.equal(adapted.segments.length, 4);
+    assert.deepEqual(
+      adapted.segments.map((s) => (s.type === "text" ? s.text : s.token)),
+      ["好听", "[哈哈哈]", "再来", "[哈哈]"],
     );
   });
 });

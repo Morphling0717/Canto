@@ -443,6 +443,7 @@ const DesktopDanmakuApp: React.FC = () => {
           showAvatar={config.show_avatar}
           showMedal={config.show_medal}
           showTimestamp={config.show_timestamp}
+          animateEmots={config.animate_bilibili_emots}
           fontScale={prefs.fontScale}
           variant="floating"
         />

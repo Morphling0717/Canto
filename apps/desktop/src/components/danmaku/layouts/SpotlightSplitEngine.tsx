@@ -174,7 +174,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
           {secondaryScs.map((sc) => (
             <div
               key={sc.scId}
-              className="relative flex items-center gap-1.5 overflow-hidden rounded-full px-2.5 py-0.5 tabular-nums font-extrabold"
+              className="relative flex items-center gap-1.5 overflow-hidden rounded-[14px] px-2.5 py-0.5 tabular-nums font-extrabold"
               style={{
                 fontSize: `${Math.max(12, Math.round(metaPx * 1.02))}px`,
                 background: kit.pinnedChipBg,
@@ -348,6 +348,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
                   kit={kit}
                   freezeStatic={freezeStatic}
                   bodyPx={bodyPx}
+                  alignRight={geo.isRight}
                 />
               </div>
             </div>

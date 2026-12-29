@@ -173,6 +173,7 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
         showAvatar={feed.config.show_avatar}
         showMedal={feed.config.show_medal}
         showTimestamp={feed.config.show_timestamp}
+        animateEmots={feed.config.animate_bilibili_emots}
         fontScale={Math.max(0.95, Math.min(1.25, feed.config.font_scale))}
         variant="rack"
         emptyHint="连接直播间后，弹幕、SC、礼物与上舰将在此实时同步；也可点右上角「演练」体验"
