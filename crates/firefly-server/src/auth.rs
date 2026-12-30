@@ -186,7 +186,7 @@ pub async fn require_control_token(
     (
         StatusCode::UNAUTHORIZED,
         Json(serde_json::json!({
-            "error": "安全限制：需要有效的播控会话令牌（X-Canto-Token）"
+            "error": "未授权：请重新扫码连接或刷新页面"
         })),
     )
         .into_response()

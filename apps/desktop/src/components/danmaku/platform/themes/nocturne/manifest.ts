@@ -3,8 +3,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const nocturneManifest: ThemeManifest = {
   id: "nocturne",
-  name: "Nocturne · 夜曲乐章",
-  subtitle: "暗黑歌剧丝绒剧院 · 雕框翼冠与蜡封手札舞台",
+  name: "夜曲乐章",
+  subtitle: "暗紫雕花外框、顶冠与火漆信件样式",
   version: "1.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Studio",
@@ -12,13 +12,11 @@ export const nocturneManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:nocturne",
   designSummary:
-    "完整歌剧雕花舞台外框、破框暗金翼冠、四角暗铁卷草雕花、左穿胶囊名牌八角铭牌、总督冰白乐谱反色卡，以及蜡封信件 SC / 皇家包厢上舰 / 红绒帷幕盲盒 / 绯红火漆票券红包。",
+    "暗紫雕花外框配顶部冠饰与四角花纹，包含胶囊名牌、总督浅色高亮卡片与火漆印章醒目留言。",
   architectureHighlights: [
-    "独立 React 组件树 NocturneRenderer（零共享 Card/Bubble 模板）",
-    "混合美术资产：4 件去溢色无损透明 PNG 核心插画 + 2 件矢量 SVG 乐谱/徽章",
-    "SC 表达为火漆蜡封歌剧信件（wax-seal.png 破框压印）",
-    "总督弹幕极性反转为冰白羊皮乐谱卡 + 深墨鎏金徽章",
-    "支持气泡铺满/自适应/自定义占宽与左中右对齐，完整保留正交复合身份",
+    "顶部冠饰、四角雕花与底部五线谱装饰",
+    "醒目留言采用火漆印章信件样式，总督弹幕采用浅色反色卡片",
+    "支持气泡宽度、左右居中对齐与外框/背景独立透明度调节",
   ],
   assets: {
     frames: [

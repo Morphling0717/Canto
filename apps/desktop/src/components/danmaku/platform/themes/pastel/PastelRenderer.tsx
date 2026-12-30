@@ -45,10 +45,10 @@ export const PastelRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId || "cloud_teaparty";
   const isFrameless = variantId === "sugar_float";
   const showFrame = !isFrameless && settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "CLOUD TEA PARTY";
+  const headerLabel = settings.stageTitle.trim() || "云朵茶会";
 
   const onlineText = settings.showOnlineCount
-    ? formatRoomOnlineLabel(roomMeta, (n) => `茶友 ${n}`)
+    ? formatRoomOnlineLabel(roomMeta)
     : null;
 
   return (
@@ -272,11 +272,11 @@ const PastelEventRouter: React.FC<PastelEventRouterProps> = React.memo(
       case "like": {
         const msg =
           event.kind === "enter"
-            ? `${event.user.name} 加入了云朵茶会`
+            ? `${event.user.name} 进入了直播间`
             : event.kind === "follow"
               ? `${event.user.name} ${event.followKind === "special" ? "特别关注了主播" : "关注了主播"}`
               : event.kind === "share"
-                ? `${event.user.name} 分享了茶会邀请函`
+                ? `${event.user.name} 分享了直播间`
                 : `${event.user.name} ${event.likeText}`;
         return (
           <div className={`pastel-free-whisper ${enterCls}`} data-event-kind={event.kind}>
@@ -547,7 +547,7 @@ const PastelLaceInvitationSC: React.FC<{ event: SuperChatEvent; enterCls: string
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <span style={{ color: "#ec4899", fontWeight: 900 }}>♡ 茶会请柬</span>
+          <span style={{ color: "#ec4899", fontWeight: 900 }}>醒目留言 SC</span>
           <span style={{ fontWeight: 800, color: "#5b1f4c", overflowWrap: "anywhere" }}>
             {event.user.name}
           </span>
@@ -629,11 +629,11 @@ const PastelSugarBellMedallion: React.FC<{ event: GuardEvent; enterCls: string }
           border: "1.2px solid #f472b6",
         }}
       >
-        ✿ 糖霜星铃大航海 · {event.guardName} ✿
+        大航海 · {event.guardName}
       </div>
       <div className="pastel-guard-ribbon">
         <span>{event.user.name}</span>
-        <span style={{ opacity: 0.85 }}>摇响星铃 {event.num}{event.unit}</span>
+        <span style={{ opacity: 0.85 }}>开通 {event.num}{event.unit}</span>
         <AmountLabel money={event.money} className="pastel-berry-amount" />
       </div>
     </article>
@@ -675,12 +675,12 @@ const PastelTeapotSurprise: React.FC<{ event: BlindBoxEvent; enterCls: string }>
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#b45309", fontWeight: 800 }}>
-            <Sparkles size={13} /> 茶壶惊喜盒 · {event.boxName}
+            <Sparkles size={13} /> 盲盒 · {event.boxName}
           </span>
           <AmountLabel money={event.money} className="pastel-berry-amount" />
         </div>
         <div style={{ marginTop: "5px", color: "#3b2434", lineHeight: 1.44, fontWeight: 600 }}>
-          {event.user.name} 揭盖获得{" "}
+          {event.user.name} 开出{" "}
           <strong style={{ color: "#db2777" }}>
             {event.revealedGiftName} ×{event.revealedNum}
           </strong>
@@ -794,7 +794,7 @@ const PastelCandyPouch: React.FC<{ event: RedPocketEvent; enterCls: string }> = 
             {event.user.name} · {event.pocketName}
           </div>
           <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#9d174d" }}>
-            云朵糖果福袋 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
+            红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
           </div>
         </div>
         <AmountLabel money={event.money} showTrustSuffix className="pastel-berry-amount" />

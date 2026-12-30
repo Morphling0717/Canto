@@ -576,10 +576,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
           >
             <Film className="h-12 w-12" style={{ color: vAccent }} />
             <div className="mt-2 font-semibold text-slate-200" style={{ fontSize: vFs(16) }}>
-              独立 BV 视频舞台源（无视频播放时在 OBS 中 100% 透明隐藏）
-            </div>
-            <div className="mt-1 text-slate-400" style={{ fontSize: vFs(12) }}>
-              主题、字体、字号、圆角与大小均与点歌板/歌词源完全独立调试
+              视频画面（未播视频时自动隐藏）
             </div>
           </div>
         </ScaledStageBox>
@@ -736,7 +733,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
             <div className="relative flex aspect-video w-full flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-[#121933] to-slate-950">
               <Film className="h-14 w-14 opacity-85" style={{ color: vAccent }} />
               <div className="mt-2 font-medium text-slate-200" style={{ fontSize: vFs(15) }}>
-                独立 BV 视频舞台源（16:9 联动画面）
+                视频画面
               </div>
               {!vFillCanvas && (
                 <div className="mt-1 font-mono text-slate-400" style={{ fontSize: vFs(11) }}>
@@ -765,7 +762,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
                       style={{ backgroundColor: vAccent, fontSize: vHudFs(11) }}
                     >
                       <Film className="h-3 w-3" />
-                      BV 视频点播
+                      视频点播
                     </span>
                     {vShowRequester && nowPlaying.item.requester.name.trim() && (
                       <span
@@ -851,7 +848,7 @@ export const ObsOverlayView: React.FC<ObsOverlayViewProps> = ({
               <span>{visibleQueue[0].media.title}</span>
             </OverflowAutoScroller>
             <span className="ml-auto shrink-0 text-slate-400" style={{ fontSize: fs(12) }}>
-              待播 {queue.length} 项
+              待播 {queue.length} 首
             </span>
           </div>
         )}

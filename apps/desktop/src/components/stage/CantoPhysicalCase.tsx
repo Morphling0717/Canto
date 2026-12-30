@@ -115,7 +115,7 @@ export const CantoPhysicalCase: React.FC<CantoPhysicalCaseProps> = ({
             className="canto-mono text-[8px] tracking-[0.28em] text-white/60"
             style={{ writingMode: "vertical-rl" }}
           >
-            CANTO // {trackCode}
+            {trackCode}
           </span>
           <Disc3 className="h-3.5 w-3.5 text-white/45" />
         </div>
@@ -141,13 +141,11 @@ export const CantoPhysicalCase: React.FC<CantoPhysicalCaseProps> = ({
                 </span>
                 <div className="absolute inset-x-5 bottom-5 flex items-end justify-between">
                   <div>
-                    <div className="canto-mono text-[9px] tracking-[0.22em] text-white/55">
-                      {externalKind === "we_sing"
-                        ? "WESING SIGNAL"
-                        : externalKind === "gsmtc"
-                        ? "EXTERNAL PLAYER"
-                        : "SOUNDSTAGE EDITION"}
-                    </div>
+                    {(externalKind === "we_sing" || externalKind === "gsmtc") && (
+                      <div className="text-[10px] text-white/60">
+                        {externalKind === "we_sing" ? "全民K歌" : "外部播放"}
+                      </div>
+                    )}
                     <div className="canto-serif mt-1 line-clamp-2 text-lg font-semibold tracking-wider text-white/90">
                       {title || "歌匣 · Canto"}
                     </div>

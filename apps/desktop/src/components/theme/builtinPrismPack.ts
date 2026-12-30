@@ -4,8 +4,7 @@ import "./prismBuiltin.css";
 /**
  * Native built-in scene descriptor for 「棱镜圣咏」 (`prism`).
  * Assets are bundled directly in `apps/desktop/public/danmaku-assets/prism/` and styles
- * in `prismBuiltin.css` so all 3 live sources (`01 点歌板`, `03 逐字歌词`, `07 弹幕姬`)
- * render offline with zero external pack installation required.
+ * in `prismBuiltin.css` so Song Board, Lyrics, and Danmaku render offline without external packs.
  */
 export const BUILTIN_PRISM_PACK: ThemePackInfo = {
   id: "prism",
@@ -13,11 +12,11 @@ export const BUILTIN_PRISM_PACK: ThemePackInfo = {
   api_version: 2,
   render_mode: "declarative:v2",
   name: "棱镜圣咏",
-  subtitle: "镂空蕾丝圆窗与晶体星云底幕",
+  subtitle: "",
   version: "2.3.1",
   author: "Canto",
   license: "AGPL-3.0-only",
-  description: "镂空几何蕾丝圆窗、哥特圆拱与胶囊花窗自适应三源全排版。",
+  description: "",
   emblem_label: "PRISM · MEDALLION",
   polarity: "dark",
   base_suite: "canvas",
@@ -26,20 +25,20 @@ export const BUILTIN_PRISM_PACK: ThemePackInfo = {
   variants: [
     {
       id: "stained_cathedral",
-      label: "星穹圆窗全框",
-      description: "镂空蕾丝外环 + 星云底幕 + 缎带蓝玫瑰挂件",
+      label: "圆形花窗",
+      description: "",
       frameless: false,
     },
     {
       id: "aurora_hollow",
-      label: "镂空蕾丝轻框",
-      description: "隐藏星云底幕，仅保留镂空蕾丝花环与挂件",
+      label: "椭圆花窗",
+      description: "",
       frameless: false,
     },
     {
       id: "seraph_air",
-      label: "纯透明无框流",
-      description: "隐藏外框与底幕，仅保留星云胶囊卡片与星徽",
+      label: "无外框",
+      description: "",
       frameless: true,
     },
   ],

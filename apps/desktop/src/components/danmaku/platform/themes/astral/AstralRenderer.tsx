@@ -45,10 +45,10 @@ export const AstralRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId || "observatory";
   const isMinimal = variantId === "minimal_orbit";
   const showFrame = !isMinimal && settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "ASTRAL · OBSERVATORY";
+  const headerLabel = settings.stageTitle.trim() || "月蚀星图";
 
   const onlineText = settings.showOnlineCount
-    ? formatRoomOnlineLabel(roomMeta, (n) => `OBS · ${n}`)
+    ? formatRoomOnlineLabel(roomMeta)
     : null;
 
   return (
@@ -487,7 +487,7 @@ const AstralTelemetryRail: React.FC<{
           <div style={{ flex: 1, minWidth: 0 }}>
             {event.replyTo && (
               <div style={{ fontSize: "0.78em", fontWeight: 700, color: "#a5b4fc", marginBottom: "2px" }}>
-                ↳ @{event.replyTo.userName}
+                ↳ 回复 @{event.replyTo.userName}
               </div>
             )}
             {event.sticker && (
@@ -547,7 +547,7 @@ const AstralEclipseSignal: React.FC<{ event: SuperChatEvent; enterCls: string }>
               flexShrink: 0,
             }}
           >
-            ◐ SIGNAL
+            醒目留言 SC
           </span>
           <span style={{ fontWeight: 800, color: "#f8fafc", overflowWrap: "anywhere" }}>
             {event.user.name}
@@ -556,7 +556,7 @@ const AstralEclipseSignal: React.FC<{ event: SuperChatEvent; enterCls: string }>
             {event.durationSecs}s
           </span>
         </div>
-        <AmountLabel money={event.money} prefix="✦ SC " className="astral-prism-amount astral-amount-eclipse" />
+        <AmountLabel money={event.money} prefix="SC " className="astral-prism-amount astral-amount-eclipse" />
       </div>
       <div className="canto-cjk-outline" style={{ marginTop: "6px", lineHeight: 1.48, color: "#f8fafc", overflowWrap: "anywhere" }}>
         {event.message}
@@ -604,7 +604,7 @@ const AstralCompassAlignment: React.FC<{ event: GuardEvent; enterCls: string }> 
           border: `1px solid ${tone}66`,
         }}
       >
-        ✦ ORBITAL ALIGNMENT · {event.guardName} ✦
+        大航海 · {event.guardName}
       </div>
       <div className="astral-guard-bar">
         <span>{event.user.name}</span>
@@ -641,12 +641,12 @@ const AstralStarChartReveal: React.FC<{ event: BlindBoxEvent; enterCls: string }
     <div style={{ position: "relative", zIndex: 2 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#a5b4fc", fontWeight: 800, fontFamily: "ui-monospace, Microsoft YaHei UI, monospace" }}>
-          <Sparkles size={13} /> 星图观测 · {event.boxName}
+          <Sparkles size={13} /> 盲盒 · {event.boxName}
         </span>
         <AmountLabel money={event.money} className="astral-prism-amount astral-amount-silver" />
       </div>
       <div className="canto-cjk-outline" style={{ marginTop: "5px", color: "#f8fafc", lineHeight: 1.4 }}>
-        {event.user.name} 捕获星辰 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
+        {event.user.name} 开出 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
       </div>
       {event.sourceCapabilities.hasBlindLedger && event.ledger && (
         <div className="astral-ledger-strip">
@@ -770,7 +770,7 @@ const AstralNebulaVault: React.FC<{ event: RedPocketEvent; enterCls: string }> =
           {event.user.name} · {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fecdd3", fontFamily: "ui-monospace, Microsoft YaHei UI, monospace" }}>
-          星云宝库 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
         </div>
       </div>
     </div>

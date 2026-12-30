@@ -50,11 +50,9 @@ interface CarouselSleeve {
 }
 
 /**
- * Original Invention ① —『声匣弧轨 · Canto 3D Record-Chest Carousel』(Ctrl+B):
- * - Lifts the glass lid of the 『歌匣』 song-chest into a sweeping 3D curved arc of upright acrylic sleeves
- * - Natural live-broadcast timeline: History (left wing) <- Center Playhead (vinyl lifting out the TOP +
- *   floating live karaoke lyrics) -> Upcoming Queue (right wing, with SC/VIP physically raised +24px with brass clip)
- * - Precision bottom brass optical playhead ruler + wheel / keyboard / click kinetic mechanical scrubbing
+ * Cover Carousel View (`Ctrl+B`):
+ * - 3D cover timeline: History (left) <- Now Playing (center) -> Queue & Idle (right)
+ * - Wheel, keyboard, or click navigation
  */
 export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
   snapshot,
@@ -318,24 +316,24 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
         <button
           type="button"
           onClick={onReturnCinema}
-          title={`返回剧场主景 (${scStageView ? `${scStageView} / ` : ""}Esc)`}
+          title={`返回标准视图 (${scStageView ? `${scStageView} / ` : ""}Esc)`}
           className="canto-capsule pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>剧场主景</span>
+          <span>标准视图</span>
         </button>
 
         <div className="canto-capsule pointer-events-auto inline-flex h-8 items-center rounded-full p-0.5 text-[10px]">
           {(
             [
-              { id: "timeline" as const, label: "完整声匣弧轨" },
+              { id: "timeline" as const, label: "全部" },
               {
                 id: "queue" as const,
-                label: `仅待播 ${String(snapshot.queue.length).padStart(2, "0")}`,
+                label: `待播 ${snapshot.queue.length}`,
               },
               {
                 id: "idle" as const,
-                label: `空闲库 ${String(snapshot.idle_playlist.length).padStart(2, "0")}`,
+                label: `空闲 ${snapshot.idle_playlist.length}`,
               },
             ] as const
           ).map((s) => (
@@ -360,18 +358,18 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
             onClick={() => setFocusedIdx(nowIdx)}
             className="canto-capsule pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border-[var(--canto-accent)]/60 px-3 text-[10px] font-medium text-[var(--canto-accent)] transition-transform hover:scale-[1.04]"
           >
-            <Compass className="h-3 w-3" /> 回到当前唱头
+            <Compass className="h-3 w-3" /> 回到当前播放
           </button>
         )}
       </div>
 
-      {/* UPPER THEATER AIR: Floating Live Lyrics (on Now) OR Focused Sleeve Editorial Meta */}
+      {/* UPPER HEADER: Floating Live Lyrics (on Now) OR Focused Sleeve Meta */}
       <div className="relative z-20 mx-auto flex min-h-[96px] max-w-2xl flex-col items-center justify-end text-center">
         {focusedSleeve ? (
           <>
             <div className="flex flex-wrap items-center justify-center gap-2 text-[10px]">
               <span
-                className={`canto-mono rounded-full px-2.5 py-0.5 font-semibold tracking-[0.16em] ${
+                className={`rounded-full px-2.5 py-0.5 font-semibold ${
                   focusedSleeve.kind === "now"
                     ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
                     : focusedSleeve.isVip
@@ -380,12 +378,12 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
                 }`}
               >
                 {focusedSleeve.kind === "now"
-                  ? "PLAYHEAD // 正在演出"
+                  ? "当前播放"
                   : focusedSleeve.kind === "history"
-                  ? `ARCHIVE // 已唱 ${focusedSleeve.code}`
+                  ? `历史 ${focusedSleeve.code}`
                   : focusedSleeve.kind === "queue"
-                  ? `UPCOMING // 待播 ${focusedSleeve.code}`
-                  : `IDLE CRATE // ${focusedSleeve.code}`}
+                  ? `待播 ${focusedSleeve.code}`
+                  : `空闲 ${focusedSleeve.code}`}
               </span>
               {focusedSleeve.vipLabel && focusedSleeve.kind !== "now" && (
                 <span className="canto-mono rounded-full border border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] px-2.5 py-0.5 font-semibold text-[var(--canto-accent)]">
@@ -425,25 +423,25 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
         ) : (
           <div className="py-4">
             <h1 className="canto-serif text-2xl font-semibold text-[var(--canto-ink)]">
-              声匣待命 · 静候来曲
+              暂无歌曲
             </h1>
             <p className="mt-1 text-xs text-[var(--canto-ink-muted)]">
-              观众点歌或导入歌单后，实体唱片将自动排入此 3D 弧轨
+              点歌或添加歌单后将在此显示
             </p>
           </div>
         )}
       </div>
 
-      {/* CENTERPIECE: 3D SWEPT RECORD-CHEST ARC (`perspective: 1600px`) */}
+      {/* CENTERPIECE: 3D COVER CAROUSEL (`perspective: 1600px`) */}
       <div className="relative my-auto flex flex-1 items-center justify-center">
-        {/* Subtle Left / Right Mechanical Step Chevrons */}
+        {/* Left / Right Step Chevrons */}
         {sleeves.length > 1 && (
           <>
             <button
               type="button"
               onClick={() => stepFocus(-1)}
               disabled={safeFocused <= 0}
-              title="拨向上一张唱片 (←)"
+              title="上一首 (←)"
               className="canto-capsule absolute left-2 z-40 flex h-10 w-10 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-all hover:scale-110 hover:text-[var(--canto-ink)] disabled:opacity-20"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -452,7 +450,7 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
               type="button"
               onClick={() => stepFocus(1)}
               disabled={safeFocused >= sleeves.length - 1}
-              title="拨向下一张唱片 (→)"
+              title="下一首 (→)"
               className="canto-capsule absolute right-2 z-40 flex h-10 w-10 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-all hover:scale-110 hover:text-[var(--canto-ink)] disabled:opacity-20"
             >
               <ChevronRight className="h-5 w-5" />
@@ -650,8 +648,8 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
                                     ? "暂停"
                                     : "继续播放"
                                   : sleeve.kind === "history"
-                                  ? "返场重播"
-                                  : "送上唱头立即播放"
+                                  ? "重新播放"
+                                  : "立即播放"
                               }
                               className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black shadow-lg transition-transform hover:scale-110"
                             >
@@ -716,12 +714,12 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
         </div>
       </div>
 
-      {/* LOWER PRECISION BRASS OPTICAL PLAYHEAD RULER (`机械声匣游标标尺`) */}
+      {/* LOWER PLAYHEAD RULER */}
       <div className="relative z-20 mx-auto flex w-full max-w-[780px] flex-col items-center gap-2 pb-1">
-        {/* Clickable Mechanical Detent Tick Track */}
+        {/* Clickable Tick Track */}
         <div className="relative flex w-full items-center justify-center gap-2 px-4">
-          <span className="canto-mono hidden text-[9px] tracking-[0.2em] text-[var(--canto-ink-muted)] sm:inline">
-            HISTORY
+          <span className="hidden text-[10px] text-[var(--canto-ink-muted)] sm:inline">
+            历史
           </span>
 
           <div className="relative flex flex-1 items-end justify-center gap-1.5 border-b border-[var(--canto-hairline-strong)] pb-2 pt-3">
@@ -754,18 +752,17 @@ export const CantoCarouselView: React.FC<CantoCarouselViewProps> = ({
             })}
           </div>
 
-          <span className="canto-mono hidden text-[9px] tracking-[0.2em] text-[var(--canto-ink-muted)] sm:inline">
-            UPCOMING
+          <span className="hidden text-[10px] text-[var(--canto-ink-muted)] sm:inline">
+            待播
           </span>
         </div>
 
         {/* Ruler Readout */}
-        <div className="canto-mono flex items-center gap-3 text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-          <span className="text-[var(--canto-accent)]">▲ PLAYHEAD</span>
-          <span>
-            {String(safeFocused + 1).padStart(2, "0")} / {String(sleeves.length).padStart(2, "0")}
+        <div className="flex items-center gap-2.5 text-[10px] text-[var(--canto-ink-muted)]">
+          <span className="canto-mono text-[var(--canto-accent)]">
+            {safeFocused + 1} / {sleeves.length}
           </span>
-          <span className="hidden opacity-75 sm:inline">· 滚轮 / ← → 拨动声匣 · 点击正中唱头播控</span>
+          <span className="hidden opacity-75 sm:inline">· 滚轮或 ← → 切换 · 点击封面播放</span>
         </div>
       </div>
     </div>

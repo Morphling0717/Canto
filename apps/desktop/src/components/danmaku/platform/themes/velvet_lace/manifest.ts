@@ -2,8 +2,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const velvetLaceManifest: ThemeManifest = {
   id: "velvet_lace",
-  name: "Velvet Lace · 绒缎蕾丝",
-  subtitle: "酒红绒缎缝线外框、浮雕玫瑰胸针、奶油扇贝蕾丝 SC 与刺绣香囊红包",
+  name: "绒缎蕾丝",
+  subtitle: "酒红绒缎缝线外框、玫瑰胸针与蕾丝花边",
   version: "1.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Architecture Team",
@@ -11,13 +11,11 @@ export const velvetLaceManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:velvet_lace",
   designSummary:
-    "酒红绒缎缝线奶油画框与纯无框丝语双变体、悬浮暗缝胶囊名牌、总督瓷白真丝扇贝花边卡、奶油扇贝蕾丝蝴蝶结 SC、旋转花边纸盘+浮雕玫瑰胸针上舰、丝带盲盒以及刺绣绯红香囊红包。",
+    "支持有外框与无外框两种样式，包含奶油丝带缝线外框、胶囊名牌、蕾丝花边醒目留言与玫瑰徽章。",
   architectureHighlights: [
-    "独立 React 组件树 VelvetLaceRenderer（支持奶油蕾丝画框 lace_atelier 与纯无框 ribbon_whisper）",
-    "混合美术资产：3 件 2× 去溢色透明 PNG 插画（珍珠丝带结/酒红玫瑰胸针/刺绣香囊）+ 3 件精密矢量 SVG（暗缝画框/扇贝花边/旋转蕾丝纸盘）",
-    "SC 采用扇贝蕾丝裙摆横幅 + 破框珍珠奶油蝴蝶结，总督弹幕采用瓷白真丝反色扇贝下摆卡",
-    "盲盒配备 2× 清晰「花·标价·赚」丝带三联明细条，底部配备缝线缎带实时活跃栏",
-    "支持气泡铺满/自适应/自定义占宽、左中右对齐，以及 0%~100% 外框/底板独立透明调节",
+    "支持有外框（lace_atelier）与无外框（ribbon_whisper）切换",
+    "醒目留言采用扇贝蕾丝横幅配蝴蝶结，总督弹幕采用浅色真丝反色卡片",
+    "支持气泡宽度、左右居中对齐与外框/背景独立透明度调节",
   ],
   assets: {
     frames: ["./danmaku-assets/velvet_lace/atelier-frame-stitch.svg"],
@@ -59,13 +57,13 @@ export const velvetLaceManifest: ThemeManifest = {
   variants: [
     {
       id: "lace_atelier",
-      label: "奶油蕾丝缝线画框",
-      description: "奶油丝带圆角外框 + 虚线暗缝 + 底部缎带活动条与珍珠蝴蝶结",
+      label: "有外框",
+      description: "显示奶油丝带缝线外框与珍珠蝴蝶结装饰",
     },
     {
       id: "ribbon_whisper",
-      label: "纯无框绒缎丝语",
-      description: "完全移除外框与底板，仅保留缝线胶囊名牌与蕾丝事件卡自由悬浮",
+      label: "无外框",
+      description: "隐藏外框与背景，仅显示名牌弹幕与事件卡片",
     },
   ],
 };

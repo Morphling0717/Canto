@@ -34,11 +34,7 @@ interface RoomAccountPanelProps {
 }
 
 /**
- * 『05 连接 · SIGNAL PATCHBAY & AUTH』
- * Broadcast-grade live room receiver rack & multi-source credential deck:
- * - Anodized studio rack chassis for Multi-Room WSS & OpenBLive v2 connections
- * - Tactile provider credential modules (QR dual-channel scan + local SQLite Cookie vault)
- * - 100% dual-lighting native (Dark Titanium Nocturne / Silver Aluminum Daylight)
+ * 直播间连接与音乐平台账号登录面板
  */
 export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
   snapshot,
@@ -245,7 +241,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
         const optRid = douyinRelayRid.trim() || null;
         const profile: SavedRoomProfile = {
           id,
-          label: roomLabel.trim() || (optRid ? `抖音转发 ${optRid}` : "抖音本地转发"),
+          label: roomLabel.trim() || (optRid ? `抖音转发 ${optRid}` : "抖音外部转发"),
           auto_connect: roomAutoConn,
           target: {
             kind: "douyin_relay",
@@ -261,12 +257,12 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
         const rawAppId = openAppId.trim();
         const appId = /^\d+$/.test(rawAppId) ? Number(rawAppId) : NaN;
         if (!code || !Number.isSafeInteger(appId) || appId <= 0) {
-          setRoomFormError("请填写有效的主播身份码（code）和纯数字项目 App ID（安全整数范围内）");
+          setRoomFormError("请填写有效的主播身份码和纯数字项目 App ID");
           return;
         }
         const profile: SavedRoomProfile = {
           id,
-          label: roomLabel.trim() || `OpenBLive (${code.slice(0, 6)}…)`,
+          label: roomLabel.trim() || `B站 (${code.slice(0, 6)}…)`,
           auto_connect: roomAutoConn,
           target: {
             kind: "bilibili_open_live",
@@ -323,21 +319,11 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
   return (
     <div className="h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-32 sm:pl-[74px] sm:pr-8">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
-        {/* Editorial Masthead */}
+        {/* Header */}
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--canto-hairline)] pb-5">
           <div>
-            <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  connectedCount > 0 ? "bg-[var(--canto-on-air)] canto-on-air-dot" : "bg-[var(--canto-accent)]"
-                }`}
-              />
-              <span>05 // SIGNAL PATCHBAY & AUTH</span>
-              <span className="opacity-40">·</span>
-              <span>多直播间弹幕接收机与音源密钥库</span>
-            </div>
-            <h1 className="canto-serif mt-2 text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
-              连接与信号总闸
+            <h1 className="canto-serif text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
+              直播间与账号
             </h1>
           </div>
 
@@ -356,24 +342,24 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
               />
               <span>
                 {connectedCount > 0
-                  ? `ON AIR · 已接入 ${connectedCount} / ${rooms.length} 间`
-                  : snapshot.room_message || "STANDBY · 待接入直播间"}
+                  ? `已连接 ${connectedCount} / ${rooms.length} 个直播间`
+                  : "未连接直播间"}
               </span>
             </span>
-            <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
-              AUTH {String(loggedInProviders).padStart(2, "0")} 平台已授权
+            <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[11px] text-[var(--canto-ink-secondary)]">
+              已登录 {loggedInProviders} 个平台
             </span>
             {seatTotal != null && (
               <span
                 title={
                   isDualPlatformOnline
-                    ? "双平台在线席位总和（B站 + 抖音分项相加，不代表跨平台去重观众数）"
-                    : "当前直播间实时在线人数"
+                    ? "B站与抖音当前在线人数合计"
+                    : "当前直播间在线人数"
                 }
                 className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink)]"
               >
                 {isDualPlatformOnline
-                  ? `B站 ${biliOnline.toLocaleString()} · 抖音 ${dyOnline.toLocaleString()} · 双平台在线合计 ${seatTotal.toLocaleString()}`
+                  ? `B站 ${biliOnline.toLocaleString()} · 抖音 ${dyOnline.toLocaleString()} · 合计 ${seatTotal.toLocaleString()} 在线`
                   : biliOnline != null
                     ? `B站 ${biliOnline.toLocaleString()} 在线`
                     : `抖音 ${(dyOnline ?? seatTotal).toLocaleString()} 在线`}
@@ -392,109 +378,84 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                 )}
                 <span>
                   {remoteOnlineCount > 0
-                    ? `手机无线遥控 · ${remoteOnlineCount} 台在线`
-                    : "手机无线遥控扫码"}
+                    ? `手机遥控 · ${remoteOnlineCount} 台在线`
+                    : "手机遥控"}
                 </span>
               </button>
             )}
           </div>
         </header>
 
-        {/* SECTION 1: Anodized Broadcast Receiver Rack (Multi-Room WSS & OpenBLive) */}
+        {/* SECTION 1: Live Room Connection */}
         <section className="canto-rack-chassis overflow-hidden rounded-2xl p-5 sm:p-6">
-          {/* Top Dual-Lighting Signal Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-4 py-3 text-[var(--canto-ink)]">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-                <span className="canto-mono text-[10px] font-semibold tracking-[0.2em] text-[var(--canto-accent)]">
-                  LIVE RECEIVER BUS // 多直播间并发挂载 & OPENBLIVE V2
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
-                支持 B站 + 抖音双平台同时在线同播，所有弹幕统一汇入点歌台与弹幕姬；单连 B站时不启动任何抖音采集进程
-              </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setRoomMode("direct")}
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  roomMode === "direct"
+                    ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                    : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                }`}
+              >
+                B站直连
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomMode("openblive")}
+                className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 font-medium transition-all ${
+                  roomMode === "openblive"
+                    ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                    : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                }`}
+              >
+                <Shield className="h-3 w-3" /> B站身份码
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomMode("douyin_webview")}
+                className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 font-medium transition-all ${
+                  roomMode === "douyin_webview"
+                    ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                    : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                }`}
+              >
+                <VolumeX className="h-3 w-3" /> 抖音直连
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomMode("douyin_relay")}
+                className={`rounded-md px-3 py-1.5 font-medium transition-all ${
+                  roomMode === "douyin_relay"
+                    ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
+                    : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+                }`}
+              >
+                抖音外部转发
+              </button>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <div className="inline-flex flex-wrap rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setRoomMode("direct")}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-all ${
-                    roomMode === "direct"
-                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
-                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                  }`}
-                >
-                  B站直连 (WSS)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoomMode("openblive")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all ${
-                    roomMode === "openblive"
-                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
-                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                  }`}
-                >
-                  <Shield className="h-3 w-3" /> B站 OpenBLive
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoomMode("douyin_webview")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-all ${
-                    roomMode === "douyin_webview"
-                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
-                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                  }`}
-                >
-                  <VolumeX className="h-3 w-3" /> 抖音直播（内置静音）
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRoomMode("douyin_relay")}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-all ${
-                    roomMode === "douyin_relay"
-                      ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
-                      : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-                  }`}
-                >
-                  抖音本地转发（高级）
-                </button>
-              </div>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => setRoomAutoConn((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-all ${
+                roomAutoConn
+                  ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] font-medium text-[var(--canto-ink)]"
+                  : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  roomAutoConn ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
+                }`}
+              />
+              <span>启动时自动连接</span>
+            </button>
           </div>
 
           {/* Connection Form */}
           <div className="mt-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="canto-mono text-[10px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
-                {roomMode === "direct"
-                  ? "BILIBILI DIRECT WSS CHANNEL"
-                  : roomMode === "openblive"
-                    ? "BILIBILI OPENBLIVE V2 OFFICIAL GATEWAY"
-                    : roomMode === "douyin_webview"
-                      ? "DOUYIN NATIVE SILENT WEBVIEW2 COLLECTOR"
-                      : "DOUYIN LOOPBACK RELAY BRIDGE (DYCAST / DYHUB)"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setRoomAutoConn((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition-all ${
-                  roomAutoConn
-                    ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] font-medium text-[var(--canto-ink)]"
-                    : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    roomAutoConn ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
-                  }`}
-                />
-                <span>启动自动重连</span>
-              </button>
-            </div>
-
             {roomMode === "direct" ? (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -512,7 +473,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                     value={roomLabel}
                     onChange={(e) => setRoomLabel(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
-                    placeholder="备注名（可选，如 主直播间）"
+                    placeholder="备注名（可选）"
                     className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3.5 text-sm text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)] sm:w-52"
                   />
                   <button
@@ -520,14 +481,14 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                     onClick={addAndConnectRoom}
                     className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-5 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-md transition-transform hover:scale-[1.02]"
                   >
-                    <Plus className="h-4 w-4" /> 添加并接入
+                    <Plus className="h-4 w-4" /> 连接
                   </button>
                 </div>
 
                 {statuses.length > 0 &&
                   !statuses.find((s) => s.provider === "bilibili-video")?.logged_in && (
                     <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                      提示：尚未登录 B站账号时，直连模式 30 秒后观众昵称/UID 会被 B站脱敏；在下方扫码登录「B站视频 / BV号」即可自动升级为完整实名弹幕。
+                      未登录 B站账号时观众昵称会显示星号，在下方登录 B站即可正常显示。
                     </p>
                   )}
               </div>
@@ -541,14 +502,14 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                       if (roomFormError) setRoomFormError(null);
                     }}
                     onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
-                    placeholder="输入抖音直播间号、live.douyin.com 链接，或直接粘贴手机分享口令"
+                    placeholder="输入抖音直播间号、live.douyin.com 链接或分享口令"
                     className="h-10 min-w-[220px] flex-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3.5 text-sm text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                   />
                   <input
                     value={roomLabel}
                     onChange={(e) => setRoomLabel(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addAndConnectRoom()}
-                    placeholder="备注名（可选，如 抖音主房）"
+                    placeholder="备注名（可选）"
                     className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3.5 text-sm text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)] sm:w-52"
                   />
                   <button
@@ -558,11 +519,11 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                     className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-5 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-md transition-transform hover:scale-[1.02] disabled:opacity-50"
                   >
                     <Plus className="h-4 w-4" />
-                    {resolvingDouyin ? "解析中..." : "静音接入抖音"}
+                    {resolvingDouyin ? "连接中..." : "连接"}
                   </button>
                 </div>
                 <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                  内置原生静音 WebView2 被动采集（导航前强制硬件静音并守护、稳连 3 秒后自动暂停视频省 CPU），可与 B站直播间同时挂载。若遇游客态提示或安全验证，点击下方房间卡片上的「打开抖音窗口扫码」亲自登录即可，登录态仅存在本机独立目录中。
+                  如遇验证码，连接后点下方「打开抖音窗口」完成验证或登录。
                 </p>
               </div>
             ) : roomMode === "douyin_relay" ? (
@@ -574,13 +535,13 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                       setDouyinRelayUrl(e.target.value);
                       if (roomFormError) setRoomFormError(null);
                     }}
-                    placeholder="ws://127.0.0.1:8080/ws（兼容 Dycast Desktop / DyHub）"
+                    placeholder="ws://127.0.0.1:8080/ws（兼容 Dycast / DyHub）"
                     className="canto-mono h-9 min-w-[240px] flex-1 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                   />
                   <input
                     value={douyinRelayRid}
                     onChange={(e) => setDouyinRelayRid(e.target.value)}
-                    placeholder="抖音房间号（可选，用于标识）"
+                    placeholder="抖音房间号（可选）"
                     className="canto-mono h-9 w-48 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none"
                   />
                   <input
@@ -594,13 +555,11 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                     onClick={addAndConnectRoom}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--canto-cta-bg)] px-4 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90"
                   >
-                    <Plus className="h-3.5 w-3.5" /> 连接转发源
+                    <Plus className="h-3.5 w-3.5" /> 连接
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--canto-ink-secondary)]">
-                  <span>
-                    适合已有本地弹幕转发工具（Dycast Desktop / DyHub）的主播，默认仅允许连接本机回环地址（127.0.0.1 / localhost）保障安全。
-                  </span>
+                  <span>支持接入本地弹幕转发工具（如 Dycast / DyHub）。</span>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--canto-ink-muted)]">
                     <input
                       type="checkbox"
@@ -617,7 +576,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                      主播身份码 (Identity Code) *
+                      主播身份码 *
                     </label>
                     <input
                       value={openCode}
@@ -639,12 +598,12 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                      AccessKey ID（直连开放平台必填）
+                      AccessKey ID
                     </label>
                     <input
                       value={openAk}
                       onChange={(e) => setOpenAk(e.target.value)}
-                      placeholder="留空可用于无签名中转网关"
+                      placeholder="直连开放平台必填，使用中转服务可留空"
                       className="canto-mono h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                     />
                   </div>
@@ -656,7 +615,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                       type="password"
                       value={openSk}
                       onChange={(e) => setOpenSk(e.target.value)}
-                      placeholder="HMAC-SHA256 签名密钥（仅存本机）"
+                      placeholder="开放平台密钥（仅保存在本地）"
                       className="canto-mono h-9 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                     />
                   </div>
@@ -665,7 +624,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                   <input
                     value={openEndpoint}
                     onChange={(e) => setOpenEndpoint(e.target.value)}
-                    placeholder="自定义 API 网关（可选，默认 https://live-open.biliapi.com）"
+                    placeholder="自定义接口地址（可选，默认官方地址）"
                     className="h-9 min-w-[200px] flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                   />
                   <input
@@ -679,7 +638,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                     onClick={addAndConnectRoom}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--canto-cta-bg)] px-4 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90"
                   >
-                    <Shield className="h-3.5 w-3.5" /> 启动官方长连
+                    <Plus className="h-3.5 w-3.5" /> 连接
                   </button>
                 </div>
               </div>
@@ -705,12 +664,10 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                 const diag = isDouyinWebview ? douyinDiags[rm.id] : undefined;
                 const displayRid = rm.display_room_id || (rm.room_id ? String(rm.room_id) : null);
                 const kindBadge = isOpen
-                  ? "OPENBLIVE"
-                  : isDouyinWebview
-                    ? "静音采集窗"
-                    : isDouyinRelay
-                      ? "本地转发"
-                      : "DIRECT WSS";
+                  ? "身份码"
+                  : isDouyinRelay
+                    ? "外部转发"
+                    : "直连";
                 return (
                   <div
                     key={rm.id}
@@ -794,23 +751,8 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                             }`}
                           >
                             <VolumeX className="h-3 w-3" />
-                            {diag?.is_muted !== false ? "硬件静音已锁定" : "静音校验异常"}
+                            {diag?.is_muted !== false ? "已静音" : "未静音"}
                           </span>
-                          {diag && diag.gift_catalog_size > 0 && (
-                            <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px]">
-                              礼物库 {diag.gift_catalog_size}
-                            </span>
-                          )}
-                          {diag?.video_paused && (
-                            <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px]">
-                              视频省电中
-                            </span>
-                          )}
-                          {diag?.working_set_mb != null && (
-                            <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-                              {diag.working_set_mb.toFixed(0)} MB
-                            </span>
-                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -827,7 +769,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                             className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
                           >
                             <ExternalLink className="h-3 w-3 text-[var(--canto-accent)]" />
-                            打开抖音窗口扫码登录
+                            打开抖音窗口
                           </button>
                           <button
                             type="button"
@@ -840,7 +782,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                             }}
                             className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                           >
-                            <EyeOff className="h-3 w-3" /> 收起后台
+                            <EyeOff className="h-3 w-3" /> 隐藏窗口
                           </button>
                         </div>
                       </div>
@@ -852,20 +794,12 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
           )}
         </section>
 
-        {/* SECTION 2: Multi-Source Provider Credential Deck */}
+        {/* SECTION 2: Music Provider Login */}
         <section className="canto-glass-sheet rounded-2xl p-5 sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--canto-hairline)] pb-4">
-            <div>
-              <div className="canto-mono text-[10px] tracking-[0.2em] text-[var(--canto-ink-muted)]">
-                PROVIDER VAULT // 本地 SQLITE 加密凭证
-              </div>
-              <h2 className="canto-serif mt-1 text-xl font-semibold text-[var(--canto-ink)]">
-                音源账号授权
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--canto-ink-secondary)]">
-                解锁无损音质、B站 1080P 视频流、实名弹幕、网易云每日推荐与 QQ 音乐 QRC 逐字歌词
-              </p>
-            </div>
+            <h2 className="canto-serif text-xl font-semibold text-[var(--canto-ink)]">
+              音乐平台登录
+            </h2>
             <button
               type="button"
               onClick={refreshAuth}
@@ -909,13 +843,11 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                         <div className="mt-1 pl-4 text-xs">
                           {st.logged_in ? (
                             <span className="inline-flex items-center gap-1 text-emerald-400">
-                              <CheckCircle2 className="h-3.5 w-3.5" /> 已认证：
-                              {st.nickname || "账号有效"}
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {st.nickname ? `已登录 · ${st.nickname}` : "已登录"}
                             </span>
                           ) : (
-                            <span className="text-[var(--canto-ink-muted)]">
-                              未登录（游客解析模式）
-                            </span>
+                            <span className="text-[var(--canto-ink-muted)]">未登录</span>
                           )}
                         </div>
                       </div>
@@ -974,19 +906,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                               [st.provider]: e.target.value,
                             }))
                           }
-                          placeholder={
-                            st.provider === "qq"
-                              ? "或粘贴 QQ 音乐 Cookie（含 uin=...; qm_keyst=...）"
-                              : st.provider === "kuwo"
-                              ? "或粘贴酷我音乐 Cookie（含 userid=...; websid=...）"
-                              : st.provider === "netease"
-                              ? "或直接粘贴网易云 Cookie（含 MUSIC_U=...）"
-                              : st.provider === "kugou"
-                              ? "或直接粘贴酷狗凭证（token=...; userid=...）"
-                              : st.provider === "migu"
-                              ? "粘贴咪咕音乐 Cookie（可选，提升音质）"
-                              : "或直接粘贴 B站 Cookie（含 SESSDATA=...）"
-                          }
+                          placeholder="粘贴 Cookie（可选）"
                           className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
                         />
                         <button
@@ -1005,7 +925,7 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
                           }}
                           className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-[11px] font-medium text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
                         >
-                          <KeyRound className="h-3 w-3 text-[var(--canto-accent)]" /> 保存凭证
+                          <KeyRound className="h-3 w-3 text-[var(--canto-accent)]" /> 保存
                         </button>
                       </div>
                     )}
@@ -1036,9 +956,6 @@ export const RoomAccountPanel: React.FC<RoomAccountPanelProps> = ({
               >
                 <X className="h-4 w-4" />
               </button>
-              <div className="canto-mono text-[9px] tracking-[0.22em] text-[var(--canto-accent)]">
-                SCAN TO AUTHORIZE
-              </div>
               <h3 className="canto-serif mt-1 text-lg font-semibold">手机扫码登录</h3>
               <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
                 {qrHintText(qrSession)}

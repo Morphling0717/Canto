@@ -22,13 +22,12 @@ import { Avatar } from "../platform/primitives/Avatar";
 import { BottomPinnedScrollFeed } from "../platform/primitives/BottomPinnedScrollFeed";
 
 /**
- * DM-02: `荣光双区台` (Honor Spotlight Shrine Split Stage)
+ * DM-02: 礼物置顶双区布局
  *
  * Distinct 2-chamber architectural layout:
- * - Upper Illuminated Monument Shrine (~34%..46%): polarity-aware pedestal for Pinned SC / Guard / BlindBox / Paid Gift
- * - Ornate Theme Couture Divider Beam
- * - Lower Live Rolling Audience Pit: honors `bubble_width_mode`, `bubble_width_pct`, `message_align`,
- *   light/dark Couture surfaces, and conditional overflow-only top feather.
+ * - Upper pinned section (~34%..46%): pedestal for Pinned SC / Guard / BlindBox / Paid Gift
+ * - Center divider beam
+ * - Lower live rolling danmaku list
  */
 export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
   events,
@@ -146,10 +145,10 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
               />
             </div>
             <div
-              className="mt-2 text-[9.5px] font-bold tracking-[0.14em] uppercase opacity-85"
+              className="mt-2 text-[9.5px] font-bold tracking-[0.14em] opacity-85"
               style={{ color: kit.textSecondary }}
             >
-              ✦ HONOR SPOTLIGHT // 焦点席
+              礼物与醒目留言
             </div>
           </div>
         ) : (
@@ -163,7 +162,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
             }}
           >
             <Sparkles className="h-4 w-4" style={{ color: kit.textAccent }} />
-            <span className="text-xs font-bold tracking-wider">静候首位荣光嘉宾登台</span>
+            <span className="text-xs font-bold tracking-wider">暂无礼物或醒目留言</span>
           </div>
         )}
       </div>
@@ -195,7 +194,7 @@ export const SpotlightSplitEngine: React.FC<DanmakuSpatialEngineProps> = ({
       )}
 
       {/* CENTER ORNATE COUTURE DIVIDER */}
-      <CoutureDividerBeam kit={kit} label="AUDIENCE PIT · 实时席" />
+      <CoutureDividerBeam kit={kit} label="实时弹幕" />
 
       {/* LOWER CHAMBER: Crisp Rolling Audience Feed (Honors bubble width & alignment!) */}
       <BottomPinnedScrollFeed

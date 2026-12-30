@@ -522,7 +522,7 @@ impl Storage {
 
         if playlists.is_empty() {
             let legacy_idle = self.load_idle_playlist();
-            playlists.push(SavedPlaylist::new("default", "默认空闲歌单", legacy_idle));
+            playlists.push(SavedPlaylist::new("default", "默认歌单", legacy_idle));
         }
         playlists
     }

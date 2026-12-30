@@ -5,10 +5,8 @@ import {
   AlignRight,
   Check,
   Film,
-  Layers,
   Minus,
   Plus,
-  Sparkles,
   Subtitles,
   Waves,
 } from "lucide-react";
@@ -65,12 +63,12 @@ interface RemoteDarkroomTabProps {
 
 type SubBank = "layout" | "color" | "type";
 
-const CHANNELS: { id: DarkroomChannel; code: string; label: string; dot: string }[] = [
-  { id: "board", code: "01", label: "点歌板", dot: "#f5b95f" },
-  { id: "video", code: "02", label: "视频源", dot: "#38bdf8" },
-  { id: "lyrics", code: "03", label: "逐字歌词", dot: "#34d399" },
-  { id: "spectrum", code: "04", label: "音频频谱", dot: "#e879f9" },
-  { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185" },
+const CHANNELS: { id: DarkroomChannel; label: string; dot: string }[] = [
+  { id: "board", label: "点歌板", dot: "#f5b95f" },
+  { id: "video", label: "点播视频", dot: "#38bdf8" },
+  { id: "lyrics", label: "逐字歌词", dot: "#34d399" },
+  { id: "spectrum", label: "音频频谱", dot: "#e879f9" },
+  { id: "effect", label: "歌词特效", dot: "#fb7885" },
 ];
 
 export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
@@ -195,7 +193,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
     } catch (e) {
       pendingOverlayRef.current = null;
       void refreshSnapshot(true);
-      onToast("error", "同步放映室参数失败", e instanceof Error ? e.message : String(e));
+      onToast("error", "保存画面设置失败", e instanceof Error ? e.message : String(e));
     } finally {
       inFlightFlushRef.current = false;
     }
@@ -214,7 +212,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
     };
   }, [loadFonts, loadMods, flushConfig]);
 
-  // Flush any pending debounced edits immediately when switching away from 04 放映室
+  // Flush any pending debounced edits immediately when switching away from tab
   useEffect(() => {
     if (!isActive) {
       void flushConfig();
@@ -344,10 +342,10 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           >
             <span className="inline-flex items-center gap-1.5">
               <Film className="h-3.5 w-3.5" />
-              全局视频
+              显示视频画面
             </span>
-            <span className="canto-mono text-[10px]">
-              {snapshot.config.global_video_enabled ? "ON" : "OFF"}
+            <span className="text-[10.5px]">
+              {snapshot.config.global_video_enabled ? "开" : "关"}
             </span>
           </button>
 
@@ -356,7 +354,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             onClick={() => {
               const ok = sendCmd({ cmd: "toggle_desktop_lyrics" });
               if (ok) {
-                onToast("info", "已切换桌面浮窗提词器");
+                onToast("info", "已切换桌面歌词");
               } else {
                 onToast("warning", "连接重连中，指令未送达");
               }
@@ -365,14 +363,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           >
             <span className="inline-flex items-center gap-1.5">
               <Subtitles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              桌面提词窗
+              桌面歌词
             </span>
-            <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">显/隐</span>
+            <span className="text-[10.5px] text-[var(--canto-ink-muted)]">显示 / 隐藏</span>
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 px-3 py-1.5">
-          <span className="text-[11px] text-[var(--canto-ink-secondary)]">全局 OBS 歌词偏移</span>
+          <span className="text-[11px] text-[var(--canto-ink-secondary)]">歌词时间偏移</span>
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -427,7 +425,6 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               }`}
             >
               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ch.dot }} />
-              <span className="canto-mono text-[10px] opacity-70">{ch.code}</span>
               <span>{ch.label}</span>
             </button>
           );
@@ -464,9 +461,9 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
         suspended={!isActive}
       />
 
-      {/* Main Grading Console Card */}
+      {/* Main Settings Card */}
       <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 p-3.5 backdrop-blur-xl">
-        {/* Channel-specific 3-bank switcher for CH-01..CH-04 */}
+        {/* Channel-specific 3-bank switcher */}
         {channel !== "effect" && (
           <div
             className={`mb-3 grid gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1 ${
@@ -482,7 +479,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                   : "text-[var(--canto-ink-muted)]"
               }`}
             >
-              构图内容
+              布局与内容
             </button>
             <button
               type="button"
@@ -493,7 +490,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                   : "text-[var(--canto-ink-muted)]"
               }`}
             >
-              色彩光影
+              颜色
             </button>
             {channel !== "spectrum" && (
               <button
@@ -505,13 +502,13 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                     : "text-[var(--canto-ink-muted)]"
                 }`}
               >
-                字型细节
+                字体
               </button>
             )}
           </div>
         )}
 
-        {/* ================= CH-01: BOARD ================= */}
+        {/* ================= BOARD ================= */}
         {channel === "board" && bank === "layout" && (
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-2 gap-2">
@@ -538,14 +535,14 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                       </span>
                       {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>
+                    {t.desc && <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>}
                   </button>
                 );
               })}
             </div>
 
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
-              <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">点歌板主标题</label>
+              <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">点歌板标题</label>
               <input
                 type="text"
                 value={boardTitleDraft}
@@ -566,33 +563,33 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                   }
                 }}
                 onBlur={() => void flushConfig()}
-                placeholder="歌匣 · CANTO 点歌台"
+                placeholder="点歌板"
                 className="h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
               />
             </div>
 
             <MobileToggle
-              label="板内嵌逐字歌词"
+              label="显示歌词"
               checked={overlay.show_lyrics}
               onChange={(v) => updateBoard({ show_lyrics: v }, true)}
             />
             <MobileToggle
-              label="内嵌双语翻译"
+              label="显示翻译"
               checked={overlay.show_translation}
               onChange={(v) => updateBoard({ show_translation: v }, true)}
             />
             <MobileToggle
-              label="显示待播队列"
+              label="显示待播列表"
               checked={overlay.show_queue}
               onChange={(v) => updateBoard({ show_queue: v }, true)}
             />
             <MobileToggle
-              label="显示点歌观众昵称"
+              label="显示点歌人"
               checked={overlay.show_requester}
               onChange={(v) => updateBoard({ show_requester: v }, true)}
             />
             <MobileToggle
-              label="队列超长自动无缝轮播"
+              label="列表超出时自动滚动"
               checked={overlay.queue_auto_scroll ?? true}
               onChange={(v) => updateBoard({ queue_auto_scroll: v }, true)}
             />
@@ -680,12 +677,12 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
         {channel === "board" && bank === "color" && (
           <div className="flex flex-col gap-2.5">
             <MobileColorSwatches
-              label="点歌板强调色"
+              label="主题色"
               value={overlay.accent_color}
               onChange={(c) => updateBoard({ accent_color: c })}
             />
             <MobileSlider
-              label="背景不透明度"
+              label="背景透明度"
               valueText={`${Math.round(overlay.opacity * 100)}%`}
               min={0.2}
               max={1}
@@ -703,12 +700,12 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateBoard({ corner_radius: v })}
             />
             <MobileToggle
-              label="封面氛围流光底晕"
+              label="封面背景光晕"
               checked={overlay.cover_ambient_glow ?? true}
               onChange={(v) => updateBoard({ cover_ambient_glow: v }, true)}
             />
             <MobileToggle
-              label="启用动效与粒子动画"
+              label="开启动画效果"
               checked={overlay.enable_animations ?? true}
               onChange={(v) => updateBoard({ enable_animations: v }, true)}
             />
@@ -746,7 +743,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           </div>
         )}
 
-        {/* ================= CH-02: VIDEO ================= */}
+        {/* ================= VIDEO ================= */}
         {channel === "video" && bank === "layout" && (
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-2 gap-2">
@@ -770,33 +767,33 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                       </span>
                       {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>
+                    {t.desc && <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{t.desc}</p>}
                   </button>
                 );
               })}
             </div>
             <MobileToggle
-              label="16:9 铺满 OBS 画布"
+              label="铺满 16:9 画布"
               checked={videoCfg.fill_canvas}
               onChange={(v) => updateVideo({ fill_canvas: v }, true)}
             />
             <MobileToggle
-              label="显示顶部歌名 HUD"
+              label="显示顶部歌曲标题"
               checked={videoCfg.show_hud}
               onChange={(v) => updateVideo({ show_hud: v }, true)}
             />
             <MobileToggle
-              label="显示点歌观众"
+              label="显示点歌人"
               checked={videoCfg.show_requester}
               onChange={(v) => updateVideo({ show_requester: v }, true)}
             />
             <MobileToggle
-              label="显示底部细进度条"
+              label="显示底部进度条"
               checked={videoCfg.show_progress}
               onChange={(v) => updateVideo({ show_progress: v }, true)}
             />
             <MobileSlider
-              label="视频源宽度"
+              label="画面宽度"
               valueText={`${videoCfg.width}px`}
               min={480}
               max={1920}
@@ -886,13 +883,12 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           </div>
         )}
 
-        {/* ================= CH-03: LYRICS ================= */}
+        {/* ================= LYRICS ================= */}
         {channel === "lyrics" && bank === "layout" && (
           <div className="flex flex-col gap-2.5">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-0.5 text-[11px]">
-                <span className="font-medium text-[var(--canto-ink-secondary)]">字幕底板皮肤（10 套）</span>
-                <span className="text-[10px] text-[var(--canto-ink-muted)]">切换保留配色</span>
+                <span className="font-medium text-[var(--canto-ink-secondary)]">外框主题</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {LYRICS_THEMES.map((t) => {
@@ -924,7 +920,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
 
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
               <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                舞台排版架构（10 套）
+                排版布局
               </div>
               <div className="flex flex-col gap-1.5">
                 {LYRICS_EFFECT_PRESETS.map((p) => {
@@ -949,11 +945,13 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                           <span className="text-[12px] font-semibold text-[var(--canto-ink-primary)]">
                             {p.name}
                           </span>
-                          <span className="rounded-full bg-[var(--canto-surface-2)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)]">
-                            {p.badge}
-                          </span>
+                          {p.badge && (
+                            <span className="rounded-full bg-[var(--canto-surface-2)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)]">
+                              {p.badge}
+                            </span>
+                          )}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[var(--canto-ink-muted)]">{p.desc}</div>
+                        {p.desc && <div className="mt-0.5 text-[10px] text-[var(--canto-ink-muted)]">{p.desc}</div>}
                       </div>
                       {active && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />}
                     </button>
@@ -965,9 +963,8 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <span className="font-medium text-[var(--canto-ink-secondary)]">
-                  独立逐字动效（8 选 1）
+                  逐字动画
                 </span>
-                <span className="text-[10px] text-[var(--canto-ink-muted)]">自由混搭</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {LYRICS_WORD_MOTIONS.map((m) => {
@@ -1022,14 +1019,12 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             </div>
 
             <MobileToggle
-              label="跟随歌声节拍律动"
-              desc="驱动蓝闪蝶展翅、声波地平、冲击波与光环实时随节拍跳动"
+              label="随音乐节拍跳动"
               checked={lyricsCfg.audio_reactive !== false}
               onChange={(v) => updateLyrics({ audio_reactive: v }, true)}
             />
             <MobileToggle
-              label="显示上下句预告"
-              desc="仅控制 OBS / Spout 歌词源，不影响提词器"
+              label="显示上下句"
               checked={lyricsCfg.show_prev_next}
               onChange={(v) => updateLyrics({ show_prev_next: v }, true)}
             />
@@ -1039,17 +1034,17 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateLyrics({ show_translation: v }, true)}
             />
             <MobileToggle
-              label="显示罗马音 / 粤拼"
+              label="显示音译"
               checked={lyricsCfg.show_roma ?? true}
               onChange={(v) => updateLyrics({ show_roma: v }, true)}
             />
             <MobileToggle
-              label="显示日语振假名 (Ruby)"
+              label="显示日语假名"
               checked={lyricsCfg.show_furigana ?? true}
               onChange={(v) => updateLyrics({ show_furigana: v }, true)}
             />
             <MobileSlider
-              label="舞台光效与粒子强度"
+              label="背景动效强度"
               valueText={`${Math.round((lyricsCfg.stage_fx_intensity ?? 1) * 100)}%`}
               min={0}
               max={1.8}
@@ -1058,7 +1053,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateLyrics({ stage_fx_intensity: v })}
             />
             <MobileSlider
-              label="逐字动效幅度"
+              label="逐字动画幅度"
               valueText={`${Math.round((lyricsCfg.motion_intensity ?? 1) * 100)}%`}
               min={0.2}
               max={1.8}
@@ -1220,7 +1215,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateLyrics({ text_shadow_strength: v })}
             />
             <MobileSlider
-              label="字体不透明度"
+              label="文字透明度"
               valueText={`${Math.round((lyricsCfg.text_opacity ?? 1) * 100)}%`}
               min={0.2}
               max={1}
@@ -1229,10 +1224,10 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
               onChange={(v) => updateLyrics({ text_opacity: v, opacity: 1 })}
             />
             <MobileSlider
-              label="底板不透明度"
+              label="背景透明度"
               valueText={
                 lyricsCfg.theme === "transparent"
-                  ? "无底板"
+                  ? "无背景"
                   : `${Math.round((lyricsCfg.bg_opacity ?? 0.78) * 100)}%`
               }
               min={0}
@@ -1355,7 +1350,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           </div>
         )}
 
-        {/* ================= CH-04: SPECTRUM ================= */}
+        {/* ================= SPECTRUM ================= */}
         {channel === "spectrum" && bank === "layout" && (
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-2 gap-2">
@@ -1379,7 +1374,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
                       </span>
                       {active && <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" />}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{st.desc}</p>
+                    {st.desc && <p className="mt-1 line-clamp-2 text-[10px] text-[var(--canto-ink-muted)]">{st.desc}</p>}
                   </button>
                 );
               })}
@@ -1517,7 +1512,7 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
           </div>
         )}
 
-        {/* ================= CH-05: EFFECT PV ================= */}
+        {/* ================= EFFECT ================= */}
         {channel === "effect" && (
           <RemoteDarkroomEffectChannel
             effectCfg={effectCfg}
@@ -1527,20 +1522,13 @@ export const RemoteDarkroomTab: React.FC<RemoteDarkroomTabProps> = React.memo(({
             loadingFonts={loadingFonts}
             onRefreshFonts={() => void loadFonts()}
             onSwitchMode={(mode, label) => {
-              // Single serialized write path (eliminates WS + HTTP double-write race)
               updateEffect({ mode }, true);
-              onToast("success", `特效文字 PV 已切换：${label || mode}`);
+              onToast("success", `歌词特效已切换：${label || mode}`);
             }}
             onUpdateEffect={(patch) => updateEffect(patch)}
           />
         )}
       </section>
-
-      <div className="flex items-center justify-center gap-1.5 text-[10px] text-[var(--canto-ink-muted)]">
-        <Layers className="h-3 w-3" />
-        <span>所有调色实时同步至主机与 OBS 独立浏览器源</span>
-        <Sparkles className="h-3 w-3" />
-      </div>
     </div>
   );
 });

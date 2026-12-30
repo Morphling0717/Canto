@@ -159,11 +159,11 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   const mainVisible = isActive && !suspended && subTab === "main";
 
   const activeTitle = isExternalActive
-    ? stage?.title || "外部舞台播放中"
-    : np?.item.media.title || "等待开场曲目";
+    ? stage?.title || "外部播放器播放中"
+    : np?.item.media.title || "暂无播放";
   const activeArtist = isExternalActive
     ? stage?.artist || stage?.source_label || ""
-    : np?.item.media.artist || "点歌队列空闲";
+    : np?.item.media.artist || "未在播放";
   const activeCoverRaw = isExternalActive ? stage?.cover_url : np?.item.media.cover.url;
   const activeCover = resolveRemoteCoverUrl(activeCoverRaw);
   const activeDuration = isExternalActive
@@ -418,7 +418,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
     (payload: Record<string, unknown>): boolean => {
       const ok = sendCmd(payload);
       if (!ok) {
-        onToast("warning", "控制通道正在重连，请稍后再试");
+        onToast("warning", "正在重连电脑端，请稍后再试");
       }
       return ok;
     },
@@ -442,11 +442,11 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
     : null;
   const spineCode = isExternalActive
     ? stage?.source === "we_sing"
-      ? "EXT // K歌"
-      : "EXT // LIVE"
+      ? "K歌"
+      : "外部"
     : activeTrackKey
-      ? "CANTO // NOW"
-      : "CANTO // IDLE";
+      ? "播放中"
+      : "未播放";
 
   const handleSetVideoRate = async (rate: number) => {
     if (busyRate) return;
@@ -485,20 +485,20 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
   const handleResetDevPrio = async () => {
     try {
       await remoteFetch("/api/developer/reset_priority", { method: "POST" });
-      onToast("info", "已恢复默认优先度档位");
+      onToast("info", "已恢复默认优先级");
       void refreshSnapshot(true);
     } catch (e) {
-      onToast("error", "重置优先度失败", e instanceof Error ? e.message : String(e));
+      onToast("error", "重置优先级失败", e instanceof Error ? e.message : String(e));
     }
   };
 
   return (
     <div className="flex flex-col gap-3 px-4 pb-28 pt-3 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pt-2">
-      {/* 01 Soundstage 4-Channel Segmented Bar */}
+      {/* 4-Tab Sub-Navigation Bar */}
       <div className="grid grid-cols-4 gap-1 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/88 p-1 backdrop-blur-xl">
         {(
           [
-            { id: "main", label: "主控", icon: <Disc3 className="h-3.5 w-3.5" /> },
+            { id: "main", label: "播放", icon: <Disc3 className="h-3.5 w-3.5" /> },
             {
               id: "queue",
               label: `队列${snapshot.queue.length > 0 ? ` ${snapshot.queue.length}` : ""}`,
@@ -506,10 +506,10 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
             },
             {
               id: "teletype",
-              label: `电传${snapshot.recent_danmaku.length > 0 ? ` ${snapshot.recent_danmaku.length}` : ""}`,
+              label: `弹幕${snapshot.recent_danmaku.length > 0 ? ` ${snapshot.recent_danmaku.length}` : ""}`,
               icon: <MessageSquareText className="h-3.5 w-3.5" />,
             },
-            { id: "patchbay", label: "跳线", icon: <Sliders className="h-3.5 w-3.5" /> },
+            { id: "patchbay", label: "设备", icon: <Sliders className="h-3.5 w-3.5" /> },
           ] as { id: StageSubTab; label: string; icon: React.ReactNode }[]
         ).map((t) => {
           const active = subTab === t.id;
@@ -569,7 +569,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
           {/* Developer Priority Override Banner */}
           {snapshot.developer_priority_override && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-violet-400/40 bg-violet-500/12 px-3.5 py-2 text-[12px] text-violet-200 backdrop-blur-md">
-              <span>当前开发者优先度覆盖：{snapshot.developer_priority_override}</span>
+              <span>当前测试优先级：{snapshot.developer_priority_override}</span>
               <button
                 type="button"
                 onClick={() => void handleResetDevPrio()}
@@ -603,17 +603,17 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 {isVideoStage && (
                   <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
                     <Film className="h-2.5 w-2.5" />
-                    BV 视频
+                    视频
                   </span>
                 )}
                 {isExternalActive && (
                   <span className="inline-flex items-center rounded-md border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
-                    外源接管中
+                    外部播放
                   </span>
                 )}
                 {!badge && !isExternalActive && (
-                  <span className="canto-mono text-[10px] uppercase tracking-[0.2em] text-[var(--canto-ink-muted)]">
-                    SOUNDSTAGE // STANDBY
+                  <span className="text-[10.5px] font-medium text-[var(--canto-ink-muted)]">
+                    未播放
                   </span>
                 )}
               </div>
@@ -665,7 +665,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
               />
             </div>
 
-            {/* Clickable Live Teleprompter Ticker Strip */}
+            {/* Clickable Live Lyrics Ticker Strip */}
             <button
               type="button"
               onClick={() => {
@@ -675,9 +675,9 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
               className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/85 px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] [@media(max-height:700px)]:mt-2 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-2"
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--canto-accent)]">
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.06em] text-[var(--canto-accent)]">
                   <Sparkles className="h-3 w-3" />
-                  <span>无线提词台</span>
+                  <span>全屏歌词</span>
                   {rttMs !== null && (
                     <span className="canto-mono rounded bg-[var(--canto-surface-1)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)]">
                       {rttMs}ms
@@ -686,7 +686,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 </div>
                 <p className="mt-1 truncate text-[14px] font-semibold text-[var(--canto-ink-primary)]">
                   {currentLyricText ||
-                    (activeTrackKey ? "♪ 间奏 / 等待歌词同步..." : "轻点打开全屏弹簧流光提词台")}
+                    (activeTrackKey ? "♪ 间奏" : "点击打开全屏歌词")}
                 </p>
                 {nextLyricText && (
                   <p className="mt-0.5 truncate text-[11px] text-[var(--canto-ink-muted)]">
@@ -789,7 +789,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 onClick={() => {
                   hapticCommit();
                   if (isExternalActive) {
-                    onToast("info", "当前由外部播放器接管", "请在原播放器中暂停或恢复播放");
+                    onToast("info", "当前正在同步外部播放器", "请在原播放器中暂停或恢复播放");
                     return;
                   }
                   dispatchCmd({ cmd: "toggle_pause" });
@@ -819,17 +819,17 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
               </button>
             </div>
 
-            {/* BV Video Speed / Quality / Resync Deck */}
+            {/* Video Speed / Quality / Resync Deck */}
             {isVideoStage && (
               <div className="mt-4 space-y-2.5 rounded-2xl border border-sky-400/30 bg-sky-500/8 p-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-sky-300">BV 视频银幕精调</span>
+                  <span className="text-[11px] font-semibold text-sky-300">视频设置</span>
                   <button
                     type="button"
                     onClick={() => {
                       hapticCommit();
                       if (dispatchCmd({ cmd: "resync_video" })) {
-                        onToast("info", "已触发视频音画重对齐");
+                        onToast("info", "已重新同步音画");
                       }
                     }}
                     className="inline-flex items-center gap-1 rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-300 active:scale-95"
@@ -1058,7 +1058,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] font-semibold text-[var(--canto-ink-primary)]">
-                      实时升降调
+                      升降调
                     </span>
                     <span className="text-[10px] text-[var(--canto-ink-muted)]">仅本首生效</span>
                   </div>
@@ -1072,7 +1072,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                         : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-muted)]"
                     }`}
                   >
-                    共振峰保护 {pitchFormants ? "开" : "关"}
+                    保持人声音色 {pitchFormants ? "开" : "关"}
                   </button>
                 </div>
 
@@ -1108,10 +1108,10 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                     >
                       <span>
                         {pitchSemi === 0
-                          ? "原调 (0 Key)"
+                          ? "原调"
                           : pitchSemi > 0
-                          ? `+${pitchSemi} Key`
-                          : `${pitchSemi} Key`}
+                          ? `+${pitchSemi}`
+                          : `${pitchSemi}`}
                       </span>
                       {pitchSemi !== 0 && <RotateCcw className="h-3.5 w-3.5 opacity-80" />}
                     </button>
@@ -1154,14 +1154,14 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
               <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 px-3.5 py-2.5 backdrop-blur-xl">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-[var(--canto-ink-primary)]">
-                    舞台歌词层级（皮套夹心）
+                    歌词前后层级
                   </span>
                   <span className="text-[10px] text-[var(--canto-ink-muted)]">
                     {snapshot.lyric_plane_overridden
-                      ? "本首临时覆盖"
+                      ? "仅本首"
                       : curPlane === "front"
-                        ? "唱歌置前"
-                        : "放歌置后"}
+                        ? "歌词置前"
+                        : "歌词置后"}
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--canto-surface-2)] p-1">
@@ -1174,7 +1174,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                         : "text-[var(--canto-ink-muted)]"
                     }`}
                   >
-                    皮套后（放歌不挡脸）
+                    歌词置后
                   </button>
                   <button
                     type="button"
@@ -1185,7 +1185,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
                         : "text-[var(--canto-ink-muted)]"
                     }`}
                   >
-                    皮套前（唱歌 PV）
+                    歌词置前
                   </button>
                 </div>
               </section>
@@ -1196,7 +1196,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
           <section className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/86 p-3.5 backdrop-blur-xl">
             <div>
               <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--canto-ink-muted)]">
-                <span>闲时轮播顺序</span>
+                <span>播放顺序</span>
                 <span className="canto-mono">待播 {snapshot.queue.length} 首</span>
               </div>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--canto-surface-2)] p-1">
@@ -1226,7 +1226,7 @@ export const RemoteStageTab: React.FC<RemoteStageTabProps> = React.memo(({
 
             <div>
               <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--canto-ink-muted)]">
-                <span>点歌自动放行策略</span>
+                <span>自动播放</span>
                 <span>{snapshot.config.global_video_enabled ? "视频已开" : "视频已关"}</span>
               </div>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--canto-surface-2)] p-1">

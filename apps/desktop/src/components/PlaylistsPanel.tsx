@@ -341,7 +341,7 @@ const SpineTrackRow: React.FC<SpineTrackRowProps> = React.memo(
               <button
                 type="button"
                 onClick={() => void fireflyApi.removePlaylistItem(playlistId, item.id)}
-                title="从本盒匣移出"
+                title="移出歌单"
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--canto-ink-muted)] hover:bg-[var(--canto-on-air)]/15 hover:text-[var(--canto-on-air)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -398,8 +398,8 @@ const GridTrackCard: React.FC<TrackRowSharedProps> = React.memo(
             }
           />
           {isNowPlaying && (
-            <span className="canto-mono absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--canto-accent)]">
-              ON AIR
+            <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--canto-accent)]">
+              正在播放
             </span>
           )}
           {isProtectedManual && (
@@ -437,7 +437,7 @@ const GridTrackCard: React.FC<TrackRowSharedProps> = React.memo(
             <button
               type="button"
               onClick={() => void fireflyApi.removePlaylistItem(playlistId, item.id)}
-              title="从盒匣移出"
+              title="移出歌单"
               className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-black/55 text-rose-300 transition-transform hover:scale-110"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -805,7 +805,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
         setHighlightedItemKey((cur) => (cur === key ? null : cur));
       }, 2400);
       if (playlistName) {
-        showBanner("info", `已定位至盒匣「${playlistName}」正在播放的曲目`);
+        showBanner("info", `已定位到歌单「${playlistName}」正在播放的歌曲`);
       }
     },
     [showBanner],
@@ -871,7 +871,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
         playingLocation.playlistName,
       );
     } else {
-      showBanner("info", "当前播放的曲目不在任何曲目册盒匣中");
+      showBanner("info", "当前播放的歌曲不在任何歌单中");
     }
   }, [onLocateNowPlaying, playingLocation, triggerLocateTo, showBanner]);
 
@@ -889,7 +889,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       const beforeIds = new Set(playlists.map((p) => p.id));
       const count = await fireflyApi.importPlaylistTo(target, uri);
       setImportUri("");
-      showBanner("ok", `已灌录归档 ${count} 首曲目至黑胶盒匣`);
+      showBanner("ok", `已导入 ${count} 首歌曲`);
       const fresh = await fireflyApi.getSnapshot();
       const created = fresh.saved_playlists.find((p) => !beforeIds.has(p.id));
       if (created) {
@@ -901,7 +901,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       }
       return true;
     } catch (e) {
-      showBanner("err", `灌录失败：${String(e)}`);
+      showBanner("err", `导入失败：${String(e)}`);
       return false;
     } finally {
       setImporting(false);
@@ -939,21 +939,21 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       try {
         const res = await fireflyApi.refreshPlaylist(pl.id, overwrite);
         if (overwrite) {
-          showBanner("ok", `盒匣「${pl.name}」已按远端原样重置，共 ${res.total} 首`);
+          showBanner("ok", `歌单「${pl.name}」已重置为原歌单内容，共 ${res.total} 首`);
         } else if (res.preserved_manual_count > 0) {
           const addedNote =
-            res.added_from_remote > 0 ? `，远端新增 ${res.added_from_remote} 首` : "";
+            res.added_from_remote > 0 ? `，新增 ${res.added_from_remote} 首` : "";
           showBanner(
             "ok",
-            `盒匣「${pl.name}」同步完成：共 ${res.total} 首（已保留 ${res.preserved_manual_count} 首手动加歌${addedNote}）`,
+            `歌单「${pl.name}」已同步：共 ${res.total} 首（已保留 ${res.preserved_manual_count} 首手动添加${addedNote}）`,
           );
         } else {
           const addedNote =
             res.added_from_remote > 0 ? `（新增 ${res.added_from_remote} 首）` : "";
-          showBanner("ok", `盒匣「${pl.name}」已重新同步，共 ${res.total} 首${addedNote}`);
+          showBanner("ok", `歌单「${pl.name}」已同步，共 ${res.total} 首${addedNote}`);
         }
       } catch (e) {
-        showBanner("err", `刷新同步失败：${String(e)}`);
+        showBanner("err", `同步失败：${String(e)}`);
       } finally {
         setRefreshingId(null);
       }
@@ -970,7 +970,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
         setSelectedId(copy.id);
         showBanner(
           "ok",
-          `已另存纯本地副本「${copy.name}」（共 ${copy.items.length} 首，不会受外链同步影响）`,
+          `已另存为本地歌单「${copy.name}」（共 ${copy.items.length} 首）`,
         );
       } catch (e) {
         showBanner("err", `另存副本失败：${String(e)}`);
@@ -986,7 +986,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       setBusyBoxActionId(pl.id);
       try {
         await fireflyApi.detachPlaylistSource(pl.id);
-        showBanner("ok", `已解除「${pl.name}」的外链绑定，已转为纯本地盒匣`);
+        showBanner("ok", `已解除「${pl.name}」的外链绑定，转为本地歌单`);
       } catch (e) {
         showBanner("err", `解绑外链失败：${String(e)}`);
       } finally {
@@ -1007,10 +1007,10 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
       if (pl.items.length > 0) {
         showBanner(
           "ok",
-          `已新建本地盒匣「${pl.name}」，并从所选盒匣灌入 ${pl.items.length} 首曲目（已自动去重）`,
+          `已新建歌单「${pl.name}」，并复制 ${pl.items.length} 首歌曲`,
         );
       } else {
-        showBanner("ok", `已新建黑胶盒匣「${pl.name}」`);
+        showBanner("ok", `已新建歌单「${pl.name}」`);
       }
       return true;
     } catch (e) {
@@ -1037,9 +1037,9 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     if (playlists.length <= 1) return;
     try {
       await fireflyApi.deletePlaylist(pl.id);
-      showBanner("info", `已移除盒匣「${pl.name}」`);
+      showBanner("info", `已删除歌单「${pl.name}」`);
     } catch (e) {
-      showBanner("err", `移除失败：${String(e)}`);
+      showBanner("err", `删除失败：${String(e)}`);
     }
   };
 
@@ -1052,9 +1052,9 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
             ? Math.floor(Math.random() * pl.items.length)
             : 0;
         await fireflyApi.playPlaylistItem(pl.id, pl.items[idx].id);
-        showBanner("ok", `已切换并开播「${pl.name}」`);
+        showBanner("ok", `开始播放歌单「${pl.name}」`);
       } else {
-        showBanner("info", `已将「${pl.name}」设为轮播盒匣（暂无曲目）`);
+        showBanner("info", `已将「${pl.name}」设为空闲播放歌单（暂无歌曲）`);
       }
     } catch (e) {
       showBanner("err", `切换播放失败：${String(e)}`);
@@ -1081,9 +1081,9 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
     async (targetPl: SavedPlaylist, media: MediaInfo) => {
       try {
         await fireflyApi.addMediaToPlaylist(targetPl.id, media);
-        showBanner("ok", `已将「${media.title}」装入盒匣「${targetPl.name}」`);
+        showBanner("ok", `已将「${media.title}」添加到「${targetPl.name}」`);
       } catch (e) {
-        showBanner("err", `跨盒匣装入失败：${String(e)}`);
+        showBanner("err", `添加到歌单失败：${String(e)}`);
       }
     },
     [showBanner],
@@ -1096,12 +1096,12 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
   } = useTrackPointerDrag<{ fromPlaylistId: string; media: MediaInfo }>({
     serverPort: snapshot.config.server_port,
     dropSelector: "[data-box-drop-id]",
-    idleHint: "拖至上方任意盒匣松手归档",
+    idleHint: "拖到上方歌单即可添加",
     getTargetId: (el) => el.getAttribute("data-box-drop-id"),
     resolveTargetLabel: (targetId, payload) => {
       if (targetId === payload.fromPlaylistId) return null;
       const targetPl = playlists.find((p) => p.id === targetId);
-      return targetPl ? `+ 装入「${targetPl.name}」` : null;
+      return targetPl ? `+ 添加到「${targetPl.name}」` : null;
     },
     onDrop: (targetId, payload) => {
       const targetPl = playlists.find((p) => p.id === targetId);
@@ -1470,35 +1470,35 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                         setRenamingId(selectedPlaylist.id);
                         setRenameDraft(selectedPlaylist.name);
                       }}
-                      title="点击直接重命名盒匣"
+                      title="点击重命名歌单"
                       className="group inline-flex max-w-full items-center justify-center gap-1.5 rounded-lg px-2 py-0.5 transition-colors hover:bg-[var(--canto-surface-hover)]"
                     >
-                      <h2 className="canto-serif truncate text-xl font-semibold text-[var(--canto-ink)]">
+                      <h2 className="truncate text-xl font-semibold text-[var(--canto-ink)]">
                         {selectedPlaylist.name}
                       </h2>
                       <Edit3 className="h-3.5 w-3.5 shrink-0 text-[var(--canto-ink-muted)] opacity-55 transition-opacity group-hover:opacity-100" />
                     </button>
                   )}
 
-                  {/* Archival Telemetry Chips */}
-                  <div className="canto-mono mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] text-[var(--canto-ink-secondary)]">
+                  {/* Playlist Summary Chips */}
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-[var(--canto-ink-secondary)]">
                     <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-0.5">
-                      {String(selectedPlaylist.items.length).padStart(2, "0")} TRACKS
+                      共 {selectedPlaylist.items.length} 首
                     </span>
                     <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-0.5">
                       总时长 {formatTotalRuntime(totalRuntimeSecs)}
                     </span>
                     {isSelectedActive && (
                       <span className="rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-400">
-                        ON AIR 轮播中
+                        当前使用
                       </span>
                     )}
                     {isSelectedLinked && manualProtectedCount > 0 && (
                       <span
-                        title="这些是你手动加入此盒匣的曲目，点击刷新同步时会自动保留"
+                        title="手动添加的歌曲，同步时会自动保留"
                         className="rounded-full border border-emerald-500/40 bg-emerald-500/12 px-2.5 py-0.5 text-emerald-400"
                       >
-                        保留手动加歌 {manualProtectedCount}
+                        手动添加 {manualProtectedCount} 首
                       </span>
                     )}
                   </div>
@@ -1523,7 +1523,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                 </div>
               </div>
 
-              {/* Primary Folio Actions + Embedded Playback Policy Switches */}
+              {/* Primary Playlist Actions + Idle Playback Settings */}
               <div className="shrink-0 space-y-2 border-t border-[var(--canto-hairline)] pt-3">
                 <button
                   type="button"
@@ -1531,7 +1531,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                   className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[var(--canto-cta-bg)] px-4 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.015] active:scale-[0.985]"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>切换并开播此盒匣</span>
+                  <span>播放此歌单</span>
                 </button>
 
                 <div className="flex items-center gap-2">
@@ -1541,7 +1541,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                       onClick={() => void fireflyApi.setActivePlaylist(selectedPlaylist.id)}
                       className="inline-flex h-8.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] px-3 text-xs font-medium text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
                     >
-                      <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 设为垫场轮播
+                      <Check className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 设为空闲播放
                     </button>
                   )}
                   {isSelectedLinked && (
@@ -1549,7 +1549,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                       type="button"
                       disabled={refreshingId === selectedPlaylist.id}
                       onClick={() => void handleRefreshPlaylist(selectedPlaylist, false)}
-                      title="增量同步远端歌单，自动保留手动加入的本地曲目"
+                      title="同步最新歌曲（自动保留手动添加的歌曲）"
                       className="inline-flex h-8.5 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3 text-xs text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)] disabled:opacity-45"
                     >
                       <RefreshCw
@@ -1557,15 +1557,15 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                           refreshingId === selectedPlaylist.id ? "animate-spin" : ""
                         }`}
                       />
-                      <span>刷新同步</span>
+                      <span>同步歌单</span>
                     </button>
                   )}
                   {playlists.length > 1 && (
                     <ConfirmActionButton
                       onConfirm={() => handleDeletePlaylist(selectedPlaylist)}
                       confirmLabel="确认删除"
-                      title="删除此黑胶盒匣"
-                      ariaLabel="删除此黑胶盒匣"
+                      title="删除此歌单"
+                      ariaLabel="删除此歌单"
                       className="flex h-8.5 min-w-8.5 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] px-2 text-[11px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/60 hover:text-[var(--canto-on-air)] whitespace-nowrap"
                       armedClassName="canto-tone-rose border px-2.5 font-semibold"
                     >
@@ -1574,14 +1574,14 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                   )}
                 </div>
 
-                {/* Safe-Sync Protection Controls for Linked / Daily Boxes */}
+                {/* Safe-Sync Controls for Linked / Daily Playlists */}
                 {isSelectedLinked && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={busyBoxActionId === selectedPlaylist.id}
                       onClick={() => void handleDuplicateLocal(selectedPlaylist)}
-                      title="把当前所有曲目复制成独立纯本地盒匣，不受外链刷新影响"
+                      title="复制为独立的本地歌单"
                       className="inline-flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 text-[11px] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)] disabled:opacity-45 whitespace-nowrap"
                     >
                       <CopyPlus className="h-3 w-3 shrink-0 text-[var(--canto-accent)]" />
@@ -1590,7 +1590,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                     <ConfirmActionButton
                       onConfirm={() => handleDetachSource(selectedPlaylist)}
                       confirmLabel="确认解绑"
-                      title="保留全部曲目，断开来源链接转为纯本地盒匣"
+                      title="保留全部歌曲，断开外部歌单链接"
                       ariaLabel="解除外链绑定"
                       disabled={busyBoxActionId === selectedPlaylist.id}
                       className="inline-flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 text-[11px] text-[var(--canto-ink-secondary)] transition-colors hover:border-amber-400/60 hover:text-[var(--canto-ink)] whitespace-nowrap"
@@ -1602,8 +1602,8 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                     <ConfirmActionButton
                       onConfirm={() => handleRefreshPlaylist(selectedPlaylist, true)}
                       confirmLabel="覆盖重置"
-                      title="丢弃本盒匣中手动加歌，完全按远端歌单重新覆盖"
-                      ariaLabel="按远端原样重置"
+                      title="清除手动添加的歌曲，完全恢复为原链接歌单内容"
+                      ariaLabel="按原链接歌单重置"
                       disabled={refreshingId === selectedPlaylist.id}
                       className="inline-flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 text-[11px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-on-air)]/60 hover:text-[var(--canto-on-air)] whitespace-nowrap"
                       armedClassName="canto-tone-rose border font-semibold"
@@ -1614,11 +1614,11 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                   </div>
                 )}
 
-                {/* Embedded Liner Playback Policy Deck */}
+                {/* Idle Playback Settings */}
                 <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] text-[var(--canto-ink-secondary)]">
-                      无人点歌自动轮播
+                      空闲时自动播放
                     </span>
                     <button
                       type="button"
@@ -1646,7 +1646,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                             : "bg-[var(--canto-hairline-strong)]"
                         }`}
                       />
-                      <span>{snapshot.config.use_idle_playlist ? "ON" : "OFF"}</span>
+                      <span>{snapshot.config.use_idle_playlist ? "已开启" : "已关闭"}</span>
                     </button>
                   </div>
 
@@ -1717,7 +1717,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                       title={
                         playingLocation
                           ? `快速定位到正在播放的歌（${playingLocation.playlistName}${locateShortcut ? ` · ${locateShortcut}` : ""}）`
-                          : `当前播放的曲目不在曲目册中${locateShortcut ? `（快捷键 ${locateShortcut}）` : ""}`
+                          : `当前播放的歌曲不在歌单中${locateShortcut ? `（快捷键 ${locateShortcut}）` : ""}`
                       }
                       className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[11px] font-medium transition-colors select-none ${
                         playingLocation
@@ -1740,9 +1740,9 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                 <div className="inline-flex h-9 shrink-0 items-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px] select-none">
                   {(
                     [
-                      { id: "spines" as const, label: "侧脊", icon: Rows3 },
-                      { id: "grid" as const, label: "封套", icon: LayoutGrid },
-                      { id: "list" as const, label: "清单", icon: List },
+                      { id: "spines" as const, label: "卡片", icon: Rows3 },
+                      { id: "grid" as const, label: "封面", icon: LayoutGrid },
+                      { id: "list" as const, label: "列表", icon: List },
                     ] as const
                   ).map((m) => {
                     const Icon = m.icon;
@@ -1778,20 +1778,20 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
                     {selectedPlaylist.items.length === 0 ? (
                       <>
                         <p className="text-sm font-medium text-[var(--canto-ink-secondary)]">
-                          这册黑胶盒匣暂时是空的
+                          这个歌单还没有歌曲
                         </p>
-                        <p>可点击右上「新建 / 灌录盒匣」导入链接，或从其他盒匣直接拖曲目进来</p>
+                        <p>可点击上方「新建 / 导入歌单」，或从其他歌单把歌曲拖进来</p>
                         <button
                           type="button"
                           onClick={() => setIntakeOpen(true)}
                           className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] px-4 py-1.5 text-xs font-medium text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
                         >
                           <FolderInput className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                          <span>立即灌录歌单链接</span>
+                          <span>导入歌单</span>
                         </button>
                       </>
                     ) : (
-                      "没有匹配当前关键词的曲目"
+                      "没有找到匹配的歌曲"
                     )}
                   </div>
                 ) : trackViewMode === "spines" && virtualSpines ? (
@@ -1907,7 +1907,7 @@ const PlaylistsPanelInner: React.FC<PlaylistsPanelProps> = ({
           </div>
         ) : (
           <div className="canto-glass-sheet flex flex-1 items-center justify-center rounded-2xl text-sm text-[var(--canto-ink-muted)]">
-            请在上方黑胶陈列架点选任意盒匣展开活页册
+            请在上方选择一个歌单
           </div>
         )}
       </div>

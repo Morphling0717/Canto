@@ -9,10 +9,7 @@ interface RemoteShortwaveDialProps {
 }
 
 /**
- * Pocket Shortwave Frequency Tuner Dial (Braun / Nagra FM Scale):
- * - Recessed dark-framed frequency readout (`FM 88.0 MHz` + active channel hint)
- * - Horizontal scrollable channel strip with engraved ruler tick marks and a
- *   spring-gliding luminous tuning needle beneath the selected frequency
+ * Horizontal scrollable music platform selector bar.
  */
 export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.memo(({
   value,
@@ -29,9 +26,6 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.mem
     width: 0,
     ready: false,
   });
-
-  const activeChannel =
-    REQUEST_SOURCE_CHANNELS.find((c) => c.id === value) ?? REQUEST_SOURCE_CHANNELS[0];
 
   const measure = () => {
     const btn = btnRefs.current[valueRef.current];
@@ -68,26 +62,13 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.mem
 
   return (
     <div className="overflow-hidden rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/88 backdrop-blur-xl">
-      {/* Top Frequency Readout Bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--canto-hairline)]/70 px-3 py-1.5">
-        <div className="flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--canto-accent)] shadow-[0_0_8px_var(--canto-accent)]" />
-          <span className="canto-mono text-[10.5px] font-bold tracking-wider text-[var(--canto-accent)]">
-            {activeChannel.freq === "AUX" ? "AUX // IN" : `FM ${activeChannel.freq} MHz`}
-          </span>
-        </div>
-        <span className="truncate text-[10px] text-[var(--canto-ink-muted)]">
-          {activeChannel.hint}
-        </span>
-      </div>
-
-      {/* Scrollable Engraved Ruler + Channel Stations */}
+      {/* Scrollable Platform Selector */}
       <div
         ref={scrollRef}
-        className="relative overflow-x-auto px-2 pb-2 pt-1.5 [scrollbar-width:none]"
+        className="relative overflow-x-auto p-1.5 [scrollbar-width:none]"
       >
         <div ref={trackRef} className="relative inline-flex min-w-full items-stretch gap-1">
-          {/* Sliding Luminous Tuning Indicator */}
+          {/* Sliding Active Indicator */}
           {needle.ready && (
             <div
               aria-hidden="true"
@@ -99,10 +80,7 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.mem
                   ? "none"
                   : "transform 300ms cubic-bezier(0.22, 1.15, 0.36, 1), width 240ms ease",
               }}
-            >
-              {/* Center Glowing Hairline Tuning Needle */}
-              <span className="absolute -bottom-[5px] left-1/2 h-2 w-[2px] -translate-x-1/2 rounded-full bg-[var(--canto-accent)] shadow-[0_0_8px_var(--canto-accent)]" />
-            </div>
+            />
           )}
 
           {REQUEST_SOURCE_CHANNELS.map((ch) => {
@@ -118,29 +96,17 @@ export const RemoteShortwaveDial: React.FC<RemoteShortwaveDialProps> = React.mem
                   hapticDetent();
                   onChange(ch.id);
                 }}
-                className={`relative z-10 flex shrink-0 flex-col items-center rounded-xl px-2.5 py-1.5 transition-colors focus:outline-none active:scale-95 ${
+                className={`relative z-10 flex shrink-0 items-center justify-center rounded-xl px-3 py-2 transition-colors focus:outline-none active:scale-95 ${
                   active
                     ? "text-[var(--canto-accent)]"
                     : "text-[var(--canto-ink-secondary)]"
                 }`}
               >
-                <span className="canto-mono text-[8.5px] leading-none opacity-65">{ch.freq}</span>
-                <span className="mt-1 text-[11.5px] font-semibold leading-none">{ch.label}</span>
+                <span className="text-[12px] font-semibold leading-none">{ch.label}</span>
               </button>
             );
           })}
         </div>
-
-        {/* Fine Engraved Analog Hash-Marks Strip (matches station track width cleanly) */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none mt-1.5 h-[5px] w-full opacity-35"
-          style={{
-            backgroundImage:
-              "repeating-linear-gradient(90deg, currentColor 0px, currentColor 1px, transparent 1px, transparent 6px)",
-            color: "var(--canto-ink-muted)",
-          }}
-        />
       </div>
     </div>
   );

@@ -608,15 +608,15 @@ fn sync_tray_lock_label(
         return;
     };
     let label = if status.manual_locked {
-        "🔓 解锁快捷键（当前已手动锁定）".to_string()
+        "解锁全局快捷键".to_string()
     } else if let Some(ref app_name) = status.auto_locked_app {
         if status.auto_lock_bypassed {
-            "🔒 锁定快捷键（已临时放行当前窗口）".to_string()
+            "锁定全局快捷键".to_string()
         } else {
-            format!("🔓 临时放行热键（避让中：{app_name}）")
+            format!("恢复快捷键（已为 {app_name} 暂停）")
         }
     } else {
-        "🔒 锁定快捷键（打游戏防误触）".to_string()
+        "锁定全局快捷键".to_string()
     };
     let sd = Arc::clone(shutting_down);
     // Fire-and-forget onto Tauri's main thread so `canto-global-hotkeys` NEVER blocks in
@@ -1418,7 +1418,7 @@ mod win_impl {
                 let label = proc_name.unwrap_or_else(|| {
                     let t = query_window_title(hwnd);
                     if t.trim().is_empty() {
-                        "全屏前台窗口".to_string()
+                        "全屏程序".to_string()
                     } else {
                         t
                     }
@@ -1822,7 +1822,7 @@ mod win_impl {
                         action_id,
                         combo,
                         state: GlobalHotkeyItemState::Suspended,
-                        message: Some("全局热键总开关已关闭".into()),
+                        message: Some("全局快捷键已关闭".into()),
                     });
                     continue;
                 }
@@ -1831,15 +1831,15 @@ mod win_impl {
                         action_id,
                         combo,
                         state: GlobalHotkeyItemState::Suspended,
-                        message: Some("录制按键中，已临时暂停".into()),
+                        message: Some("正在录制快捷键，已临时暂停".into()),
                     });
                     continue;
                 }
                 if effective_locked && !is_lock_key {
                     let reason = if manual_locked {
-                        "快捷键已手动锁定（按键已归还给游戏）".to_string()
+                        "快捷键已锁定".to_string()
                     } else if let Some(ref app_label) = auto_app {
-                        format!("避让全屏/游戏窗口：{app_label}")
+                        format!("检测到 {app_label}，已自动暂停快捷键")
                     } else {
                         "快捷键已锁定".to_string()
                     };
@@ -1859,7 +1859,7 @@ mod win_impl {
                         action_id,
                         combo,
                         state: GlobalHotkeyItemState::Invalid,
-                        message: Some("组合键不受系统热键支持（不支持 F12 或裸按键）".into()),
+                        message: Some("不支持该组合键（不可使用 F12 或单键）".into()),
                     });
                     continue;
                 };
@@ -1872,7 +1872,7 @@ mod win_impl {
                         combo,
                         state: GlobalHotkeyItemState::Conflict,
                         message: Some(format!(
-                            "与歌匣内另一动作（{prev_action}）重复绑定，请修改其中一个组合键"
+                            "与软件内其他功能（{prev_action}）重复，请更换组合键"
                         )),
                     });
                     continue;
@@ -1898,7 +1898,7 @@ mod win_impl {
                     let msg = if err == ERROR_HOTKEY_ALREADY_REGISTERED {
                         "已被其他软件或系统占用，请更换组合键".to_string()
                     } else {
-                        format!("系统注册失败 (Win32 错误码 {err})")
+                        format!("快捷键注册失败（错误码 {err}）")
                     };
                     entries.push(GlobalHotkeyEntryStatus {
                         action_id,

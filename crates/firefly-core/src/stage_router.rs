@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const INTERNAL_SOURCE_ID: &str = "internal";
-pub const INTERNAL_SOURCE_LABEL: &str = "萤幕点歌台";
+pub const INTERNAL_SOURCE_LABEL: &str = "内置播放器";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DuckAction {

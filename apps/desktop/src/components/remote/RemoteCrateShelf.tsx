@@ -28,10 +28,7 @@ function collectBoxCovers(pl: SavedPlaylist): string[] {
 }
 
 /**
- * 3D Perspective Physical Vinyl Box-Set Crate Shelf ("唱片盒匣架"):
- * - Renders each playlist as a tactile miniature vinyl box sleeve with left spine code
- *   and 2x2 live album cover mosaic (or Canto architectural gradient poster fallback)
- * - Selected sleeve elevates smoothly and slides out a peeking grooved vinyl edge
+ * Horizontal Playlist Cover Shelf
  */
 export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
   playlists,
@@ -58,13 +55,12 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
       style={{ perspective: "920px" }}
       className="flex snap-x snap-proximity items-stretch gap-3 overflow-x-auto px-1 pb-2.5 pt-3 [scrollbar-width:none]"
     >
-      {playlists.map((pl, idx) => {
+      {playlists.map((pl) => {
         const selected = pl.id === selectedId;
         const isMain = pl.id === activeMainId;
         const covers = collectBoxCovers(pl);
         const fallbackBg = derivePosterGradient(pl.id || pl.name || "crate");
-        const boxCode = `BOX-${String(idx + 1).padStart(2, "0")}`;
-        const monogram = (pl.name || "匣").trim().slice(0, 1);
+        const monogram = (pl.name || "歌").trim().slice(0, 1);
 
         return (
           <button
@@ -116,7 +112,7 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
                     : "border-white/15"
                 }`}
               >
-                {/* Left Vertical Engraved Spine */}
+                {/* Left Vertical Spine */}
                 <div className="flex w-5 shrink-0 flex-col items-center justify-between border-r border-white/12 bg-black/65 py-1.5">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
@@ -125,12 +121,6 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
                         : "bg-white/25"
                     }`}
                   />
-                  <span
-                    className="canto-mono text-[6.5px] tracking-[0.2em] text-white/60"
-                    style={{ writingMode: "vertical-rl" }}
-                  >
-                    {boxCode}
-                  </span>
                   <Disc3 className="h-2.5 w-2.5 text-white/40" />
                 </div>
 
@@ -171,26 +161,23 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
                       <span className="canto-serif text-[30px] font-bold leading-none text-white/28">
                         {monogram}
                       </span>
-                      <span className="canto-mono mt-1 text-[7px] tracking-widest text-white/55">
-                        ARCHIVE
-                      </span>
                     </div>
                   )}
 
-                  {/* Count & Main-Slot Stamp */}
+                  {/* Count & Idle-Playlist Stamp */}
                   <span className="canto-mono absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[8.5px] font-semibold text-white/90 backdrop-blur-sm">
                     {pl.items.length}
                   </span>
                   {isMain && (
                     <span className="absolute left-1 top-1 rounded bg-[var(--canto-accent)] px-1 py-0.5 text-[7.5px] font-bold text-[var(--canto-text-on-accent)]">
-                      主槽
+                      空闲播放
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Sleeve Title Caption */}
+            {/* Playlist Title Caption */}
             <p
               className={`truncate pr-2 text-[12px] font-semibold leading-snug ${
                 selected ? "text-[var(--canto-accent)]" : "text-[var(--canto-ink-primary)]"
@@ -199,13 +186,13 @@ export const RemoteCrateShelf: React.FC<RemoteCrateShelfProps> = React.memo(({
               {pl.name}
             </p>
             <p className="canto-mono text-[9.5px] text-[var(--canto-ink-muted)]">
-              {pl.items.length} 首{isMain ? " · 垫场中" : ""}
+              {pl.items.length} 首{isMain ? " · 空闲播放" : ""}
             </p>
           </button>
         );
       })}
 
-      {/* Sculpted "+ 新建盒匣" Sleeve Card */}
+      {/* "+ 新建歌单" Card */}
       <button
         type="button"
         onClick={() => {

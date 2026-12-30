@@ -75,41 +75,23 @@ const CHANNEL_TABS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: "board", code: "01", label: "点歌板", dot: "#f5b95f", icon: Layout },
-  { id: "video", code: "02", label: "视频源", dot: "#38bdf8", icon: Film },
+  { id: "video", code: "02", label: "点播视频", dot: "#38bdf8", icon: Film },
   { id: "lyrics", code: "03", label: "逐字歌词", dot: "#34d399", icon: Music2 },
   { id: "spectrum", code: "04", label: "音频频谱", dot: "#e879f9", icon: Activity },
-  { id: "effect", code: "05", label: "特效 PV", dot: "#fb7185", icon: Sparkles },
-  { id: "composite", code: "06", label: "全包舞台", dot: "#2dd4bf", icon: Layers },
-  { id: "danmaku", code: "07", label: "弹幕姬", dot: "#fb923c", icon: MessageSquareText },
+  { id: "effect", code: "05", label: "歌词特效", dot: "#fb7185", icon: Sparkles },
+  { id: "composite", code: "06", label: "组合画面", dot: "#2dd4bf", icon: Layers },
+  { id: "danmaku", code: "07", label: "弹幕", dot: "#fb923c", icon: MessageSquareText },
 ];
 
 const BACKDROP_MODES: { id: DarkroomBackdrop; label: string }[] = [
-  { id: "checker", label: "透明棋盘" },
-  { id: "dark", label: "暗场夜播" },
-  { id: "light", label: "亮场游戏" },
-  { id: "stage", label: "剧场暖幕" },
+  { id: "checker", label: "透明" },
+  { id: "dark", label: "深色" },
+  { id: "light", label: "浅色" },
+  { id: "stage", label: "暖色" },
 ];
 
-function formatAspectTag(w: number, h: number): string {
-  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-  const d = gcd(w, h);
-  const rw = w / d;
-  const rh = h / d;
-  if (rw === 8 && rh === 5) return "16:10";
-  if (rw === 5 && rh === 8) return "10:16";
-  if (rw <= 32 && rh <= 32) return `${rw}:${rh}`;
-  if (Math.abs(w / h - 21 / 9) < 0.08) return "21:9";
-  if (Math.abs(w / h - 32 / 9) < 0.08) return "32:9";
-  return `${(w / h).toFixed(2)}:1`;
-}
-
 /**
- * 『04 放映室 · 暗房放映机与 35mm 调色控制台』
- * - Single-viewport zero-page-scroll broadcast screening studio
- * - Top unified 6-channel switcher rail + quick active URL copy + OBS/Spout2 modal triggers + Cinema Expand
- * - Left Calibrated Reference Monitor (data-obs-monitor daylight shield, 4-surface backdrop, 1:1 WYSIWYG)
- * - Bottom 35mm Contact-Sheet Filmstrip Reel (18 visualizers + Folium mods / live theme & LUT auditioning)
- * - Right Braun 3-Bank Grading Console (Layout / Color / Type / Mods) or Composite Inspector
+ * Live Broadcast Visual Preview & Settings Studio
  */
 export const OverlayStudio: React.FC<OverlayStudioProps> = ({
   snapshot,
@@ -321,7 +303,6 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     className="h-1.5 w-1.5 rounded-full"
                     style={{ backgroundColor: ch.dot }}
                   />
-                  <span className="canto-mono text-[9.5px] opacity-65">{ch.code}</span>
                   <Icon className="h-3.5 w-3.5" />
                   <span>{ch.label}</span>
                   {ch.id === "effect" && (
@@ -344,14 +325,14 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             })}
           </div>
 
-          {/* Right: Active URL Quick-Copy + Signal Switch + Output Modals + Cinema Expand */}
+          {/* Right: Active URL Quick-Copy + Signal Switch + Output Modals + Preview Expand */}
           <div className="flex flex-wrap items-center gap-1.5">
             {activeChannel === "composite" && studio.isComposite2Layer ? (
               <div className="canto-capsule inline-flex h-8 items-center overflow-hidden rounded-full p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => void studio.copyUrl("composite_back", studio.compositeBackUrl)}
-                  title={`复制 OBS 后景（皮套后）链接：${studio.compositeBackUrl}`}
+                  title={`复制背景链接：${studio.compositeBackUrl}`}
                   className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
                   {studio.copiedKey === "composite_back" ? (
@@ -359,13 +340,13 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   ) : (
                     <Copy className="h-3 w-3 text-sky-400" />
                   )}
-                  <span>{studio.copiedKey === "composite_back" ? "已复制后景" : "复制后景"}</span>
+                  <span>{studio.copiedKey === "composite_back" ? "已复制" : "复制背景链接"}</span>
                 </button>
                 <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
                 <button
                   type="button"
                   onClick={() => void studio.copyUrl("composite_front", studio.compositeFrontUrl)}
-                  title={`复制 OBS 前景（皮套前）链接：${studio.compositeFrontUrl}`}
+                  title={`复制前景链接：${studio.compositeFrontUrl}`}
                   className="inline-flex h-full items-center gap-1 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
                   {studio.copiedKey === "composite_front" ? (
@@ -373,7 +354,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   ) : (
                     <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
                   )}
-                  <span>{studio.copiedKey === "composite_front" ? "已复制前景" : "复制前景"}</span>
+                  <span>{studio.copiedKey === "composite_front" ? "已复制" : "复制前景链接"}</span>
                 </button>
               </div>
             ) : (
@@ -383,7 +364,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   onClick={() =>
                     void studio.copyUrl(studio.activeSourceCard.key, studio.activeSourceCard.url)
                   }
-                  title={`一键复制当前频道 OBS 地址：${studio.activeSourceCard.url}`}
+                  title={`复制当前画面链接：${studio.activeSourceCard.url}`}
                   className="inline-flex h-full items-center gap-1.5 rounded-full px-2.5 font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
                 >
                   {studio.copiedKey === studio.activeSourceCard.key ? (
@@ -392,7 +373,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     <Copy className="h-3 w-3 text-[var(--canto-accent)]" />
                   )}
                   <span>
-                    {studio.copiedKey === studio.activeSourceCard.key ? "已复制链接" : "复制本源"}
+                    {studio.copiedKey === studio.activeSourceCard.key ? "已复制" : "复制链接"}
                   </span>
                 </button>
                 <span className="h-3.5 w-[1px] bg-[var(--canto-hairline)]" />
@@ -401,7 +382,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                   onClick={() =>
                     fireflyApi.openExternalUrl(studio.activeSourceCard.url).catch(() => {})
                   }
-                  title="在系统浏览器打开当前 OBS 源预览"
+                  title="在浏览器中打开预览"
                   className="flex h-full items-center justify-center rounded-full px-2 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 >
                   <ExternalLink className="h-3 w-3" />
@@ -412,17 +393,17 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             <button
               type="button"
               onClick={() => setSuiteModalOpen(true)}
-              title="将内置主题或工坊主题包一键同步到点歌板 / 逐字歌词 / 弹幕姬（保留各自排版与字号）"
+              title="统一设置点歌板、逐字歌词与弹幕的主题"
               className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-3 text-[11px] font-semibold text-[var(--canto-accent)] transition-all hover:bg-[var(--canto-accent)] hover:text-black"
             >
               <Palette className="h-3.5 w-3.5" />
-              <span>主题套装</span>
+              <span>统一主题</span>
             </button>
 
             <button
               type="button"
               onClick={() => setUseDemoData((v) => !v)}
-              title="在内置演示曲目与当前实时播放信号间切换预览"
+              title="切换演示预览或当前播放内容"
               className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-all ${
                 useDemoData
                   ? "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink)]"
@@ -436,13 +417,13 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     : "bg-emerald-400 shadow-[0_0_8px_#34d399]"
                 }`}
               />
-              <span>{useDemoData ? "演示样片" : "实况信号"}</span>
+              <span>{useDemoData ? "演示预览" : "当前播放"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setOutputModalTab("spout")}
-              title="用 Spout2 把透明画面直接送进 Shoost、VTS 工作流或 OBS"
+              title="配置 Spout2 画面输出"
               className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)]"
             >
               <span
@@ -455,15 +436,15 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
               <Zap className="h-3 w-3 text-[var(--canto-accent)]" />
               <span>
                 {studio.spoutStatus?.running
-                  ? `直连中 · ${studio.spoutStatus.active_sender_count}路`
-                  : "画面直连"}
+                  ? `Spout2 (${studio.spoutStatus.active_sender_count})`
+                  : "Spout2 输出"}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setOutputModalTab("obs")}
-              title="一键把画面加进 OBS，或复制链接给 OBS / B 站直播姬"
+              title="添加到 OBS 或复制浏览器源链接"
               className="canto-capsule inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)]"
             >
               <span
@@ -476,13 +457,13 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                 }`}
               />
               <Radio className="h-3 w-3 text-[var(--canto-accent)]" />
-              <span>{studio.obsStatus?.ws_authenticated ? "OBS 已连接" : "接到 OBS"}</span>
+              <span>{studio.obsStatus?.ws_authenticated ? "OBS 已连接" : "添加到 OBS"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setCinemaExpanded((v) => !v)}
-              title={cinemaExpanded ? "恢复双翼调色布局" : "收起右侧调色台，进入全宽剧场审片"}
+              title={cinemaExpanded ? "显示右侧设置面板" : "收起右侧设置面板，放大画面预览"}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-all ${
                 cinemaExpanded
                   ? "border-[var(--canto-accent)] bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"
@@ -494,7 +475,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
               ) : (
                 <Maximize2 className="h-3.5 w-3.5" />
               )}
-              <span className="hidden md:inline">{cinemaExpanded ? "退出扩幕" : "剧场扩幕"}</span>
+              <span className="hidden md:inline">{cinemaExpanded ? "显示设置" : "放大预览"}</span>
             </button>
           </div>
         </header>
@@ -508,9 +489,9 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
             }`}
           >
             <section className="canto-glass-sheet relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl">
-              {/* Monitor Bezel Telemetry Top Strip */}
+              {/* Monitor Top Strip */}
               <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2 text-[11px] text-[var(--canto-ink-secondary)] select-none">
-                <div className="canto-mono flex min-w-0 items-center gap-2 text-[10px] tracking-[0.12em]">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
                       useDemoData
@@ -519,19 +500,27 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     }`}
                   />
                   <span className="shrink-0 font-semibold text-[var(--canto-ink)]">
-                    {studio.activeSourceCard.code} ·{" "}
                     {CHANNEL_TABS.find((c) => c.id === activeChannel)?.label}
                   </span>
-                  <span className="hidden opacity-35 sm:inline">·</span>
-                  <span className="hidden truncate text-[var(--canto-ink-muted)] sm:inline">
-                    {activeChannel === "effect"
-                      ? `${formatAspectTag(studio.effW, studio.effH)} · ${studio.effW}×${studio.effH} @60fps · ${Math.round(studio.effectFitScale * 100)}%`
-                      : activeChannel === "composite"
-                        ? `${formatAspectTag(studio.spoutCfg.stage_composite.width || 1920, studio.spoutCfg.stage_composite.height || 1080)} · ${studio.spoutCfg.stage_composite.width || 1920}×${studio.spoutCfg.stage_composite.height || 1080} · 拖拽排版`
-                        : nonEffectFitScale < 0.999
-                          ? `1:1 实时监视 · ${Math.round(nonEffectFitScale * 100)}%`
-                          : "1:1 真实像素监视"}
-                  </span>
+                  {(() => {
+                    const dimText =
+                      activeChannel === "effect"
+                        ? `${studio.effW}×${studio.effH}`
+                        : activeChannel === "composite"
+                          ? `${studio.spoutCfg.stage_composite.width || 1920}×${studio.spoutCfg.stage_composite.height || 1080}`
+                          : previewContentSize.w > 0 && previewContentSize.h > 0
+                            ? `${previewContentSize.w}×${previewContentSize.h}`
+                            : "";
+                    if (!dimText) return null;
+                    return (
+                      <>
+                        <span className="hidden opacity-35 sm:inline">·</span>
+                        <span className="canto-mono hidden truncate text-[11px] text-[var(--canto-ink-muted)] sm:inline">
+                          {dimText}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {/* Universal 4-Surface Backdrop Switcher */}
@@ -614,7 +603,7 @@ export const OverlayStudio: React.FC<OverlayStudioProps> = ({
                     <iframe
                       ref={studio.effectIframeRef}
                       src={studio.effectPreviewUrl}
-                      title="歌匣特效字幕源实时预览"
+                      title="歌词特效预览"
                       className="border-0 bg-transparent"
                       style={{
                         width: `${studio.effW}px`,

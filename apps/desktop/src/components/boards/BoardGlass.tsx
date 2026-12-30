@@ -351,7 +351,7 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                           className="min-w-0 max-w-full"
                           style={{ fontSize: fsMeta(11.5), color: tokens.textMuted }}
                         >
-                          <span>· {requesterName}</span>
+                          <span>点歌 · {requesterName}</span>
                         </OverflowAutoScroller>
                       )}
                     </div>
@@ -443,7 +443,7 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                         : `0 0 14px ${hexToRgba(primaryGlow, 0.55)}`,
                     }}
                   >
-                    {nowPlaying.lyric_now.now.text || "♪ 间奏中 ♪"}
+                    {nowPlaying.lyric_now.now.text || "间奏"}
                   </div>
                   {overlay.show_translation &&
                     nowPlaying.lyric_now.now.text.trim() &&
@@ -474,10 +474,10 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                   className="font-semibold"
                   style={{ fontSize: fsSong(16.5), color: tokens.textPrimary }}
                 >
-                  等待弹幕点歌中...
+                  等待点歌
                 </div>
                 <div className="mt-0.5" style={{ fontSize: fsMeta(12.5), color: tokens.textMuted }}>
-                  发送「点歌 歌名」或「点视频 BV号」即刻上屏
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -492,11 +492,8 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
               className="mb-1.5 flex items-center justify-between px-0.5"
               style={{ fontSize: fsMeta(12), color: tokens.textMuted }}
             >
-              <span className="font-medium tracking-wide">
-                UP NEXT · 待播序列
-                {queueAutoScroll && queue.length > maxVisible ? " · 巡航" : ""}
-              </span>
-              <span className="canto-mono opacity-85">{queue.length} 项</span>
+              <span className="font-medium tracking-wide">待播歌单</span>
+              <span className="canto-mono opacity-85">{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
@@ -507,7 +504,7 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                   color: tokens.textMuted,
                 }}
               >
-                队列空空如也，发弹幕点一首吧 ♪
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -538,7 +535,7 @@ export const BoardGlass: React.FC<SongBoardProps> = ({
                 className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tracking-wider"
                 style={{ backgroundColor: tokens.pillBg, color: tokens.pillText }}
               >
-                CMD
+                点歌
               </span>
             }
           />

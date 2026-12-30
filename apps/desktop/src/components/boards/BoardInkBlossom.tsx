@@ -257,7 +257,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                     : `0 0 12px ${hexToRgba(blossom, 0.35)}`,
                 }}
               >
-                {boardTitle || "曲目花笺"}
+                {boardTitle || "点歌板"}
               </div>
             </OverflowAutoScroller>
 
@@ -385,7 +385,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                           className="min-w-0 max-w-full"
                           style={{ fontSize: fsMeta(11.5), color: tokens.textMuted }}
                         >
-                          <span>点赠 · {requesterName}</span>
+                          <span>点歌 · {requesterName}</span>
                         </OverflowAutoScroller>
                       )}
                     </div>
@@ -413,7 +413,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                         color: tokens.textMuted,
                       }}
                     >
-                      <span>{nowPlaying.item.media.artist || "佚名"}</span>
+                      <span>{nowPlaying.item.media.artist || "未知歌手"}</span>
                     </OverflowAutoScroller>
 
                     {resolvedCfg.show_progress && (
@@ -480,7 +480,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                           : `0 0 12px ${hexToRgba(blossom, 0.45)}`,
                       }}
                     >
-                      「 {nowPlaying.lyric_now.now.text || "间奏余韵"} 」
+                      「 {nowPlaying.lyric_now.now.text || "间奏"} 」
                     </div>
                     {overlay.show_translation &&
                       nowPlaying.lyric_now.now.text.trim() &&
@@ -515,13 +515,13 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                       color: tokens.textPrimary,
                     }}
                   >
-                    花笺候音 · 静待点歌
+                    等待点歌
                   </div>
                   <div
                     className="mt-0.5"
                     style={{ fontSize: fsMeta(12), color: tokens.textMuted }}
                   >
-                    发送「点歌 歌名」即可落笔入单
+                    发送「点歌 歌名」即可点歌
                   </div>
                 </div>
               </div>
@@ -541,9 +541,9 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                     color: tokens.textMuted,
                   }}
                 >
-                  <span>曲目单 · 即将演艺</span>
+                  <span>待播歌单</span>
                   <span style={{ color: tokens.isLight ? blossom : gold }}>
-                    待演 {queue.length} 曲
+                    {queue.length} 首
                   </span>
                 </div>
                 {queue.length === 0 ? (
@@ -555,7 +555,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                       color: tokens.textMuted,
                     }}
                   >
-                    曲单尚虚 · 敬请弹幕落笔 ✿
+                    暂无待播歌曲
                   </div>
                 ) : (
                   <BoardQueueScroller
@@ -590,7 +590,7 @@ export const BoardInkBlossom: React.FC<SongBoardProps> = ({
                       color: tokens.isLight ? blossom : gold,
                     }}
                   >
-                    花笺 ▸
+                    点歌 ▸
                   </span>
                 }
               />

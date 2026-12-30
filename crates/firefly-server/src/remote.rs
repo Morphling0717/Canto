@@ -956,16 +956,16 @@ pub fn repair_windows_firewall_rule(port: u16) -> Result<String, String> {
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
         .creation_flags(CREATE_NO_WINDOW)
         .status()
-        .map_err(|e| format!("无法拉起管理员授权窗口：{e}"))?;
+        .map_err(|e| format!("无法打开管理员授权窗口：{e}"))?;
     if !status.success() {
-        return Err("防火墙放行被取消或未完成，请在弹出的 UAC 窗口中点击「是」".to_string());
+        return Err("防火墙配置已取消或未完成，请在授权窗口中点击「是」".to_string());
     }
     if check_windows_firewall_rule(port) == Some(true) {
         Ok(format!(
-            "已放行 Windows 专用网络防火墙 TCP :{port} 与 UDP :{REMOTE_UDP_DISCOVERY_PORT}"
+            "已添加 Windows 防火墙规则（TCP {port} / UDP {REMOTE_UDP_DISCOVERY_PORT}）"
         ))
     } else {
-        Err("已执行放行命令，但未检测到生效规则（可能被第三方安全软件拦截）".to_string())
+        Err("未检测到生效的防火墙规则，可能被第三方安全软件拦截".to_string())
     }
 }
 
@@ -1034,7 +1034,7 @@ fn sanitize_device_name(raw: &str, platform: &str) -> String {
         "ios" => "iPhone / iPad".to_string(),
         "android" => "Android 手机".to_string(),
         "harmony" => "鸿蒙手机".to_string(),
-        _ => "无线遥控设备".to_string(),
+        _ => "手机遥控设备".to_string(),
     }
 }
 

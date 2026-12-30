@@ -48,7 +48,7 @@ export const SakuraRenderer: React.FC<ThemeRendererProps> = ({
   const headerLabel = settings.stageTitle.trim() || "宣纸花笺";
 
   const onlineText = settings.showOnlineCount
-    ? formatRoomOnlineLabel(roomMeta, (n) => `雅客 ${n}`)
+    ? formatRoomOnlineLabel(roomMeta)
     : null;
 
   return (
@@ -516,7 +516,7 @@ const SakuraPoetrySlip: React.FC<{
                   marginBottom: "2px",
                 }}
               >
-                ↳ 敬复 @{event.replyTo.userName}
+                ↳ 回复 @{event.replyTo.userName}
               </div>
             )}
 
@@ -583,7 +583,7 @@ const SakuraBrocadeEdict: React.FC<{ event: SuperChatEvent; enterCls: string }> 
             {event.durationSecs}s
           </span>
         </div>
-        <AmountLabel money={event.money} prefix="朱印 SC " className="sakura-seal-amount sakura-amount-gold" />
+        <AmountLabel money={event.money} prefix="SC " className="sakura-seal-amount sakura-amount-gold" />
       </div>
       <div
         className="canto-cjk-outline"
@@ -639,11 +639,11 @@ const SakuraMoonWindowMedallion: React.FC<{ event: GuardEvent; enterCls: string 
           border: `1px solid ${accent}66`,
         }}
       >
-        ❀ 花笺雅集 · {event.guardName} ❀
+        大航海 · {event.guardName}
       </div>
       <div className="sakura-guard-ribbon">
         <span>{event.user.name}</span>
-        <span style={{ opacity: 0.88 }}>执扇登堂 {event.num}{event.unit}</span>
+        <span style={{ opacity: 0.88 }}>开通 {event.num}{event.unit}</span>
         <AmountLabel
           money={event.money}
           style={{
@@ -678,12 +678,12 @@ const SakuraLacquerBoxReveal: React.FC<{ event: BlindBoxEvent; enterCls: string 
     <div style={{ position: "relative", zIndex: 2 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#fde68a", fontWeight: 800 }}>
-          <Sparkles size={13} /> 莳绘漆盒 · {event.boxName}
+          <Sparkles size={13} /> 盲盒 · {event.boxName}
         </span>
         <AmountLabel money={event.money} className="sakura-seal-amount sakura-amount-blush" />
       </div>
       <div className="canto-cjk-outline" style={{ marginTop: "5px", color: "#fff7f2", lineHeight: 1.4 }}>
-        {event.user.name} 启盒得珍 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
+        {event.user.name} 开出 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
       </div>
       {event.sourceCapabilities.hasBlindLedger && event.ledger && (
         <div className="sakura-ledger-strip">
@@ -792,7 +792,7 @@ const SakuraLuckyEnvelope: React.FC<{ event: RedPocketEvent; enterCls: string }>
           {event.user.name} · {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fecdd3" }}>
-          朱灯锦囊祈福 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
         </div>
       </div>
       <AmountLabel

@@ -245,8 +245,8 @@ export const RemoteVuMeter: React.FC<RemoteVuMeterProps> = React.memo(
                   : "bg-amber-400/55"
             }`}
           />
-          <span className="canto-mono text-[9px] font-semibold tracking-wider text-white/55">
-            {ecoMode ? "ECO" : "VU"}
+          <span className="text-[9px] font-semibold text-white/55">
+            {ecoMode ? "省电" : "电平"}
           </span>
         </div>
 

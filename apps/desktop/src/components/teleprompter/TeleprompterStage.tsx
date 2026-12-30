@@ -255,10 +255,10 @@ function buildFilterOutline(strokeWidth: number, extraGlow?: string): string {
 }
 
 /**
- * Canto Live Kinetic Teleprompter Stage
- * - 60fps word-level + furigana kinetic typography across 5 original presets
- * - Continuity line-roll animation + active-word screen coordinate emission into Canvas 2D FX
- * - Singer Breath & Downbeat Cue Bar (`呼吸进唱引信`) + instrumental interlude countdown
+ * Desktop Lyrics Stage
+ * - Word-level + furigana lyric rendering across 5 presets
+ * - Line-roll animation + active-word screen coordinate emission into Canvas 2D FX
+ * - Upcoming line countdown & interlude display
  */
 export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
   status,
@@ -603,7 +603,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
     return (
       <div className={`relative z-10 flex w-full flex-col select-none px-4 py-2 ${alignClass}`}>
         <div
-          className="inline-flex items-center gap-2 rounded-full border px-3 py-0.5 text-[11px] font-medium tracking-[0.18em] uppercase"
+          className="inline-flex items-center gap-2 rounded-full border px-3 py-0.5 text-[11px] font-medium tracking-[0.12em]"
           style={{
             borderColor: hexToRgba(palette.primary, 0.32),
             backgroundColor: "rgba(9, 11, 16, 0.45)",
@@ -614,7 +614,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
             className="h-1.5 w-1.5 rounded-full"
             style={{ backgroundColor: palette.primary, boxShadow: `0 0 8px ${palette.primary}` }}
           />
-          CANTO · 声景提词台
+          桌面歌词
         </div>
         <div
           className="mt-2 font-semibold tracking-wide text-slate-100/90"
@@ -624,7 +624,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
             textShadow: buildTextOutlineShadow(strokeWidth),
           }}
         >
-          待命中 · 播放音乐即刻开启 60fps 声景逐字提词
+          暂未播放歌曲
         </div>
       </div>
     );
@@ -634,9 +634,9 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
   if (isInterlude && nextFirst) {
     const countdownText =
       remainToNext <= 2.6
-        ? "吸气准备 · 即将进唱"
+        ? "即将开唱"
         : remainToNext < 60
-        ? `间奏蓄力 · ${remainToNext.toFixed(1)}s`
+        ? `间奏 ${remainToNext.toFixed(1)}s`
         : "前奏 / 间奏";
 
     return (
@@ -1061,7 +1061,7 @@ export const TeleprompterStage: React.FC<TeleprompterStageProps> = ({
                         : undefined,
                     }}
                   >
-                    <span>{prefs.preset === "cyber" ? "NEXT ›" : "下一句"}</span>
+                    <span>下一句</span>
                     {showBreathLeadIn && (
                       <span className="inline-flex items-center gap-0.5">
                         {[1, 2, 3].map((dot) => {

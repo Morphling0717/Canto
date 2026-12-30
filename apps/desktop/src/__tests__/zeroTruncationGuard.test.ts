@@ -102,4 +102,60 @@ describe("Zero-truncation & clean-copy regression guardrails", () => {
       `Found leftover '高定' copy in frontend source:\n${hits.join("\n")}`,
     );
   });
+
+  it("enforces zero coined metaphors, chuuni jargon, or debug labels across all non-test frontend source files", () => {
+    const bannedTerms = [
+      "盒匣",
+      "曲目册",
+      "空册",
+      "灌录",
+      "条匣",
+      "叠翻匣",
+      "声匣弧轨",
+      "剧场主景",
+      "放映室",
+      "调色台",
+      "导播舱",
+      "导播机柜",
+      "散景指挥舱",
+      "短波调谐",
+      "播控策略闸",
+      "声景提词",
+      "萤幕点歌台",
+      "T15 安全保护",
+      "SkipOnReach",
+      "溢丢",
+      "即将演艺",
+      "待播数据栈",
+      "待播数据包",
+      "静候第一束追光",
+    ] as const;
+
+    const files: string[] = [];
+    collectDir(srcDir, [".ts", ".tsx"], files);
+
+    const hits: string[] = [];
+    for (const file of files) {
+      if (file.includes(".test.")) continue;
+      // Ignore third-party Folia vendor directory
+      const normalized = file.replace(/\\/g, "/");
+      if (normalized.includes("/folia-effect/vendor/")) continue;
+
+      const cleaned = stripComments(fs.readFileSync(file, "utf8"));
+      const lines = cleaned.split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        for (const term of bannedTerms) {
+          if (line.includes(term)) {
+            hits.push(`${path.relative(desktopDir, file)}:${idx + 1} [${term}]: ${line.trim()}`);
+          }
+        }
+      });
+    }
+
+    assert.deepEqual(
+      hits,
+      [],
+      `Found banned coined/obscure UI copy in frontend source:\n${hits.join("\n")}`,
+    );
+  });
 });

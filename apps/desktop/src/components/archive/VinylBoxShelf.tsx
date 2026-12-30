@@ -320,33 +320,28 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
 
     return (
       <section className="relative shrink-0 select-none">
-        {/* Shelf Rail Header */}
+        {/* Shelf Header */}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
-            <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-            <span>03 // VINYL BOX-SET CABINET</span>
+          <div className="flex items-center gap-2 text-xs text-[var(--canto-ink-secondary)]">
+            <span className="font-semibold text-[var(--canto-ink)]">我的歌单</span>
             <span className="opacity-35">·</span>
-            <span className="text-[var(--canto-ink-secondary)]">
-              {String(displayPlaylists.length).padStart(2, "0")} 册典藏盒匣
-            </span>
+            <span>共 {displayPlaylists.length} 个</span>
           </div>
 
           <div className="flex items-center gap-2">
             {isDraggingTrack ? (
-              <span className="canto-mono animate-pulse rounded-full bg-[var(--canto-cta-bg)] px-3 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)] shadow">
-                拖放至上方任意盒匣即可跨歌单装匣归档
+              <span className="animate-pulse rounded-full bg-[var(--canto-cta-bg)] px-3 py-0.5 text-[11px] font-semibold text-[var(--canto-cta-ink)] shadow">
+                拖到上方歌单即可添加
               </span>
             ) : isBoxReordering ? (
-              <span className="canto-mono animate-pulse rounded-full bg-[var(--canto-cta-bg)] px-3 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)] shadow">
-                左右拖动调整盒匣顺序 · 松手即持久保存（Esc 取消）
+              <span className="animate-pulse rounded-full bg-[var(--canto-cta-bg)] px-3 py-0.5 text-[11px] font-semibold text-[var(--canto-cta-ink)] shadow">
+                左右拖动调整歌单顺序（按 Esc 取消）
               </span>
-            ) : (
+            ) : displayPlaylists.length > 1 ? (
               <span className="hidden text-[11px] text-[var(--canto-ink-muted)] sm:inline">
-                {displayPlaylists.length > 1
-                  ? "按住拖拽盒匣可自由排序 · 点选展开下方活页册 · 也可将单曲拖入任意盒匣"
-                  : "点选盒匣展开下方对开活页册 · 可将单曲直接拖入任意盒匣"}
+                拖动歌单可调整顺序
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -504,10 +499,10 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                     className="absolute bottom-2.5 left-1.5 top-2.5 w-[3px] rounded-full"
                   />
 
-                  {/* Drop Overlay Badge (when dragging a track into this box) */}
+                  {/* Drop Overlay Badge (when dragging a track into this playlist) */}
                   {isDropTarget && (
-                    <div className="canto-mono absolute inset-0 z-30 flex items-center justify-center bg-[var(--canto-glass-strong)]/90 px-3 text-center text-[11px] font-semibold text-[var(--canto-accent)] backdrop-blur-sm">
-                      + 松手装入「{pl.name}」
+                    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[var(--canto-glass-strong)]/90 px-3 text-center text-[11px] font-semibold text-[var(--canto-accent)] backdrop-blur-sm">
+                      + 添加到「{pl.name}」
                     </div>
                   )}
 
@@ -516,7 +511,7 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                       <div className="flex items-center gap-1.5">
                         {isActive && (
                           <span
-                            title="当前空闲轮播中"
+                            title="当前空闲播放歌单"
                             className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"
                           />
                         )}
@@ -526,17 +521,17 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                       </div>
 
                       <div className="mt-1 flex items-center gap-1.5 text-[10px] text-[var(--canto-ink-muted)]">
-                        <span className="canto-mono font-semibold text-[var(--canto-ink-secondary)]">
-                          {String(pl.items.length).padStart(2, "0")} TRK
+                        <span className="font-semibold text-[var(--canto-ink-secondary)]">
+                          {pl.items.length} 首
                         </span>
                         {isActive && (
                           <span className="rounded-full bg-emerald-500/15 px-1.5 py-0 text-[9px] font-medium text-emerald-400">
-                            ON AIR
+                            当前使用
                           </span>
                         )}
                         {isDaily && (
-                          <span className="canto-mono rounded-full bg-[var(--canto-accent-soft)] px-1.5 py-0 text-[9px] font-semibold text-[var(--canto-accent)]">
-                            DAILY
+                          <span className="rounded-full bg-[var(--canto-accent-soft)] px-1.5 py-0 text-[9px] font-semibold text-[var(--canto-accent)]">
+                            日推
                           </span>
                         )}
                       </div>
@@ -551,7 +546,7 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                             e.stopPropagation();
                             onRefreshPlaylist(pl);
                           }}
-                          title="增量刷新同步最新曲目（自动保留你手动加入的歌）"
+                          title="同步最新歌曲"
                           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--canto-ink-muted)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:opacity-45"
                         >
                           <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} />
@@ -581,7 +576,7 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
             );
           })}
 
-          {/* NetEase Daily Recommend Onboarding / Quick-Sync Slipcase */}
+          {/* NetEase Daily Recommend Card */}
           {!hasDailyBox && (
             <button
               type="button"
@@ -598,24 +593,23 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                   />
                   网易云每日推荐
                 </span>
-                <span className="canto-mono text-[9px] text-[var(--canto-accent)]">AUTO</span>
               </div>
               <div className="flex items-center gap-1 text-[10px] text-[var(--canto-ink-secondary)]">
                 {neteaseLoggedIn ? (
                   <span>
-                    {neteaseNickname ? `${neteaseNickname} · ` : ""}点击立建今日日推盒匣
+                    {neteaseNickname ? `${neteaseNickname} · ` : ""}点击同步今日日推
                   </span>
                 ) : (
                   <>
                     <Radio className="h-3 w-3 text-[var(--canto-accent)]" />
-                    <span>前往 05 连接登录解锁</span>
+                    <span>去「直播间」页登录后可用</span>
                   </>
                 )}
               </div>
             </button>
           )}
 
-          {/* Rightmost Slot: Architectural "+ 装入新盒匣" Slipcase Trigger */}
+          {/* Add / Import Playlist Trigger */}
           <button
             type="button"
             onClick={onOpenIntake}
@@ -624,11 +618,11 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
             <span className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-glass)] text-[var(--canto-accent)] transition-transform group-hover:scale-110">
               <Plus className="h-4 w-4" />
             </span>
-            <span className="text-[11px] font-medium text-[var(--canto-ink)]">新建 / 灌录盒匣</span>
+            <span className="text-[11px] font-medium text-[var(--canto-ink)]">新建 / 导入歌单</span>
           </button>
         </div>
 
-        {/* 120fps Floating Box-Set Ghost Portal during Drag-Reorder */}
+        {/* Floating Playlist Ghost Portal during Drag-Reorder */}
         {activeBoxDrag &&
           typeof document !== "undefined" &&
           createPortal(
@@ -662,8 +656,8 @@ export const VinylBoxShelf: React.FC<VinylBoxShelfProps> = React.memo(
                   <div className="truncate text-[13px] font-semibold text-[var(--canto-ink)]">
                     {activeBoxDrag.playlist.name}
                   </div>
-                  <div className="canto-mono mt-0.5 text-[10px] text-[var(--canto-accent)]">
-                    {String(activeBoxDrag.playlist.items.length).padStart(2, "0")} TRK · 拖动排序中
+                  <div className="mt-0.5 text-[10px] text-[var(--canto-accent)]">
+                    {activeBoxDrag.playlist.items.length} 首 · 拖动排序
                   </div>
                 </div>
               </div>

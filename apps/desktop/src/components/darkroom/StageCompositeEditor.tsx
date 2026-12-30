@@ -77,9 +77,9 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "classic_live",
     code: "CMP-01",
-    name: "经典直播全包",
-    desc: "单路输出，点歌板靠右上，频谱沉底，视频居中画中画",
-    badge: "单路",
+    name: "标准单层布局",
+    desc: "单层合并输出，点歌板靠右上，频谱沉底，视频居中画中画",
+    badge: "单层合并",
     accent: "#2dd4bf",
     apply: (cur) => ({
       ...cur,
@@ -101,9 +101,9 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "vtuber_sandwich_center",
     code: "CMP-02",
-    name: "VTuber 居中夹心",
-    desc: "背景与舞台光在皮套后，特效歌词与全部挂件在皮套前，四角避让 C 位",
-    badge: "双层夹心",
+    name: "居中前后双层",
+    desc: "背景与灯光在后层，歌词与挂件在前层，留出中间人物区域",
+    badge: "前后双层",
     accent: "#fb7185",
     apply: (cur) => ({
       ...cur,
@@ -140,9 +140,9 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "vtuber_avatar_front",
     code: "CMP-03",
-    name: "皮套前置舞台",
-    desc: "点歌板、频谱、视频与舞台背景退到皮套背后，仅特效歌词浮在皮套前",
-    badge: "皮套 C 位",
+    name: "挂件后置双层",
+    desc: "点歌板、频谱、视频与背景在后层，仅歌词与弹幕在前层",
+    badge: "前后双层",
     accent: "#38bdf8",
     apply: (cur) => ({
       ...cur,
@@ -188,9 +188,9 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "vtuber_bgm_back_lyrics",
     code: "CMP-04",
-    name: "放歌不挡脸壁纸",
-    desc: "平时放歌时特效大字与舞台全退到皮套背后；唱歌时一键秒切到皮套前",
-    badge: "放歌首选",
+    name: "歌词后置双层",
+    desc: "歌词与背景均放在后层，仅点歌板与弹幕在前层",
+    badge: "前后双层",
     accent: "#34d399",
     apply: (cur) => ({
       ...cur,
@@ -229,9 +229,9 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "minimal_acoustic",
     code: "CMP-05",
-    name: "极简清唱舞台",
-    desc: "关掉重特效，仅留舞台氛围光 + 逐字歌词 + 频谱，极低显卡占用",
-    badge: "省显卡",
+    name: "轻量清唱布局",
+    desc: "关闭特效画面，保留舞台灯光、逐字歌词、点歌板与频谱",
+    badge: "轻量",
     accent: "#f5b95f",
     apply: (cur) => ({
       ...cur,
@@ -260,8 +260,8 @@ export const COMPOSITE_LAYOUT_TEMPLATES: CompositeLayoutTemplate[] = [
   {
     id: "portrait_mobile",
     code: "CMP-06",
-    name: "竖屏歌回 9:16",
-    desc: "一键切到 1080×1920 竖屏画布，点歌板置顶，歌词与频谱靠下",
+    name: "竖屏 9:16 布局",
+    desc: "1080×1920 竖屏画布，点歌板置顶，歌词与频谱靠下",
     badge: "竖屏",
     accent: "#a78bfa",
     canvasSize: { width: 1080, height: 1920 },
@@ -330,23 +330,23 @@ export function summarizeCompositePlanes(
   };
 
   if (unsplittable && (wantBg || wantLy)) {
-    back.push("整套特效 PV");
+    back.push("整套特效画面");
   } else {
     if (wantBg) push(planes.effect_bg, "特效背景");
     if (wantLy) push(effLyPlane, "特效歌词");
   }
-  if (comp.include_stage_light) push(planes.stage_light, "舞台光");
-  if (comp.include_video) push(planes.video, "B站视频");
+  if (comp.include_stage_light) push(planes.stage_light, "舞台灯光");
+  if (comp.include_video) push(planes.video, "点播视频");
   if (comp.include_board) push(planes.board, "点歌板");
-  if (comp.include_spectrum) push(planes.spectrum, "频谱");
+  if (comp.include_spectrum) push(planes.spectrum, "音频频谱");
   if (showLwLyrics) push(lwLyPlane, "逐字歌词");
-  if (comp.include_danmaku) push(planes.danmaku, "弹幕姬");
+  if (comp.include_danmaku) push(planes.danmaku, "弹幕");
 
   return {
     backItems: back,
     frontItems: front,
-    backText: back.length > 0 ? back.join(" · ") : "空层（透明待机）",
-    frontText: front.length > 0 ? front.join(" · ") : "空层（透明待机）",
+    backText: back.length > 0 ? back.join(" · ") : "无内容（透明）",
+    frontText: front.length > 0 ? front.join(" · ") : "无内容（透明）",
   };
 }
 
@@ -354,8 +354,8 @@ const WIDGET_LABELS: Record<CompositeWidgetId, { label: string; color: string }>
   board: { label: "点歌板", color: "#f5b95f" },
   lyrics: { label: "逐字歌词", color: "#34d399" },
   spectrum: { label: "音频频谱", color: "#e879f9" },
-  video: { label: "B 站视频", color: "#38bdf8" },
-  danmaku: { label: "弹幕姬", color: "#fb923c" },
+  video: { label: "点播视频", color: "#38bdf8" },
+  danmaku: { label: "弹幕", color: "#fb923c" },
 };
 
 const COMPOSITE_ASPECT_PRESETS = [
@@ -366,7 +366,7 @@ const COMPOSITE_ASPECT_PRESETS = [
 ] as const;
 
 const LIGHT_STYLE_OPTIONS: { id: SpoutStageLightStyle; label: string }[] = [
-  { id: "aurora", label: "极光幕" },
+  { id: "aurora", label: "极光" },
   { id: "stage_rim", label: "轮廓光" },
   { id: "pulse_wash", label: "节拍柔光" },
 ];
@@ -472,7 +472,7 @@ const VirtualAvatarSilhouette: React.FC<{ portrait: boolean }> = ({ portrait }) 
         />
       </svg>
       <div className="absolute bottom-6 rounded-full border border-amber-300/45 bg-slate-950/75 px-4 py-1.5 text-[22px] font-semibold tracking-wide text-amber-200 backdrop-blur-md">
-        中层：你的皮套位置参考（实际播歌时不会输出）
+        人物位置参考（不会实际输出）
       </div>
     </div>
   </div>
@@ -883,7 +883,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
               key={`bg-${showBgEffectIframe ? "bg" : "full"}-${stageSource}`}
               ref={bgIframeRef}
               src={bgOrFullUrl}
-              title="全包舞台特效背景预览"
+              title="组合画面特效背景预览"
               className="pointer-events-none absolute inset-0 border-0 bg-transparent"
               style={{ width: `${canvasW}px`, height: `${canvasH}px`, zIndex: bgEffectZ }}
               allow="autoplay"
@@ -901,7 +901,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
               key={`fg-${stageSource}`}
               ref={fgIframeRef}
               src={effectFgUrl}
-              title="全包舞台特效歌词预览"
+              title="组合画面特效歌词预览"
               className="pointer-events-none absolute inset-0 border-0 bg-transparent"
               style={{ width: `${canvasW}px`, height: `${canvasH}px`, zIndex: fgEffectZ }}
               allow="autoplay"
@@ -1090,7 +1090,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
                       isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                     }`}
                   >
-                    {isFgOnly ? `[${widgetPlane === "back" ? "后景" : "前景"}] ` : ""}
+                    {isFgOnly ? `[${widgetPlane === "back" ? "后层" : "前层"}] ` : ""}
                     {meta.label} · {Math.round(placement.x * 100)}%, {Math.round(placement.y * 100)}%
                     {isLockedFullscreenVideo ? " · 满屏" : ` · ${placement.scale.toFixed(2)}x`}
                   </div>
@@ -1148,7 +1148,7 @@ export const StageCompositeMonitor: React.FC<StageCompositeMonitorProps> = ({
           <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-slate-950/85 px-3 py-1 text-[11px] font-medium text-amber-200 shadow-lg backdrop-blur-md">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>
-              当前特效不支持拆前景层：双层夹心会自动把整套特效放回背景层，你的皮套仍稳居前排
+              当前特效不支持拆分前景，已自动整套放入后层
             </span>
           </div>
         </div>
@@ -1333,7 +1333,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <Layers className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-          <span className="font-semibold text-[var(--canto-ink)]">全包舞台排版台</span>
+          <span className="font-semibold text-[var(--canto-ink)]">组合画面</span>
         </div>
         <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
           {isPortrait ? "竖屏布局" : "横屏布局"} · {canvasW}×{canvasH}
@@ -1342,21 +1342,16 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
 
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3.5 [scrollbar-width:thin]">
-        {/* 1. Single-Layer vs VTuber 2-Layer Sandwich */}
+        {/* 1. Single-Layer vs 2-Layer */}
         <section className="space-y-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/65 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
-              输出层级模式
-            </span>
-            <span className="text-[10px] text-[var(--canto-ink-muted)]">
-              {isFgOnly ? "仅 2 个源，皮套稳居 C 位" : "仅 1 个源，开箱即播"}
-            </span>
+          <div className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
+            输出层级
           </div>
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px]">
             {(
               [
-                ["full", "单路一图全包"],
-                ["fg_only", "VTuber 双层夹心"],
+                ["full", "单层合并"],
+                ["fg_only", "前后双层"],
               ] as [CompositeEffectLayerMode, string][]
             ).map(([mode, label]) => (
               <button
@@ -1377,17 +1372,17 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           {isFgOnly && (
             <>
               <ShoostLayerStackBadge
-                bgTitle="后景（皮套后）"
+                bgTitle="后层（形象后方）"
                 bgLabel={bgSenderName}
                 bgSummary={planeSummary.backText}
-                fgTitle="前景（皮套前）"
+                fgTitle="前层（形象前方）"
                 fgLabel={frontSenderName}
                 fgSummary={planeSummary.frontText}
               />
               <label className="mt-1.5 flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)]">
                 <span className="inline-flex items-center gap-1.5">
                   <UserRound className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                  <span>在监视器中显示虚拟皮套参考位</span>
+                  <span>显示人物位置参考线</span>
                 </span>
                 <input
                   type="checkbox"
@@ -1398,12 +1393,12 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
               </label>
               {fgUnsupported && (
                 <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-amber-600 dark:text-amber-300">
-                  当前 3D / 模组特效不支持拆分前景，会自动完整送往后景层，不会挡住皮套。
+                  当前特效不支持拆分前景，将整套输出至后层。
                 </div>
               )}
               {bgOpaqueFrontWarning && (
                 <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-amber-600 dark:text-amber-300">
-                  特效舞台背景是不透明底幕，放前景会盖住皮套，通常建议放「后景」。
+                  特效背景不透明，放在前层会遮挡中间画面，建议设为后层。
                 </div>
               )}
             </>
@@ -1412,13 +1407,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
 
         {/* 2. Component Visibility, Per-Component Front/Back Assignment & Live Singing/BGM Rule */}
         <section className="space-y-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/65 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
-              {isFgOnly ? "舞台组件与前后景分层" : "舞台包含的组件"}
-            </span>
-            {isFgOnly && (
-              <span className="text-[10px] text-[var(--canto-ink-muted)]">每个组件自由选前/后</span>
-            )}
+          <div className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
+            {isFgOnly ? "包含组件与前后层" : "包含组件"}
           </div>
 
           <div className="space-y-1.5">
@@ -1426,8 +1416,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
               [
                 {
                   key: "effect_bg" as const,
-                  label: "特效舞台背景",
-                  hint: "流光 / 3D 底幕",
+                  label: "特效背景",
+                  hint: "动态背景",
                   icon: ImageIcon,
                   enabled: wantEffBg,
                   plane: planes.effect_bg,
@@ -1436,21 +1426,21 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 },
                 {
                   key: "effect_lyrics" as const,
-                  label: "特效 PV 歌词",
-                  hint: "动态大字歌词",
+                  label: "特效歌词",
+                  hint: "动态歌词",
                   icon: Sparkles,
                   enabled: wantEffLy,
                   plane: effLyPlane,
                   onToggle: () => updateComposite({ include_effect_lyrics: !wantEffLy }, true),
                   mutedReason:
                     isFgOnly && useAutoRule
-                      ? `自动·当前${effLyPlane === "front" ? "前景" : "后景"}`
+                      ? `自动·${effLyPlane === "front" ? "前层" : "后层"}`
                       : null,
                 },
                 {
                   key: "stage_light" as const,
-                  label: "律动舞台光",
-                  hint: "纯 GPU 氛围光",
+                  label: "舞台灯光",
+                  hint: "氛围灯光",
                   icon: Sun,
                   enabled: Boolean(comp.include_stage_light),
                   plane: planes.stage_light,
@@ -1461,7 +1451,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 {
                   key: "board" as const,
                   label: "点歌板",
-                  hint: "排歌与点歌卡片",
+                  hint: "当前歌曲与队列",
                   icon: Layout,
                   enabled: Boolean(comp.include_board),
                   plane: planes.board,
@@ -1471,7 +1461,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 {
                   key: "spectrum" as const,
                   label: "音频频谱",
-                  hint: "实时跳动声波",
+                  hint: "实时频谱条",
                   icon: Activity,
                   enabled: Boolean(comp.include_spectrum),
                   plane: planes.spectrum,
@@ -1482,22 +1472,22 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 {
                   key: "lyrics" as const,
                   label: "逐字歌词",
-                  hint: "轻量字幕条",
+                  hint: "滚动歌词字幕",
                   icon: Music2,
                   enabled: Boolean(comp.include_lyrics),
                   plane: !wantEffLy && useAutoRule && effectiveLyricPlane ? effectiveLyricPlane : planes.lyrics,
                   onToggle: () => updateComposite({ include_lyrics: !comp.include_lyrics }, true),
                   mutedReason:
                     wantEffLy && !comp.allow_lyrics_with_effect
-                      ? "由特效歌词接管"
+                      ? "已由特效歌词替代"
                       : !wantEffLy && isFgOnly && useAutoRule
-                        ? `自动·当前${lyricsAutoTargetPlane === "front" ? "前景" : "后景"}`
+                        ? `自动·${lyricsAutoTargetPlane === "front" ? "前层" : "后层"}`
                         : null,
                 },
                 {
                   key: "video" as const,
-                  label: "B 站视频",
-                  hint: "有视频自动浮现",
+                  label: "点播视频",
+                  hint: "播放视频时显示",
                   icon: Film,
                   enabled: Boolean(comp.include_video),
                   plane: planes.video,
@@ -1506,8 +1496,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                 },
                 {
                   key: "danmaku" as const,
-                  label: "实时弹幕姬",
-                  hint: "10 套内置主题弹幕流",
+                  label: "弹幕",
+                  hint: "直播间弹幕与礼物",
                   icon: MessageSquareText,
                   enabled: Boolean(comp.include_danmaku),
                   plane: planes.danmaku,
@@ -1560,8 +1550,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                     <div className="inline-flex shrink-0 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10px]">
                       {(
                         [
-                          ["back", "后景"],
-                          ["front", "前景"],
+                          ["back", "后层"],
+                          ["front", "前层"],
                         ] as [CompositePlane, string][]
                       ).map(([pVal, pLabel]) => {
                         const active = enabled && plane === pVal;
@@ -1572,10 +1562,10 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                             disabled={planeDisabled}
                             title={
                               planeLockedByAuto
-                                ? "已启用自动切换规则，点击可临时覆盖当前这首歌"
+                                ? "已启用自动切换规则，点击可临时覆盖当前曲目"
                                 : pVal === "back"
-                                  ? `把「${label}」放到皮套后面（${bgSenderName}）`
-                                  : `把「${label}」放到皮套前面（${frontSenderName}）`
+                                  ? `设为后层（${bgSenderName}）`
+                                  : `设为前层（${frontSenderName}）`
                             }
                             onClick={() => {
                               if (planeLockedByAuto && onToggleLiveLyricPlane) {
@@ -1603,18 +1593,12 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
             })}
           </div>
 
-          {!isFgOnly && (
-            <p className="text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
-              想把部分组件放到皮套后面（如平时放歌歌词置后、唱歌置前）？点上方切换到「VTuber 双层夹心」即可逐项自选。
-            </p>
-          )}
-
           {/* Singing Front / Casual BGM Back Auto-Switch Card */}
           {isFgOnly && (wantEffLy || comp.include_lyrics) && (
             <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-[var(--canto-ink)]">
-                  唱歌在前 · 平时放歌在后
+                  歌词前后层自动切换
                 </span>
                 {onToggleLiveLyricPlane && (
                   <button
@@ -1622,8 +1606,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                     onClick={() => onToggleLiveLyricPlane()}
                     title={
                       planeShortcut
-                        ? `立刻把歌词在皮套前/后之间无缝瞬切（快捷键 ${planeShortcut}）`
-                        : "立刻把歌词在皮套前/后之间无缝瞬切"
+                        ? `切换歌词前后层（快捷键 ${planeShortcut}）`
+                        : "切换歌词前后层"
                     }
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                       lyricsAutoTargetPlane === "front"
@@ -1632,8 +1616,8 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                     }`}
                   >
                     <span>
-                      当前：{lyricsAutoTargetPlane === "front" ? "皮套前" : "皮套后"}
-                      {lyricPlaneOverridden ? " · 本首临时" : ""}
+                      当前：{lyricsAutoTargetPlane === "front" ? "前层" : "后层"}
+                      {lyricPlaneOverridden ? " · 临时" : ""}
                     </span>
                   </button>
                 )}
@@ -1643,7 +1627,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                   [
                     ["manual", "手动切换"],
                     ["singing_source_front", "K歌/伴奏置前"],
-                    ["queue_front_idle_back", "点歌前·闲时后"],
+                    ["queue_front_idle_back", "点歌置前"],
                   ] as [CompositeLyricAutoPlaneRule, string][]
                 ).map(([ruleId, ruleLabel]) => (
                   <button
@@ -1660,25 +1644,12 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                   </button>
                 ))}
               </div>
-              <p className="text-[10px] leading-relaxed text-[var(--canto-ink-muted)]">
-                {autoRule === "manual"
-                  ? planeShortcut
-                    ? `直播中随时可点底部播控栏「词·前/词·后」或按 ${planeShortcut} 零卡顿穿越皮套。`
-                    : "直播中随时可点底部播控栏「词·前/词·后」零卡顿穿越皮套。"
-                  : autoRule === "singing_source_front"
-                    ? planeShortcut
-                      ? `检测到全民 K 歌或伴奏轨自动置前，平时放歌自动退回皮套后；按 ${planeShortcut} 可临时覆盖本首。`
-                      : "检测到全民 K 歌或伴奏轨自动置前，平时放歌自动退回皮套后；手切可临时覆盖本首。"
-                    : planeShortcut
-                      ? `有观众点歌或全民 K 歌时自动置前，播空闲歌单时自动退回皮套后；按 ${planeShortcut} 可临时覆盖本首。`
-                      : "有观众点歌或全民 K 歌时自动置前，播空闲歌单时自动退回皮套后；手切可临时覆盖本首。"}
-              </p>
             </div>
           )}
 
           {comp.include_stage_light && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5">
-              <span className="text-[10.5px] text-[var(--canto-ink-secondary)]">舞台光风格</span>
+              <span className="text-[10.5px] text-[var(--canto-ink-secondary)]">灯光样式</span>
               <div className="inline-flex gap-1">
                 {LIGHT_STYLE_OPTIONS.map((st) => (
                   <button
@@ -1702,7 +1673,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
 
           {wantEffLy && comp.include_lyrics && (
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
-              <span>特效 PV 歌词开启时仍叠加轻量逐字歌词</span>
+              <span>开启特效歌词时同时显示逐字歌词</span>
               <input
                 type="checkbox"
                 checked={Boolean(comp.allow_lyrics_with_effect)}
@@ -1716,12 +1687,12 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
 
           {comp.include_video && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5">
-              <span className="text-[10.5px] text-[var(--canto-ink-secondary)]">B 站视频形态</span>
+              <span className="text-[10.5px] text-[var(--canto-ink-secondary)]">视频显示方式</span>
               <div className="inline-flex gap-1">
                 {(
                   [
-                    [false, "画中画 PiP"],
-                    [true, "满屏自适应"],
+                    [false, "画中画"],
+                    [true, "铺满画布"],
                   ] as const
                 ).map(([isFull, label]) => (
                   <button
@@ -1747,7 +1718,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--canto-ink)]">
               <Monitor className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>画布比例（横/竖屏独立记忆）</span>
+              <span>画布比例</span>
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -1789,7 +1760,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
             <label className="flex cursor-pointer items-center justify-between gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink)]">
               <span className="inline-flex items-center gap-1 truncate">
                 <ShieldCheck className="h-3 w-3 shrink-0 text-[var(--canto-accent)]" />
-                <span>防出界安全框</span>
+                <span>限制在画布内</span>
               </span>
               <input
                 type="checkbox"
@@ -1803,7 +1774,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
             <label className="flex cursor-pointer items-center justify-between gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink)]">
               <span className="inline-flex items-center gap-1 truncate">
                 <Eye className="h-3 w-3 shrink-0 text-sky-400" />
-                <span>视频占位框</span>
+                <span>显示视频占位框</span>
               </span>
               <input
                 type="checkbox"
@@ -1820,12 +1791,12 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--canto-ink)]">
               <Move className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>自由位置与大小微调</span>
+              <span>位置与大小</span>
             </span>
             <button
               type="button"
               onClick={resetCurrentLayout}
-              title="恢复当前横/竖屏布局为默认位置"
+              title="恢复当前布局默认位置"
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
               <RotateCcw className="h-2.5 w-2.5" />
@@ -1852,7 +1823,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
                     className="h-1.5 w-1.5 rounded-full"
                     style={{ backgroundColor: WIDGET_LABELS[id].color }}
                   />
-                  <span>{WIDGET_LABELS[id].label.replace("B 站", "")}</span>
+                  <span>{WIDGET_LABELS[id].label.replace("点播", "")}</span>
                 </button>
               );
             })}
@@ -1861,13 +1832,13 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           {isFgOnly && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5">
               <span className="text-[10.5px] text-[var(--canto-ink-secondary)]">
-                {WIDGET_LABELS[activeWidget].label} 所在图层
+                {WIDGET_LABELS[activeWidget].label} 所在层
               </span>
               <div className="inline-flex rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10px]">
                 {(
                   [
-                    ["back", "皮套后（后景）"],
-                    ["front", "皮套前（前景）"],
+                    ["back", "后层"],
+                    ["front", "前层"],
                   ] as [CompositePlane, string][]
                 ).map(([pVal, pLabel]) => (
                   <button
@@ -1888,10 +1859,6 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
               </div>
             </div>
           )}
-
-          <p className="text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
-            直接在左侧画布拖动组件即可移动，拖四角圆点缩放，按方向键微调，按住 Alt 暂时关闭磁吸。
-          </p>
 
           <div className="grid grid-cols-2 gap-2">
             <InspectorSlider
@@ -1915,7 +1882,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
               onChange={(v) => updateWidgetPlacement(activeWidget, { y: round3(v) }, false)}
             />
             <InspectorSlider
-              label="组件缩放"
+              label="缩放"
               value={activePlacement.scale}
               min={0.3}
               max={2.0}
@@ -1949,7 +1916,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
 
             {activeWidget === "video" ? (
               <span className="text-[10px] text-[var(--canto-ink-muted)]">
-                视频固定位于挂件底层（确保三端一致）
+                视频固定在挂件下层
               </span>
             ) : (
               <div className="inline-flex items-center gap-1">
@@ -1978,7 +1945,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
         </section>
       </div>
 
-      {/* Footer CTA: Jump directly to Spout2 Output Studio */}
+      {/* Footer CTA: Jump directly to Spout2 Output */}
       <div className="shrink-0 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5">
         <button
           type="button"
@@ -1986,7 +1953,7 @@ export const StageCompositeInspector: React.FC<StageCompositeInspectorProps> = (
           className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-3 text-[11.5px] font-semibold text-[var(--canto-cta-ink)] shadow-sm transition-opacity hover:opacity-90"
         >
           <Zap className="h-3.5 w-3.5" />
-          <span>前往画面直连（Spout2）一键推送到 Shoost / OBS</span>
+          <span>打开 Spout2 输出设置</span>
         </button>
       </div>
     </aside>

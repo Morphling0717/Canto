@@ -142,7 +142,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
     setRecording(null);
   }, []);
 
-  // Suspend both in-app dispatcher AND Win32 RegisterHotKey while capturing a keybind.
+  // Suspend both in-app dispatcher AND OS global hotkeys while capturing a keybind.
   // Fail-safe cleanup on unmount AND window blur ensures hotkeys never get stuck suspended!
   useEffect(() => {
     if (!recording) return;
@@ -345,7 +345,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-muted)]">
           <Keyboard className="h-3.5 w-3.5" />
-          仅应用内快捷键（系统全局热键需在桌面客户端运行）
+          仅支持窗口内快捷键
         </span>
       );
     }
@@ -353,7 +353,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 canto-tone-amber border px-2.5 py-1 text-[11px] font-medium ">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-          录制按键中 · 全局热键已临时暂挂
+          正在录入按键…
         </span>
       );
     }
@@ -361,7 +361,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-muted)]">
           <span className="h-1.5 w-1.5 rounded-full bg-[var(--canto-ink-muted)]" />
-          全局热键总开关已关闭
+          全局快捷键已关闭
         </span>
       );
     }
@@ -369,7 +369,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 canto-tone-amber border px-2.5 py-1 text-[11px] font-medium ">
           <Lock className="h-3.5 w-3.5" />
-          手动锁定中 · 普通全局热键已向系统注销（绝不吞游戏键）
+          已锁定全局快捷键
         </span>
       );
     }
@@ -377,7 +377,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium canto-ink-sky">
           <Gamepad2 className="h-3.5 w-3.5" />
-          已自动避让「{hotkeyStatus.auto_locked_app}」· 普通热键已归还
+          已为「{hotkeyStatus.auto_locked_app}」暂停全局快捷键
         </span>
       );
     }
@@ -385,7 +385,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]">
           <Globe className="h-3.5 w-3.5 opacity-60" />
-          尚未配置全局热键（当前零占用其他软件键位）
+          未设置全局快捷键
         </span>
       );
     }
@@ -393,14 +393,14 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
       return (
         <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/45 canto-tone-rose border px-2.5 py-1 text-[11px] font-medium ">
           <AlertTriangle className="h-3.5 w-3.5" />
-          已注册 {hotkeyStatus.registered_count} 个 · {hotkeyStatus.conflict_count} 个被其他软件占用
+          已启用 {hotkeyStatus.registered_count} 个 · {hotkeyStatus.conflict_count} 个按键冲突
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium canto-ink-emerald">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-        全局热键运行中 · 已注册 {hotkeyStatus.registered_count} 个（后台 / 最小化生效）
+        全局快捷键已启用（{hotkeyStatus.registered_count} 个）
       </span>
     );
   };
@@ -539,23 +539,18 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
 
   return (
     <section className="space-y-4">
-      {/* 1. Hero Control Deck: Global Hotkeys & 3-Layer Game Anti-Mistouch Lock */}
+      {/* 1. Global Hotkeys & Game Anti-Mistouch Controls */}
       <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <Keyboard className="h-4 w-4 text-[var(--canto-accent)]" />
               <h2 className="text-sm font-semibold text-[var(--canto-ink)]">
-                快捷键自定义与系统全局热键
+                快捷键
               </h2>
-              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-                {index.entries.length} 项动作
-              </span>
             </div>
             <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
-              点任意键帽即可重新录制（Esc 取消、Backspace 清除）。全局热键基于 Windows 原生{" "}
-              <span className="canto-mono text-[11px]">RegisterHotKey</span>
-              ，零钩子不触发游戏反作弊；上锁或进全屏游戏时真正向系统注销，绝不吞掉游戏按键。
+              点击按键即可修改，按 Esc 取消，Backspace 清除。
             </p>
           </div>
 
@@ -575,12 +570,12 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
               {hotkeyStatus.effective_locked ? (
                 <>
                   <Unlock className="h-3.5 w-3.5" />
-                  <span>{hotkeyStatus.manual_locked ? "解除快捷键锁" : "临时放行当前窗口"}</span>
+                  <span>{hotkeyStatus.manual_locked ? "解除快捷键锁" : "临时恢复当前窗口"}</span>
                 </>
               ) : (
                 <>
                   <Lock className="h-3.5 w-3.5" />
-                  <span>锁定快捷键（防误触）</span>
+                  <span>锁定快捷键</span>
                 </>
               )}
             </button>
@@ -607,12 +602,12 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                 {index.globalCount === 0 ? (
                   <>
                     <Sparkles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                    <span>一键启用主播全局热键包（{LIVE_GLOBAL_PACK_ACTIONS.length} 项）</span>
+                    <span>启用常用全局快捷键（{LIVE_GLOBAL_PACK_ACTIONS.length} 项）</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>清空全部全局热键</span>
+                    <span>清空全局快捷键</span>
                   </>
                 )}
               </button>
@@ -631,7 +626,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
               </button>
             ) : (
               <div className="inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-500/12 px-2 py-1 text-[11px]">
-                <span className="canto-ink-amber">重置全部自定义按键？</span>
+                <span className="canto-ink-amber">恢复全部默认快捷键？</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -659,72 +654,49 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
           </div>
         </div>
 
-        {/* Live Telemetry Bar */}
+        {/* Status Bar */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-3">
           {renderStatusPill()}
           {hotkeyStatus.effective_locked && !index.byId.toggle_hotkey_lock.global && (
             <span className="text-[11px] canto-ink-amber">
-              提示：当前未设全局解锁热键，可通过右键系统托盘或窗口顶栏小锁随时解锁
+              提示：可通过系统托盘菜单或顶栏锁图标随时解锁
             </span>
           )}
         </div>
-        {inTauri &&
-          hotkeyStatus.supported &&
-          hotkeyStatus.global_enabled &&
-          hotkeyStatus.is_elevated === false && (
-            <div className="mt-2 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-3 py-1.5 text-[11px] text-[var(--canto-ink-muted)]">
-              当前为普通用户权限运行：受 Windows UIPI 隔离限制，当管理员权限的游戏或 OBS 处于前台焦点时系统热键可能不会响应；如遇此场景可在「系统引擎 → 管理员重启」提权（单键冲突仍以各项右侧红点错误码为准）。
-            </div>
-          )}
 
-        {/* 3-Layer Anti-Mistouch Switches */}
+        {/* Switches */}
         <div className="mt-3 grid gap-2.5 md:grid-cols-3">
-          <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3">
-            <div>
-              <div className="text-xs font-medium text-[var(--canto-ink)]">全局热键总开关</div>
-              <div className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                关闭后暂停所有后台热键，不影响歌匣窗口内使用
-              </div>
-            </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 px-3 py-2.5">
+            <span className="text-xs font-medium text-[var(--canto-ink)]">启用全局快捷键</span>
             <input
               type="checkbox"
               checked={sc.global_enabled}
               onChange={(e) => onUpdateShortcuts({ ...sc, global_enabled: e.target.checked })}
-              className="mt-0.5 h-4 w-4 accent-[var(--canto-accent)]"
+              className="h-4 w-4 accent-[var(--canto-accent)]"
             />
           </label>
 
-          <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3">
-            <div>
-              <div className="text-xs font-medium text-[var(--canto-ink)]">全屏前台自动避让</div>
-              <div className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                切入全屏/无边框游戏毫秒级归还按键，绝不误锁普通最大化窗口
-              </div>
-            </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 px-3 py-2.5">
+            <span className="text-xs font-medium text-[var(--canto-ink)]">全屏游戏时自动暂停</span>
             <input
               type="checkbox"
               checked={sc.auto_lock_fullscreen_game}
               onChange={(e) =>
                 onUpdateShortcuts({ ...sc, auto_lock_fullscreen_game: e.target.checked })
               }
-              className="mt-0.5 h-4 w-4 accent-[var(--canto-accent)]"
+              className="h-4 w-4 accent-[var(--canto-accent)]"
             />
           </label>
 
-          <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3">
-            <div>
-              <div className="text-xs font-medium text-[var(--canto-ink)]">上锁时同锁窗口内按键</div>
-              <div className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                手动锁定期间连应用内 Space / M 也一并锁住（保留解锁键与命令面板）
-              </div>
-            </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 px-3 py-2.5">
+            <span className="text-xs font-medium text-[var(--canto-ink)]">锁定时同时禁用窗口内快捷键</span>
             <input
               type="checkbox"
               checked={sc.lock_in_app_when_locked}
               onChange={(e) =>
                 onUpdateShortcuts({ ...sc, lock_in_app_when_locked: e.target.checked })
               }
-              className="mt-0.5 h-4 w-4 accent-[var(--canto-accent)]"
+              className="h-4 w-4 accent-[var(--canto-accent)]"
             />
           </label>
         </div>
@@ -739,10 +711,10 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
             >
               <span className="inline-flex items-center gap-2 font-medium">
                 <ShieldCheck className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                <span>窗口化游戏避让名单（{sc.auto_lock_apps.length}）与全屏免锁白名单（{sc.auto_lock_exempt_apps.length}）</span>
+                <span>游戏自动暂停名单（{sc.auto_lock_apps.length}）与全屏白名单（{sc.auto_lock_exempt_apps.length}）</span>
               </span>
               <span className="text-[11px] text-[var(--canto-ink-muted)]">
-                {guardListsExpanded ? "收起 ▲" : "展开管理 ▼"}
+                {guardListsExpanded ? "收起 ▲" : "展开 ▼"}
               </span>
             </button>
 
@@ -751,13 +723,8 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                 {/* Windowed game auto-lock blocklist */}
                 <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-[var(--canto-ink)]">
-                        窗口化游戏 / 程序自动避让名单
-                      </div>
-                      <div className="text-[10.5px] text-[var(--canto-ink-muted)]">
-                        习惯窗口化打游戏时加入此处，焦点切入即自动归还按键
-                      </div>
+                    <div className="text-xs font-semibold text-[var(--canto-ink)]">
+                      自动暂停程序名单
                     </div>
                     <button
                       type="button"
@@ -765,7 +732,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                       className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-1 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-accent)]"
                     >
                       <Plus className="h-3 w-3" />
-                      <span>从运行窗口选</span>
+                      <span>从运行窗口选择</span>
                     </button>
                   </div>
 
@@ -816,7 +783,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                   <div className="flex flex-wrap gap-1.5">
                     {sc.auto_lock_apps.length === 0 ? (
                       <span className="text-[11px] text-[var(--canto-ink-muted)]">
-                        暂未添加（全屏游戏已由上方「全屏前台自动避让」自动覆盖）
+                        暂未添加
                       </span>
                     ) : (
                       sc.auto_lock_apps.map((proc) => (
@@ -866,13 +833,8 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                 {/* Fullscreen exempt allowlist */}
                 <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-[var(--canto-ink)]">
-                        全屏免锁白名单（直播伴侣）
-                      </div>
-                      <div className="text-[10.5px] text-[var(--canto-ink-muted)]">
-                        名单内程序即使全屏显示，也保持歌匣全局热键可用
-                      </div>
+                    <div className="text-xs font-semibold text-[var(--canto-ink)]">
+                      全屏白名单
                     </div>
                     <div className="flex items-center gap-1">
                       <button
@@ -999,7 +961,7 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜功能名或按键，如「皮套」「降调」「截单」「Alt+P」…"
+            placeholder="搜索快捷键或功能…"
             className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] py-1.5 pl-8 pr-7 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
           />
           {query && (
@@ -1105,18 +1067,10 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
             >
               {/* Category Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/65 px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="canto-mono rounded bg-[var(--canto-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)]">
-                    {cat.code}
-                  </span>
-                  <span className="text-xs font-semibold text-[var(--canto-ink)]">{cat.label}</span>
-                  <span className="hidden text-[11px] text-[var(--canto-ink-muted)] sm:inline">
-                    · {cat.desc}
-                  </span>
-                </div>
+                <span className="text-xs font-semibold text-[var(--canto-ink)]">{cat.label}</span>
                 <div className="hidden grid-cols-[168px_222px_28px] gap-2.5 text-[10px] font-medium text-[var(--canto-ink-muted)] md:grid">
-                  <span>应用内快捷键</span>
-                  <span>全局热键（后台 / 游戏内）</span>
+                  <span>窗口内快捷键</span>
+                  <span>全局快捷键</span>
                   <span className="text-center">重置</span>
                 </div>
               </div>
@@ -1128,35 +1082,12 @@ export const ShortcutsSettingsPanel: React.FC<ShortcutsSettingsPanelProps> = ({
                   return (
                     <div
                       key={entry.def.id}
-                      className="grid grid-cols-1 items-center gap-2.5 px-4 py-2.5 transition-colors hover:bg-[var(--canto-surface-hover)]/45 md:grid-cols-[minmax(0,1fr)_168px_222px_28px]"
+                      className="grid grid-cols-1 items-center gap-2.5 px-4 py-2 transition-colors hover:bg-[var(--canto-surface-hover)]/45 md:grid-cols-[minmax(0,1fr)_168px_222px_28px]"
                     >
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-medium text-[var(--canto-ink)]">
-                            {entry.def.label}
-                          </span>
-                          {entry.def.lockExempt && (
-                            <span className="rounded canto-tone-amber border px-1.5 py-0.5 text-[9.5px] font-medium ">
-                              锁豁免
-                            </span>
-                          )}
-                          {entry.def.danger && (
-                            <span className="rounded canto-tone-rose border px-1.5 py-0.5 text-[9.5px] font-medium ">
-                              高危操作
-                            </span>
-                          )}
-                          {!entry.def.backendDirect && entry.global && (
-                            <span
-                              title="后台全局触发时会自动把歌匣窗口带回前台"
-                              className="rounded bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]"
-                            >
-                              唤起界面
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 truncate text-[11px] text-[var(--canto-ink-muted)]">
-                          {entry.def.desc}
-                        </div>
+                        <span className="text-xs font-medium text-[var(--canto-ink)]">
+                          {entry.def.label}
+                        </span>
                       </div>
 
                       <div>{renderRecorderCell(entry, "app")}</div>

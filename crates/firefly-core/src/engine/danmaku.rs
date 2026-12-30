@@ -731,7 +731,7 @@ impl FireflyEngine {
                 )
             } else if deferred_video {
                 format!(
-                    "{} 使用 ¥{price} SC 插队点播视频《{}》（已置顶暂存待看，第 {} 位）",
+                    "{} 使用 ¥{price} SC 插队点播视频《{}》（已置顶保留在队列，第 {} 位）",
                     dm.user.name,
                     media.title,
                     inserted_pos + 1
@@ -758,8 +758,8 @@ impl FireflyEngine {
                 }
             } else if deferred_video {
                 match prio_tag {
-                    Some(tag) => format!("{tag}视频暂存待看"),
-                    None => "视频已暂存待看".to_string(),
+                    Some(tag) => format!("{tag}点视频已入队"),
+                    None => "视频已加入队列".to_string(),
                 }
             } else if desired_mode == PlaybackMode::VideoStage {
                 match prio_tag {
@@ -793,7 +793,7 @@ impl FireflyEngine {
                 }
             } else if deferred_video {
                 format!(
-                    "{} 点播了视频《{}》{rank_suffix}（已略过自动播放，保留在点歌台待点击）",
+                    "{} 点播了视频《{}》{rank_suffix}（保留在队列中等待手动播放）",
                     dm.user.name, media.title
                 )
             } else {
@@ -1060,9 +1060,9 @@ impl FireflyEngine {
             String::new()
         };
         let state_note = if start_now.is_some() {
-            "立即开始播放（有人点歌时将自动暂停让位）"
+            "立即开始播放（有人点歌时自动暂停）"
         } else {
-            "已加入背景专辑池（当前点歌播完后自动播放）"
+            "已加入待播专辑列表（当前队列播完后自动播放）"
         };
         self.emit_toast(
             "success",

@@ -137,9 +137,6 @@ export const RemotePocketCase: React.FC<RemotePocketCaseProps> = React.memo(
                 <span className="canto-serif text-[46px] font-bold leading-none text-white/22">
                   {monogram}
                 </span>
-                <span className="canto-mono mt-1 text-[8px] uppercase tracking-[0.24em] text-white/55">
-                  CANTO STAGE
-                </span>
               </div>
             )}
 
@@ -148,7 +145,7 @@ export const RemotePocketCase: React.FC<RemotePocketCaseProps> = React.memo(
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/48">
                 <Loader2 className="h-5 w-5 animate-spin text-[var(--canto-accent)]" />
                 <span className="rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-medium text-white/90">
-                  装碟缓冲中…
+                  加载中…
                 </span>
               </div>
             )}

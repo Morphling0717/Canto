@@ -3,8 +3,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const morphoManifest: ThemeManifest = {
   id: "morpho",
-  name: "Morpho · 星蝶浮光",
-  subtitle: "空灵星蝶圣殿 · 可选尖拱/纯无框与非矩形星盘庆典",
+  name: "星蝶浮光",
+  subtitle: "尖拱细线外框、蓝闪蝶与星月珠链装饰",
   version: "1.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Studio",
@@ -12,13 +12,12 @@ export const morphoManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:morpho",
   designSummary:
-    "与 Nocturne 组件树、构图和事件表达完全独立：支持尖拱圣殿与纯无框漂浮星空双变体；刻意省略 Avatar；支持铺满/自适应/自定义占宽细线浮标配破框珠光蓝闪蝶；SC 表达为竖向棱镜光柱魔卡；上舰为非矩形同心旋转星盘徽章；红包为月夜星灯挂坠。",
+    "支持有外框与无外框两种样式，默认隐藏头像，包含细线弹幕框、蓝闪蝶装饰、大航海圆环徽章与星灯红包卡片。",
   architectureHighlights: [
-    "独立 React 组件树 MorphoRenderer（与 Nocturne 零共享布局/事件组件）",
-    "主题自有双变体：ogee_arch（欧式尖拱星框）与 open_sky（100% 纯无框漂浮）",
-    "刻意省略 Avatar（supportedSettings.avatarToggle = false，控制台自动防死开关）",
-    "上舰表达为非矩形居中同心旋转星盘徽章（总督含 conic-gradient 光芒射线）",
-    "SC 表达为竖向星光棱柱魔卡 + 红包配独立精绘透明 moon-lantern.png 挂坠",
+    "支持有外框（ogee_arch）与无外框（open_sky）切换",
+    "默认隐藏头像，保持弹幕排版轻盈通透",
+    "大航海显示圆形旋转徽章，醒目留言与红包配有主题插画装饰",
+    "支持气泡宽度、左右居中对齐与外框/背景独立透明度调节",
   ],
   assets: {
     frames: [
@@ -55,14 +54,14 @@ export const morphoManifest: ThemeManifest = {
   variants: [
     {
       id: "ogee_arch",
-      label: "尖拱彩窗圣殿",
-      description: "欧式尖拱星轨轮廓 + 栖息珠光蓝闪蝶 + 底部垂坠弦月星珠链",
+      label: "有外框",
+      description: "显示尖拱外框、蓝闪蝶与底部星月珠链",
       hasVisibleFrame: true,
     },
     {
       id: "open_sky",
-      label: "纯无框漂浮星空",
-      description: "完全移除整体外框与底板，纯空灵星蝶细线浮标与星盘直接漂浮于直播画面",
+      label: "无外框",
+      description: "隐藏外框与背景，仅显示弹幕卡片",
       hasVisibleFrame: false,
     },
   ],

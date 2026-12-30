@@ -149,7 +149,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
           color: primaryGlow,
         }}
       >
-        NEXT {queue.length}
+        待播 {queue.length} 首
       </span>
       <div
         className="min-w-0 flex-1 overflow-hidden"
@@ -194,7 +194,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
     ? nowPlaying.item.media.artist
       ? `${nowPlaying.item.media.title}  ·  ${nowPlaying.item.media.artist}`
       : nowPlaying.item.media.title
-    : "等待弹幕点歌中...";
+    : "等待点歌";
 
   return (
     <div
@@ -352,7 +352,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
                           color: tokens.badgeNeutralText,
                         }}
                       >
-                        点播 · {requesterName}
+                        点歌 · {requesterName}
                       </span>
                     )}
                 </div>
@@ -410,8 +410,8 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
               >
                 <span>
                   {overlay.show_queue
-                    ? "待播队列空置 · 发送「点歌 歌名」即刻加入"
-                    : nowPlaying?.item.media.album || "歌匣 · 演播底栏带"}
+                    ? "暂无待播歌曲 · 发送「点歌 歌名」即可点歌"
+                    : nowPlaying?.item.media.album || "发送「点歌 歌名」即可点歌"}
                 </span>
               </OverflowAutoScroller>
             )}
@@ -459,7 +459,7 @@ export const BoardBroadcastBar: React.FC<SongBoardProps> = ({
                 className="canto-mono shrink-0 text-[10px] font-bold tracking-widest"
                 style={{ color: primaryGlow }}
               >
-                LIVE ▸
+                点歌 ▸
               </span>
             }
           />

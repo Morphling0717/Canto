@@ -35,11 +35,11 @@ import { ShortwaveSourceTuner } from "./request/ShortwaveSourceTuner";
 import { TapeImporterSheet } from "./request/TapeImporterSheet";
 
 const QUICK_INSPIRATIONS = [
-  { label: "夜曲", hint: "华语经典", source: "all" },
-  { label: "晴天", hint: "吉他弹唱", source: "all" },
-  { label: "稻香", hint: "轻快暖场", source: "all" },
-  { label: "打上花火", hint: "日系动画", source: "all" },
-  { label: "周杰伦", hint: "全网聚合", source: "all" },
+  { label: "夜曲", source: "all" },
+  { label: "晴天", source: "all" },
+  { label: "稻香", source: "all" },
+  { label: "打上花火", source: "all" },
+  { label: "周杰伦", source: "all" },
 ];
 
 type CrateViewMode = "spines" | "crate";
@@ -171,7 +171,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
       try {
         const target = targetPlaylistId === "__new__" ? null : targetPlaylistId;
         const count = await fireflyApi.importPlaylistTo(target, uri);
-        const msg = `已成功灌录归档 ${count} 首曲目至曲目册`;
+        const msg = `已导入 ${count} 首歌曲`;
         setImportMsg(msg);
         flashNotice("archive", msg);
         if (fromMainBeam) {
@@ -180,7 +180,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
           setPlaylistUri("");
         }
       } catch (e) {
-        const msg = `歌单灌录失败：${String(e)}`;
+        const msg = `导入歌单失败：${String(e)}`;
         setImportMsg(msg);
         if (fromMainBeam) setError(msg);
       } finally {
@@ -253,12 +253,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
         });
       }
       await fireflyApi.enqueueMedia(item, mode, true);
-      flashNotice(
-        "play",
-        mode === "video_stage"
-          ? `已推上 16:9 银幕：${item.title}`
-          : `已推上主舞台播控：${item.title}`,
-      );
+      flashNotice("play", `正在播放：${item.title}`);
     },
     [flashNotice],
   );
@@ -270,7 +265,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
           ? "video_stage"
           : "audio_only";
       await fireflyApi.enqueueMedia(item, mode, false);
-      flashNotice("queue", `已滑入待播匣：${item.title}`);
+      flashNotice("queue", `已加入待播：${item.title}`);
     },
     [snapshot.config.global_video_enabled, flashNotice],
   );
@@ -281,7 +276,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
       const targetName =
         snapshot.saved_playlists.find((p) => p.id === targetId)?.name || "当前歌单";
       await fireflyApi.addMediaToPlaylist(targetId, item);
-      flashNotice("archive", `已归档「${item.title}」→ ${targetName}`);
+      flashNotice("archive", `已添加到「${targetName}」：${item.title}`);
     },
     [archivePlaylistId, snapshot.active_playlist_id, snapshot.saved_playlists, flashNotice],
   );
@@ -293,16 +288,16 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
   } = useTrackPointerDrag<MediaInfo>({
     serverPort: snapshot.config.server_port,
     dropSelector: "[data-platter-drop-zone]",
-    idleHint: "拖至右侧唱盘插播 / 待播匣 / 收藏",
+    idleHint: "拖到右侧可立即播放、加入待播或加入歌单",
     getTargetId: (el) => el.getAttribute("data-platter-drop-zone"),
     resolveTargetLabel: (zone) => {
-      if (zone === "play") return "⚡ 松手推上主舞台播控";
-      if (zone === "queue") return "+ 松手滑入待播匣";
+      if (zone === "play") return "松手立即播放";
+      if (zone === "queue") return "松手加入待播";
       if (zone === "archive") {
         const targetId = archivePlaylistId || snapshot.active_playlist_id;
         const targetName =
           snapshot.saved_playlists.find((p) => p.id === targetId)?.name || "当前歌单";
-        return `★ 收藏至「${targetName}」`;
+        return `加入歌单「${targetName}」`;
       }
       return null;
     },
@@ -403,25 +398,14 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
            STATE 1: OPEN ATMOSPHERIC IDLE LISTENING STAGE (ZERO BULKY FORM BOXES)
            ============================================================================ */
         <div className="relative mx-auto flex h-full w-full max-w-[960px] flex-col items-center justify-center">
-          {/* Top-Left Subtle Eyebrow */}
-          <div className="canto-mono mb-4 flex items-center gap-2.5 text-[10px] tracking-[0.26em] text-[var(--canto-ink-muted)]">
-            <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-            <span>02 // AUDITION BOOTH &amp; SHORTWAVE CRATE</span>
-            <span className="opacity-35">·</span>
-            <span>待播 {String(snapshot.queue.length).padStart(2, "0")}</span>
-          </div>
-
-          {/* Monumental Editorial Prompt */}
-          <h1 className="canto-serif text-center text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[40px] sm:leading-[1.2]">
-            今夜想挑哪张唱片，或贴入一段 BV 胶片？
+          {/* Clean Header */}
+          <h1 className="text-center text-2xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-3xl">
+            搜索歌曲
           </h1>
-          <p className="mt-2.5 text-center text-xs text-[var(--canto-ink-secondary)]">
-            输入歌名、歌手、BV号，或直接粘贴任意平台歌单链接——搜索光束将自动识别并一键灌录
-          </p>
 
-          {/* Giant Floating Acoustic Search Beam */}
-          <div className="mt-7 w-full">
-            <div className="canto-glass-sheet flex h-[62px] items-center gap-3 rounded-2xl px-3 pl-5 transition-all focus-within:border-[var(--canto-accent)]">
+          {/* Search Input Bar */}
+          <div className="mt-6 w-full">
+            <div className="canto-glass-sheet flex h-[58px] items-center gap-3 rounded-2xl px-3 pl-5 transition-all focus-within:border-[var(--canto-accent)]">
               {playlistDetected ? (
                 <FolderInput className="h-5 w-5 shrink-0 text-[var(--canto-accent)]" />
               ) : (
@@ -433,8 +417,8 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void doSearch()}
-                placeholder="搜歌名 / 歌手 / BV1xxxxxxxxx / 粘贴歌单或本地文件夹路径..."
-                className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none"
+                placeholder="输入歌名、歌手、BV号，或粘贴歌单链接 / 本地文件夹路径..."
+                className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none"
               />
               {keyword && (
                 <button
@@ -452,7 +436,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                 type="button"
                 onClick={() => void doSearch()}
                 disabled={loading || importing || !keyword.trim()}
-                className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-[var(--canto-cta-bg)] px-6 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40"
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-[var(--canto-cta-bg)] px-6 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-40"
               >
                 {loading || importing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -461,26 +445,26 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                 ) : (
                   <Sparkles className="h-4 w-4" />
                 )}
-                <span>{playlistDetected ? "识别为歌单 · 一键灌录" : "调谐检索"}</span>
+                <span>{playlistDetected ? "导入歌单" : "搜索"}</span>
               </button>
             </div>
 
-            {/* Smart Inline Target Folio Picker when a Playlist URI is Pasted */}
+            {/* Inline Target Playlist Picker when a Playlist URI is Pasted */}
             {playlistDetected && (
               <div className="animate-toast-in mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-4 py-2 text-xs text-[var(--canto-ink)]">
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   <Disc3 className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                  已智能识别为歌单 / 本地目录链接，按下回车将直接导入归档：
+                  已识别为歌单链接或本地文件夹，导入到：
                 </span>
                 <select
                   value={targetPlaylistId}
                   onChange={(e) => setTargetPlaylistId(e.target.value)}
                   className="h-7 rounded-lg border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 text-[11px] text-[var(--canto-ink)] outline-none"
                 >
-                  <option value="__new__">自动新建独立歌单</option>
+                  <option value="__new__">新建同名歌单</option>
                   {snapshot.saved_playlists.map((pl) => (
                     <option key={pl.id} value={pl.id}>
-                      合并到：{pl.name} ({pl.items.length})
+                      添加到：{pl.name} ({pl.items.length})
                     </option>
                   ))}
                 </select>
@@ -499,23 +483,22 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
             )}
           </div>
 
-          {/* Braun Shortwave 10-Band Frequency Tuner */}
-          <div className="mt-5 w-full">
+          {/* Platform Selector */}
+          <div className="mt-4 w-full">
             <ShortwaveSourceTuner value={provider} onChange={setProvider} />
           </div>
 
-          {/* Floating Vinyl Inspiration Chips + Discreet Magnetic Tape-Loader Trigger */}
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
+          {/* Quick Search Chips + Playlist Importer Trigger */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
             {QUICK_INSPIRATIONS.map((chip) => (
               <button
                 key={chip.label}
                 type="button"
                 onClick={() => void doSearch(chip.label, chip.source)}
-                className="canto-capsule group inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-[var(--canto-ink-secondary)] transition-all hover:-translate-y-0.5 hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
+                className="canto-capsule group inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs text-[var(--canto-ink-secondary)] transition-all hover:-translate-y-0.5 hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
               >
                 <Disc3 className="h-3.5 w-3.5 text-[var(--canto-accent)] transition-transform duration-300 group-hover:rotate-90" />
                 <span className="font-medium text-[var(--canto-ink)]">{chip.label}</span>
-                <span className="text-[10px] opacity-55">{chip.hint}</span>
               </button>
             ))}
 
@@ -527,7 +510,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
               className="canto-capsule inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[var(--canto-ink)] transition-all hover:-translate-y-0.5 hover:border-[var(--canto-accent)]"
             >
               <FolderInput className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>磁带直通灌录歌单</span>
+              <span>导入歌单</span>
             </button>
 
             {onOpenPlaylists && (
@@ -536,7 +519,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                 onClick={onOpenPlaylists}
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
               >
-                <span>03 曲目册</span>
+                <span>打开歌单</span>
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             )}
@@ -547,7 +530,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
            STATE 2: LIFTED BEAM + ASYMMETRICAL SPLIT AUDITION BOOTH
            ============================================================================ */
         <div className="mx-auto flex h-full w-full max-w-[1420px] flex-col gap-3.5">
-          {/* Top Compact Lifted Search Beam & Shortwave Tuner */}
+          {/* Top Compact Search Bar & Platform Selector */}
           <div className="shrink-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -557,11 +540,11 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                   setResults([]);
                   setError(null);
                 }}
-                title="清空并返回待机试听台"
+                title="返回搜索首页"
                 className="canto-capsule inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:text-[var(--canto-ink)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">试听台</span>
+                <span className="hidden sm:inline">返回</span>
               </button>
 
               <div className="canto-glass-sheet flex h-10 min-w-[220px] flex-1 items-center gap-2 rounded-xl px-3 focus-within:border-[var(--canto-accent)]">
@@ -575,7 +558,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void doSearch()}
-                  placeholder="继续搜歌、粘贴 BV 号或歌单链接 (/ 快捷聚焦)..."
+                  placeholder="输入歌名、歌手、BV号或歌单链接（按 / 快速聚焦）..."
                   className="h-full min-w-0 flex-1 bg-transparent text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none sm:text-sm"
                 />
                 {keyword && (
@@ -599,18 +582,18 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                   {loading || importing ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
                   ) : null}
-                  <span>{playlistDetected ? "一键灌录" : "检索"}</span>
+                  <span>{playlistDetected ? "导入" : "搜索"}</span>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => setTapeOpen(true)}
-                title="磁带直通灌录歌单"
+                title="导入歌单"
                 className="canto-capsule inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
               >
                 <FolderInput className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                <span className="hidden md:inline">灌录歌单</span>
+                <span className="hidden md:inline">导入歌单</span>
               </button>
 
               {onOpenPlaylists && (
@@ -619,7 +602,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                   onClick={onOpenPlaylists}
                   className="canto-capsule inline-flex h-10 shrink-0 items-center gap-1 rounded-xl px-3 text-xs text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 >
-                  <span className="hidden lg:inline">曲目册</span>
+                  <span className="hidden lg:inline">歌单</span>
                   <ArrowUpRight className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
                 </button>
               )}
@@ -634,23 +617,23 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
             )}
           </div>
 
-          {/* Asymmetrical Split Audition Theater: Left Kinetic Crate Flipper + Right Live Audition Platter */}
+          {/* Split Search Results + Song Details */}
           <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-            {/* LEFT WING (~56%): KINETIC RECORD-CRATE FLIPPER */}
+            {/* LEFT WING: SEARCH RESULTS */}
             <section className="canto-glass-sheet flex min-h-0 flex-col overflow-hidden rounded-2xl p-4 lg:col-span-7">
-              {/* Crate Header + Spine/Stack View Switcher */}
+              {/* Results Header + List/Cover View Switcher */}
               <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-[var(--canto-hairline)] pb-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="canto-mono text-[10px] font-semibold tracking-[0.2em] text-[var(--canto-ink-muted)]">
-                    CATALOG CRATE
+                  <span className="text-xs font-semibold text-[var(--canto-ink)]">
+                    搜索结果
                   </span>
-                  <span className="canto-mono rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
-                    {loading ? "TUNING..." : `${String(results.length).padStart(2, "0")} 枚唱片`}
+                  <span className="rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
+                    {loading ? "搜索中..." : `共 ${results.length} 首`}
                   </span>
                 </div>
 
-                {/* Live Left-Wing Mode Switcher: Clean Spine Index vs 3D Overlapping Crate Stack */}
-                <div className="inline-flex items-center rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10px]">
+                {/* View Mode Switcher: List vs Cover Stack */}
+                <div className="inline-flex items-center rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px]">
                   <button
                     type="button"
                     onClick={() => setCrateMode("spines")}
@@ -660,7 +643,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                         : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                     }`}
                   >
-                    <Rows3 className="h-3 w-3" /> 条匣
+                    <Rows3 className="h-3 w-3" /> 列表
                   </button>
                   <button
                     type="button"
@@ -671,21 +654,21 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                         : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                     }`}
                   >
-                    <Layers className="h-3 w-3" /> 叠翻匣
+                    <Layers className="h-3 w-3" /> 封面
                   </button>
                 </div>
               </div>
 
-              {/* Crate Body */}
+              {/* Results Body */}
               {loading && results.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-[var(--canto-ink-muted)]">
                   <Loader2 className="h-6 w-6 animate-spin text-[var(--canto-accent)]" />
-                  <span className="canto-mono tracking-[0.16em]">TUNING BROADCAST CHANNELS...</span>
+                  <span>正在搜索...</span>
                 </div>
               ) : results.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-xs text-[var(--canto-ink-muted)]">
                   <Music2 className="h-8 w-8 opacity-40" />
-                  <span>当前频道未检索到匹配唱片，可拨动上方短波调谐尺切换音源再试</span>
+                  <span>未找到相关歌曲，可切换上方平台再试</span>
                 </div>
               ) : crateMode === "spines" ? (
                 /* MODE A: ULTRA-CLEAN KINETIC RECORD-SPINE LIST (ZERO REPETITIVE 4-BUTTON CLUTTER) */
@@ -813,7 +796,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                                   : "audio_only";
                               void handleLaunchOnAir(item, mode, coverEl);
                             }}
-                            title="闪电插播（双击整行亦可）"
+                            title="立即播放（也可双击整行）"
                             className={`flex h-7 w-7 items-center justify-center rounded-full transition-all ${
                               active
                                 ? "bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)] opacity-100 shadow hover:scale-110"
@@ -828,13 +811,13 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                   })}
                 </div>
               ) : (
-                /* MODE B: TRUE 3D RECORD-SHOP UPRIGHT VINYL BIN FLIPPER (`叠翻匣`) */
+                /* MODE B: 3D COVER STACK */
                 <div
                   onWheel={handleCrateWheel}
                   className="relative flex min-h-0 flex-1 flex-col items-center justify-between overflow-hidden py-2 select-none"
                 >
-                  <div className="canto-mono text-[10px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
-                    滚轮或 ↑ ↓ 如唱片店立匣逐张向后翻阅 · 拖拽直投右侧唱盘
+                  <div className="text-[11px] text-[var(--canto-ink-muted)]">
+                    滚轮或 ↑ ↓ 切换歌曲，双击立即播放
                   </div>
 
                   {/* True 3D Upright Vinyl-Shop Crate Stack (Upcoming sleeves stand upward behind front sleeve; flipped sleeves fold forward) */}
@@ -957,7 +940,7 @@ export const SearchRequestPanel: React.FC<SearchRequestPanelProps> = ({
                                         : "audio_only";
                                     void handleLaunchOnAir(item, mode);
                                   }}
-                                  title="立即插播"
+                                  title="立即播放"
                                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black shadow-lg transition-transform hover:scale-110"
                                 >
                                   <Play className="ml-0.5 h-4 w-4 fill-current" />

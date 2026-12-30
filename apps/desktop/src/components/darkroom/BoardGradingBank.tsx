@@ -37,7 +37,7 @@ export interface BoardGradingBankProps {
 
 const COVER_SHAPE_OPTIONS: readonly { id: BoardCoverShape; label: string }[] = [
   { id: "theme", label: "随主题" },
-  { id: "disc", label: "黑胶圆" },
+  { id: "disc", label: "圆形" },
   { id: "rounded", label: "圆角" },
   { id: "chamfer", label: "切角" },
 ];
@@ -127,14 +127,14 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                 onClick={() => setWorkshopOpen(true)}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
               >
-                <Boxes className="h-2.5 w-2.5 text-[var(--canto-accent)]" /> 主题工坊
+                <Boxes className="h-2.5 w-2.5 text-[var(--canto-accent)]" /> 外部主题
               </button>
               <button
                 type="button"
                 onClick={onOpenSuiteSync}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
               >
-                <Sparkles className="h-2.5 w-2.5" /> 三源同步
+                <Sparkles className="h-2.5 w-2.5" /> 统一主题
               </button>
             </div>
           </div>
@@ -204,7 +204,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: swatch }} />
                     <span className="truncate text-[11px] font-bold text-[var(--canto-ink)]">{p.name}</span>
                     <span className="ml-auto shrink-0 rounded bg-emerald-500/15 px-1 text-[8.5px] font-semibold text-emerald-400">
-                      工坊
+                      外部
                     </span>
                   </div>
                 </button>
@@ -223,16 +223,14 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           )}
         </div>
 
-        {/* 6 Spatial Layouts (decoupled from all 8 Couture suites!) */}
+        {/* 6 Spatial Layouts */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[var(--canto-ink)]">
-              空间排版结构（6 套 · 不改皮肤）
-            </span>
+            <span className="text-xs font-semibold text-[var(--canto-ink)]">版式布局</span>
             <button
               type="button"
               onClick={resetBoardVisuals}
-              title="恢复点歌板默认排版、主题、配色与字号"
+              title="恢复点歌板默认设置"
               className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
               <RotateCcw className="h-2.5 w-2.5" /> 恢复默认
@@ -246,7 +244,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                   key={lt.id}
                   type="button"
                   onClick={() => onUpdateBoard({ board_layout: lt.id })}
-                  className={`rounded-lg border px-2 py-1.5 text-left transition-all ${
+                  className={`rounded-lg border px-2.5 py-2 text-left transition-all ${
                     active
                       ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
                       : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] hover:border-[var(--canto-hairline-strong)]"
@@ -261,21 +259,16 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                       {lt.name}
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[9.5px] text-[var(--canto-ink-muted)]">
-                    {lt.desc}
-                  </div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Stage Frame, Ornaments & Ambient Motion */}
+        {/* Frame, Ornaments & Ambient Motion */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-              STAGE FRAME &amp; ORNAMENTS // 舞台外框与精绘饰件
-            </span>
+            <span className="text-xs font-semibold text-[var(--canto-ink)]">边框与装饰</span>
             <button
               type="button"
               onClick={() =>
@@ -287,41 +280,38 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               }
               className="rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[9.5px] font-medium text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
-              纯透明无外框
+              无外框
             </button>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             <ConsoleToggle
-              label="显示舞台外框"
-              desc="0% 底透仍可镂空留框"
+              label="显示外框"
               checked={cfg.show_stage_frame}
               onChange={(v) => onUpdateBoard({ show_stage_frame: v })}
             />
             {!isSimpleTheme && (
               <ConsoleToggle
-                label="精绘角饰与徽章"
-                desc="蝴蝶 / 王冠 / 花枝"
+                label="主题装饰"
                 checked={cfg.show_ornaments}
                 onChange={(v) => onUpdateBoard({ show_ornaments: v })}
               />
             )}
             {!isSimpleTheme && (
               <ConsoleToggle
-                label="常驻循环动效"
-                desc="轻柔呼吸与飘逸微动"
+                label="装饰动画"
                 checked={cfg.ambient_motion_enabled}
                 onChange={(v) => onUpdateBoard({ ambient_motion_enabled: v })}
               />
             )}
             <ConsoleToggle
-              label="切歌微粒特效"
+              label="切歌特效"
               checked={overlay.enable_animations !== false}
               onChange={(v) => onUpdateBoard({ enable_animations: v })}
             />
           </div>
           {!isSimpleTheme && cfg.show_ornaments && (
             <ConsoleSlider
-              label="精绘饰件缩放比例"
+              label="装饰大小"
               valueText={`${Math.round(cfg.ornament_scale * 100)}%`}
               min={0.6}
               max={1.4}
@@ -332,11 +322,9 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           )}
         </div>
 
-        {/* 7 Detachable Song Board Modules */}
+        {/* Song Board Content Modules */}
         <div className="space-y-2.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-          <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-            MODULAR SWITCHBOARD // 7 大组件自由拆装
-          </div>
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">显示内容</div>
           <div className="grid grid-cols-2 gap-1.5">
             <ConsoleToggle
               label="顶部标题栏"
@@ -344,7 +332,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               onChange={(v) => onUpdateBoard({ show_board_header: v })}
             />
             <ConsoleToggle
-              label="当前播放主卡"
+              label="当前播放"
               checked={cfg.show_now_playing}
               onChange={(v) => onUpdateBoard({ show_now_playing: v })}
             />
@@ -354,23 +342,22 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               onChange={(v) => onUpdateBoard({ show_cover: v })}
             />
             <ConsoleToggle
-              label="平台与点歌徽章"
+              label="平台与身份标签"
               checked={cfg.show_badges}
               onChange={(v) => onUpdateBoard({ show_badges: v })}
             />
             <ConsoleToggle
-              label="进度条与时间码"
+              label="进度条与时间"
               checked={cfg.show_progress}
               onChange={(v) => onUpdateBoard({ show_progress: v })}
             />
             <ConsoleToggle
-              label="显示点歌人"
+              label="点歌人"
               checked={Boolean(overlay.show_requester)}
               onChange={(v) => onUpdateBoard({ show_requester: v })}
             />
             <ConsoleToggle
-              label="点歌板内嵌歌词"
-              desc={overlay.lyrics_mode === "separate" ? "独立源中 · 点此切回内嵌" : undefined}
+              label="内嵌歌词"
               checked={Boolean(overlay.show_lyrics && overlay.lyrics_mode !== "separate")}
               onChange={(v) =>
                 onUpdateBoard(
@@ -379,17 +366,17 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               }
             />
             <ConsoleToggle
-              label="内嵌歌词翻译"
+              label="歌词翻译"
               checked={Boolean(overlay.show_translation)}
               onChange={(v) => onUpdateBoard({ show_translation: v })}
             />
             <ConsoleToggle
-              label="待播队列模块"
+              label="待播列表"
               checked={Boolean(overlay.show_queue)}
               onChange={(v) => onUpdateBoard({ show_queue: v })}
             />
             <ConsoleToggle
-              label="队列超限滚屏"
+              label="列表自动滚动"
               checked={overlay.queue_auto_scroll !== false}
               onChange={(v) => onUpdateBoard({ queue_auto_scroll: v })}
             />
@@ -398,7 +385,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           {cfg.show_cover && (
             <div className="space-y-2 border-t border-[var(--canto-hairline)] pt-2">
               <ConsoleSlider
-                label="专辑封面尺寸"
+                label="封面大小"
                 valueText={`${Math.round(cfg.cover_scale * 100)}%`}
                 min={0.6}
                 max={1.5}
@@ -427,7 +414,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
           {overlay.show_queue && (
             <ConsoleSlider
-              label="最多显示队列数"
+              label="最多显示待播数"
               valueText={`${overlay.max_visible_queue} 首`}
               min={1}
               max={10}
@@ -440,24 +427,22 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
         {/* Title & Command Marquee */}
         <div className="space-y-2.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-          <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-            TITLE &amp; MARQUEE // 标题与指令走马灯
-          </div>
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">标题与滚动提示</div>
           {cfg.show_board_header && (
             <div>
               <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">
-                自定义点歌板标题（留空隐藏标题文字）
+                点歌板标题（留空隐藏）
               </label>
               <input
                 value={overlay.board_title ?? "直播间点歌台"}
                 onChange={(e) => onUpdateBoard({ board_title: e.target.value })}
-                placeholder="例如：阿水直播间点歌台 ♪"
+                placeholder="例如：直播间点歌台"
                 className="h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
               />
             </div>
           )}
           <ConsoleToggle
-            label="底部指令走马灯"
+            label="底部滚动提示"
             checked={overlay.show_marquee !== false}
             onChange={(v) => onUpdateBoard({ show_marquee: v })}
           />
@@ -465,7 +450,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             <>
               <div className="grid grid-cols-2 gap-2">
                 <ConsoleSlider
-                  label="走马灯字号"
+                  label="滚动字号"
                   valueText={`${overlay.marquee_font_size ?? 15}px`}
                   min={10}
                   max={36}
@@ -474,7 +459,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                   onChange={(v) => onUpdateBoard({ marquee_font_size: v })}
                 />
                 <ConsoleSlider
-                  label="走马灯周期"
+                  label="滚动周期"
                   valueText={`${overlay.marquee_speed ?? 26}s`}
                   min={10}
                   max={60}
@@ -485,12 +470,12 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-[var(--canto-ink-secondary)]">
-                  自定义走马灯文案（留空自动滚动已启用指令）
+                  自定义滚动文字（留空自动显示点歌指令）
                 </label>
                 <input
                   value={overlay.marquee_custom_text ?? ""}
                   onChange={(e) => onUpdateBoard({ marquee_custom_text: e.target.value })}
-                  placeholder="留空 = 自动滚动全部平台点歌指令..."
+                  placeholder="留空自动滚动点歌指令..."
                   className="h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
                 />
               </div>
@@ -530,12 +515,10 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
         {/* 4-Layer Independent Opacity */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-          <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-            4-LAYER OPACITY // 四层独立不透明度
-          </div>
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">不透明度</div>
           <div className="grid grid-cols-2 gap-2">
             <ConsoleSlider
-              label="文字不透明度"
+              label="文字"
               valueText={`${Math.round(cfg.text_opacity * 100)}%`}
               min={0.2}
               max={1}
@@ -544,7 +527,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               onChange={(v) => onUpdateBoard({ text_opacity: v })}
             />
             <ConsoleSlider
-              label="舞台外框不透明度"
+              label="外框"
               valueText={!cfg.show_stage_frame ? "已隐藏" : `${Math.round(cfg.frame_opacity * 100)}%`}
               min={0}
               max={1}
@@ -553,10 +536,8 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               onChange={(v) => onUpdateBoard({ frame_opacity: v })}
             />
             <ConsoleSlider
-              label="内卡与队列底透"
-              valueText={
-                cfg.card_bg_opacity <= 0.01 ? "0% 纯透" : `${Math.round(cfg.card_bg_opacity * 100)}%`
-              }
+              label="卡片背景"
+              valueText={`${Math.round(cfg.card_bg_opacity * 100)}%`}
               min={0}
               max={1}
               step={0.02}
@@ -564,10 +545,8 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
               onChange={(v) => onUpdateBoard({ card_bg_opacity: v })}
             />
             <ConsoleSlider
-              label="舞台内部底透"
-              valueText={
-                cfg.bg_opacity <= 0.01 ? "0% 镂空框" : `${Math.round(cfg.bg_opacity * 100)}%`
-              }
+              label="背景透明度"
+              valueText={`${Math.round(cfg.bg_opacity * 100)}%`}
               min={0}
               max={1}
               step={0.01}
@@ -577,11 +556,11 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           </div>
         </div>
 
-        {/* Full Per-Module Color Customization — ONLY unlocked for「极简自定义」 */}
+        {/* Per-Module Color Customization — unlocked for「极简自定义」 */}
         {isSimpleTheme && (
           <div className="space-y-2.5 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-surface)] p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--canto-ink)]">各模块颜色定制</span>
+              <span className="text-xs font-semibold text-[var(--canto-ink)]">自定义颜色</span>
               <span className="canto-mono text-[10px] uppercase text-[var(--canto-ink-muted)]">
                 {cfg.accent_color}
               </span>
@@ -610,48 +589,43 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
             <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--canto-hairline)] pt-2.5">
               <ConsoleColorCell
-                label="整体底板色"
+                label="背景色"
                 value={cfg.bg_color}
                 fallbackHex="#111520"
-                autoLabel="默认暗底"
                 onChange={(hex) => onUpdateBoard({ bg_color: hex })}
                 onClear={() => onUpdateBoard({ bg_color: "" })}
               />
               <ConsoleColorCell
-                label="外框边框色"
+                label="外框颜色"
                 value={cfg.frame_border_color}
                 fallbackHex="#334155"
-                autoLabel="默认灰边"
                 onChange={(hex) => onUpdateBoard({ frame_border_color: hex })}
                 onClear={() => onUpdateBoard({ frame_border_color: "" })}
               />
               <ConsoleColorCell
-                label="内卡 / 队列底色"
+                label="卡片背景色"
                 value={cfg.card_bg_color}
                 fallbackHex="#1b2234"
-                autoLabel="随底板"
                 onChange={(hex) => onUpdateBoard({ card_bg_color: hex })}
                 onClear={() => onUpdateBoard({ card_bg_color: "" })}
               />
               <ConsoleColorCell
-                label="内卡边框色"
+                label="卡片边框色"
                 value={cfg.card_border_color}
                 fallbackHex="#334155"
-                autoLabel="自动柔边"
                 onChange={(hex) => onUpdateBoard({ card_border_color: hex })}
                 onClear={() => onUpdateBoard({ card_border_color: "" })}
               />
               <ConsoleColorCell
-                label="主强调色"
+                label="主色"
                 value={cfg.accent_color}
                 fallbackHex="#38bdf8"
                 onChange={(hex) => onUpdateBoard({ color_mode: "custom", accent_color: hex })}
               />
               <ConsoleColorCell
-                label="副强调色"
+                label="副色"
                 value={cfg.accent_secondary_color}
                 fallbackHex="#a78bfa"
-                autoLabel="默认副色"
                 onChange={(hex) =>
                   onUpdateBoard({ color_mode: "custom", accent_secondary_color: hex })
                 }
@@ -661,15 +635,13 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
                 label="主文字色"
                 value={cfg.text_color}
                 fallbackHex="#f8fafc"
-                autoLabel="明暗自判"
                 onChange={(hex) => onUpdateBoard({ text_color: hex })}
                 onClear={() => onUpdateBoard({ text_color: "" })}
               />
               <ConsoleColorCell
-                label="次级 / 歌手色"
+                label="次要文字色"
                 value={cfg.muted_text_color}
                 fallbackHex="#94a3b8"
-                autoLabel="自动柔化"
                 onChange={(hex) => onUpdateBoard({ muted_text_color: hex })}
                 onClear={() => onUpdateBoard({ muted_text_color: "" })}
               />
@@ -683,7 +655,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
             <div className="border-t border-[var(--canto-hairline)] pt-2">
               <ConsoleSlider
-                label="外框与卡片圆角"
+                label="圆角大小"
                 valueText={`${cfg.corner_radius}px`}
                 min={0}
                 max={32}
@@ -697,7 +669,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
         <div className="grid grid-cols-2 gap-2">
           <ConsoleSlider
-            label="光效粒子强度"
+            label="特效强度"
             valueText={`${Math.round(cfg.fx_intensity * 100)}%`}
             min={0}
             max={1.5}
@@ -706,7 +678,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ fx_intensity: v })}
           />
           <ConsoleSlider
-            label="文字描边粗细"
+            label="文字描边"
             valueText={`${cfg.stroke_width.toFixed(1)}px`}
             min={0}
             max={4}
@@ -715,7 +687,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ stroke_width: v })}
           />
           <ConsoleSlider
-            label="立体阴影深度"
+            label="文字阴影"
             valueText={`${Math.round(cfg.text_shadow_strength * 100)}%`}
             min={0}
             max={1.5}
@@ -732,7 +704,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
   return (
     <>
       <CantoFontPicker
-        label="点歌板本机字体"
+        label="字体"
         value={overlay.font_family ?? ""}
         fonts={systemFonts}
         loading={loadingFonts}
@@ -742,7 +714,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
       {/* Font Weight Selector */}
       <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
-        <div className="text-[11px] font-semibold text-[var(--canto-ink-secondary)]">文字字重</div>
+        <div className="text-[11px] font-semibold text-[var(--canto-ink-secondary)]">字体粗细</div>
         <div className="grid grid-cols-6 gap-1">
           {CANTO_WEIGHT_STEPS.map((w) => (
             <button
@@ -763,12 +735,10 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
 
       {/* Independent Per-Section Font Sizes */}
       <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-        <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-          SECTION TYPOGRAPHY // 分版块独立字号
-        </div>
+        <div className="text-xs font-semibold text-[var(--canto-ink)]">字号大小</div>
         <div className="grid grid-cols-2 gap-2">
           <ConsoleSlider
-            label="全局基准字号"
+            label="整体字号"
             valueText={`${cfg.font_scale.toFixed(2)}x`}
             min={0.7}
             max={2.0}
@@ -777,7 +747,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ font_scale: v })}
           />
           <ConsoleSlider
-            label="顶栏标题字号"
+            label="顶栏标题"
             valueText={`${cfg.title_font_scale.toFixed(2)}x`}
             min={0.7}
             max={2.2}
@@ -786,7 +756,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ title_font_scale: v })}
           />
           <ConsoleSlider
-            label="当前歌名字号"
+            label="当前歌名"
             valueText={`${cfg.song_title_font_scale.toFixed(2)}x`}
             min={0.7}
             max={2.2}
@@ -795,7 +765,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ song_title_font_scale: v })}
           />
           <ConsoleSlider
-            label="歌手 / 点歌人 / 时间"
+            label="歌手与点歌人"
             valueText={`${cfg.meta_font_scale.toFixed(2)}x`}
             min={0.65}
             max={1.8}
@@ -804,7 +774,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ meta_font_scale: v })}
           />
           <ConsoleSlider
-            label="待播队列字号"
+            label="待播列表"
             valueText={`${cfg.queue_font_scale.toFixed(2)}x`}
             min={0.65}
             max={1.8}
@@ -813,7 +783,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
             onChange={(v) => onUpdateBoard({ queue_font_scale: v })}
           />
           <ConsoleSlider
-            label="内嵌歌词字号"
+            label="内嵌歌词"
             valueText={`${cfg.lyric_font_scale.toFixed(2)}x`}
             min={0.65}
             max={1.8}
@@ -853,7 +823,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           onChange={(v) => onUpdateBoard({ scale: v })}
         />
         <ConsoleSlider
-          label="舞台内边距"
+          label="内边距"
           valueText={`${Math.round(cfg.card_padding * 100)}%`}
           min={0.6}
           max={1.5}
@@ -871,7 +841,7 @@ export const BoardGradingBank: React.FC<BoardGradingBankProps> = ({
           onChange={(v) => onUpdateBoard({ letter_spacing: v })}
         />
         <ConsoleSlider
-          label="文字行高"
+          label="行高"
           valueText={`${cfg.line_height.toFixed(2)}`}
           min={1.05}
           max={1.9}

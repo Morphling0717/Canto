@@ -38,42 +38,42 @@ export interface TeleprompterPresetMeta {
 export const TELEPROMPTER_PRESETS: readonly TeleprompterPresetMeta[] = [
   {
     id: "prism",
-    shortName: "棱镜",
-    name: "棱镜流光 · Prism",
+    shortName: "流光",
+    name: "流光",
     code: "FX-01",
-    desc: "逐字棱镜高光针扫过 + 实字迸发星尘 + 鼓点极光基线",
+    desc: "",
     dot: "#67e8f9",
   },
   {
     id: "kinetic",
     shortName: "律动",
-    name: "律动引力 · Wave",
+    name: "律动",
     code: "FX-02",
-    desc: "相邻字词弹簧波浪链 + Rust 32段真 FFT 镜像声纹丝带",
+    desc: "",
     dot: "#c084fc",
   },
   {
     id: "atelier",
-    shortName: "墨韵",
-    name: "墨韵金箔 · Ink",
+    shortName: "古典",
+    name: "古典",
     code: "FX-03",
-    desc: "典雅衬线宣纸晕染流金 + 温柔升腾的微光金箔火星",
+    desc: "",
     dot: "#f5b95f",
   },
   {
     id: "cyber",
     shortName: "霓虹",
-    name: "霓虹扫描 · Cyber",
+    name: "霓虹",
     code: "FX-04",
-    desc: "双层霓虹发光 + 重鼓 RGB 色差微抖 + 激光游标与战术括号",
+    desc: "",
     dot: "#f472b6",
   },
   {
     id: "studio",
-    shortName: "纯净",
-    name: "纯净剧场 · Studio",
+    shortName: "简洁",
+    name: "简洁",
     code: "FX-05",
-    desc: "零粒子高锐度纯提词 + 弹簧切行传送带 + 呼吸引信（零负载）",
+    desc: "",
     dot: "#e2e8f0",
   },
 ] as const;
@@ -83,11 +83,11 @@ export const TELEPROMPTER_COLOR_MODES: readonly {
   label: string;
   swatch: string;
 }[] = [
-  { id: "cover", label: "封面取色", swatch: "conic-gradient(#67e8f9, #f5b95f, #f472b6, #67e8f9)" },
-  { id: "gold", label: "香槟金", swatch: "#f5c26b" },
-  { id: "cyan", label: "极光青", swatch: "#5eead4" },
-  { id: "rose", label: "樱花绯", swatch: "#f9a8d4" },
-  { id: "ivory", label: "剧场白", swatch: "#f8fafc" },
+  { id: "cover", label: "跟随封面", swatch: "conic-gradient(#67e8f9, #f5b95f, #f472b6, #67e8f9)" },
+  { id: "gold", label: "金色", swatch: "#f5c26b" },
+  { id: "cyan", label: "青色", swatch: "#5eead4" },
+  { id: "rose", label: "粉色", swatch: "#f9a8d4" },
+  { id: "ivory", label: "白色", swatch: "#f8fafc" },
 ] as const;
 
 export interface ActiveWordAnchor {

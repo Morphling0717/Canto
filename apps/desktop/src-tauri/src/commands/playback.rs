@@ -20,7 +20,7 @@ pub async fn play_next(state: State<'_, AppState>) -> Result<(), String> {
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.play_next_nowait())
         .await
-        .map_err(|e| format!("切歌任务异常: {e}"))
+        .map_err(|e| format!("切歌失败: {e}"))
 }
 
 #[tauri::command]
@@ -70,7 +70,7 @@ pub async fn set_muted(state: State<'_, AppState>, muted: bool) -> Result<(), St
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_muted(muted))
         .await
-        .map_err(|e| format!("切换静音状态任务异常: {e}"))
+        .map_err(|e| format!("切换静音状态失败: {e}"))
 }
 
 #[tauri::command]
@@ -96,7 +96,7 @@ pub async fn set_lyric_offset_ms(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("保存歌词偏移任务异常: {e}"))?
+    .map_err(|e| format!("保存歌词偏移失败: {e}"))?
 }
 
 #[tauri::command]
@@ -135,7 +135,7 @@ pub async fn reset_auto_lyrics(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("恢复自动歌词任务异常: {e}"))?
+    .map_err(|e| format!("恢复自动歌词失败: {e}"))?
 }
 
 #[tauri::command]
@@ -235,7 +235,7 @@ pub async fn list_audio_devices(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.list_audio_devices())
         .await
-        .map_err(|e| format!("枚举音频设备任务异常: {e}"))
+        .map_err(|e| format!("获取音频设备失败: {e}"))
 }
 
 #[tauri::command]
@@ -246,7 +246,7 @@ pub async fn set_audio_output_device(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_audio_output_device(device_name))
         .await
-        .map_err(|e| format!("切换音频设备任务异常: {e}"))
+        .map_err(|e| format!("切换音频设备失败: {e}"))
 }
 
 #[tauri::command]
@@ -257,7 +257,7 @@ pub async fn set_play_order_mode(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_play_order_mode(mode))
         .await
-        .map_err(|e| format!("切换播放顺序任务异常: {e}"))
+        .map_err(|e| format!("切换播放顺序失败: {e}"))
 }
 
 #[tauri::command]
@@ -265,7 +265,7 @@ pub async fn set_manual_only_mode(state: State<'_, AppState>, enabled: bool) -> 
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_manual_only_mode(enabled))
         .await
-        .map_err(|e| format!("切换点歌模式任务异常: {e}"))
+        .map_err(|e| format!("切换点歌模式失败: {e}"))
 }
 
 #[tauri::command]
@@ -276,7 +276,7 @@ pub async fn set_auto_play_mode(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_auto_play_mode(mode))
         .await
-        .map_err(|e| format!("切换连播模式任务异常: {e}"))
+        .map_err(|e| format!("切换自动播放模式失败: {e}"))
 }
 
 /// IMPORTANT: Must be `async` + off the main UI thread on Windows!
@@ -291,7 +291,7 @@ pub async fn toggle_desktop_lyrics(
     let lock = Arc::clone(&state.desktop_lyrics_lock);
     tauri::async_runtime::spawn_blocking(move || toggle_desktop_lyrics_window(&app, &ct, &lock))
         .await
-        .map_err(|e| format!("切换桌面提词窗任务异常: {e}"))?
+        .map_err(|e| format!("切换桌面歌词失败: {e}"))?
 }
 
 #[tauri::command]
@@ -306,7 +306,7 @@ pub async fn set_desktop_lyrics_click_through(
         set_desktop_lyrics_click_through_state(&app, &ct, &lock, ignore)
     })
     .await
-    .map_err(|e| format!("设置提词窗鼠标穿透任务异常: {e}"))?
+    .map_err(|e| format!("设置桌面歌词鼠标穿透失败: {e}"))?
 }
 
 #[tauri::command]
@@ -326,7 +326,7 @@ pub async fn toggle_desktop_danmaku(
     let lock = Arc::clone(&state.desktop_danmaku_lock);
     tauri::async_runtime::spawn_blocking(move || toggle_desktop_danmaku_window(&app, &ct, &lock))
         .await
-        .map_err(|e| format!("切换桌面弹幕窗任务异常: {e}"))?
+        .map_err(|e| format!("切换桌面弹幕失败: {e}"))?
 }
 
 #[tauri::command]
@@ -341,7 +341,7 @@ pub async fn set_desktop_danmaku_click_through(
         set_desktop_danmaku_click_through_state(&app, &ct, &lock, ignore)
     })
     .await
-    .map_err(|e| format!("设置弹幕窗鼠标穿透任务异常: {e}"))?
+    .map_err(|e| format!("设置桌面弹幕鼠标穿透失败: {e}"))?
 }
 
 #[tauri::command]

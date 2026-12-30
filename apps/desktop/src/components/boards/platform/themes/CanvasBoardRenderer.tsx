@@ -294,7 +294,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                         data-canto-part="now-badge"
                         style={{ fontSize: fsMeta(10.5) }}
                       >
-                        {isPlaying ? "✦ LIVE" : "✦ STANDBY"}
+                        {isPlaying ? "正在播放" : "未播放"}
                       </span>
                       {badge && (
                         <span
@@ -314,7 +314,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                             color: "var(--canto-pack-secondary)",
                           }}
                         >
-                          <span data-canto-part="requester-badge">点播 · {requesterName}</span>
+                          <span data-canto-part="requester-badge">点歌 · {requesterName}</span>
                         </BoardScrollText>
                       )}
                     </div>
@@ -373,10 +373,10 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
             ) : (
               <div className="relative z-10 py-2">
                 <div className="font-extrabold" style={{ fontSize: fsSong(16.5) }}>
-                  {extPack?.name || "点歌台"} · 静候开场
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "var(--canto-pack-muted)" }}>
-                  发送「点歌 歌名」开启今夜歌回演出
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             )}
@@ -387,7 +387,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                 data-canto-part="embedded-lyrics"
               >
                 <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(14.5) }}>
-                  {nowPlaying.lyric_now.now.text || "✦ 间奏 ✦"}
+                  {nowPlaying.lyric_now.now.text || "间奏"}
                 </div>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                   <div
@@ -409,15 +409,15 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
               data-canto-part="queue-header"
               style={{ fontSize: fsMeta(11), color: "var(--canto-pack-accent)" }}
             >
-              <span>✦ UP NEXT // 待播歌单</span>
-              <span style={{ color: "var(--canto-pack-muted)" }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "var(--canto-pack-muted)" }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
                 className="py-2 text-center"
                 style={{ fontSize: fsQueue(12.5), color: "var(--canto-pack-muted)" }}
               >
-                待播席虚位以待 · 发送弹幕点歌 ✦
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -445,7 +445,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold">
-                  ✦ {effectiveHeader || "CANTO STAGE"} · {isPlaying ? "ON AIR" : "STANDBY"}
+                  ✦ {effectiveHeader || "点歌板"}
                 </BoardScrollText>
               )}
             </div>
@@ -453,7 +453,7 @@ export const CanvasBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono shrink-0 text-[10px] font-extrabold"
               style={{ color: "var(--canto-pack-secondary)" }}
             >
-              {isPlaying ? "LIVE" : "IDLE"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

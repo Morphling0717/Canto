@@ -77,10 +77,10 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         method: "POST",
         body: JSON.stringify({ device_name: name || null }),
       });
-      onToast("success", "已切换输出声卡", name || "系统默认输出设备（插拔自动切换）");
+      onToast("success", "已切换输出设备", name || "系统默认输出设备");
     } catch (e) {
       void refreshSnapshot(true);
-      onToast("error", "切换声卡失败", e instanceof Error ? e.message : String(e));
+      onToast("error", "切换输出设备失败", e instanceof Error ? e.message : String(e));
     } finally {
       setSwitchingDevice(false);
     }
@@ -94,7 +94,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         method: "POST",
         body: JSON.stringify({ id }),
       });
-      onToast("success", "已切换闲时垫场槽", name);
+      onToast("success", "已切换空闲播放歌单", name);
     } catch (e) {
       void refreshSnapshot(true);
       onToast("error", "切换失败", e instanceof Error ? e.message : String(e));
@@ -113,7 +113,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
           kind: "user_uid",
           value: msg.user.uid,
           exact: true,
-          reason: `手机弹幕电传拉黑（${msg.user.name}）`,
+          reason: `手机遥控拉黑（${msg.user.name}）`,
         }),
       });
       onToast("warning", "已屏蔽该观众点歌权限", msg.user.name);
@@ -163,9 +163,9 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         {danmakuNewest.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-14 text-center">
             <Radio className="mb-2 h-8 w-8 text-[var(--canto-ink-muted)]" />
-            <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无实时弹幕记录</p>
+            <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无弹幕</p>
             <p className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
-              直播间连接后，观众弹幕与 SC 将实时同步至此
+              连接直播间后，弹幕与 SC 会实时显示在这里
             </p>
           </div>
         ) : (
@@ -250,13 +250,13 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
   const savedDeviceMissing = Boolean(savedDevice && !devices.some((d) => d.name === savedDevice));
   return (
     <div className="flex flex-col gap-3">
-      {/* Audio Output Device Bus */}
+      {/* Audio Output Device */}
       <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/90 p-3.5 backdrop-blur-xl">
         <div className="mb-2 flex items-center justify-between">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
             <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
             <Headphones className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-            <span>主机独立音频输出总线</span>
+            <span>音频输出设备</span>
           </div>
           <button
             type="button"
@@ -276,8 +276,8 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         >
           <option value="">
             {loadingDevices && devices.length === 0
-              ? "正在探测主机声卡..."
-              : "系统默认输出设备（插拔自动切换）"}
+              ? "正在获取音频设备..."
+              : "系统默认输出设备"}
           </option>
           {savedDeviceMissing && (
             <option value={savedDevice}>{savedDevice}（当前未连接）</option>
@@ -291,14 +291,14 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         </select>
       </section>
 
-      {/* OBS 16:9 Video Gate */}
+      {/* Video Display Toggle */}
       <section className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
         <div>
           <p className="text-[13px] font-semibold text-[var(--canto-ink-primary)]">
-            OBS 16:9 视频银幕总闸
+            显示视频画面
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-            关闭后所有点播 BV 视频强制走纯音频分轨
+            关闭后点播视频将仅播放音频
           </p>
         </div>
         <button
@@ -318,22 +318,22 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
           {snapshot.config.global_video_enabled ? (
             <>
               <Eye className="h-4 w-4" />
-              <span>银幕开</span>
+              <span>已开启</span>
             </>
           ) : (
             <>
               <EyeOff className="h-4 w-4" />
-              <span>纯音频</span>
+              <span>仅音频</span>
             </>
           )}
         </button>
       </section>
 
-      {/* External Signal Bus & Loudness */}
+      {/* Playback Sources & Loudness */}
       <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
-            外部信号采集与实时响度
+            播放来源
           </span>
           {snapshot.now_playing?.measured_lufs != null && (
             <span className="canto-mono inline-flex items-center gap-1 text-[11px] text-[var(--canto-accent)]">
@@ -344,7 +344,7 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
         </div>
         <div className="flex flex-wrap gap-1.5">
           <span className="canto-mono rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-primary)]">
-            当前舞台：{(cap?.active_source_label || "歌匣内源").replace(/^萤幕/, "歌匣")}
+            当前来源：{(cap?.active_source_label || "内置播放器").replace(/^萤幕(?:点歌台)?/, "内置播放器")}
           </span>
           {(cap?.sources ?? []).map((src) => {
             const live = src.phase === "playing";
@@ -362,18 +362,13 @@ export const RemoteStagePatchbaySubView: React.FC<RemoteStagePatchbaySubViewProp
               </span>
             );
           })}
-          {cap?.wasapi_helper_active && (
-            <span className="canto-mono rounded-lg border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/10 px-2.5 py-1 text-[11px] text-[var(--canto-accent)]">
-              WASAPI 频谱采集运行中
-            </span>
-          )}
         </div>
       </section>
 
-      {/* Quick Idle Playlist Slot Switcher */}
+      {/* Quick Idle Playlist Switcher */}
       <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3.5">
         <p className="mb-2 text-[11px] font-semibold text-[var(--canto-ink-secondary)]">
-          快捷切换闲时垫场歌单槽
+          空闲播放歌单
         </p>
         <div className="flex flex-wrap gap-1.5">
           {snapshot.saved_playlists.map((pl) => {

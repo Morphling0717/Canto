@@ -45,10 +45,10 @@ export const CyberRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId || "tactical_deck";
   const isHolo = variantId === "holo_stream";
   const showFrame = !isHolo && settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "CYBER // TACTICAL HUD";
+  const headerLabel = settings.stageTitle.trim() || "赛博战术仪";
 
   const onlineText = settings.showOnlineCount
-    ? formatRoomOnlineLabel(roomMeta, (n) => `USR:${n}`)
+    ? formatRoomOnlineLabel(roomMeta)
     : null;
 
   return (
@@ -488,7 +488,7 @@ const CyberPacketFrame: React.FC<{
             <div style={{ flex: 1, minWidth: 0 }}>
               {event.replyTo && (
                 <div style={{ fontSize: "0.78em", fontWeight: 700, color: "#67e8f9", fontFamily: "ui-monospace, Microsoft YaHei UI, monospace", marginBottom: "2px" }}>
-                  &gt;&gt; REPLY @{event.replyTo.userName}
+                  ↳ 回复 @{event.replyTo.userName}
                 </div>
               )}
               {event.sticker && (
@@ -551,7 +551,7 @@ const CyberPriorityAlert: React.FC<{ event: SuperChatEvent; enterCls: string }> 
               flexShrink: 0,
             }}
           >
-            PRIORITY
+            醒目留言 SC
           </span>
           <span style={{ fontWeight: 800, color: "#ecfeff", overflowWrap: "anywhere" }}>
             {event.user.name}
@@ -612,11 +612,11 @@ const CyberMechaInsignia: React.FC<{ event: GuardEvent; enterCls: string }> = Re
           border: `1px solid ${tone}77`,
         }}
       >
-        ⚡ SYSTEM UPGRADE // {event.guardName}
+        大航海 · {event.guardName}
       </div>
       <div className="cyber-guard-plate">
         <span>{event.user.name}</span>
-        <span style={{ color: "#bae6fd" }}>部署 {event.num}{event.unit}</span>
+        <span style={{ color: "#bae6fd" }}>开通 {event.num}{event.unit}</span>
         <AmountLabel
           money={event.money}
           style={{
@@ -650,12 +650,12 @@ const CyberSupplyDrop: React.FC<{ event: BlindBoxEvent; enterCls: string }> = Re
     <div style={{ position: "relative", zIndex: 2 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#67e8f9", fontWeight: 800, fontFamily: "ui-monospace, Microsoft YaHei UI, monospace" }}>
-          <Sparkles size={13} /> SUPPLY DROP // {event.boxName}
+          <Sparkles size={13} /> 盲盒 · {event.boxName}
         </span>
         <AmountLabel money={event.money} className="cyber-hud-amount cyber-amount-cyan" />
       </div>
       <div className="canto-cjk-outline" style={{ marginTop: "5px", color: "#ecfeff", lineHeight: 1.4 }}>
-        {event.user.name} 解码掉落 <strong style={{ color: "#fde047" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
+        {event.user.name} 开出 <strong style={{ color: "#fde047" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
       </div>
       {event.sourceCapabilities.hasBlindLedger && event.ledger && (
         <div className="cyber-ledger-strip">
@@ -778,7 +778,7 @@ const CyberAirdropBeacon: React.FC<{ event: RedPocketEvent; enterCls: string }> 
           {event.user.name} · {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fda4af", fontFamily: "ui-monospace, Microsoft YaHei UI, monospace" }}>
-          AIRDROP // {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
         </div>
       </div>
     </div>

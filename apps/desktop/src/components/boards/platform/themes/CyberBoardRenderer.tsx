@@ -85,7 +85,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
             flexShrink: 0,
           }}
         >
-          {isNext ? "[NEXT]" : `[Q-${String(rankIdx + 1).padStart(2, "0")}]`}
+          {String(rankIdx + 1).padStart(2, "0")}
         </span>
         {item.playback_mode === "video_stage" && (
           <Film className="h-3.5 w-3.5 shrink-0" style={{ color: "#22d3ee" }} />
@@ -297,7 +297,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                         fontWeight: 900,
                       }}
                     >
-                      ⚡ NOW PLAYING
+                      正在播放
                     </span>
                     {badge && (
                       <span
@@ -323,7 +323,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                           fontFamily: "ui-monospace, Microsoft YaHei UI, monospace",
                         }}
                       >
-                        USR:{requesterName}
+                        点歌 · {requesterName}
                       </BoardScrollText>
                     )}
                   </div>
@@ -374,10 +374,10 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
               />
               <div>
                 <div className="font-bold" style={{ fontSize: fsSong(16.5), color: "#ecfeff" }}>
-                  TACTICAL DECK STANDBY...
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "#67e8f9" }}>
-                  发送「点歌 歌名」注入下一组声波频段
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -392,7 +392,7 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
               }}
             >
               <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(15), color: "#ffffff" }}>
-                {nowPlaying.lyric_now.now.text || "▸ SIGNAL ACTIVE ◂"}
+                {nowPlaying.lyric_now.now.text || "间奏"}
               </div>
               {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                 <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(12), color: "#67e8f9" }}>
@@ -404,19 +404,19 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
         </div>
         )}
 
-        {/* Tactical Packet Queue */}
+        {/* Queue */}
         {overlay.show_queue && (
           <div className="mt-3">
             <div
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#67e8f9" }}
             >
-              <span>▸ TACTICAL QUEUE // 待播数据包</span>
-              <span style={{ color: "#fde047", fontWeight: 800 }}>{queue.length} PACKETS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#fde047", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#67e8f9" }}>
-                QUEUE EMPTY // 等待弹幕点歌信号 ▸
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -442,16 +442,16 @@ export const CyberBoardRenderer: React.FC<SongBoardProps> = ({
                   fontSizePx={marqueeFontSize}
                   className="w-full"
                   style={{ color: "#cffafe" }}
-                  prefix={<span style={{ color: "#facc15" }}>[LIVE]</span>}
+                  prefix={<span style={{ color: "#facc15" }}>▸</span>}
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full">
-                  [LIVE] TACTICAL DECK // {isPlaying ? "AUDIO LOCKED" : "STANDBY"}
+                  ▸ {boardTitle || "点歌板"}
                 </BoardScrollText>
               )}
             </div>
             <span style={{ color: "var(--couture-accent, #22d3ee)", flexShrink: 0 }}>
-              {isPlaying ? "CH-01 // ON" : "CH-01 // OK"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

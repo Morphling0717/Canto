@@ -114,7 +114,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         }),
       });
       const count = res?.count ?? 0;
-      onToast("success", `已灌录归档 ${count} 首曲目至曲目册`);
+      onToast("success", `已导入 ${count} 首歌曲`);
       if (clearMainQuery) {
         setQuery("");
       } else {
@@ -124,7 +124,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setErrorMsg(msg);
-      onToast("error", "歌单灌录失败", msg);
+      onToast("error", "导入歌单失败", msg);
     } finally {
       setImporting(false);
     }
@@ -205,8 +205,8 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         "success",
         playNow
           ? mode === "video_stage"
-            ? "已推送视频银幕"
-            : "已闪电插播"
+            ? "开始播放视频"
+            : "开始播放"
           : "已加入待播队列",
         `${media.title}${media.artist ? ` — ${media.artist}` : ""}`,
       );
@@ -229,10 +229,10 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         }),
       });
       const targetName =
-        snapshot.saved_playlists.find((p) => p.id === archiveTargetId)?.name || "曲目册";
-      onToast("success", `已收藏至「${targetName}」`, media.title);
+        snapshot.saved_playlists.find((p) => p.id === archiveTargetId)?.name || "歌单";
+      onToast("success", `已加入「${targetName}」`, media.title);
     } catch (err) {
-      onToast("error", "收藏失败", err instanceof Error ? err.message : String(err));
+      onToast("error", "添加失败", err instanceof Error ? err.message : String(err));
     } finally {
       setBusyKey(null);
     }
@@ -273,15 +273,15 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
           ) : playlistLinkDetected ? (
             <>
               <Disc3 className={`h-4 w-4 ${ecoMode ? "" : "canto-turntable-spin"}`} />
-              <span>灌录</span>
+              <span>导入</span>
             </>
           ) : (
-            "检索"
+            "搜索"
           )}
         </button>
       </form>
 
-      {/* Detected Playlist Link Tape-Reel Radar Bar */}
+      {/* Detected Playlist Link Bar */}
       {playlistLinkDetected && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/12 px-3 py-2 text-[11px] backdrop-blur-md">
           <div className="flex shrink-0 items-center gap-1.5 font-semibold text-[var(--canto-accent)]">
@@ -296,7 +296,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
             onChange={(e) => setImportTargetId(e.target.value)}
             className="h-10 min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
           >
-            <option value="__new__">+ 自动新建盒匣</option>
+            <option value="__new__">+ 新建歌单</option>
             {snapshot.saved_playlists.map((pl) => (
               <option key={pl.id} value={pl.id}>
                 导入到：{pl.name}
@@ -306,7 +306,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         </div>
       )}
 
-      {/* Pocket Shortwave Radio Frequency Dial (10 Channels) */}
+      {/* Music Platform Selector */}
       <RemoteShortwaveDial
         value={provider}
         ecoMode={ecoMode}
@@ -318,11 +318,11 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         }}
       />
 
-      {/* Toolbar: Archive Target + Tape Importer Toggle */}
+      {/* Toolbar: Playlist Target + Playlist Importer Toggle */}
       <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-3 py-2 text-[11px]">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <BookmarkPlus className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />
-          <span className="shrink-0 text-[var(--canto-ink-muted)]">收藏至</span>
+          <span className="shrink-0 text-[var(--canto-ink-muted)]">加入歌单</span>
           <select
             value={archiveTargetId}
             onChange={(e) => setArchiveTargetId(e.target.value)}
@@ -345,7 +345,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
           }`}
         >
           <FolderInput className="h-3.5 w-3.5" />
-          <span>歌单灌录</span>
+          <span>导入歌单</span>
         </button>
       </div>
 
@@ -353,13 +353,13 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
       {importerOpen && (
         <div className="flex flex-col gap-2 rounded-2xl border border-[var(--canto-accent)]/35 bg-[var(--canto-surface-1)] p-3">
           <p className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-            粘贴网易云 / QQ / 酷狗 / 酷我 / 咪咕 / B站收藏夹链接一键导入
+            粘贴网易云 / QQ / 酷狗 / 酷我 / 咪咕 / B站歌单或收藏夹链接
           </p>
           <input
             type="text"
             value={importUri}
             onChange={(e) => setImportUri(e.target.value)}
-            placeholder="粘贴网易云 / QQ / 酷狗 / 酷我 / B站分享文案或链接..."
+            placeholder="粘贴歌单分享文案或链接..."
             className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
           />
           <div className="flex items-center gap-2">
@@ -368,7 +368,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
               onChange={(e) => setImportTargetId(e.target.value)}
               className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none"
             >
-              <option value="__new__">+ 自动新建盒匣</option>
+              <option value="__new__">+ 新建歌单</option>
               {snapshot.saved_playlists.map((pl) => (
                 <option key={pl.id} value={pl.id}>
                   导入到：{pl.name}
@@ -381,7 +381,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
               onClick={() => void doImportPlaylist(importUri, false)}
               className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3.5 text-[12px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
             >
-              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "开始灌录"}
+              {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "导入"}
             </button>
           </div>
         </div>
@@ -398,7 +398,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
       {searching ? (
         <div className="flex flex-col items-center justify-center py-16 text-[var(--canto-ink-muted)]">
           <Loader2 className="mb-2 h-6 w-6 animate-spin text-[var(--canto-accent)]" />
-          <span className="text-[12px]">正在调谐音源检索...</span>
+          <span className="text-[12px]">正在搜索...</span>
         </div>
       ) : results.length > 0 ? (
         <div className="flex flex-col gap-2">
@@ -467,7 +467,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
                     className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 text-[11px] text-[var(--canto-ink-secondary)] transition active:scale-95 disabled:opacity-50"
                   >
                     <BookmarkPlus className="h-3.5 w-3.5" />
-                    <span>收藏</span>
+                    <span>加入歌单</span>
                   </button>
 
                   <div className="flex items-center gap-1.5">
@@ -478,7 +478,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
                       className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 text-[11px] font-medium text-[var(--canto-ink-primary)] transition active:scale-95 disabled:opacity-50"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>队列</span>
+                      <span>待播</span>
                     </button>
                     {isVideo ? (
                       <>
@@ -489,7 +489,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
                           className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/15 px-2.5 text-[11px] font-semibold text-[var(--canto-accent)] transition active:scale-95 disabled:opacity-50"
                         >
                           <Volume2 className="h-3.5 w-3.5" />
-                          <span>音播</span>
+                          <span>仅音频</span>
                         </button>
                         <button
                           type="button"
@@ -498,7 +498,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
                           className="inline-flex h-8 items-center gap-1 rounded-xl bg-sky-400 px-2.5 text-[11px] font-semibold text-[#090b0e] transition active:scale-95 disabled:opacity-50"
                         >
                           <Film className="h-3.5 w-3.5" />
-                          <span>影播</span>
+                          <span>播视频</span>
                         </button>
                       </>
                     ) : (
@@ -509,7 +509,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
                         className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-95 disabled:opacity-50"
                       >
                         <Zap className="h-3.5 w-3.5 fill-current" />
-                        <span>插播</span>
+                        <span>播放</span>
                       </button>
                     )}
                   </div>
@@ -522,7 +522,7 @@ export const RemoteSearchTab: React.FC<RemoteSearchTabProps> = React.memo(({
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 px-4 py-12 text-center">
           <Sparkles className="mb-2 h-7 w-7 text-[var(--canto-accent)]" />
           <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">
-            {searchedOnce ? "没有找到匹配曲目" : "全网 10 路音源 · 搜歌 / 收藏 / 歌单直灌"}
+            {searchedOnce ? "未找到相关歌曲" : "输入歌名、歌手或粘贴歌单链接"}
           </p>
           {!searchedOnce && (
             <div className="mt-4 flex flex-wrap justify-center gap-1.5">

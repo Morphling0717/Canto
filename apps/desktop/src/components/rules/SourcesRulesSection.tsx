@@ -19,15 +19,15 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
 
   return (
     <>
-      {/* Multi-Source Priority & Shortcut Commands Table (All 9 miaosic providers) */}
+      {/* Source Order & Request Commands */}
       <div className="glass-panel rounded-3xl p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 canto-ink-amber" />
-            <h2 className="text-base font-bold text-[var(--canto-ink)]">多音源点歌指令与优先级（全 9 源）</h2>
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">音源顺序与点歌指令</h2>
           </div>
           <span className="text-xs text-[var(--canto-ink-secondary)]">
-            勾选表示参与「点歌」自动顺位回退搜索；取消勾选时仍可通过专属指令（如「点伴奏」）定向点播
+            勾选的平台会按顺序参与「点歌」搜索；未勾选的平台仍可用专属指令点播
           </span>
         </div>
 
@@ -91,7 +91,7 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
                     className="min-w-0 flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
                   />
                   <div className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--canto-ink-secondary)]">
-                    <span>顺位</span>
+                    <span>顺序</span>
                     <input
                       type="number"
                       min={1}
@@ -117,14 +117,14 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
         </div>
       </div>
 
-      {/* Bottom Row: Danmaku Volume (Yinliang) + Pitch (Shengdiao) + Local Music Dirs + OBS TextInfo */}
+      {/* Bottom Row: Danmaku Volume + Pitch + Local Music Folders + TXT Export */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-        {/* Yinliang Danmaku Volume Plugin */}
+        {/* Danmaku Volume */}
         <div className="glass-panel space-y-3.5 rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Volume2 className="h-4 w-4 canto-ink-amber" />
-              <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕调音量插件</h3>
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕调音量</h3>
             </div>
             <input
               type="checkbox"
@@ -212,7 +212,7 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[var(--canto-ink-secondary)]">单次步进 (%)</label>
+                <label className="mb-1 block text-[var(--canto-ink-secondary)]">每次增减 (%)</label>
                 <DraftIntInput
                   min={1}
                   max={50}
@@ -230,12 +230,12 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
           </div>
         </div>
 
-        {/* Shengdiao Danmaku Pitch Shift Plugin */}
+        {/* Danmaku Pitch Shift */}
         <div className="glass-panel space-y-3.5 rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Mic className="h-4 w-4 canto-ink-amber" />
-              <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕升降调插件</h3>
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">弹幕升降调</h3>
             </div>
             <input
               type="checkbox"
@@ -254,7 +254,7 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
           </div>
 
           <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-            仅当前歌曲生效、切歌自动回原调。默认仅主播与特权账号可用，防止唱到副歌被误触跑调。
+            仅当前歌曲生效，切歌自动恢复原调。
           </p>
 
           <div className="flex gap-3 text-xs text-[var(--canto-ink-secondary)]">
@@ -346,13 +346,13 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
           </div>
         </div>
 
-        {/* Local Music Directories */}
+        {/* Local Music Folders */}
         <div className="glass-panel flex flex-col justify-between space-y-3.5 rounded-3xl p-5">
           <div>
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FolderOpen className="h-4 w-4 canto-ink-amber" />
-                <h3 className="text-sm font-bold text-[var(--canto-ink)]">本地曲库目录</h3>
+                <h3 className="text-sm font-bold text-[var(--canto-ink)]">本地音乐文件夹</h3>
               </div>
               <button
                 onClick={() => fireflyApi.rescanLocalLibrary().catch(() => {})}
@@ -400,7 +400,7 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
             <div className="mt-3 space-y-1.5">
               {cfg.local_music_dirs.length === 0 ? (
                 <div className="py-6 text-center text-xs text-[var(--canto-ink-muted)]">
-                  暂未添加本地目录（支持 MP3 / FLAC / M4A / WAV / OGG 及同名 .lrc 歌词）
+                  暂未添加文件夹
                 </div>
               ) : (
                 cfg.local_music_dirs.map((dir) => (
@@ -427,12 +427,12 @@ export const SourcesRulesSection: React.FC<SourcesRulesSectionProps> = ({ cfg, u
           </div>
         </div>
 
-        {/* OBS Legacy TextInfo Files */}
+        {/* Export TXT Song Files */}
         <div className="glass-panel space-y-3.5 rounded-3xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 canto-ink-sky" />
-              <h3 className="text-sm font-bold text-[var(--canto-ink)]">OBS 文本源导出 (TextInfo)</h3>
+              <h3 className="text-sm font-bold text-[var(--canto-ink)]">导出 TXT 歌名文件</h3>
             </div>
             <input
               type="checkbox"

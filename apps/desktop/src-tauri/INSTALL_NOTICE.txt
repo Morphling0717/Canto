@@ -4,10 +4,9 @@
 
 【关于本软件与升级数据保留说明】
 
-- 歌匣 · Canto 是一款面向 B 站与抖音双平台主播、唱见与虚拟主播打造的桌面
-  直播点歌、点专辑、点视频、透明弹幕姬与文字 PV 特效舞台工作台（开箱即用）。
-- 本软件采用系统级安装（Program Files）并请求管理员权限，以确保
-  「全民K歌伴奏接管」与「进程树独占音频频谱采集」开箱即用。
+- 歌匣 · Canto 是一款面向 B 站与抖音直播的点歌、歌词显示与弹幕工具。
+- 本软件采用系统级安装（Program Files）并请求管理员权限，以支持
+  全民K歌歌词同步与音频频谱采集。
 - 老版本无损升级：您的所有本地歌单、黑名单、弹幕规则、OBS 视觉布局与
   各平台登录态均独立保存在用户本地数据目录：
       %LOCALAPPDATA%\Morphling0717\FireflyStage\data
@@ -60,13 +59,12 @@ https://www.gnu.org/licenses/agpl-3.0.html
 
 第三方开源项目致谢：
 - Folia (https://github.com/chthollyphile/folia-major) — GNU AGPL-3.0
-  独立特效字幕源（/effect.html）18 套文字 PV 歌词动画引擎与 5 套动态背景
-  移植自本项目，并由歌匣适配至纯 Rust 实时音频 FFT 与 OBS 透明多画幅环境。
+  特效歌词（/effect.html）动画与动态背景移植自本项目，并适配本地音频频谱与 OBS 透明画布。
 - VTB-LINK/Metabox-Nexus-PlayerCap — MIT License
 - AynaLivePlayer / miaosic — MIT License
 - SardineFish (nebbiaRaindrop.png) — MIT License
 - Douyin Live Public Protobuf Wire-Format Reference (详见源码根目录
-  THIRD_PARTY_NOTICES.md，歌匣的抖音原生静音采集与协议解码为独立 Rust 实现)
+  THIRD_PARTY_NOTICES.md，抖音直播间协议解码为独立 Rust 实现)
 
 本软件按「现状」提供，不作任何明示或暗示的担保。源码地址：
 https://github.com/Morphling0717/Canto

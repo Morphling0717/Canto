@@ -472,7 +472,7 @@ export const EffectStageApp: React.FC = () => {
       return {
         source: "internal",
         source_id: "internal",
-        source_label: "萤幕点歌台",
+        source_label: "内置播放器",
         routing_state: { state: "active" },
         status: snapshot.status,
         track_key: np.item.id,

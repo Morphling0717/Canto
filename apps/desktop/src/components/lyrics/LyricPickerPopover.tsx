@@ -60,30 +60,30 @@ function statusMeta(
   const prov = provider ? ` · ${providerLabel(provider)}` : "";
   switch (status) {
     case "searching":
-      return { label: "正在跨源找词…", tone: "neutral" };
+      return { label: "正在搜索歌词…", tone: "neutral" };
     case "manual_locked":
       return {
         label: `已手动锁定${prov}`,
         tone: "emerald",
-        detail: "本首生效，切歌后自动恢复智能匹配",
+        detail: "仅对当前歌曲生效",
       };
     case "cross_version_fallback":
       return {
-        label: `跨版本兜底${prov}`,
+        label: `时长有差异${prov}`,
         tone: "amber",
-        detail: "这首歌时长与原版有差异，如歌词快慢对不上可用下方 ±0.5s 微调或换一条",
+        detail: "如果歌词快慢不准，可在下方微调时间或更换歌词",
       };
     case "auto_matched":
-      return { label: `跨源补词${prov}`, tone: "accent" };
+      return { label: `自动匹配${prov}`, tone: "accent" };
     case "native":
-      return { label: `原源歌词${prov}`, tone: "accent" };
+      return { label: `自带歌词${prov}`, tone: "accent" };
     case "pure_music":
-      return { label: "纯音乐 / 无人声", tone: "neutral" };
+      return { label: "纯音乐", tone: "neutral" };
     case "empty":
       return {
         label: "未匹配到歌词",
         tone: "amber",
-        detail: "可调整歌名关键词手动搜一条，支持 QQ / 网易云 / 酷狗 / 酷我 / LRCLIB",
+        detail: "可修改关键词手动搜索其他版本",
       };
     default:
       return hasLyrics
@@ -142,7 +142,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
     if (np && !isVideoStage) {
       return {
         sourceId: "internal",
-        sourceLabel: "歌匣内置",
+        sourceLabel: "内置播放器",
         trackKey: `internal:${np.item.id}`,
         title: np.item.media.title,
         artist: np.item.media.artist,
@@ -279,7 +279,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
-              当前歌词管理
+              歌词设置
             </span>
             {activeTarget && (
               <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)]">
@@ -294,7 +294,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
             </div>
           ) : (
             <div className="mt-0.5 text-[10.5px] text-[var(--canto-ink-muted)]">
-              当前没有正在播放的音乐曲目
+              当前未播放歌曲
             </div>
           )}
         </div>
@@ -427,7 +427,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="输入歌名或歌手，跨平台换歌词…"
+                placeholder="输入歌名或歌手搜索歌词…"
                 className="w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] py-1.5 pl-8 pr-2.5 text-[11px] text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
               />
             </div>
@@ -436,7 +436,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
               disabled={searching || !query.trim()}
               className="flex h-[30px] shrink-0 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)] transition-opacity hover:opacity-90 disabled:opacity-45"
             >
-              {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "搜词"}
+              {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "搜索"}
             </button>
           </form>
 
@@ -451,13 +451,13 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
             {searching && candidates.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-6 text-[11px] text-[var(--canto-ink-muted)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                正在并发检索 QQ / 网易云 / 酷狗 / 酷我 / LRCLIB…
+                正在搜索歌词…
               </div>
             ) : candidates.length === 0 ? (
               <div className="py-5 text-center text-[10.5px] text-[var(--canto-ink-muted)]">
                 {searchedOnce
-                  ? "未找到匹配的歌词候选，试试只搜纯歌名（去掉副标题或歌手）"
-                  : "点「搜词」即可检索跨平台歌词版本"}
+                  ? "未找到匹配的歌词，试试只搜歌名"
+                  : "点击「搜索」查找其他版本歌词"}
               </div>
             ) : (
               candidates.map((cand) => {
@@ -563,7 +563,7 @@ export const LyricPickerPopover: React.FC<LyricPickerPopoverProps> = ({
         }`}
       >
         <Search className="h-3 w-3" />
-        <span className="hidden md:inline">换词</span>
+        <span className="hidden md:inline">歌词</span>
         {needsAttention && !open && (
           <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
         )}

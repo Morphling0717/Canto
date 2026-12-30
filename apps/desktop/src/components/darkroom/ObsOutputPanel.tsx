@@ -77,17 +77,16 @@ export interface ObsOutputPanelProps {
 }
 
 const INJECT_ITEMS: { key: DarkroomChannel; label: string; hint: string }[] = [
-  { key: "board", label: "点歌板", hint: "当前歌曲与排队" },
-  { key: "effect", label: "特效字幕", hint: "18 套文字 PV" },
-  { key: "video", label: "点播视频", hint: "点 B 站视频出画面" },
-  { key: "lyrics", label: "逐字歌词", hint: "轻量卡拉 OK" },
-  { key: "spectrum", label: "音频频谱", hint: "实时声波律动" },
-  { key: "danmaku", label: "弹幕姬", hint: "10 套内置主题 + 工坊包" },
+  { key: "board", label: "点歌板", hint: "当前歌曲与待播列表" },
+  { key: "effect", label: "特效歌词", hint: "动态歌词画面" },
+  { key: "video", label: "点播视频", hint: "B站视频画面" },
+  { key: "lyrics", label: "逐字歌词", hint: "滚动歌词字幕" },
+  { key: "spectrum", label: "音频频谱", hint: "实时频谱条" },
+  { key: "danmaku", label: "弹幕", hint: "直播间弹幕与礼物" },
 ];
 
 /**
- * Plain-Chinese, editorial 2-column『接到 OBS / 直播姬』panel.
- * Strictly uses Canto dual-theme variables (`--canto-*`) for Nocturne & Playbill parity.
+ * 2-column OBS / 直播姬 browser source output panel.
  */
 export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
   activeChannel,
@@ -157,18 +156,13 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
       <div className="flex min-h-0 flex-col gap-3.5 md:overflow-y-auto md:pr-1 [scrollbar-width:thin]">
         <section className="space-y-4 rounded-2xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-4">
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--canto-accent-soft)] text-[11px] font-bold text-[var(--canto-accent)]">
-                  1
-                </span>
-                <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
-                  自动加进 OBS（最省事）
-                </h3>
-              </div>
-              <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                自动帮你配好透明背景、尺寸和 60 帧，不用逐个复制链接。
-              </p>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--canto-accent-soft)] text-[11px] font-bold text-[var(--canto-accent)]">
+                1
+              </span>
+              <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
+                自动添加到 OBS
+              </h3>
             </div>
           </div>
 
@@ -186,10 +180,10 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
               />
               <span className="truncate font-medium text-[var(--canto-ink)]">
                 {obsStatus?.ws_authenticated
-                  ? `已连上 OBS ${obsStatus.obs_version || ""}`
+                  ? `已连接 OBS ${obsStatus.obs_version || ""}`
                   : obsStatus?.obs_running
                   ? "检测到 OBS 正在运行"
-                  : "尚未连接到 OBS"}
+                  : "未连接 OBS"}
               </span>
             </div>
             {obsStatus?.ws_authenticated && obsStatus.existing_firefly_sources.length > 0 && (
@@ -203,9 +197,9 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
           {!obsStatus?.ws_authenticated && (
             <ol className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/65 px-3 py-2.5 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
               <li className="flex gap-2">
-                <span className="canto-mono shrink-0 text-[var(--canto-accent)]">01</span>
+                <span className="shrink-0 font-semibold text-[var(--canto-accent)]">1.</span>
                 <span>
-                  在 OBS 顶部菜单打开{" "}
+                  在 OBS 菜单打开{" "}
                   <strong className="font-semibold text-[var(--canto-ink)]">
                     工具 → WebSocket 服务器设置
                   </strong>
@@ -213,8 +207,8 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                 </span>
               </li>
               <li className="flex gap-2">
-                <span className="canto-mono shrink-0 text-[var(--canto-accent)]">02</span>
-                <span>如果勾选了身份验证，把密码填在下面；没设密码直接点连接即可。</span>
+                <span className="shrink-0 font-semibold text-[var(--canto-accent)]">2.</span>
+                <span>如有密码请填写在下方，未设密码直接点击连接。</span>
               </li>
             </ol>
           )}
@@ -230,10 +224,10 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                   onKeyDown={(e) => e.key === "Enter" && onProbeObs()}
                   placeholder={
                     obsPwCleared
-                      ? "已清空密码（重连后生效）"
+                      ? "已清除密码（重连后生效）"
                       : obsHasSavedPw
-                      ? "已记住密码（留空直接连）"
-                      : "OBS 密码（没设就留空）"
+                      ? "已保存密码（留空直接连接）"
+                      : "WebSocket 密码（未设留空）"
                   }
                   className="h-9 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] pl-3 pr-8 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none transition-colors focus:border-[var(--canto-accent)]"
                 />
@@ -274,7 +268,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                 <span>
                   {showAddressFields
                     ? "收起地址与端口"
-                    : `本机默认 ${obsHost || "127.0.0.1"}:${obsPort || "4455"} · 修改`}
+                    : `地址 ${obsHost || "127.0.0.1"}:${obsPort || "4455"} · 修改`}
                 </span>
                 {showAddressFields ? (
                   <ChevronUp className="h-3 w-3" />
@@ -298,7 +292,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
               <div className="grid grid-cols-3 gap-2 pt-0.5">
                 <div className="col-span-2 space-y-1">
                   <label className="text-[10.5px] text-[var(--canto-ink-muted)]">
-                    电脑地址（双机直播才需要改）
+                    主机地址
                   </label>
                   <input
                     value={obsHost}
@@ -325,7 +319,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
             <div className="space-y-3 border-t border-[var(--canto-hairline)] pt-3.5">
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                  放到哪个 OBS 场景
+                  目标场景
                 </label>
                 <select
                   value={selectedScene}
@@ -343,7 +337,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
 
               <div className="space-y-1.5">
                 <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                  要加哪些画面（已选 {selectedCount} 项）
+                  要添加的画面（已选 {selectedCount} 项）
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {INJECT_ITEMS.map((item) => {
@@ -380,13 +374,13 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                   ) : (
                     <Wand2 className="h-3.5 w-3.5" />
                   )}
-                  <span>一键加进 OBS</span>
+                  <span>一键添加到 OBS</span>
                 </button>
                 <button
                   type="button"
                   onClick={onRefreshObs}
                   disabled={refreshingObs}
-                  title="如果 OBS 画面没更新，点这里强制刷新"
+                  title="强制刷新 OBS 中的浏览器源"
                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)] disabled:opacity-50"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${refreshingObs ? "animate-spin" : ""}`} />
@@ -415,7 +409,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
                   >
                     <Plug className="h-3 w-3" />
-                    <span>当前填的是 {obsHost.trim()} · 改回本机 127.0.0.1 重试</span>
+                    <span>当前地址为 {obsHost.trim()} · 改回 127.0.0.1 重试</span>
                   </button>
                 )}
             </div>
@@ -435,14 +429,6 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
             </div>
           )}
         </section>
-
-        {/* Quiet helper tip */}
-        <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)]/70 px-4 py-3 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
-          <div className="font-medium text-[var(--canto-ink)]">使用 B 站直播姬或想自己排版？</div>
-          <p className="mt-1">
-            直接从右侧复制对应链接，在直播软件里新建「浏览器源」粘贴进去即可；已有源再次点「一键加进 OBS」会自动更新，不会重复建源。
-          </p>
-        </div>
       </div>
 
       {/* RIGHT COLUMN: Method 2 — Copy URLs + Collapsible Advanced */}
@@ -453,10 +439,10 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
               2
             </span>
             <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
-              复制链接手动添加（OBS / 直播姬通用）
+              浏览器源链接（OBS / 直播姬）
             </h3>
           </div>
-          <span className="text-[11px] text-[var(--canto-ink-muted)]">点卡片可切换背后预览</span>
+          <span className="text-[11px] text-[var(--canto-ink-muted)]">点击卡片可切换预览</span>
         </div>
 
         <div className="space-y-2">
@@ -526,7 +512,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                           <button
                             type="button"
                             onClick={() => fireflyApi.openExternalUrl(eu.url).catch(() => {})}
-                            title="在浏览器打开看看效果"
+                            title="在浏览器中打开"
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
@@ -583,7 +569,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
           >
             <span className="inline-flex items-center gap-2">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>更多设置：画面组合方式与第三方网页挂件</span>
+              <span>更多设置</span>
             </span>
             {showAdvanced ? (
               <ChevronUp className="h-4 w-4 shrink-0" />
@@ -596,20 +582,15 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
             <div className="space-y-3.5 border-t border-[var(--canto-hairline)] p-4">
               {/* Source mode */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-medium text-[var(--canto-ink)]">
-                    歌名与歌词跟随哪里
-                  </div>
-                  <div className="text-[11px] text-[var(--canto-ink-muted)]">
-                    默认自动切换：用外部播放器唱歌时自动跟唱，停唱后切回歌匣
-                  </div>
+                <div className="text-xs font-medium text-[var(--canto-ink)]">
+                  歌曲信息来源
                 </div>
                 <div className="inline-flex rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[11px]">
                   {(
                     [
-                      { id: "auto" as const, label: "自动联动" },
-                      { id: "internal" as const, label: "只看歌匣" },
-                      { id: "wesing" as const, label: "只看全民K歌" },
+                      { id: "auto" as const, label: "自动切换" },
+                      { id: "internal" as const, label: "仅内置播放" },
+                      { id: "wesing" as const, label: "仅全民K歌" },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -640,9 +621,9 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                   }`}
                 >
                   <div>
-                    <div className="font-medium text-[var(--canto-ink)]">点播视频单独做源</div>
+                    <div className="font-medium text-[var(--canto-ink)]">点播视频独立输出</div>
                     <div className="text-[10.5px] text-[var(--canto-ink-muted)]">
-                      {separateVideo ? "视频与点歌板分开摆放" : "视频直接嵌在点歌板里"}
+                      {separateVideo ? "单独作为浏览器源" : "嵌入点歌板内显示"}
                     </div>
                   </div>
                   <span
@@ -652,7 +633,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                         : "border border-[var(--canto-hairline)] text-[var(--canto-ink-muted)]"
                     }`}
                   >
-                    {separateVideo ? "分开" : "合体"}
+                    {separateVideo ? "独立" : "嵌入"}
                   </span>
                 </button>
 
@@ -667,7 +648,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                           : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                       }`}
                     >
-                      歌词放进点歌板
+                      歌词嵌入点歌板
                     </button>
                     <button
                       type="button"
@@ -678,7 +659,7 @@ export const ObsOutputPanel: React.FC<ObsOutputPanelProps> = ({
                           : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                       }`}
                     >
-                      歌词单独摆放
+                      歌词独立输出
                     </button>
                   </div>
                 </div>

@@ -243,7 +243,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                 flexShrink: 0,
               }}
             >
-              {isPlaying ? "♪ ON STAGE" : "STANDBY"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}
@@ -323,7 +323,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                           fontWeight: 800,
                         }}
                       >
-                        正在演出
+                        正在播放
                       </span>
                       {badge && (
                         <span
@@ -342,7 +342,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                       )}
                       {overlay.show_requester && requesterName && (
                         <BoardScrollText animOn={animOn} className="max-w-full" style={{ fontSize: fsMeta(11.5), color: "#e9d5ff" }}>
-                          点播 · {requesterName}
+                          点歌 · {requesterName}
                         </BoardScrollText>
                       )}
                     </div>
@@ -400,10 +400,10 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                 />
                 <div>
                   <div className="font-bold" style={{ fontSize: fsSong(16.5), color: "#fdf4ff" }}>
-                    夜曲歌剧院待幕中...
+                    等待点歌
                   </div>
                   <div style={{ fontSize: fsMeta(12), color: "#d8b4fe" }}>
-                    发送「点歌 歌名」开启下一段乐章
+                    发送「点歌 歌名」即可点歌
                   </div>
                 </div>
               </div>
@@ -418,7 +418,7 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
                 }}
               >
                 <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(15), color: "#ffffff" }}>
-                  {nowPlaying.lyric_now.now.text || "♪ 间奏中 ♪"}
+                  {nowPlaying.lyric_now.now.text || "间奏"}
                 </div>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                   <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(12), color: "#e9d5ff" }}>
@@ -438,12 +438,12 @@ export const NocturneBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#d8b4fe" }}
             >
-              <span>♪ NOCTURNE PROGRAM // 待播曲目</span>
-              <span style={{ color: "#f5d0fe", fontWeight: 800 }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#f5d0fe", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#d8b4fe" }}>
-                幕间虚位以待 · 发弹幕点歌开场 ♪
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller

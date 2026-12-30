@@ -45,7 +45,7 @@ export const VelvetLaceRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId || "lace_atelier";
   const isFrameless = variantId === "ribbon_whisper";
   const showFrame = !isFrameless && settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "VELVET LACE";
+  const headerLabel = settings.stageTitle.trim() || "绒缎蕾丝";
 
   const onlineText = settings.showOnlineCount
     ? formatRoomOnlineLabel(roomMeta)
@@ -545,7 +545,7 @@ const VelvetScallopBanner: React.FC<{ event: SuperChatEvent; enterCls: string }>
           {event.user.name}
         </span>
       </div>
-      <AmountLabel money={event.money} prefix="♡ SC " className="velvet-couture-amount velvet-amount-gold" />
+      <AmountLabel money={event.money} prefix="SC " className="velvet-couture-amount velvet-amount-gold" />
     </div>
     <div
       className="canto-cjk-outline"
@@ -604,7 +604,7 @@ const VelvetRoseMedallion: React.FC<{ event: GuardEvent; enterCls: string }> = R
           border: `1px solid ${accent}66`,
         }}
       >
-        ♡ COUTURE ROSE · {event.guardName} ♡
+        大航海 · {event.guardName}
       </div>
       <div className="velvet-guard-ribbon">
         <span>{event.user.name}</span>
@@ -636,12 +636,12 @@ const VelvetKeepsakeReveal: React.FC<{ event: BlindBoxEvent; enterCls: string }>
   >
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#fbcfe8", fontWeight: 800 }}>
-        <Sparkles size={13} /> 缎带礼盒 · {event.boxName}
+        <Sparkles size={13} /> 盲盒 · {event.boxName}
       </span>
       <AmountLabel money={event.money} className="velvet-couture-amount velvet-amount-rose" />
     </div>
     <div className="canto-cjk-outline" style={{ marginTop: "5px", color: "#fff5f7", lineHeight: 1.4 }}>
-      {event.user.name} 拆开礼盒 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
+      {event.user.name} 开出 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
     </div>
     {event.sourceCapabilities.hasBlindLedger && event.ledger && (
       <div className="velvet-ledger-strip">
@@ -749,7 +749,7 @@ const VelvetSilkSachetCard: React.FC<{ event: RedPocketEvent; enterCls: string }
           {event.user.name} · {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fecdd3" }}>
-          绒缎香囊祈福 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
         </div>
       </div>
       <AmountLabel

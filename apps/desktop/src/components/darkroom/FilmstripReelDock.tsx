@@ -35,10 +35,7 @@ interface FilmstripReelDockProps {
 }
 
 /**
- * 35mm Contact-Sheet Filmstrip Reel Dock seated right beneath the Reference Monitor.
- * - On CH-05 Effect PV: houses all 18 visualizers + installed Folium mods as tactile film frames
- * - On CH-01..04: becomes a live Look / Theme / Karaoke / FFT Waveform LUT audition reel
- * - Supports horizontal wheel flicking and `[` / `]` keyboard reel stepping
+ * Bottom Preset Strip Dock seated right beneath the Preview Monitor.
  */
 export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
   activeChannel,
@@ -68,7 +65,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
         code: `FRM-0${i + 1}`,
         name: t.name,
         desc: t.desc,
-        badge: "框体",
+        badge: "",
         accent: t.accent,
       }));
     }
@@ -88,7 +85,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
         code: `FFT-0${i + 1}`,
         name: st.name,
         desc: st.desc,
-        badge: "2048点",
+        badge: "",
         accent: st.accent,
       }));
     }
@@ -113,7 +110,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
       }));
     }
 
-    // CH-05 Effect PV: 18 built-ins + third-party Folium mods
+    // Effect presets: 18 built-ins + third-party mods
     const builtIns: ReelFrameItem[] =
       effectGroupFilter === "mods"
         ? []
@@ -134,8 +131,8 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
             id: mv.mode,
             code: `MOD-${String(idx + 1).padStart(2, "0")}`,
             name: mv.label,
-            desc: `${mv.modName} · ${mv.modId}`,
-            badge: "模组",
+            desc: mv.modName,
+            badge: "扩展",
             accent: "#a78bfa",
             isMod: true,
           }))
@@ -184,56 +181,44 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
 
   const reelTitle =
     activeChannel === "board"
-      ? "BOARD LAYOUTS // 6 套空间排版（主题风格在右侧自由切换）"
+      ? "点歌板布局"
       : activeChannel === "video"
-      ? "FRAME REEL // 视频源影院框体"
-      : activeChannel === "lyrics"
-      ? "STAGE REEL // 10 套舞台排版引擎（主题风格在右侧自由切换）"
-      : activeChannel === "spectrum"
-      ? "WAVE REEL // 真 FFT 声纹波形"
-      : activeChannel === "composite"
-      ? "COMPOSITE TEMPLATES // 6 套一键全包舞台布局模板"
-      : activeChannel === "danmaku"
-      ? "DANMAKU LAYOUTS // 7 套空间排版（主题风格与 5 档身份自由混搭）"
-      : `35MM PV REEL // ${18 + modVisualizers.length} 套文字 PV`;
+        ? "视频边框"
+        : activeChannel === "lyrics"
+          ? "歌词布局"
+          : activeChannel === "spectrum"
+            ? "频谱样式"
+            : activeChannel === "composite"
+              ? "布局模板"
+              : activeChannel === "danmaku"
+                ? "弹幕布局"
+                : "特效样式";
 
   return (
     <div className="canto-glass-sheet relative shrink-0 overflow-hidden rounded-2xl px-3.5 py-2.5 select-none">
-      {/* Subtle 35mm Top Film Sprocket Perforation Accent */}
-      <div
-        aria-hidden="true"
-        style={{
-          backgroundImage:
-            "repeating-linear-gradient(90deg, var(--canto-hairline-strong) 0px, var(--canto-hairline-strong) 8px, transparent 8px, transparent 18px)",
-        }}
-        className="pointer-events-none absolute inset-x-3 top-1 h-[3px] opacity-40"
-      />
-
-      {/* Reel Telemetry & Filter Header */}
-      <div className="mb-2 mt-1 flex flex-wrap items-center justify-between gap-2">
-        <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
+      {/* Header & Filter Bar */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs text-[var(--canto-ink-muted)]">
           {activeChannel === "effect" ? (
-            <Sparkles className="h-3 w-3 text-[var(--canto-accent)]" />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
           ) : (
-            <Film className="h-3 w-3 text-[var(--canto-accent)]" />
+            <Film className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
           )}
           <span className="font-semibold text-[var(--canto-ink-secondary)]">{reelTitle}</span>
-          <span className="hidden opacity-40 sm:inline">·</span>
-          <span className="hidden text-[9px] opacity-75 sm:inline">[ / ] 键换卷</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {activeChannel === "effect" && (
-            <div className="inline-flex items-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10px]">
+            <div className="inline-flex items-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10.5px]">
               {(
                 [
-                  { id: "all" as const, label: `全部 ${18 + modVisualizers.length}` },
-                  { id: "dom" as const, label: "DOM" },
-                  { id: "canvas" as const, label: "Canvas" },
-                  { id: "pixi" as const, label: "PixiJS" },
-                  { id: "webgl3d" as const, label: "WebGL 3D" },
+                  { id: "all" as const, label: "全部" },
+                  { id: "dom" as const, label: "轻量" },
+                  { id: "canvas" as const, label: "标准" },
+                  { id: "pixi" as const, label: "华丽" },
+                  { id: "webgl3d" as const, label: "3D" },
                   ...(modVisualizers.length > 0
-                    ? [{ id: "mods" as const, label: `模组 ${modVisualizers.length}` }]
+                    ? [{ id: "mods" as const, label: "扩展" }]
                     : []),
                 ] as const
               ).map((g) => (
@@ -253,12 +238,12 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
             </div>
           )}
 
-          {/* Mechanical Reel Stepper */}
+          {/* Prev / Next Stepper */}
           <div className="inline-flex items-center gap-1">
             <button
               type="button"
               onClick={() => stepReel(-1)}
-              title="上一格 ([)"
+              title="上一个"
               className="flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
@@ -266,7 +251,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
             <button
               type="button"
               onClick={() => stepReel(1)}
-              title="下一格 (])"
+              title="下一个"
               className="flex h-6 w-6 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
               <ChevronRight className="h-3.5 w-3.5" />
@@ -275,7 +260,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
         </div>
       </div>
 
-      {/* Horizontal 35mm Film Frames Strip */}
+      {/* Horizontal Preset Cards Strip */}
       <div
         ref={scrollerRef}
         onWheel={(e) => {
@@ -293,14 +278,13 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
               ref={active ? activeBtnRef : null}
               type="button"
               onClick={() => onSelectPreset(item.id)}
-              title={`${item.name} — ${item.desc}`}
-              className={`group relative flex w-[156px] shrink-0 flex-col justify-between overflow-hidden rounded-xl border px-2.5 pb-2 pt-2.5 text-left transition-all duration-200 ${
+              title={item.desc ? `${item.name} — ${item.desc}` : item.name}
+              className={`group relative flex min-w-[120px] shrink-0 items-center justify-between gap-2 overflow-hidden rounded-xl border px-3 pb-2 pt-2.5 text-left transition-all duration-200 ${
                 active
                   ? "-translate-y-0.5 border-[var(--canto-accent)] bg-[var(--canto-bg-elevated)] shadow-[0_8px_24px_rgba(0,0,0,0.28)] ring-1 ring-[var(--canto-accent)]/35"
                   : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:-translate-y-0.5 hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
               }`}
             >
-              {/* Top Film-Stock Color Emulsion Stripe */}
               <span
                 aria-hidden="true"
                 style={{ backgroundColor: item.accent }}
@@ -309,13 +293,16 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
                 }`}
               />
 
-              <div className="flex items-center justify-between gap-1">
-                <span className="canto-mono flex items-center gap-1 text-[9px] font-semibold tracking-wider text-[var(--canto-ink-muted)]">
-                  {active && <span className="canto-led-active h-1.5 w-1.5 rounded-full" />}
-                  <span>{item.code}</span>
+              <div className="flex min-w-0 items-center gap-1.5">
+                {active && <span className="canto-led-active h-1.5 w-1.5 shrink-0 rounded-full" />}
+                <span className="truncate text-xs font-semibold text-[var(--canto-ink)]">
+                  {item.name}
                 </span>
+              </div>
+
+              {item.badge && (
                 <span
-                  className={`canto-mono rounded-full px-1.5 py-0 text-[8.5px] font-medium ${
+                  className={`shrink-0 rounded-full px-1.5 py-0 text-[9.5px] font-medium ${
                     active
                       ? "bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
                       : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-muted)]"
@@ -323,14 +310,7 @@ export const FilmstripReelDock: React.FC<FilmstripReelDockProps> = ({
                 >
                   {item.badge}
                 </span>
-              </div>
-
-              <div className="mt-1 truncate text-xs font-semibold text-[var(--canto-ink)]">
-                {item.name}
-              </div>
-              <div className="mt-0.5 truncate text-[10px] text-[var(--canto-ink-muted)]">
-                {item.desc}
-              </div>
+              )}
             </button>
           );
         })}

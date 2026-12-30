@@ -711,8 +711,8 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
     const g = event as GuardEvent;
     const gColor = g.guardLevel === 1 ? "#f59e0b" : g.guardLevel === 2 ? "#c084fc" : "#38bdf8";
     return renderPaidCard(
-      g.guardLevel === 1 ? "总督上任" : g.guardLevel === 2 ? "提督就任" : "舰长登船",
-      `开通 ${g.guardName} ×${g.num}${g.unit}`,
+      `大航海 · ${g.guardName}`,
+      `开通 ${g.num}${g.unit}`,
       g.user.name,
       <AmountLabel money={g.money} />,
       undefined,
@@ -724,8 +724,8 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
   if (event.kind === "blind_box") {
     const b = event as BlindBoxEvent;
     return renderPaidCard(
-      "盲盒开出",
-      `${b.boxName} → ${b.revealedGiftName} ×${b.revealedNum}`,
+      `盲盒 · ${b.boxName}`,
+      `开出 ${b.revealedGiftName} ×${b.revealedNum}`,
       b.user.name,
       <AmountLabel money={b.money} />,
       b.ledger ? (
@@ -773,7 +773,7 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
   if (event.kind === "gift") {
     const gf = event as GiftItemEvent;
     return renderPaidCard(
-      "礼物投喂",
+      "送出礼物",
       `${gf.action} ${gf.giftName} ×${gf.num}`,
       gf.user.name,
       <AmountLabel money={gf.money} />,
@@ -786,8 +786,8 @@ const SimpleEventRow: React.FC<SimpleEventRowProps> = ({
   if (event.kind === "red_pocket") {
     const rp = event as RedPocketEvent;
     return renderPaidCard(
-      "电池红包",
-      `${rp.pocketName} ×${rp.count}（${rp.durationSecs}s）`,
+      `红包 · ${rp.count} 份`,
+      `${rp.pocketName}（${rp.durationSecs}s）`,
       rp.user.name,
       <AmountLabel money={rp.money} />,
       undefined,

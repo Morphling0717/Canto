@@ -38,8 +38,6 @@ import { switchThemeWithRipple, useStageThemeStore } from "../../theme/stageThem
 import type { NavTab } from "../../motion/StagePageTransition";
 import {
   extractBilibiliVideoUrl,
-  formatTime,
-  locateNowPlayingInPlaylists,
   type DesktopLyricsStatus,
   type GlobalHotkeyStatusSnapshot,
   type StageSnapshot,
@@ -49,8 +47,6 @@ interface CommandItem {
   id: string;
   group: string;
   label: string;
-  englishTag: string;
-  subtitle?: string;
   shortcut?: string;
   keywords: string;
   icon: React.ReactNode;
@@ -91,10 +87,9 @@ const BOKEH_MOTES = [
 ];
 
 /**
- * M-06: Full-Bleed Bokeh Command Stage (Folia-grade atmospheric `Ctrl+K`):
- * - Dissolves the living soundstage behind rich deep painterly bokeh + floating dust motes
- * - Top floating quick-action capsules (`播/停`, `下一首`, `拼贴墙`, `演出票夹`, `开/关灯`)
- * - Sculpted frosted deck with ergonomic bottom-anchored command input + instant keyboard nav
+ * Quick Command Palette (`Ctrl+K`):
+ * - Quick-action capsule row at top
+ * - Searchable list of clean plain-language actions + shortcut keys
  */
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
@@ -145,15 +140,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const items: CommandItem[] = [
       {
         id: "stage-toggle-view",
-        group: "舞台形态与光影",
-        label:
-          stageView === "carousel"
-            ? "切回「剧场主景」Cinema Stage"
-            : "掀开 3D「声匣弧轨」Canto Carousel",
-        englishTag: "3d carousel",
-        subtitle: "3D 歌匣剧场主景 ↔ 立体黑胶唱片时间轴弧轨",
+        group: "视图与外观",
+        label: stageView === "carousel" ? "切换到标准视图" : "切换到封面轮播",
         shortcut: sc("toggle_stage_view"),
-        keywords: "carousel arc 弧轨 唱片 3d 主景 stage",
+        keywords: "view carousel 视图 标准 封面 轮播",
         icon: <GalleryHorizontalEnd className="h-4 w-4 text-[var(--canto-accent)]" />,
         run: () => {
           onNavigate("stage");
@@ -162,36 +152,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: "toggle-rack-drawer",
-        group: "舞台形态与光影",
-        label: "打开 / 收起右侧「导播机柜」",
-        englishTag: "broadcast rack",
-        subtitle: "齿孔电传弹幕、9 身份矩阵注入、已唱磁带卷与声卡跳线盘",
+        group: "视图与外观",
+        label: "打开 / 收起侧边栏",
         shortcut: sc("toggle_rack_drawer"),
-        keywords: "danmaku rack drawer 弹幕 模拟 导播 声卡 机柜",
+        keywords: "sidebar danmaku 侧边栏 弹幕 测试 历史 音频",
         icon: <Radio className="h-4 w-4 text-[var(--canto-accent)]" />,
         run: onToggleRackDrawer,
       },
       {
         id: "toggle-queue-style",
-        group: "舞台形态与光影",
-        label:
-          queueStyle === "spines"
-            ? "主景队列切至「封面卡片流」"
-            : "主景队列切至「抽匣唱片侧脊架」",
-        englishTag: "queue style",
-        subtitle: "实时对照两种主景右侧排期视觉风格",
-        keywords: "queue spine poster 侧脊 卡片 队列",
+        group: "视图与外观",
+        label: queueStyle === "spines" ? "队列样式切换为卡片" : "队列样式切换为列表",
+        keywords: "queue list card 列表 卡片 队列",
         icon: <Rows3 className="h-4 w-4" />,
         run: () => toggleQueueStyle(),
       },
       {
         id: "theme-toggle",
-        group: "舞台形态与光影",
-        label: theme === "nocturne" ? "开灯 · 切换至「宣纸明场」" : "关灯 · 切换至「暗夜剧场」",
-        englishTag: "switch lighting",
-        subtitle: "径向光波转场切换剧院明暗照明",
+        group: "视图与外观",
+        label: theme === "nocturne" ? "切换到浅色模式" : "切换到深色模式",
         shortcut: sc("toggle_theme"),
-        keywords: "theme dark light 开灯 关灯 宣纸 暗夜 主题",
+        keywords: "theme dark light 深色 浅色 夜间 白天 主题",
         icon: theme === "nocturne" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />,
         run: () =>
           switchThemeWithRipple(
@@ -203,74 +184,73 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: "accent-toggle",
-        group: "舞台形态与光影",
-        label: accentMode === "cover" ? "切回经典古铜金点缀" : "启用 OKLab 封面取色",
-        englishTag: "cover accent",
-        subtitle: "实时根据正在播放的专辑封面校准色彩并保证对比度",
-        keywords: "accent color cover 封面 取色 配色 oklab",
+        group: "视图与外观",
+        label: accentMode === "cover" ? "关闭主题色跟随封面" : "开启主题色跟随封面",
+        keywords: "accent color cover 封面 主题色 配色",
         icon: <Palette className="h-4 w-4" />,
         run: () => toggleAccentMode(),
       },
       {
         id: "spotlight-toggle",
-        group: "舞台形态与光影",
-        label: spotlightDim ? "关闭海报聚焦叠色" : "开启海报聚焦叠色",
-        englishTag: "spotlight dim",
-        subtitle: "非聚焦海报柔和沉暗，鼠标移入瞬间聚光点亮",
-        keywords: "spotlight dim focus 聚焦 叠色 暗角",
+        group: "视图与外观",
+        label: spotlightDim ? "关闭背景暗化" : "开启背景暗化",
+        keywords: "spotlight dim 背景 暗化",
         icon: <Eye className="h-4 w-4" />,
         run: () => setSpotlightDim(!spotlightDim),
       },
       {
+        id: "motion-cycle",
+        group: "视图与外观",
+        label: `切换动画效果（当前：${
+          motionLevel === "full" ? "完整" : motionLevel === "reduced" ? "精简" : "关闭"
+        }）`,
+        keywords: "motion animation 动画 效果 性能",
+        icon: <Sparkles className="h-4 w-4" />,
+        run: () => {
+          const order: UiMotionLevel[] = ["full", "reduced", "off"];
+          setMotionLevel(order[(order.indexOf(motionLevel) + 1) % order.length]);
+        },
+      },
+      {
         id: "nav-stage",
-        group: "空间航道",
-        label: "前往「01 台前」声场主舞台",
-        englishTag: "soundstage",
-        subtitle: "剧场主景、3D 实体歌匣与全屏节目拼贴墙",
+        group: "页面跳转",
+        label: "前往「播放」",
         shortcut: sc("nav_stage"),
-        keywords: "stage 台前 主页 舞台",
+        keywords: "stage play 播放 主页",
         icon: <Disc3 className="h-4 w-4" />,
         run: () => onNavigate("stage"),
       },
       {
         id: "nav-search",
-        group: "空间航道",
-        label: "前往「02 点播」九源检索",
-        englishTag: "search request",
-        subtitle: "全 9 音源聚合搜歌、歌单链接与 B 站 BV 直达",
+        group: "页面跳转",
+        label: "前往「搜歌」",
         shortcut: sc("nav_search"),
-        keywords: "search 点播 搜歌 bv",
+        keywords: "search 搜歌 搜索 点歌 bv",
         icon: <Search className="h-4 w-4" />,
         run: () => onNavigate("search"),
       },
       {
         id: "nav-playlists",
-        group: "空间航道",
-        label: "前往「03 曲目册」多歌单库",
-        englishTag: "playlists",
-        subtitle: "空闲歌单管理、多平台导入与网易云每日推荐",
+        group: "页面跳转",
+        label: "前往「歌单」",
         shortcut: sc("nav_playlists"),
-        keywords: "playlists 歌单 曲目册",
+        keywords: "playlists 歌单 导入",
         icon: <ArrowRight className="h-4 w-4" />,
         run: () => onNavigate("playlists"),
       },
       {
         id: "nav-overlay",
-        group: "空间航道",
-        label: "前往「04 放映室」OBS 暗房工坊",
-        englishTag: "obs studio",
-        subtitle: "五路 OBS 透明源、18 套 Folia 特效与 1:1 真实预览",
+        group: "页面跳转",
+        label: "前往「画面」",
         shortcut: sc("nav_overlay"),
-        keywords: "overlay obs 放映室 特效 字幕",
+        keywords: "overlay obs spout 画面 歌词 特效 弹幕 点歌板",
         icon: <Sparkles className="h-4 w-4" />,
         run: () => onNavigate("overlay"),
       },
       {
         id: "nav-room",
-        group: "空间航道",
-        label: "前往「05 连接」直播间与账号",
-        englishTag: "broadcast room",
-        subtitle: "多房弹幕直连、OpenBLive 与多平台扫码登录",
+        group: "页面跳转",
+        label: "前往「直播间」",
         shortcut: sc("nav_room"),
         keywords: "room 直播间 连接 账号 登录",
         icon: <ArrowRight className="h-4 w-4" />,
@@ -278,86 +258,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: "nav-rules",
-        group: "空间航道",
-        label: "前往「06 规则」点歌规则与引擎",
-        englishTag: "rules engine",
-        subtitle: "8 级优先权、SC 插队、R128 响度、快捷键与配置备份",
+        group: "页面跳转",
+        label: "前往「设置」",
         shortcut: sc("nav_rules"),
-        keywords: "rules 规则 设置",
+        keywords: "rules settings 设置 规则",
         icon: <ArrowRight className="h-4 w-4" />,
         run: () => onNavigate("rules"),
       },
-      ...(onOpenTutorial
-        ? [
-            {
-              id: "open-beginner-tutorial",
-              group: "快捷键与防误触",
-              label: "打开「新手上手指南」（10 课高清动图教程）",
-              englishTag: "beginner guide",
-              subtitle: "3 分钟学会连房间、接 OBS/Shoost 皮套夹心、升降调与游戏锁",
-              keywords: "tutorial guide help newbie beginner 新手 教程 指南 入门 帮助 动图",
-              icon: <BookOpen className="h-4 w-4 text-[var(--canto-accent)]" />,
-              run: onOpenTutorial,
-            },
-          ]
-        : []),
-      ...(onOpenShortcutsSettings
-        ? [
-            {
-              id: "open-shortcuts-settings",
-              group: "快捷键与防误触",
-              label: "自定义快捷键与系统全局热键",
-              englishTag: "shortcuts",
-              subtitle: "46 项动作自由改键、14 项直播全局包、打游戏自动避让名单",
-              keywords: "shortcut hotkey keybind 快捷键 热键 改键 全局 游戏 锁",
-              icon: <Keyboard className="h-4 w-4 text-[var(--canto-accent)]" />,
-              run: onOpenShortcutsSettings,
-            },
-          ]
-        : []),
-      ...(onOpenShortcutsHelp
-        ? [
-            {
-              id: "open-shortcuts-help",
-              group: "快捷键与防误触",
-              label: "查看快捷键速查表",
-              englishTag: "cheatsheet",
-              subtitle: "一屏查看所有当前生效的应用内与后台全局按键",
-              shortcut: sc("open_shortcuts_help"),
-              keywords: "shortcut help cheatsheet 快捷键 速查 帮助",
-              icon: <Keyboard className="h-4 w-4" />,
-              run: onOpenShortcutsHelp,
-            },
-          ]
-        : []),
-      ...(onToggleHotkeyLock
-        ? [
-            {
-              id: "toggle-hotkey-lock",
-              group: "快捷键与防误触",
-              label: hotkeyStatus?.effective_locked
-                ? "解锁快捷键（恢复全部热键）"
-                : "锁定快捷键（打游戏防误触）",
-              englishTag: "hotkey lock",
-              subtitle: hotkeyStatus?.effective_locked
-                ? "立即恢复普通全局热键与应用内快捷操作"
-                : "向系统注销普通全局热键归还给游戏，绝不吞键",
-              shortcut: sc("toggle_hotkey_lock"),
-              keywords: "lock unlock game hotkey 快捷键锁 锁定 解锁 游戏 防误触",
-              icon: hotkeyStatus?.effective_locked ? (
-                <Unlock className="h-4 w-4 text-amber-400" />
-              ) : (
-                <Lock className="h-4 w-4 text-[var(--canto-accent)]" />
-              ),
-              run: onToggleHotkeyLock,
-            },
-          ]
-        : []),
       {
         id: "play-pause",
-        group: "演播控制",
-        label: isPlaying ? "暂停当前播放" : snapshot.now_playing ? "恢复当前播放" : "开始播放下一首",
-        englishTag: "toggle play",
+        group: "播放控制",
+        label: isPlaying ? "暂停播放" : snapshot.now_playing ? "继续播放" : "开始播放",
         shortcut: sc("play_pause"),
         keywords: "play pause 播放 暂停",
         icon: isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />,
@@ -365,9 +276,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: "skip-next",
-        group: "演播控制",
-        label: "切下一首",
-        englishTag: "next track",
+        group: "播放控制",
+        label: "下一首",
         shortcut: sc("next_track"),
         keywords: "skip next 切歌 下一首",
         icon: <SkipForward className="h-4 w-4" />,
@@ -375,9 +285,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: "stop-play",
-        group: "演播控制",
+        group: "播放控制",
         label: "停止播放",
-        englishTag: "stop",
         shortcut: sc("stop_playback"),
         keywords: "stop 停止",
         icon: <Square className="h-4 w-4" />,
@@ -387,17 +296,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         ? [
             {
               id: "locate-now-playing",
-              group: "演播控制",
-              label: "在曲目册中定位当前歌曲",
-              englishTag: "locate in songbook",
-              subtitle: (() => {
-                const loc = locateNowPlayingInPlaylists(snapshot);
-                return loc
-                  ? `跳转至「${loc.playlistName}」并高亮正在播放的曲目`
-                  : "快速跳转到正在播放的空闲歌单曲目位置";
-              })(),
+              group: "播放控制",
+              label: "在歌单中定位当前歌曲",
               shortcut: sc("locate_now_playing"),
-              keywords: "locate playlist songbook 定位 曲目册 歌单 空闲",
+              keywords: "locate playlist 定位 歌单 当前",
               icon: <Crosshair className="h-4 w-4 text-[var(--canto-accent)]" />,
               run: onLocateNowPlaying,
             },
@@ -409,12 +311,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         ? [
             {
               id: "open-video-browser-resume",
-              group: "演播控制",
-              label: "浏览器续播当前 B 站视频",
-              englishTag: "open in browser",
-              subtitle: `从 ${formatTime(snapshot.now_playing.position_secs)} 继续播放，并自动暂停歌匣防止回音`,
+              group: "播放控制",
+              label: "在浏览器中打开当前视频",
               shortcut: sc("open_video_in_browser"),
-              keywords: "browser video bilibili bv 浏览器 续播 跳转 视频",
+              keywords: "browser video bilibili bv 浏览器 视频",
               icon: <ExternalLink className="h-4 w-4 text-sky-400" />,
               run: onOpenVideoInBrowser,
             },
@@ -422,36 +322,73 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         : []),
       {
         id: "toggle-bv-global",
-        group: "演播控制",
+        group: "播放控制",
         label: snapshot.config.global_video_enabled
-          ? "全局关闭 B 站视频画面（切纯音频）"
-          : "全局开启 B 站视频画面输出",
-        englishTag: "toggle video",
+          ? "关闭视频画面（仅播音频）"
+          : "开启视频画面",
         shortcut: sc("toggle_global_video"),
-        keywords: "bv video 视频 画面 纯音频",
+        keywords: "bv video 视频 画面 仅音频",
         icon: <Eye className="h-4 w-4" />,
         run: () => fireflyApi.setGlobalVideoEnabled(!snapshot.config.global_video_enabled),
       },
-      {
-        id: "motion-cycle",
-        group: "演播控制",
-        label: `切换动效档位（当前：${
-          motionLevel === "full" ? "完整" : motionLevel === "reduced" ? "精简" : "关闭"
-        }）`,
-        englishTag: "motion level",
-        keywords: "motion animation 动效 动画 性能",
-        icon: <Sparkles className="h-4 w-4" />,
-        run: () => {
-          const order: UiMotionLevel[] = ["full", "reduced", "off"];
-          setMotionLevel(order[(order.indexOf(motionLevel) + 1) % order.length]);
-        },
-      },
+      ...(onOpenTutorial
+        ? [
+            {
+              id: "open-beginner-tutorial",
+              group: "工具",
+              label: "使用教程",
+              keywords: "tutorial guide help 新手 教程 帮助",
+              icon: <BookOpen className="h-4 w-4 text-[var(--canto-accent)]" />,
+              run: onOpenTutorial,
+            },
+          ]
+        : []),
+      ...(onOpenShortcutsSettings
+        ? [
+            {
+              id: "open-shortcuts-settings",
+              group: "工具",
+              label: "快捷键设置",
+              keywords: "shortcut hotkey keybind 快捷键 改键 全局",
+              icon: <Keyboard className="h-4 w-4 text-[var(--canto-accent)]" />,
+              run: onOpenShortcutsSettings,
+            },
+          ]
+        : []),
+      ...(onOpenShortcutsHelp
+        ? [
+            {
+              id: "open-shortcuts-help",
+              group: "工具",
+              label: "快捷键列表",
+              shortcut: sc("open_shortcuts_help"),
+              keywords: "shortcut help 快捷键 列表 速查",
+              icon: <Keyboard className="h-4 w-4" />,
+              run: onOpenShortcutsHelp,
+            },
+          ]
+        : []),
+      ...(onToggleHotkeyLock
+        ? [
+            {
+              id: "toggle-hotkey-lock",
+              group: "工具",
+              label: hotkeyStatus?.effective_locked ? "解锁快捷键" : "锁定快捷键",
+              shortcut: sc("toggle_hotkey_lock"),
+              keywords: "lock unlock game hotkey 快捷键 锁定 解锁",
+              icon: hotkeyStatus?.effective_locked ? (
+                <Unlock className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Lock className="h-4 w-4 text-[var(--canto-accent)]" />
+              ),
+              run: onToggleHotkeyLock,
+            },
+          ]
+        : []),
       {
         id: "check-update",
-        group: "演播控制",
-        label: "检查歌匣版本更新",
-        englishTag: "check updates",
-        subtitle: "中国高速签名镜像 + GitHub Release 双源校验",
+        group: "工具",
+        label: "检查更新",
         keywords: "update 更新 版本",
         icon: <RefreshCw className="h-4 w-4" />,
         run: onCheckUpdate,
@@ -462,35 +399,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       if (onOpenMobileRemote) {
         items.push({
           id: "open-mobile-remote",
-          group: "演播控制",
-          label: "打开「手机无线遥控与提词台」配对",
-          englishTag: "mobile remote",
-          subtitle: "扫码配对手机/平板遥控歌匣，横屏即变低延迟提词器",
+          group: "工具",
+          label: "手机遥控",
           shortcut: sc("open_mobile_remote"),
-          keywords: "remote mobile phone qr 手机 遥控 扫码 无线 提词器 pwa",
+          keywords: "remote mobile phone qr 手机 遥控 扫码",
           icon: <Smartphone className="h-4 w-4 text-[var(--canto-accent)]" />,
           run: onOpenMobileRemote,
         });
       }
       items.push({
         id: "toggle-teleprompter",
-        group: "演播控制",
-        label: desktopLyrics.visible ? "关闭桌面提词器" : "打开桌面提词器",
-        englishTag: "teleprompter",
-        subtitle: "独立 4-Line 主播提词浮窗",
+        group: "工具",
+        label: desktopLyrics.visible ? "关闭桌面歌词" : "打开桌面歌词",
         shortcut: sc("toggle_desktop_lyrics"),
-        keywords: "lyrics teleprompter 提词器 桌面歌词",
+        keywords: "lyrics 桌面歌词",
         icon: <span className="text-xs font-bold">词</span>,
         run: onToggleDesktopLyrics,
       });
       if (desktopLyrics.visible) {
         items.push({
           id: "toggle-teleprompter-lock",
-          group: "演播控制",
-          label: desktopLyrics.click_through ? "解锁提词器拖拽" : "锁定提词器防误触",
-          englishTag: "lock teleprompter",
+          group: "工具",
+          label: desktopLyrics.click_through ? "解锁桌面歌词" : "锁定桌面歌词",
           shortcut: sc("toggle_desktop_lyrics_lock"),
-          keywords: "lock clickthrough 锁定 穿透",
+          keywords: "lock clickthrough 锁定 桌面歌词",
           icon: <span className="text-xs font-bold">锁</span>,
           run: onToggleClickThrough,
         });
@@ -536,8 +468,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return commands.filter(
       (c) =>
         c.label.toLowerCase().includes(q) ||
-        c.englishTag.toLowerCase().includes(q) ||
-        (c.subtitle && c.subtitle.toLowerCase().includes(q)) ||
+        c.group.toLowerCase().includes(q) ||
         c.keywords.toLowerCase().includes(q),
     );
   }, [commands, query]);
@@ -621,7 +552,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="歌匣散景指挥舱"
+      aria-label="快捷命令"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -663,7 +594,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="canto-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          <span>{isPlaying ? "暂停演出" : snapshot.now_playing ? "恢复播放" : "开始播放"}</span>
+          <span>{isPlaying ? "暂停播放" : snapshot.now_playing ? "继续播放" : "开始播放"}</span>
         </button>
 
         <button
@@ -675,7 +606,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="canto-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           <SkipForward className="h-3.5 w-3.5" />
-          <span>切下一首</span>
+          <span>下一首</span>
         </button>
 
         <button
@@ -688,7 +619,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="canto-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           <GalleryHorizontalEnd className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-          <span>{stageView === "carousel" ? "剧场主景" : "声匣弧轨"}</span>
+          <span>{stageView === "carousel" ? "标准视图" : "封面轮播"}</span>
         </button>
 
         <button
@@ -705,90 +636,85 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="canto-capsule inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.04]"
         >
           {theme === "nocturne" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          <span>{theme === "nocturne" ? "开灯明场" : "关灯暗场"}</span>
+          <span>{theme === "nocturne" ? "浅色模式" : "深色模式"}</span>
         </button>
       </div>
 
-      {/* Sculpted Frosted Command Deck with Bottom-Anchored Input */}
+      {/* Frosted Command Deck with Bottom-Anchored Input */}
       <div
         ref={panelRef}
         onMouseDown={(e) => e.stopPropagation()}
-        className="canto-glass-sheet relative z-10 flex w-full max-w-[600px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
+        className="canto-glass-sheet relative z-10 flex w-full max-w-[540px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
         {/* Scrollable Command Ledger */}
         <div className="max-h-[420px] overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <div className="py-12 text-center text-xs text-[var(--canto-ink-muted)]">
-              未匹配到相关舞台指令
+              未找到匹配的功能或命令
             </div>
           ) : (
             filtered.map((item, idx) => {
               const active = idx === selectedIdx;
+              const showGroupHeader = idx === 0 || filtered[idx - 1].group !== item.group;
               return (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    itemRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  onMouseEnter={() => setSelectedIdx(idx)}
-                  onClick={() => {
-                    onClose();
-                    void item.run();
-                  }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left transition-all ${
-                    active
-                      ? "bg-[var(--canto-surface-hover)] text-[var(--canto-ink)] shadow-sm"
-                      : "text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface)]"
-                  }`}
-                >
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                <React.Fragment key={item.id}>
+                  {showGroupHeader && (
+                    <div className="px-3.5 pb-1 pt-2 text-[10px] font-medium text-[var(--canto-ink-muted)]">
+                      {item.group}
+                    </div>
+                  )}
+                  <button
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    onClick={() => {
+                      onClose();
+                      void item.run();
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-left transition-all ${
                       active
-                        ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
-                        : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]"
+                        ? "bg-[var(--canto-surface-hover)] text-[var(--canto-ink)] shadow-sm"
+                        : "text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface)]"
                     }`}
                   >
-                    {item.icon}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-[var(--canto-ink)]">
-                        {item.label}
-                      </span>
-                      <span className="canto-mono hidden rounded bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9px] text-[var(--canto-ink-muted)] sm:inline">
-                        {item.englishTag}
-                      </span>
-                    </div>
-                    {item.subtitle && (
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--canto-ink-muted)]">
-                        {item.subtitle}
-                      </div>
-                    )}
-                  </div>
-                  {item.shortcut ? (
-                    <span className="canto-mono shrink-0 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-                      {item.shortcut}
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                        active
+                          ? "border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]"
+                          : "border-[var(--canto-hairline)] bg-[var(--canto-surface)]"
+                      }`}
+                    >
+                      {item.icon}
                     </span>
-                  ) : active ? (
-                    <span className="canto-mono shrink-0 text-[10px] text-[var(--canto-accent)]">
-                      ↵ 执行
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--canto-ink)]">
+                      {item.label}
                     </span>
-                  ) : null}
-                </button>
+                    {item.shortcut ? (
+                      <span className="canto-mono shrink-0 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
+                        {item.shortcut}
+                      </span>
+                    ) : active ? (
+                      <span className="canto-mono shrink-0 text-[10px] text-[var(--canto-accent)]">
+                        ↵
+                      </span>
+                    ) : null}
+                  </button>
+                </React.Fragment>
               );
             })
           )}
         </div>
 
-        {/* Ergonomic Bottom-Anchored Search Bar */}
+        {/* Bottom-Anchored Search Bar */}
         <div className="flex items-center gap-3 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="不知道从哪里开始？直接输入你想做的事、切页或光影控制..."
+            placeholder="搜索功能或命令..."
             className="flex-1 bg-transparent text-[13px] text-[var(--canto-ink)] outline-none placeholder:text-[var(--canto-ink-muted)]"
           />
           <button

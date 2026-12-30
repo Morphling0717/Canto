@@ -218,7 +218,7 @@ pub fn toggle_desktop_lyrics_window(
             DESKTOP_LYRICS_LABEL,
             tauri::WebviewUrl::App("desktop-lyrics.html".into()),
         )
-        .title("歌匣 · Canto 桌面悬浮提词台")
+        .title("歌匣 · Canto 桌面歌词")
         .inner_size(init_w, init_h)
         .min_inner_size(440.0, 140.0)
         .transparent(true)
@@ -238,7 +238,7 @@ pub fn toggle_desktop_lyrics_window(
 
         let win = builder
             .build()
-            .map_err(|e| format!("创建桌面提词窗失败: {e}"))?;
+            .map_err(|e| format!("创建桌面歌词窗口失败: {e}"))?;
         let ct = click_through.load(Ordering::Relaxed);
         let _ = win.set_always_on_top(true);
         let _ = win.set_ignore_cursor_events(ct);
@@ -277,7 +277,7 @@ fn apply_desktop_lyrics_click_through_locked(
 ) -> Result<DesktopLyricsStatus, String> {
     if let Some(w) = app.get_webview_window(DESKTOP_LYRICS_LABEL) {
         w.set_ignore_cursor_events(ignore)
-            .map_err(|e| format!("设置提词窗鼠标穿透失败: {e}"))?;
+            .map_err(|e| format!("设置桌面歌词鼠标穿透失败: {e}"))?;
         if !ignore && w.is_visible().unwrap_or(false) {
             let _ = w.set_always_on_top(true);
         }
@@ -387,7 +387,7 @@ pub fn toggle_desktop_danmaku_window(
             DESKTOP_DANMAKU_LABEL,
             tauri::WebviewUrl::App("desktop-danmaku.html".into()),
         )
-        .title("歌匣 · Canto 桌面悬浮弹幕姬")
+        .title("歌匣 · Canto 桌面弹幕")
         .inner_size(init_w, init_h)
         .min_inner_size(280.0, 240.0)
         .transparent(true)
@@ -407,7 +407,7 @@ pub fn toggle_desktop_danmaku_window(
 
         let win = builder
             .build()
-            .map_err(|e| format!("创建桌面弹幕窗失败: {e}"))?;
+            .map_err(|e| format!("创建桌面弹幕窗口失败: {e}"))?;
         let ct = click_through.load(Ordering::Relaxed);
         let _ = win.set_always_on_top(true);
         let _ = win.set_ignore_cursor_events(ct);
@@ -446,7 +446,7 @@ fn apply_desktop_danmaku_click_through_locked(
 ) -> Result<DesktopDanmakuStatus, String> {
     if let Some(w) = app.get_webview_window(DESKTOP_DANMAKU_LABEL) {
         w.set_ignore_cursor_events(ignore)
-            .map_err(|e| format!("设置弹幕窗鼠标穿透失败: {e}"))?;
+            .map_err(|e| format!("设置桌面弹幕鼠标穿透失败: {e}"))?;
         if !ignore && w.is_visible().unwrap_or(false) {
             let _ = w.set_always_on_top(true);
         }

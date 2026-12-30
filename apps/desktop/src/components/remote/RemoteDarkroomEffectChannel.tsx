@@ -30,11 +30,11 @@ type EffectSubBank = "presets" | "canvas" | "color" | "type";
 type EffectGroupFilter = "all" | "dom" | "canvas" | "pixi" | "webgl3d";
 
 const EFFECT_GROUPS: { id: EffectGroupFilter; label: string }[] = [
-  { id: "all", label: "全部 18" },
-  { id: "dom", label: "DOM 极速" },
-  { id: "canvas", label: "Canvas" },
-  { id: "pixi", label: "PixiJS 8" },
-  { id: "webgl3d", label: "WebGL 3D" },
+  { id: "all", label: "全部" },
+  { id: "dom", label: "轻量" },
+  { id: "canvas", label: "标准" },
+  { id: "pixi", label: "华丽" },
+  { id: "webgl3d", label: "3D" },
 ];
 
 export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelProps> = React.memo(({
@@ -79,10 +79,10 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
       <div className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--canto-surface-2)] p-1">
         {(
           [
-            { id: "presets", label: "18套预设" },
-            { id: "canvas", label: "画布比例" },
-            { id: "color", label: "色彩光影" },
-            { id: "type", label: "字型律动" },
+            { id: "presets", label: "样式" },
+            { id: "canvas", label: "尺寸" },
+            { id: "color", label: "颜色" },
+            { id: "type", label: "字体与动效" },
           ] as { id: EffectSubBank; label: string }[]
         ).map((b) => (
           <button
@@ -105,7 +105,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
         <div className="flex flex-col gap-2.5">
           {isCustomModActive && (
             <div className="flex items-center justify-between rounded-xl border border-violet-400/40 bg-violet-500/12 px-3 py-2 text-[11px] text-violet-200">
-              <span>当前运行第三方模组</span>
+              <span>当前使用扩展模组</span>
               <span className="canto-mono font-semibold">{effectCfg.mode}</span>
             </div>
           )}
@@ -145,31 +145,17 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                       : "border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/80"
                   }`}
                 >
-                  {/* 35mm Cinema Filmstrip Art Vignette */}
+                  {/* Preset Art Vignette */}
                   <div
                     data-canto-keep-dark="true"
-                    className="relative flex h-[54px] w-full flex-col justify-between overflow-hidden border-b border-white/10 bg-[#0c0f17] px-2 py-1"
+                    className="relative flex h-[50px] w-full items-center justify-center overflow-hidden border-b border-white/10 bg-[#0c0f17] px-2 py-1"
                   >
-                    {/* Top Sprocket Perforations */}
-                    <div className="flex items-center justify-between gap-1 opacity-45">
-                      <span className="canto-mono text-[8px] tracking-wider text-white/75">
-                        {preset.code}
-                      </span>
-                      <div className="flex items-center gap-1">
-                        {[0, 1, 2, 3].map((dot) => (
-                          <span key={dot} className="h-1 w-1.5 rounded-[1px] bg-white/35" />
-                        ))}
-                      </div>
-                      <span className="canto-mono text-[7.5px] text-white/60">{preset.tier}</span>
-                    </div>
-
-                    {/* Bespoke Preset Geometric Signature */}
                     <div className="h-[34px] w-full">
                       <EffectArtSignature mode={preset.id} accent={preset.accent} />
                     </div>
                   </div>
 
-                  {/* Preset Label & Description */}
+                  {/* Preset Label */}
                   <div className="p-2">
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex min-w-0 items-center gap-1.5">
@@ -187,9 +173,11 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[var(--canto-ink-muted)]">
-                      {preset.desc}
-                    </p>
+                    {preset.desc && (
+                      <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-[var(--canto-ink-muted)]">
+                        {preset.desc}
+                      </p>
+                    )}
                   </div>
                 </button>
               );
@@ -200,7 +188,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/60 p-3">
               <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
                 <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                <span>主机已启用第三方模组（{enabledMods.length} · 安全只读）</span>
+                <span>已启用扩展模组（{enabledMods.length}）</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {enabledMods.map((m) => (
@@ -213,7 +201,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                 ))}
               </div>
               <p className="mt-1.5 text-[10px] text-[var(--canto-ink-muted)]">
-                为保障安全，模组导入、哈希授权与删除仅在桌面端「04 放映室」操作。
+                模组导入与删除请在电脑端「画面」页操作。
               </p>
             </div>
           )}
@@ -284,24 +272,22 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
           </div>
 
           <MobileToggle
-            label="OBS 纯透明背景"
-            desc="开启后不渲染背景底图，适合直接叠加在直播画面上"
+            label="透明背景"
             checked={effectCfg.transparent}
             onChange={(v) => onUpdateEffect({ transparent: v })}
           />
           <MobileToggle
-            label="副字幕护眼底板"
+            label="副字幕底板"
             checked={effectCfg.subtitle_overlay_background}
             onChange={(v) => onUpdateEffect({ subtitle_overlay_background: v })}
           />
           <MobileToggle
-            label="角落歌曲信息卡"
+            label="显示歌曲信息卡"
             checked={effectCfg.show_now_playing_card}
             onChange={(v) => onUpdateEffect({ show_now_playing_card: v })}
           />
           <MobileToggle
-            label="极低负载静态降载"
-            desc="低配/核显直播推荐，关闭粒子与高耗动画"
+            label="静态省资源模式"
             checked={effectCfg.static_mode}
             onChange={(v) => onUpdateEffect({ static_mode: v })}
           />
@@ -314,7 +300,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
           {!effectCfg.transparent && (
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-3">
               <div className="mb-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                非透明氛围背景模式
+                背景样式
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {EFFECT_BG_MODES.map((bg) => (
@@ -329,7 +315,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                     }`}
                   >
                     <div>{bg.name}</div>
-                    <div className="mt-0.5 line-clamp-1 text-[9.5px] opacity-70">{bg.desc}</div>
+                    {bg.desc && <div className="mt-0.5 line-clamp-1 text-[9.5px] opacity-70">{bg.desc}</div>}
                   </button>
                 ))}
               </div>
@@ -337,7 +323,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
           )}
 
           <MobileToggle
-            label="日间亮色舞台模式"
+            label="浅色背景模式"
             checked={effectCfg.is_daylight}
             onChange={(v) => onUpdateEffect({ is_daylight: v })}
           />
@@ -352,7 +338,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                   : "text-[var(--canto-ink-muted)]"
               }`}
             >
-              封面自动取色
+              跟随封面
             </button>
             <button
               type="button"
@@ -363,7 +349,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                   : "text-[var(--canto-ink-muted)]"
               }`}
             >
-              自定义四色
+              自定义颜色
             </button>
           </div>
 
@@ -374,7 +360,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
                 onClick={() => onUpdateEffect({ color_mode: "custom", accent_color: boardAccent })}
                 className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] py-2 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
               >
-                一键同步点歌板强调色 ({boardAccent})
+                同步点歌板颜色 ({boardAccent})
               </button>
               <MobileColorSwatches
                 label="强调色"
@@ -403,7 +389,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
           )}
 
           <MobileSlider
-            label="整体不透明度"
+            label="整体透明度"
             valueText={`${Math.round(effectCfg.opacity * 100)}%`}
             min={0.2}
             max={1}
@@ -418,7 +404,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
       {bank === "type" && (
         <div className="flex flex-col gap-2.5">
           <MobileFontSelect
-            label="特效字幕字体"
+            label="字体"
             value={effectCfg.font_family}
             fonts={systemFonts}
             loading={loadingFonts}
@@ -472,7 +458,7 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
             onChange={(v) => onUpdateEffect({ subtitle_font_scale: v })}
           />
           <MobileSlider
-            label="字重 (Font Weight)"
+            label="字重"
             valueText={String(effectCfg.font_weight)}
             min={300}
             max={900}
@@ -482,13 +468,13 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
           />
 
           <MobileToggle
-            label="Rust 实时音频鼓点律动"
+            label="随音乐节拍跳动"
             checked={effectCfg.audio_reactive}
             onChange={(v) => onUpdateEffect({ audio_reactive: v })}
           />
           {effectCfg.audio_reactive && (
             <MobileSlider
-              label="鼓点响应强度"
+              label="节拍跳动幅度"
               valueText={`${Math.round(effectCfg.beat_strength * 100)}%`}
               min={0.2}
               max={2.0}
@@ -500,17 +486,17 @@ export const RemoteDarkroomEffectChannel: React.FC<RemoteDarkroomEffectChannelPr
 
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">
-              <div className="mb-1 text-[10.5px] text-[var(--canto-ink-secondary)]">渲染分辨率倍率</div>
+              <div className="mb-1 text-[10.5px] text-[var(--canto-ink-secondary)]">渲染清晰度</div>
               <select
                 value={String(effectCfg.render_scale)}
                 onChange={(e) => onUpdateEffect({ render_scale: Number(e.target.value) })}
                 className="canto-mono h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2 text-[16px] text-[var(--canto-ink-primary)] outline-none"
               >
-                <option value="0.5">0.5x 省 GPU</option>
-                <option value="0.75">0.75x 均衡</option>
-                <option value="1">1.0x 原生</option>
-                <option value="1.5">1.5x 锐利</option>
-                <option value="2">2.0x 超采</option>
+                <option value="0.5">0.5x 低</option>
+                <option value="0.75">0.75x 标准</option>
+                <option value="1">1.0x 默认</option>
+                <option value="1.5">1.5x 高</option>
+                <option value="2">2.0x 超清</option>
               </select>
             </div>
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-2.5">

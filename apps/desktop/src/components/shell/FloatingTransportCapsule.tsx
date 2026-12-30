@@ -48,11 +48,10 @@ interface FloatingTransportCapsuleProps {
 }
 
 /**
- * Bottom-Center Sculptural Floating Optical Transport Capsule:
- * - Zero full-width bottom bar — floats serenely 16px above the bottom edge over full-bleed visuals
- * - Circular/mini cover (click triggers M-02 Cover Flight to Stage) + stark circular Play/Pause focal block
- * - Track title + live timecode + direct-DOM hairline optical scrubber (0Hz React re-renders during playback!)
- * - Play order, hover-expanded hairline volume, and `词` desktop teleprompter toggle/lock
+ * Bottom-Center Floating Transport Capsule:
+ * - Mini cover + Play/Pause/Next/Stop controls
+ * - Track title + live timecode + direct-DOM progress scrubber
+ * - Play order, dual-channel volume, pitch shift, and desktop lyrics toggle
  */
 export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> = React.memo(({
   snapshot,
@@ -148,7 +147,6 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
     ? `ext:${extOut.source_id}:${extOut.track_key}`
     : np?.item.id ?? null;
 
-  const scCmd = getActionShortcutLabel(snapshot.config, "open_command_palette");
   const scPlay = getActionShortcutLabel(snapshot.config, "play_pause");
   const scNext = getActionShortcutLabel(snapshot.config, "next_track");
   const scStop = getActionShortcutLabel(snapshot.config, "stop_playback");
@@ -162,11 +160,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
   const scDeskLyrics = getActionShortcutLabel(snapshot.config, "toggle_desktop_lyrics");
   const scDeskLock = getActionShortcutLabel(snapshot.config, "toggle_desktop_lyrics_lock");
 
-  const displayTitle = extOut?.title || np?.item.media.title || "静候开场 · 歌匣 Canto";
-  const displayArtist =
-    extOut?.artist ||
-    np?.item.media.artist ||
-    (scCmd ? `按 ${scCmd} 快速点播或指挥` : "点击右上角命令舱快速点播或指挥");
+  const displayTitle = extOut?.title || np?.item.media.title || "未在播放";
+  const displayArtist = extOut?.artist || np?.item.media.artist || "";
   const displayCover = extOut
     ? resolveLocalAssetUrl(extOut.cover_url)
     : np?.item.media.cover.url;
@@ -450,7 +445,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
               onNavigateStage();
             }
           }}
-          title={activeTab === "stage" ? displayTitle : "飞回「台前」主舞台"}
+          title={activeTab === "stage" ? displayTitle : "回到播放页"}
           className="group relative h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)]"
         >
           <div className={`h-full w-full ${isPlaying ? "animate-spin-slow" : ""}`}>
@@ -499,7 +494,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             type="button"
             onClick={() => fireflyApi.playNext()}
             disabled={!np && snapshot.queue.length === 0 && snapshot.idle_playlist.length === 0}
-            title={`切下一首${scNext ? ` (${scNext})` : ""}`}
+            title={`下一首${scNext ? ` (${scNext})` : ""}`}
             className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)] disabled:opacity-30"
           >
             <SkipForward className="h-3.5 w-3.5" />
@@ -522,7 +517,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             <div className="flex min-w-0 items-center gap-1.5 truncate text-[12px] font-medium text-[var(--canto-ink)]">
               {snapshot.status === "loading" && !extOut && (
                 <span className="inline-flex shrink-0 animate-pulse items-center gap-1 rounded-full bg-[var(--canto-accent-soft)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--canto-accent)]">
-                  缓冲音频…
+                  加载中…
                 </span>
               )}
               <span className="truncate">{displayTitle}</span>
@@ -694,7 +689,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                   .setMuted(!snapshot.config.muted)
                   .catch((err) => reportActionError("切换静音", err))
               }
-              title={`音乐 ${localVol}% · 视频 ${localVideoVol}%（点击静音，点数值展开混音器）`}
+              title={`音乐 ${localVol}% · 视频 ${localVideoVol}%`}
               aria-label={snapshot.config.muted ? "取消静音" : "静音"}
               className={`relative flex h-7 items-center justify-center rounded-l-full pl-1.5 pr-0.5 transition-colors ${
                 isVideoStage
@@ -711,7 +706,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             <button
               type="button"
               aria-expanded={volOpen || volPinned}
-              aria-label="展开双通道独立音量混音器"
+              aria-label="音量调节"
               onClick={() => {
                 setVolPinned((prev) => {
                   const next = !prev;
@@ -723,7 +718,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                   return next;
                 });
               }}
-              title="点击展开/固定音乐与 B 站视频独立音量滑块"
+              title="调节音量"
               className={`canto-mono flex h-7 items-center rounded-r-full pl-0.5 pr-1.5 text-[9.5px] font-medium opacity-85 transition-colors hover:bg-[var(--canto-surface-hover)] ${
                 volPinned
                   ? "text-[var(--canto-accent)]"
@@ -739,16 +734,13 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             {(volOpen || volPinned) && (
               <div className="absolute bottom-full right-0 z-50 pb-3">
                 <div className="canto-glass-sheet w-[224px] rounded-2xl border border-[var(--canto-hairline-strong)] p-3 shadow-[0_18px_46px_rgba(0,0,0,0.42)]">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[10.5px] font-semibold text-[var(--canto-ink)]">
-                      独立音量混音
-                    </span>
-                    <span className="canto-mono text-[9px] text-[var(--canto-ink-muted)]">
-                      {scVolUp || scVolDown
-                        ? `${[scVolUp, scVolDown].filter(Boolean).join(" / ")}`
-                        : "随当前通道"}
-                    </span>
-                  </div>
+                  {(scVolUp || scVolDown) && (
+                    <div className="mb-2 flex items-center justify-end">
+                      <span className="canto-mono text-[9px] text-[var(--canto-ink-muted)]">
+                        {[scVolUp, scVolDown].filter(Boolean).join(" / ")}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Music Channel */}
                   <div
@@ -844,17 +836,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             <div
               title={
                 pitchDisabledReason ||
-                `本首实时升降调（不改变速度，切歌自动归零${
+                `升降调${
                   scPitchDown || scPitchUp || scPitchReset
-                    ? `；${[
-                        scPitchDown ? `${scPitchDown} 降调` : "",
-                        scPitchUp ? `${scPitchUp} 升调` : "",
-                        scPitchReset ? `${scPitchReset} 原调` : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" / ")}`
+                    ? ` (${[scPitchDown, scPitchUp, scPitchReset].filter(Boolean).join(" / ")})`
                     : ""
-                }）`
+                }`
               }
               className={`inline-flex h-7 items-center rounded-full border px-0.5 transition-colors ${
                 !pitchSupported
@@ -949,7 +935,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                       </div>
 
                       <label className="mt-2.5 flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
-                        <span>人声共振峰保护（防花栗鼠）</span>
+                        <span>保持人声音色</span>
                         <input
                           type="checkbox"
                           checked={pitchPreserveFormants}
@@ -998,8 +984,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                 }}
                 title={
                   isFront
-                    ? `当前舞台歌词在皮套前（唱歌模式）· 点击${scPlane ? `或按 ${scPlane} ` : ""}瞬切到皮套后`
-                    : `当前舞台歌词在皮套后（平时放歌不挡脸）· 点击${scPlane ? `或按 ${scPlane} ` : ""}瞬切到皮套前`
+                    ? `歌词置前${scPlane ? ` (${scPlane})` : ""}`
+                    : `歌词置后${scPlane ? ` (${scPlane})` : ""}`
                 }
                 className={`relative flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[10.5px] font-semibold transition-all ${
                   isFront
@@ -1007,11 +993,11 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                     : "canto-tone-sky hover:brightness-110"
                 }`}
               >
-                <span>{isFront ? "词·前" : "词·后"}</span>
+                <span>{isFront ? "歌词置前" : "歌词置后"}</span>
                 {overridden && (
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-current opacity-85"
-                    title="本首临时覆盖自动规则，下首恢复"
+                    title="本首临时覆盖，下首恢复"
                   />
                 )}
               </button>
@@ -1026,7 +1012,7 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
             shortcutHint={scLyricPicker}
           />
 
-          {/* Desktop Teleprompter (`词`) */}
+          {/* Desktop Lyrics (`词`) */}
           {inTauri && (
             <div className="flex items-center gap-0.5">
               <button
@@ -1034,8 +1020,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                 onClick={onToggleDesktopLyrics}
                 title={
                   desktopLyrics.visible
-                    ? `关闭桌面提词器${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
-                    : `打开桌面提词器${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
+                    ? `关闭桌面歌词${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
+                    : `打开桌面歌词${scDeskLyrics ? ` (${scDeskLyrics})` : ""}`
                 }
                 className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition-colors ${
                   desktopLyrics.visible
@@ -1051,8 +1037,8 @@ export const FloatingTransportCapsule: React.FC<FloatingTransportCapsuleProps> =
                   onClick={onToggleClickThrough}
                   title={
                     desktopLyrics.click_through
-                      ? `解锁提词器拖拽${scDeskLock ? ` (${scDeskLock})` : ""}`
-                      : `锁定提词器防误触${scDeskLock ? ` (${scDeskLock})` : ""}`
+                      ? `解锁桌面歌词${scDeskLock ? ` (${scDeskLock})` : ""}`
+                      : `锁定桌面歌词${scDeskLock ? ` (${scDeskLock})` : ""}`
                   }
                   className={`flex h-7 w-6 items-center justify-center rounded-full transition-colors ${
                     desktopLyrics.click_through

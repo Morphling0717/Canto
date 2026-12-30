@@ -351,7 +351,7 @@ mod imp {
                                 active_artist: None,
                                 audio_pid: Some(chosen_pid),
                                 message: Some(
-                                    "全民K歌运行在更高权限，请以管理员身份重启萤幕以只读采集".into(),
+                                    "全民K歌以管理员权限运行，请以管理员身份重启歌匣".into(),
                                 ),
                             },
                         );
@@ -403,7 +403,7 @@ mod imp {
                         active_title: None,
                         active_artist: None,
                         audio_pid: Some(chosen_pid),
-                        message: Some("全民K歌运行中（等待点歌开唱）".into()),
+                        message: Some("全民K歌运行中".into()),
                     },
                 );
                 shutdown.sleep_interruptible(Duration::from_millis(650));
@@ -721,7 +721,7 @@ mod imp {
                 .or_else(|| {
                     (!st.cached_lyric_title.trim().is_empty()).then(|| st.cached_lyric_title.clone())
                 })
-                .unwrap_or_else(|| "全民K歌演唱中".into());
+                .unwrap_or_else(|| "全民K歌播放中".into());
             let artist = st.cached_lyric_artist.clone();
 
             // Only promote to Playing once PCM clock has started advancing or lyrics are loaded
@@ -791,9 +791,9 @@ mod imp {
                     active_artist: (!artist.is_empty()).then_some(artist),
                     audio_pid: Some(chosen_pid),
                     message: Some(match phase {
-                        CapturePhase::Playing => "全民K歌演唱中（PCM 毫秒级同步）".into(),
+                        CapturePhase::Playing => "全民K歌播放中".into(),
                         CapturePhase::Paused => "全民K歌已暂停".into(),
-                        CapturePhase::Loading => "正在载入伴奏与双轨歌词...".into(),
+                        CapturePhase::Loading => "正在加载伴奏与歌词...".into(),
                         CapturePhase::Idle => "待机".into(),
                     }),
                 },

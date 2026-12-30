@@ -16,6 +16,13 @@ interface RequestsRulesSectionProps {
   updateCfg: UpdateCfgFn;
 }
 
+const BLACKLIST_KIND_LABELS: Record<BlacklistKind, string> = {
+  keyword: "关键词",
+  title: "歌名",
+  bvid: "BV号",
+  user_uid: "用户 UID",
+};
+
 export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
   snapshot,
   cfg,
@@ -52,7 +59,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
         <div className="glass-panel min-w-0 space-y-5 rounded-3xl p-5 sm:p-6 xl:col-span-7">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 canto-ink-amber" />
-            <h2 className="text-base font-bold text-[var(--canto-ink)]">点歌 / 点视频规则与防搞事策略</h2>
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">点歌规则</h2>
           </div>
 
           {/* Commands */}
@@ -71,7 +78,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">BV 点视频出画面指令（| 分隔）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">点视频指令（| 分隔）</label>
               <DraftTextInput
                 value={cfg.diange.video_commands}
                 onCommit={(next) =>
@@ -97,7 +104,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">观众撤回点歌指令（| 分隔）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">撤回点歌指令（| 分隔）</label>
               <DraftTextInput
                 value={cfg.diange.cancel_commands ?? "取消点歌|撤回点歌"}
                 onCommit={(next) =>
@@ -111,7 +118,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">视频画面音频输出位置（避免双重回声）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">视频声音输出位置</label>
               <select
                 value={cfg.video_audio_output}
                 onChange={(e) =>
@@ -122,8 +129,8 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                 }
                 className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               >
-                <option value="obs_overlay">OBS 浏览器源出声（推荐直播使用）</option>
-                <option value="desktop_preview">桌面端审片窗出声（无 OBS 调试用）</option>
+                <option value="obs_overlay">OBS 浏览器源播放声音（推荐）</option>
+                <option value="desktop_preview">软件内播放声音</option>
               </select>
             </div>
           </div>
@@ -191,7 +198,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
 
           {/* 3-Way Request Auto-Play Mode */}
           <div>
-            <label className="mb-1.5 block text-xs text-[var(--canto-ink-secondary)]">观众点播自动播放策略</label>
+            <label className="mb-1.5 block text-xs text-[var(--canto-ink-secondary)]">自动播放方式</label>
             <select
               value={getAutoPlayMode(cfg.diange)}
               onChange={(e) => {
@@ -207,13 +214,9 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
               }}
               className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
             >
-              <option value="auto_all">全部自动播放（歌曲与视频均按队列连续播放）</option>
-              <option value="audio_only_auto">
-                仅歌曲自动播放 · 视频暂存待看（自动略过视频留在点歌台，等主播点击再看）
-              </option>
-              <option value="manual_all">
-                全部不自动播放（仅入队：点击歌曲复制歌名自搜 / 点击 BV 直跳浏览器）
-              </option>
+              <option value="auto_all">全部自动播放</option>
+              <option value="audio_only_auto">仅自动播放歌曲，视频手动播放</option>
+              <option value="manual_all">全部手动播放（仅加入队列）</option>
             </select>
           </div>
 
@@ -221,7 +224,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
           <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
             {[
               {
-                label: "启用点歌优先权分级插队（房管/总督/提督/舰长/灯牌自动排位）",
+                label: "按身份优先级插队（房管 / 舰长 / 粉丝牌）",
                 checked: cfg.diange.guard_priority_insert,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -230,7 +233,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "抖音 V / V年 会员享舰长/提督级点歌插队（画面仍原样显示 V 会员）",
+                label: "抖音 V / V年 会员等同舰长 / 提督优先级",
                 checked: cfg.diange.douyin_vip_as_guard !== false,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -239,7 +242,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "发「点歌 BV...」也默认出视频画面",
+                label: "发「点歌 BV号」时默认播放视频画面",
                 checked: cfg.diange.default_bv_video_mode,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -248,7 +251,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "有人点歌时立即跳过空闲 BGM",
+                label: "有人点歌时立即切掉空闲歌单",
                 checked: cfg.diange.skip_idle_on_request,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -257,7 +260,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "队列去重（禁止重复点同一首歌）",
+                label: "禁止重复点队列中已有的歌",
                 checked: cfg.diange.dedupe_in_queue,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -266,7 +269,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "允许所有观众点歌（关闭则仅限舰长/粉丝牌）",
+                label: "允许所有观众点歌",
                 checked: cfg.diange.allow_everyone,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -280,7 +283,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                 onChange: (v: boolean) => updateCfg((latest) => ({ ...latest, play_next_on_error: v })),
               },
               {
-                label: "开播检测到实际时长超限立即跳过",
+                label: "歌曲超过最大时长时直接跳过",
                 checked: cfg.diange.skip_on_play_exceed,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -289,7 +292,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "播中到达上限时长自动强切 (SkipOnReach)",
+                label: "播到最大时长时自动切歌",
                 checked: cfg.diange.skip_on_reach_exceed,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -298,7 +301,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   })),
               },
               {
-                label: "允许大航海（舰长/提督/总督）点歌",
+                label: "允许大航海（舰长 / 提督 / 总督）点歌",
                 checked: cfg.diange.allow_guard,
                 onChange: (v: boolean) =>
                   updateCfg((latest) => ({
@@ -331,12 +334,10 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
             ))}
           </div>
 
-          {/* 8-Tier Priority Hierarchy Overview */}
+          {/* Priority Hierarchy Overview */}
           <div className="space-y-2.5 rounded-2xl border border-violet-400/25 bg-gradient-to-br from-violet-500/[0.08] via-sky-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold canto-ink-violet">
-                👑 点歌优先权分级梯队
-              </div>
+              <div className="text-xs font-semibold canto-ink-violet">点歌插队顺序</div>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                   cfg.diange.guard_priority_insert
@@ -344,7 +345,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
                 }`}
               >
-                {cfg.diange.guard_priority_insert ? "分级插队已生效" : "分级插队已关闭（观众均按先后顺序）"}
+                {cfg.diange.guard_priority_insert ? "已开启" : "已关闭（按先后顺序）"}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -358,8 +359,8 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                 { label: "总督", cls: "canto-tone-rose" },
                 { label: "提督", cls: "border-fuchsia-400/45 bg-fuchsia-500/20 canto-ink-violet" },
                 { label: "舰长", cls: "border-pink-400/40 bg-pink-500/20 canto-ink-rose" },
-                { label: "粉丝团灯牌粉丝", cls: "canto-tone-emerald" },
-                { label: "无粉丝牌用户", cls: "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]" },
+                { label: "粉丝牌", cls: "canto-tone-emerald" },
+                { label: "普通观众", cls: "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]" },
               ].map((tier, idx, arr) => (
                 <React.Fragment key={tier.label}>
                   <span className={`rounded-lg border px-2 py-0.5 font-medium ${tier.cls}`}>
@@ -369,25 +370,12 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                 </React.Fragment>
               ))}
             </div>
-            <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-              高优先级自动排在低优先级之前，同等级内严格按先来后到排队；「粉丝团灯牌粉丝」自动识别本直播间已点亮的粉丝牌（佩戴其他主播牌子或灰牌视作无粉丝牌）。
-            </p>
           </div>
 
           {/* SC SuperChat Priority Jump Section */}
           <div className="space-y-3 rounded-2xl border border-amber-400/25 bg-gradient-to-br from-amber-500/[0.08] via-orange-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-semibold canto-ink-amber">
-                  <span>✨ SC 醒目留言点歌插队</span>
-                  <span className="rounded-full border border-amber-300/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-medium canto-ink-amber">
-                    高于房管/大航海/粉丝团（低于开发者与主播）
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                  观众发送达到门槛金额的 SC（含「点歌 / 点视频 / 点W歌」等指令）自动插队置顶；若该曲已在队列中则自动为老板提权置顶。
-                </p>
-              </div>
+              <div className="text-xs font-semibold canto-ink-amber">醒目留言 (SC) 点歌插队</div>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-300/30 bg-[var(--canto-surface)] px-3 py-1.5 text-xs font-medium canto-ink-amber">
                 <input
                   type="checkbox"
@@ -400,7 +388,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   }
                   className="accent-amber-400"
                 />
-                开启 SC 点歌插队
+                开启
               </label>
             </div>
 
@@ -408,7 +396,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
               <>
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2">
-                    <label className="text-xs text-[var(--canto-ink-secondary)]">SC 插队最低金额 (¥)</label>
+                    <label className="text-xs text-[var(--canto-ink-secondary)]">最低金额 (¥)</label>
                     <DraftIntInput
                       min={0}
                       max={10000}
@@ -464,7 +452,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     />
                   </label>
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
-                    <span>多条 SC 按金额高到低排</span>
+                    <span>多条 SC 按金额从高到低排</span>
                     <input
                       type="checkbox"
                       checked={cfg.diange.sc_sort_by_price !== false}
@@ -478,7 +466,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     />
                   </label>
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
-                    <span>SC 立即切当前歌直接播</span>
+                    <span>立即切歌播放</span>
                     <input
                       type="checkbox"
                       checked={Boolean(cfg.diange.sc_skip_current_playing)}
@@ -492,27 +480,14 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     />
                   </label>
                 </div>
-                <p className="text-[11px] canto-ink-amber">
-                  小技巧：关闭「允许所有观众点歌」与「允许大航海点歌」并保留「跳过权限」，即可一键切换为「仅限 SC 点歌」模式；黑名单与时长上限仍会保障直播安全。
-                </p>
               </>
             )}
           </div>
 
-          {/* Captain+ / Admin / SC Album Request Pool Section */}
+          {/* Album Request Section */}
           <div className="space-y-3 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-500/[0.08] via-indigo-500/[0.04] to-transparent p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold canto-ink-sky">
-                  <span>💿 大航海 / 房管 / SC 点专辑（无点播背景专辑池）</span>
-                  <span className="rounded-full border border-sky-300/35 bg-sky-400/15 px-2 py-0.5 text-[10px] font-medium canto-ink-sky">
-                    有人点歌自动断点暂停 · 播完无爆音续播
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                  专辑收录于独立背景池（不占用普通点歌队列上限），无人点歌时优先连播；一旦收到新点歌立即保存当前秒数让位，点歌队列播完后自动从断点续播。
-                </p>
-              </div>
+              <div className="text-xs font-semibold canto-ink-sky">点播整张专辑</div>
               <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-sky-300/30 bg-[var(--canto-surface)] px-3 py-1.5 text-xs font-medium canto-ink-sky">
                 <input
                   type="checkbox"
@@ -525,7 +500,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   }
                   className="accent-sky-400"
                 />
-                开启点专辑功能
+                开启
               </label>
             </div>
 
@@ -666,18 +641,18 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
           {/* Fan Medal Gate */}
           <div className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">粉丝牌门禁名称（关闭所有人点歌时生效）</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">指定粉丝牌名称</label>
               <DraftTextInput
                 value={cfg.diange.medal_name}
                 onCommit={(next) =>
                   updateCfg((latest) => ({ ...latest, diange: { ...latest.diange, medal_name: next } }))
                 }
-                placeholder="例如：萤火（留空表示不限粉丝牌）"
+                placeholder="留空表示不限粉丝牌名称"
                 className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-amber-300/40"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">粉丝牌最低等级要求</label>
+              <label className="mb-1 block text-xs text-[var(--canto-ink-secondary)]">粉丝牌最低等级</label>
               <DraftIntInput
                 min={0}
                 max={40}
@@ -766,7 +741,7 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] canto-ink-rose">
-                        {entry.kind}
+                        {BLACKLIST_KIND_LABELS[entry.kind] ?? entry.kind}
                       </span>
                       <span className="truncate font-medium text-[var(--canto-ink)]">{entry.value}</span>
                     </div>
@@ -787,13 +762,13 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
         </div>
       </div>
 
-      {/* Disclosed Developer Live-Diagnostic Account Notice & Revoke Control */}
-      <div className="glass-panel rounded-3xl border border-amber-400/25 p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Developer Live-Diagnostic Account */}
+      <div className="glass-panel rounded-3xl border border-amber-400/25 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <ShieldCheck className="h-4 w-4 canto-ink-amber" />
-              <h2 className="text-base font-bold text-[var(--canto-ink)]">开发者调试与诊断账号说明</h2>
+              <h2 className="text-sm font-bold text-[var(--canto-ink)]">开发者调试账号</h2>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                   devPrivEnabled
@@ -801,56 +776,37 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     : "border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)]"
                 }`}
               >
-                {devPrivEnabled ? "已启用 · UID: 8628183" : "已移除（未启用）"}
+                {devPrivEnabled ? "已开启" : "已关闭"}
               </span>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
-              <span className="font-semibold canto-ink-amber">【透明告知】</span>
-              为便于开发者进行跨直播间实机联调与故障诊断，本软件默认将开发者 B站调试账号{" "}
-              <code className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono canto-ink-amber">
-                UID: 8628183
-              </code>{" "}
-              纳入本地诊断权限范围；该账号发送弹幕时默认具备完整功能验证能力，包括：
-              <strong className="text-[var(--canto-ink)]">
-                跳过常规门禁/冷却/单人上限/时长限制、最高优先级（主播级）优先入队、直接切歌、以及房管级弹幕调音量
-              </strong>
-              。
+            <p className="mt-1 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
+              开启后，开发者账号（B站 UID: 8628183）可在直播间发送弹幕协助排查问题，可随时关闭。
             </p>
-            <p className="mt-1 text-[11px] text-[var(--canto-ink-secondary)]">
-              安全边界与自主权：该配置仅在本机 歌匣（Canto）点歌规则引擎内生效，绝不修改 B站账号或系统设置，且不支持添加其他任意账号；主播可随时一键移除 UID 8628183，移除后即刻完全失效。
-            </p>
-            {devPrivEnabled && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] canto-ink-violet">
+            {devPrivEnabled && snapshot.developer_priority_override && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3 py-1.5 text-[11px] canto-ink-violet">
                 <span>
-                  当前点歌优先度档位：
+                  当前测试身份：
                   <strong className="ml-1 canto-ink-amber">
                     {({
-                      developer: "开发者（默认最高）",
+                      developer: "开发者",
                       host: "主播",
                       gift: "SC 插队",
                       admin: "房管",
                       governor: "总督",
                       admiral: "提督",
                       captain: "舰长",
-                      medal: "灯牌粉丝",
-                      normal: "无粉丝（普通观众）",
-                    } as Record<string, string>)[
-                      snapshot.developer_priority_override ?? "developer"
-                    ] ?? "开发者"}
+                      medal: "粉丝牌",
+                      normal: "普通观众",
+                    } as Record<string, string>)[snapshot.developer_priority_override] ?? "开发者"}
                   </strong>
                 </span>
-                <span className="text-[var(--canto-ink-secondary)]">
-                  · 弹幕指令：<code className="rounded bg-[var(--canto-surface)] px-1 canto-ink-violet">优先度 开发者|主播|SC|房管|总督|提督|舰长|灯牌|无粉丝</code>
-                </span>
-                {snapshot.developer_priority_override && (
-                  <button
-                    type="button"
-                    onClick={() => fireflyApi.resetDeveloperPriority().catch(() => {})}
-                    className="ml-auto rounded-lg border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium canto-ink-violet hover:bg-violet-500/35"
-                  >
-                    恢复默认
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => fireflyApi.resetDeveloperPriority().catch(() => {})}
+                  className="ml-auto rounded-lg border border-violet-300/40 bg-violet-500/20 px-2 py-0.5 text-[10px] font-medium canto-ink-violet hover:bg-violet-500/35"
+                >
+                  恢复默认
+                </button>
               </div>
             )}
           </div>
@@ -865,9 +821,9 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     privilege_notice_acknowledged: true,
                   }))
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold canto-ink-rose hover:bg-rose-500/25"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold canto-ink-rose hover:bg-rose-500/25"
               >
-                <Trash2 className="h-3.5 w-3.5" /> 移除调试账号 (8628183)
+                关闭
               </button>
             ) : (
               <button
@@ -877,9 +833,9 @@ export const RequestsRulesSection: React.FC<RequestsRulesSectionProps> = ({
                     privileged_uids: ["8628183"],
                   }))
                 }
-                className="rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-2 text-xs font-medium canto-ink-amber hover:bg-amber-400/25"
+                className="rounded-xl border border-amber-300/35 bg-amber-400/15 px-3.5 py-1.5 text-xs font-medium canto-ink-amber hover:bg-amber-400/25"
               >
-                重新启用调试账号 (8628183)
+                开启
               </button>
             )}
           </div>

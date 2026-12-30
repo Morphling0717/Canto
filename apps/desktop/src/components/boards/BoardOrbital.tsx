@@ -238,13 +238,6 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
             style={{ borderColor: tokens.dividerColor }}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <span
-                className="canto-mono text-[10px] tracking-[0.2em]"
-                style={{ color: tokens.textMuted }}
-              >
-                + CH-01
-              </span>
-              <span className="h-3 w-px" style={{ backgroundColor: tokens.dividerColor }} />
               <OverflowAutoScroller
                 axis="x"
                 disabled={!animOn}
@@ -276,7 +269,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                   boxShadow: isPlaying && !isLiveObs ? `0 0 8px ${primaryGlow}` : undefined,
                 }}
               />
-              {isPlaying ? "ORBIT LIVE" : "STANDBY"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}
@@ -375,7 +368,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                         className="min-w-0 max-w-full"
                         style={{ fontSize: fsMeta(11.5), color: tokens.textMuted }}
                       >
-                        <span>点播 · {requesterName}</span>
+                        <span>点歌 · {requesterName}</span>
                       </OverflowAutoScroller>
                     )}
                   </div>
@@ -469,7 +462,7 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                         : `0 0 14px ${hexToRgba(primaryGlow, 0.55)}`,
                     }}
                   >
-                    {nowPlaying.lyric_now.now.text || "♪ 间奏中 ♪"}
+                    {nowPlaying.lyric_now.now.text || "间奏"}
                   </div>
                   {overlay.show_translation &&
                     nowPlaying.lyric_now.now.text.trim() &&
@@ -508,10 +501,10 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
                   className="font-bold"
                   style={{ fontSize: fsSong(17), color: tokens.textPrimary }}
                 >
-                  星轨舞台待命中...
+                  等待点歌
                 </div>
                 <div className="mt-0.5" style={{ fontSize: fsMeta(12.5), color: tokens.textMuted }}>
-                  发送「点歌 歌名」或「点视频 BV号」点亮舞台
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -529,15 +522,15 @@ export const BoardOrbital: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: tokens.textMuted }}
             >
-              <span>ORBIT QUEUE // 待播星轨</span>
-              <span style={{ color: primaryGlow }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: primaryGlow }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
                 className="py-2 text-center"
                 style={{ fontSize: fsQueue(12.5), color: tokens.textMuted }}
               >
-                星轨虚位以待 · 发弹幕点一首吧 ✦
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller

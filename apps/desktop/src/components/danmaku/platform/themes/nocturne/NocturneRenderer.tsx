@@ -42,7 +42,7 @@ export const NocturneRenderer: React.FC<ThemeRendererProps> = ({
   isEventFresh,
 }) => {
   const showFrame = settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "NOCTURNE · OPERA";
+  const headerLabel = settings.stageTitle.trim() || "夜曲乐章";
   const onlineText = settings.showOnlineCount
     ? formatRoomOnlineLabel(roomMeta)
     : null;
@@ -266,7 +266,7 @@ const NocturneEventNode: React.FC<EventNodeProps> = React.memo(({ event, isLates
     case "system_notice":
       return (
         <div className={`nocturne-system-notice ${enterCls}`} data-event-kind="system_notice">
-          ♪ 剧场广播：{event.message}
+          系统提示：{event.message}
         </div>
       );
     default:
@@ -557,7 +557,7 @@ const NocturneWaxLetter: React.FC<{ event: SuperChatEvent; enterCls: string }> =
     <header className="nocturne-letter-flap">
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
         <span style={{ fontSize: `max(11px, calc(0.76em * var(--canto-meta-scale, 1)))`, fontWeight: 800, letterSpacing: "0.12em", color: "#fde68a", flexShrink: 0 }}>
-          OPERA LETTER
+          醒目留言 SC
         </span>
         <span style={{ fontWeight: 800, color: "#ffffff", overflowWrap: "anywhere" }}>
           {event.user.name}
@@ -610,12 +610,12 @@ const NocturneRoyalCrest: React.FC<{ event: GuardEvent; enterCls: string }> = Re
     >
       <AssetSlot src="./danmaku-assets/nocturne/guard-crest.svg" alt="" className="nocturne-guard-crest" />
       <div style={{ fontSize: `max(10.5px, calc(0.76em * var(--canto-meta-scale, 1)))`, fontWeight: 800, letterSpacing: "0.2em", color: accent }}>
-        ✦ ROYAL BOX · {event.guardName}登舰共鸣 ✦
+        大航海 · {event.guardName}
       </div>
       <div style={{ marginTop: "4px", display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: "8px" }}>
         <span style={{ fontWeight: 800, color: "#ffffff", fontSize: "1.02em" }}>{event.user.name}</span>
         <span style={{ color: "#e9d5ff" }}>
-          开通 {event.num}{event.unit} {event.guardName}
+          开通 {event.num}{event.unit}
         </span>
         <AmountLabel
           money={event.money}
@@ -644,7 +644,7 @@ const NocturneCurtainReveal: React.FC<{ event: BlindBoxEvent; enterCls: string }
   >
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#f5d0fe", fontWeight: 800 }}>
-        <Sparkles size={13} /> 帷幕揭晓 · {event.boxName}
+        <Sparkles size={13} /> 盲盒 · {event.boxName}
       </span>
       <AmountLabel
         money={event.money}
@@ -663,7 +663,7 @@ const NocturneCurtainReveal: React.FC<{ event: BlindBoxEvent; enterCls: string }
     </div>
     <div style={{ marginTop: "5px", minWidth: 0 }}>
       <div style={{ fontSize: "0.86em", color: "rgba(245, 243, 255, 0.84)" }}>
-        {event.user.name} 开出剧场珍藏
+        {event.user.name} 开出
       </div>
       <div style={{ fontSize: "1.08em", fontWeight: 900, color: "#fef3c7" }}>
         {event.revealedGiftName} <span style={{ color: "#e879f9" }}>×{event.revealedNum}</span>
@@ -748,7 +748,7 @@ const NocturneEncoreGift: React.FC<{
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: "0.82em", color: "#f5d0fe", fontWeight: 700 }}>
-          ♪ 安可致谢 · {event.user.name}
+          送礼 · {event.user.name}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", fontWeight: 800, color: "#ffffff" }}>
           <span>{event.action} {event.giftName}</span>
@@ -806,7 +806,7 @@ const NocturneCrimsonPocket: React.FC<{ event: RedPocketEvent; enterCls: string 
           {event.user.name} 发起 {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fecdd3" }}>
-          {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"} · {event.durationSecs}s
         </div>
       </div>
     </div>

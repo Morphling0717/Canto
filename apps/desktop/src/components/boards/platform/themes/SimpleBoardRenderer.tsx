@@ -268,7 +268,7 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                   color: accentHex,
                 }}
               >
-                待播 {queue.length}
+                {queue.length} 首
               </span>
             )}
           </div>
@@ -320,14 +320,14 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                     {resolvedCfg.show_badges && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className="rounded-md px-1.5 py-0.5 font-bold uppercase"
+                          className="rounded-md px-1.5 py-0.5 font-bold"
                           style={{
                             fontSize: fsMeta(10),
                             backgroundColor: accentHex,
                             color: accentPillText,
                           }}
                         >
-                          {isPlaying ? "PLAYING" : "STANDBY"}
+                          {isPlaying ? "正在播放" : "未播放"}
                         </span>
                         {badge && (
                           <span
@@ -351,7 +351,7 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                               className="font-semibold"
                               style={{ fontSize: fsMeta(11), color: secondaryHex }}
                             >
-                              点播 · {requesterName}
+                              点歌 · {requesterName}
                             </span>
                           </OverflowAutoScroller>
                         )}
@@ -428,7 +428,7 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                       className="whitespace-normal break-words font-semibold leading-snug"
                       style={{ fontSize: fsLyric(13.5), color: textHex }}
                     >
-                      {nowPlaying.lyric_now.now.text || "♪ 间奏中 ♪"}
+                      {nowPlaying.lyric_now.now.text || "间奏"}
                     </div>
                     {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                       <div
@@ -442,18 +442,20 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                 )}
               </div>
             ) : (
-              <div
-                className="py-5 text-center font-medium"
-                style={{ fontSize: fsMeta(13), color: mutedHex }}
-              >
-                静候点歌 · 发送点歌指令加入队列
+              <div className="py-3 text-center">
+                <div className="font-bold" style={{ fontSize: fsSong(16), color: textHex }}>
+                  等待点歌
+                </div>
+                <div className="mt-0.5" style={{ fontSize: fsMeta(12), color: mutedHex }}>
+                  发送「点歌 歌名」即可点歌
+                </div>
               </div>
             )}
           </div>
         )}
 
         {/* Queue Section */}
-        {overlay.show_queue && queue.length > 0 && (
+        {overlay.show_queue && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between px-1">
               <span
@@ -469,14 +471,23 @@ export const SimpleBoardRenderer: React.FC<SongBoardProps> = ({
                 {queue.length} 首
               </span>
             </div>
-            <BoardQueueScroller
-              queue={queue}
-              maxVisible={maxVisible}
-              estRowPx={estRowPx}
-              autoScroll={queueAutoScroll}
-              renderRow={renderRow}
-              gapClassName="gap-1.5"
-            />
+            {queue.length === 0 ? (
+              <div
+                className="py-2 text-center"
+                style={{ fontSize: fsQueue(12.5), color: mutedHex }}
+              >
+                暂无待播歌曲
+              </div>
+            ) : (
+              <BoardQueueScroller
+                queue={queue}
+                maxVisible={maxVisible}
+                estRowPx={estRowPx}
+                autoScroll={queueAutoScroll}
+                renderRow={renderRow}
+                gapClassName="gap-1.5"
+              />
+            )}
           </div>
         )}
 

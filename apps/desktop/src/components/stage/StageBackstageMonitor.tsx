@@ -254,9 +254,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] px-3 py-2 text-[11px]">
         <div className="flex items-center gap-2">
           <Film className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-          <span className="canto-mono tracking-[0.14em] text-[var(--canto-ink)]">
-            BACKSTAGE MONITOR · 后台审片窗
-          </span>
+          <span className="font-medium text-[var(--canto-ink)]">视频预览</span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {canOpenInBrowser && (
@@ -411,11 +409,11 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
         </span>
       </div>
 
-      {/* Video Volume, Speed & Quality Ledger */}
+      {/* Video Volume, Speed & Quality */}
       <div className="space-y-1.5 border-t border-[var(--canto-hairline)] px-3 py-2 text-[11px]">
         <div className="flex items-center justify-between gap-3">
-          <span className="canto-mono shrink-0 text-[10px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
-            VIDEO VOL · 视频音量
+          <span className="shrink-0 text-[10px] text-[var(--canto-ink-muted)]">
+            视频音量
           </span>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <input
@@ -426,7 +424,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
               onChange={(e) => handleVideoVolChange(Number(e.target.value))}
               className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--canto-accent)]"
               aria-label="视频独立音量"
-              title="独立控制 B站视频音量，不影响音乐播放音量"
+              title="调节视频音量"
             />
             <span className="canto-mono w-9 shrink-0 text-right text-[10px] font-semibold text-[var(--canto-accent)]">
               {snapshot.config.muted ? "静音" : `${localVideoVolPct}%`}
@@ -435,8 +433,8 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="canto-mono text-[10px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
-            SPEED · 倍速
+          <span className="text-[10px] text-[var(--canto-ink-muted)]">
+            倍速
           </span>
           <div className="flex flex-wrap gap-1">
             {VIDEO_SPEED_PRESETS.map((rate) => {
@@ -461,8 +459,8 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="canto-mono text-[10px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
-              QUALITY · 画质
+            <span className="text-[10px] text-[var(--canto-ink-muted)]">
+              画质
             </span>
             {np.video_quality_label && (
               <span className="canto-mono text-[10px] text-[var(--canto-accent)]">
@@ -493,7 +491,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
         </div>
       </div>
 
-      {/* Emergency Anti-Troll Actions */}
+      {/* Quick Video Actions */}
       <div className="grid grid-cols-3 border-t border-[var(--canto-hairline)] text-[11px]">
         <button
           type="button"
@@ -507,7 +505,7 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
           onClick={() => fireflyApi.playNext()}
           className="inline-flex items-center justify-center gap-1 border-r border-[var(--canto-hairline)] py-2 text-[var(--canto-ink-secondary)] transition-colors hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
         >
-          <SkipForward className="h-3.5 w-3.5" /> 紧急切掉
+          <SkipForward className="h-3.5 w-3.5" /> 下一首
         </button>
         <button
           type="button"
@@ -516,12 +514,12 @@ export const StageBackstageMonitor: React.FC<StageBackstageMonitorProps> = ({
               "bvid",
               np.item.media.meta.identifier,
               false,
-              `后台审片拦截：${np.item.media.title}`,
+              `拉黑视频：${np.item.media.title}`,
             );
             await fireflyApi.playNext();
           }}
           className="inline-flex items-center justify-center gap-1 py-2 text-[var(--canto-on-air)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white"
-          title="拉黑该 BV 并立即切歌"
+          title="拉黑该视频并切换到下一首"
         >
           <Ban className="h-3.5 w-3.5" /> 拉黑 BV
         </button>

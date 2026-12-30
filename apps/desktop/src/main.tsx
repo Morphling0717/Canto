@@ -16,7 +16,7 @@ async function bootstrap() {
 
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <AppErrorBoundary scopeLabel="歌匣主控台">
+      <AppErrorBoundary scopeLabel="歌匣主窗口">
         <App />
       </AppErrorBoundary>
     </React.StrictMode>,

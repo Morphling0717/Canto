@@ -35,10 +35,10 @@ interface StageUtilityPopoverProps {
 }
 
 /**
- * Bottom-Right Floating Twin Orbs + Sculpted Stage Utility Sheet:
- * - Orb 1: Broadcast Studio Rack Drawer (`导播舱`, Ctrl+D)
- * - Orb 2: Stage Utility Sheet (`舞台光影与形态`): Cinema vs 3D Carousel picker, Queue A/B style (`侧脊` vs `卡片`),
- *   Lights On/Off (开灯/关灯), Living Cover Aura, OKLab Cover Accent, Spotlight Dimming, Motion Tier.
+ * Bottom-right floating action buttons & Appearance/View popover:
+ * - Sidebar toggle (`侧边栏`, Ctrl+D)
+ * - Appearance & View popover: Standard vs Cover Carousel, Queue style (`列表` vs `卡片`),
+ *   Theme (`深色` / `浅色`), Dynamic Background, Cover Accent, Background Dimming, Motion Tier.
  */
 export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
   danmakuCount,
@@ -104,16 +104,11 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
         drawerOpen ? "pointer-events-none translate-x-6 opacity-0" : "opacity-100"
       }`}
     >
-      {/* Floating Sculpted Stage Utility Sheet */}
+      {/* Appearance & View Popover */}
       {open && (
         <div className="canto-glass-sheet animate-toast-in w-[298px] rounded-2xl p-4 text-[var(--canto-ink)]">
           <div className="flex items-center justify-between border-b border-[var(--canto-hairline)] pb-2.5">
-            <div>
-              <div className="text-[12px] font-semibold">舞台光影与形态</div>
-              <div className="canto-mono text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                CANTO SOUNDSTAGE STUDIO
-              </div>
-            </div>
+            <div className="text-[12px] font-semibold">外观与视图</div>
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -123,67 +118,55 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
             </button>
           </div>
 
-          {/* Visual 2-Card Stage Mode Switcher */}
+          {/* 2-Card View Switcher */}
           <div className="mt-3">
-            <div className="canto-mono mb-2 text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-              舞台形态 · STAGE VIEW{scStageView ? ` (${scStageView})` : ""}
+            <div className="mb-2 text-[11px] text-[var(--canto-ink-secondary)]">
+              视图{scStageView ? ` (${scStageView})` : ""}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onSelectStageView("cinema")}
-                className={`flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-all ${
+                className={`flex items-center gap-2 rounded-xl border p-2.5 text-left transition-all ${
                   stageView === "cinema"
                     ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
                     : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-hairline-strong)]"
                 }`}
               >
-                <div className="flex w-full items-center justify-between">
-                  <Disc3
-                    className={`h-4 w-4 ${
-                      stageView === "cinema"
-                        ? "text-[var(--canto-accent)]"
-                        : "text-[var(--canto-ink-secondary)]"
-                    }`}
-                  />
-                  <span className="canto-mono text-[8px] opacity-60">A</span>
-                </div>
-                <div className="text-[11px] font-semibold">剧场主景</div>
-                <div className="text-[9px] leading-tight text-[var(--canto-ink-muted)]">
-                  3D 歌匣 + 排期架
-                </div>
+                <Disc3
+                  className={`h-4 w-4 shrink-0 ${
+                    stageView === "cinema"
+                      ? "text-[var(--canto-accent)]"
+                      : "text-[var(--canto-ink-secondary)]"
+                  }`}
+                />
+                <span className="text-[11px] font-semibold">标准视图</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onSelectStageView("carousel")}
-                className={`flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-all ${
+                className={`flex items-center gap-2 rounded-xl border p-2.5 text-left transition-all ${
                   stageView === "carousel"
                     ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
                     : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] hover:border-[var(--canto-hairline-strong)]"
                 }`}
               >
-                <div className="flex w-full items-center justify-between">
-                  <GalleryHorizontalEnd
-                    className={`h-4 w-4 ${
-                      stageView === "carousel"
-                        ? "text-[var(--canto-accent)]"
-                        : "text-[var(--canto-ink-secondary)]"
-                    }`}
-                  />
-                  <span className="canto-mono text-[8px] opacity-60">B</span>
-                </div>
-                <div className="text-[11px] font-semibold">声匣弧轨</div>
-                <div className="text-[9px] leading-tight text-[var(--canto-ink-muted)]">
-                  3D 立体唱片匣
-                </div>
+                <GalleryHorizontalEnd
+                  className={`h-4 w-4 shrink-0 ${
+                    stageView === "carousel"
+                      ? "text-[var(--canto-accent)]"
+                      : "text-[var(--canto-ink-secondary)]"
+                  }`}
+                />
+                <span className="text-[11px] font-semibold">封面轮播</span>
               </button>
             </div>
           </div>
 
-          {/* Right Queue Live A/B Style Switcher (`抽匣侧脊` vs `封面卡片`) */}
+          {/* Queue Style Switcher (`列表` vs `卡片`) */}
           <div className="mt-3 flex items-center justify-between">
-            <span className="text-[11px] text-[var(--canto-ink-secondary)]">主景右侧队列</span>
+            <span className="text-[11px] text-[var(--canto-ink-secondary)]">队列样式</span>
             <div className="inline-flex rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10px]">
               <button
                 type="button"
@@ -194,7 +177,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                <Rows3 className="h-2.5 w-2.5" /> 侧脊抽匣
+                <Rows3 className="h-2.5 w-2.5" /> 列表
               </button>
               <button
                 type="button"
@@ -205,14 +188,14 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                <Layers className="h-2.5 w-2.5" /> 封面卡片
+                <Layers className="h-2.5 w-2.5" /> 卡片
               </button>
             </div>
           </div>
 
-          {/* Lighting Switch: 关灯 (Dark) / 开灯 (Daylight Paper) */}
+          {/* Theme Switch: 深色 / 浅色 */}
           <div className="mt-2.5 flex items-center justify-between">
-            <span className="text-[11px] text-[var(--canto-ink-secondary)]">剧场照明</span>
+            <span className="text-[11px] text-[var(--canto-ink-secondary)]">界面主题</span>
             <div className="inline-flex rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10px]">
               <button
                 type="button"
@@ -223,7 +206,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                <Moon className="h-3 w-3" /> 关灯
+                <Moon className="h-3 w-3" /> 深色
               </button>
               <button
                 type="button"
@@ -234,17 +217,17 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                <Sun className="h-3 w-3" /> 开灯
+                <Sun className="h-3 w-3" /> 浅色
               </button>
             </div>
           </div>
 
-          {/* Living Cover Aura & OKLab Cover Accent */}
+          {/* Dynamic Background & Cover Accent */}
           <div className="mt-3 space-y-2.5 border-t border-[var(--canto-hairline)] pt-3 text-[11px]">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-[var(--canto-ink-secondary)]">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                流动封面光场
+                动态背景
               </span>
               <button
                 type="button"
@@ -264,7 +247,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-[var(--canto-ink-secondary)]">
                 <Palette className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                封面取色 (OKLab)
+                主题色跟随封面
               </span>
               <button
                 type="button"
@@ -283,12 +266,12 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
               </button>
             </div>
 
-            {/* Depth Spotlight Dimming */}
+            {/* Background Dimming */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[var(--canto-ink-secondary)]">
                   <Eye className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                  景深暗化聚焦
+                  背景暗化
                 </span>
                 <button
                   type="button"
@@ -326,7 +309,7 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
 
           {/* 3-Tier Motion Quality */}
           <div className="mt-3 flex items-center justify-between border-t border-[var(--canto-hairline)] pt-3">
-            <span className="text-[11px] text-[var(--canto-ink-secondary)]">动效档位</span>
+            <span className="text-[11px] text-[var(--canto-ink-secondary)]">动画效果</span>
             <div className="inline-flex rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[10px]">
               {(
                 [
@@ -353,29 +336,29 @@ export const StageUtilityPopover: React.FC<StageUtilityPopoverProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Floating Twin Orbs */}
+      {/* Bottom-Right Floating Action Buttons */}
       <div className="flex items-center gap-2">
-        {/* Broadcast Rack Drawer Trigger (`导播舱`, Ctrl+D) */}
+        {/* Sidebar Drawer Trigger */}
         <button
           type="button"
           onClick={onToggleDrawer}
-          title={`导播机柜：实时电传弹幕 / 信号注入矩阵 / 已唱磁带卷 / 声卡跳线盘${scRackDrawer ? ` (${scRackDrawer})` : ""}`}
+          title={`侧边栏${scRackDrawer ? ` (${scRackDrawer})` : ""}`}
           className="canto-capsule inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-[11px] font-medium text-[var(--canto-ink)] transition-all hover:scale-[1.04]"
         >
           <Radio className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-          <span>导播舱</span>
+          <span>侧边栏</span>
           {danmakuCount > 0 && (
             <span className="canto-mono rounded-full bg-[var(--canto-surface-hover)] px-1.5 py-0.2 text-[9px] font-semibold text-[var(--canto-accent)]">
-              {String(Math.min(99, danmakuCount)).padStart(2, "0")}
+              {Math.min(99, danmakuCount)}
             </span>
           )}
         </button>
 
-        {/* Stage Utility Sheet Trigger */}
+        {/* Appearance & View Popover Trigger */}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          title="舞台光影与形态工具"
+          title="外观与视图"
           className={`canto-capsule flex h-10 w-10 items-center justify-center rounded-full transition-all hover:scale-[1.06] ${
             open
               ? "border-[var(--canto-accent)] bg-[var(--canto-cta-bg)] text-[var(--canto-cta-ink)]"

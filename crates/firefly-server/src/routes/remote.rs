@@ -145,8 +145,8 @@ fn handle_connect(hub: Arc<RemoteHub>, headers: HeaderMap, q: ConnectQuery) -> R
     if !force_web && is_android_ua(ua) {
         if let Some(apk_target) = hub.apk_download_target() {
             let source_badge = match apk_target {
-                ApkTarget::LocalFile(_) => "局域网缓存秒传 · 零公网流量",
-                ApkTarget::MirrorUrl(_) => "官方高速镜像直连 · 零应用商店",
+                ApkTarget::LocalFile(_) => "局域网直接下载",
+                ApkTarget::MirrorUrl(_) => "镜像下载",
             };
             let html = render_android_download_landing(&web_target, source_badge, &pair);
             return (
@@ -204,9 +204,9 @@ async fn serve_remote_html(path: Option<PathBuf>) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Html(
-            "<!doctype html><meta charset=\"utf-8\"><title>歌匣 · Canto 手机遥控</title>\
+            "<!doctype html><meta charset=\"utf-8\"><title>歌匣 · 手机遥控</title>\
              <body style=\"background:#090b0e;color:#f4f1ea;font-family:sans-serif;padding:32px;text-align:center\">\
-             <h2>歌匣手机遥控前端尚未构建</h2><p>请运行 <code>pnpm --dir apps/desktop build</code> 后重试。</p></body>",
+             <h2>手机遥控页面尚未构建</h2><p>请运行 <code>pnpm --dir apps/desktop build</code> 后重试。</p></body>",
         ),
     )
         .into_response()
@@ -214,9 +214,9 @@ async fn serve_remote_html(path: Option<PathBuf>) -> Response {
 
 async fn serve_remote_manifest() -> Response {
     let manifest = serde_json::json!({
-        "name": "歌匣 · Canto 遥控台",
+        "name": "歌匣 · 手机遥控",
         "short_name": "歌匣遥控",
-        "description": "歌匣 · Canto 局域网剧场无线遥控器与低延迟提词台",
+        "description": "歌匣手机遥控与歌词显示",
         "start_url": "/remote.html",
         "scope": "/",
         "display": "standalone",
@@ -296,7 +296,7 @@ fn infer_name_from_ua(ua: &str, platform: &str) -> String {
         }
         return "Android · Chrome".to_string();
     }
-    "无线遥控终端".to_string()
+    "手机遥控设备".to_string()
 }
 
 async fn handle_pair_exchange(
@@ -338,8 +338,8 @@ async fn handle_pair_exchange(
         Ok(res) => {
             engine.emit_toast(
                 "success",
-                "手机遥控台已配对",
-                format!("「{}」已接入局域网无线遥控", res.device_name),
+                "手机遥控已连接",
+                format!("{} 已连接", res.device_name),
             );
             (StatusCode::OK, Json(res)).into_response()
         }
@@ -365,7 +365,7 @@ fn render_android_download_landing(web_target: &str, source_badge: &str, pair_co
         String::new()
     } else {
         format!(
-            r#"<div class="pair-box"><span>当前一次性配对码</span><strong>{pair_code}</strong></div>"#
+            r#"<div class="pair-box"><span>配对码</span><strong>{pair_code}</strong></div>"#
         )
     };
     format!(
@@ -374,7 +374,7 @@ fn render_android_download_landing(web_target: &str, source_badge: &str, pair_co
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>歌匣 · Canto 无线遥控台</title>
+  <title>歌匣 · 手机遥控</title>
   <style>
     body {{ margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:#090b0e; color:#f4f1ea; font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei UI",sans-serif; }}
     .card {{ width:100%; max-width:420px; background:#111419; border:1px solid rgba(244,241,234,0.12); border-radius:24px; padding:28px 24px; box-shadow:0 24px 60px rgba(0,0,0,0.55); }}
@@ -391,13 +391,13 @@ fn render_android_download_landing(web_target: &str, source_badge: &str, pair_co
 <body>
   <div class="card">
     <div class="badge">{source_badge}</div>
-    <h1>歌匣 · Canto 手机遥控台</h1>
-    <p>检测到当前为 Android 设备。推荐安装轻量原生遥控端（支持线性马达震动、息屏保活与音量键盲操），也可以免安装直接打开网页遥控台。</p>
+    <h1>歌匣 · 手机遥控</h1>
+    <p>可下载 Android 客户端，或直接使用网页版。</p>
     {pair_box}
-    <a class="btn-primary" href="/download/canto-remote.apk">下载原生 Android 遥控端 (.apk)</a>
-    <a class="btn-ghost" href="{web_target}">暂不安装，直接使用网页版遥控台</a>
+    <a class="btn-primary" href="/download/canto-remote.apk">下载 Android 客户端 (.apk)</a>
+    <a class="btn-ghost" href="{web_target}">直接使用网页版</a>
     <div class="tip">
-      <strong>安装小提示：</strong>因走局域网/官方镜像直下，国产安卓系统若弹出“未知来源 / 未备案风险提示”，点击「了解风险 → 仍要安装」即可。
+      若系统提示“未知来源应用”，按提示允许安装即可。
     </div>
   </div>
 </body>

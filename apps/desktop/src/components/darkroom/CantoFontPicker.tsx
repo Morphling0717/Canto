@@ -11,8 +11,7 @@ interface CantoFontPickerProps {
 }
 
 /**
- * Dual-lighting native system font drawer (Nocturne Dark + Daylight Studio Paper).
- * Scans 1800+ installed Windows fonts via Rust backend with instant search & live glyph chips.
+ * System font picker with search and quick font preview chips.
  */
 export const CantoFontPicker: React.FC<CantoFontPickerProps> = ({
   label,
@@ -68,7 +67,7 @@ export const CantoFontPicker: React.FC<CantoFontPickerProps> = ({
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="搜索本机字体（思源 / 霞鹜 / 楷体）..."
+            placeholder="搜索字体..."
             className="h-8 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] pl-7 pr-2.5 text-xs text-[var(--canto-ink)] outline-none placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)]"
           />
         </div>
@@ -79,7 +78,7 @@ export const CantoFontPicker: React.FC<CantoFontPickerProps> = ({
           className="h-8 max-w-[155px] rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
         >
           <option value="" className="bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]">
-            默认系统字体
+            默认字体
           </option>
           {value && !fonts.includes(value) && (
             <option value={value} className="bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]">
@@ -122,7 +121,7 @@ export const CantoFontPicker: React.FC<CantoFontPickerProps> = ({
                   ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] font-semibold text-[var(--canto-ink)]"
                   : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
               }`}
-              title={`点击应用本机字体：${f}`}
+              title={`使用字体：${f}`}
             >
               {f}
             </button>

@@ -109,7 +109,7 @@ export const StageCurtainSplash: React.FC<StageCurtainSplashProps> = ({ ready })
   return (
     <div
       className="pointer-events-auto fixed inset-0 z-[9998] overflow-hidden select-none"
-      aria-label="歌匣 Canto 启幕中"
+      aria-label="正在启动"
     >
       {/* Left curtain leaf */}
       <div
@@ -145,8 +145,8 @@ export const StageCurtainSplash: React.FC<StageCurtainSplashProps> = ({ ready })
             </span>
           </div>
           <div className="canto-rule-expand mt-2 h-px w-36 bg-gradient-to-r from-transparent via-[#E62E26]/75 to-transparent" />
-          <div className="canto-mono mt-1.5 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
-            {ready ? "STAGE READY // 幕启" : "INITIALIZING AUDIO ENGINE // 唤醒内核"}
+          <div className="mt-1.5 h-4 text-[11px] tracking-[0.08em] text-[var(--canto-ink-muted)]">
+            {ready ? "" : "正在启动..."}
           </div>
         </div>
       </div>

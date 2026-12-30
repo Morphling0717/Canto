@@ -77,7 +77,7 @@ export const MobileToggle: React.FC<{
           checked ? "bg-[var(--canto-accent)]" : "bg-current opacity-40"
         }`}
       />
-      {checked ? "ON" : "OFF"}
+      {checked ? "开" : "关"}
     </span>
   </button>
 ));
@@ -137,7 +137,7 @@ export const MobileFontSelect: React.FC<{
   loading: boolean;
   onRefresh: () => void;
   onChange: (family: string) => void;
-}> = React.memo(({ label = "主机字体", value, fonts, loading, onRefresh, onChange }) => {
+}> = React.memo(({ label = "字体", value, fonts, loading, onRefresh, onChange }) => {
   const [filter, setFilter] = useState("");
   const { visibleFonts, totalMatches } = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -177,7 +177,7 @@ export const MobileFontSelect: React.FC<{
         onChange={(e) => onChange(e.target.value)}
         className="h-10 w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 text-[16px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
       >
-        <option value="">默认剧场字体（推荐）</option>
+        <option value="">默认字体</option>
         {value && !visibleFonts.includes(value) && <option value={value}>{value}</option>}
         {visibleFonts.map((f) => (
           <option key={f} value={f}>

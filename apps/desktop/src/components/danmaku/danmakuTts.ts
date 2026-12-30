@@ -52,10 +52,8 @@ export interface DanmakuTtsSnapshot {
 }
 
 /**
- * T15 STRICT OFFLINE FILTER:
  * Return ONLY OS-local offline voices (`localService === true`).
- * Online/cloud Natural voices (`localService === false`) are explicitly excluded so TTS never
- * stalls, fails silently, or leaks viewer chat to external servers when offline!
+ * Online/cloud voices (`localService === false`) are excluded so TTS remains available offline.
  */
 export function filterLocalVoices<T extends TtsVoiceDescriptor>(voices: readonly T[]): T[] {
   return voices.filter((v) => v && v.localService === true);
@@ -82,12 +80,10 @@ function scoreLocalChineseVoice(v: TtsVoiceDescriptor): number {
 }
 
 /**
- * Pick the best strictly-local offline voice (T15):
+ * Pick the best local offline voice:
  * 1. If `preferredUri` matches an installed `localService === true` voice, use it.
  * 2. Otherwise pick the highest-ranked local Chinese (`zh-CN` > `zh-*`) voice.
- * 3. NEVER fall back to an online (`localService === false`) voice.
- *    If no local Chinese voice exists, return `null` with `availability: "no_chinese_voice"`
- *    so the UI shows a clear offline degradation guide.
+ * 3. Never fall back to an online (`localService === false`) voice.
  */
 export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
   allVoices: readonly T[],
@@ -102,7 +98,7 @@ export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
   if (!speechSupported) {
     return {
       availability: "unsupported",
-      availabilityDetail: "当前运行环境不支持系统原生语音合成（Web Speech API 不可用）。",
+      availabilityDetail: "当前环境不支持系统语音合成。",
       localVoices: [],
       selected: null,
     };
@@ -119,7 +115,7 @@ export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
     return {
       availability: "no_local_voices",
       availabilityDetail:
-        "未检测到任何本机离线系统语音包（已自动屏蔽云端在线音色以确保断网可用）。请在 Windows 设置 → 时间和语言 → 语音 中安装离线语音。",
+        "未检测到本机离线语音包。请在 Windows 设置 → 时间和语言 → 语音 中安装离线中文语音包。",
       localVoices: [],
       selected: null,
     };
@@ -133,7 +129,7 @@ export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
     if (exact) {
       return {
         availability: "ready",
-        availabilityDetail: `已就绪 · 本机离线音色「${exact.name}」(${exact.lang})`,
+        availabilityDetail: `当前音色：${exact.name} (${exact.lang})`,
         localVoices,
         selected: exact,
       };
@@ -145,7 +141,7 @@ export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
     return {
       availability: "no_chinese_voice",
       availabilityDetail:
-        "检测到本机离线英文语音，但未安装离线中文语音包（已禁用云端音色）。请在 Windows 设置 → 时间和语言 → 语音 中添加「中文(简体)」离线语音，或手动从下方选择一个本机音色。",
+        "未安装离线中文语音包。请在 Windows 设置 → 时间和语言 → 语音 中添加「中文（简体）」离线语音，或在下方手动选择音色。",
       localVoices,
       selected: null,
     };
@@ -153,7 +149,7 @@ export function resolveOfflineVoice<T extends TtsVoiceDescriptor>(
 
   return {
     availability: "ready",
-    availabilityDetail: `已就绪 · 本机离线音色「${chineseLocal.name}」(${chineseLocal.lang})`,
+    availabilityDetail: `当前音色：${chineseLocal.name} (${chineseLocal.lang})`,
     localVoices,
     selected: chineseLocal,
   };
@@ -329,7 +325,7 @@ export function formatSessionRecapText(
 ): string {
   const lines: string[] = [];
   lines.push(
-    roomId ? `【歌匣 · 本场互动小计（房间 ${roomId}）】` : "【歌匣 · 本场互动小计】",
+    roomId ? `【本场弹幕统计（房间 ${roomId}）】` : "【本场弹幕统计】",
   );
   lines.push(
     `弹幕 ${stats.danmaku_count} 条 · SC ${stats.super_chat_count} 条 · 上舰 ${stats.guard_count} 次 · 红包 ${stats.red_pocket_count} 个`,
@@ -338,32 +334,32 @@ export function formatSessionRecapText(
     `付费礼物 ${stats.paid_gift_count} 笔 · 免费礼物 ${stats.free_gift_count} 笔 · 进房 ${stats.enter_count} 人次 · 点赞 ${stats.like_click_count} 次`,
   );
   lines.push(
-    `已核验观众实付：${formatMilliCny(stats.confirmed_spend_milli_cny)}（非主播分成收益）`,
+    `付费礼物与 SC：${formatMilliCny(stats.confirmed_spend_milli_cny)}（非主播分成收益）`,
   );
   if (stats.estimated_spend_milli_cny > 0) {
     lines.push(
-      `未实付核验估算：约 ${formatMilliCny(stats.estimated_spend_milli_cny)}（与实付严格分离）`,
+      `礼物估算：约 ${formatMilliCny(stats.estimated_spend_milli_cny)}`,
     );
   }
   if ((stats.douyin_diamonds_total ?? 0) > 0) {
     const dyRef = stats.douyin_estimated_ref_milli_cny ?? 0;
     lines.push(
       dyRef > 0
-        ? `抖音钻石合计：${stats.douyin_diamonds_total} 钻 · 约 ${formatMilliCny(dyRef)}（平台参考估值，非主播分成收益）`
-        : `抖音钻石合计：${stats.douyin_diamonds_total} 钻`,
+        ? `抖音礼物：${stats.douyin_diamonds_total} 钻 · 约 ${formatMilliCny(dyRef)}（平台参考估值，非主播分成收益）`
+        : `抖音礼物：${stats.douyin_diamonds_total} 钻`,
     );
   }
   if (stats.blind_box_net_profit_milli_cny !== 0) {
     const p = stats.blind_box_net_profit_milli_cny;
     lines.push(
-      `盲盒总盈亏：${p > 0 ? `观众净赚 ${formatMilliCny(p)}` : `观众净亏 ${formatMilliCny(Math.abs(p))}`}`,
+      `盲盒盈亏：${p > 0 ? `净赚 ${formatMilliCny(p)}` : `净亏 ${formatMilliCny(Math.abs(p))}`}`,
     );
   }
   if (stats.free_coin_total > 0) {
-    lines.push(`免费银瓜子合计：${stats.free_coin_total}（不折算人民币）`);
+    lines.push(`免费银瓜子：${stats.free_coin_total}`);
   }
   if (stats.unknown_currency_gift_count > 0) {
-    lines.push(`未知/新币种礼物：${stats.unknown_currency_gift_count} 笔（已安全隔离）`);
+    lines.push(`未知/新币种礼物：${stats.unknown_currency_gift_count} 笔`);
   }
   return lines.join("\n");
 }
@@ -621,7 +617,7 @@ export class DanmakuTtsController {
     this.invalidateAndNotify(emit);
   }
 
-  speakTest(sampleText = "歌匣本地离线语音播报测试正常，欢迎来到直播间。"): boolean {
+  speakTest(sampleText = "语音播报测试正常，欢迎来到直播间。"): boolean {
     this.refreshVoices(false);
     const resolved = resolveOfflineVoice(
       this.rawVoices,

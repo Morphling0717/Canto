@@ -214,7 +214,7 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                   backgroundColor: isPlaying ? hexToRgba(brass, 0.12) : "transparent",
                 }}
               >
-                {isPlaying ? "ON AIR" : "PARKED"}
+                {isPlaying ? "正在播放" : "未播放"}
               </span>
             </div>
 
@@ -451,7 +451,7 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                           className="min-w-0 max-w-full"
                           style={{ fontSize: fsMeta(11.5), color: tokens.textMuted }}
                         >
-                          <span>点播：{requesterName}</span>
+                          <span>点歌 · {requesterName}</span>
                         </OverflowAutoScroller>
                       )}
                     </div>
@@ -482,10 +482,10 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                     className="canto-serif font-bold"
                     style={{ fontSize: fsSong(17), color: tokens.textPrimary }}
                   >
-                    唱针待命 · 等待点播入盘
+                    等待点歌
                   </div>
                   <div className="mt-0.5" style={{ fontSize: fsMeta(12), color: tokens.textMuted }}>
-                    发弹幕「点歌 歌名」即可放入黑胶唱机
+                    发送「点歌 歌名」即可点歌
                   </div>
                 </div>
               ))}
@@ -502,7 +502,7 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                     className="whitespace-normal break-words font-semibold"
                     style={{ color: tokens.isLight ? brass : secondary, fontSize: fsLyric(14) }}
                   >
-                    ♪ {nowPlaying.lyric_now.now.text || "间奏中"}
+                    ♪ {nowPlaying.lyric_now.now.text || "间奏"}
                   </div>
                   {overlay.show_translation &&
                     nowPlaying.lyric_now.now.text.trim() &&
@@ -527,15 +527,15 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                   className="canto-mono mb-1.5 flex items-center justify-between"
                   style={{ fontSize: fsMeta(11), color: tokens.textMuted }}
                 >
-                  <span>SIDE B · 待播唱片架</span>
-                  <span>{queue.length} TRACKS</span>
+                  <span>待播歌单</span>
+                  <span>{queue.length} 首</span>
                 </div>
                 {queue.length === 0 ? (
                   <div
                     className="py-2 text-center"
                     style={{ fontSize: fsQueue(12), color: tokens.textMuted }}
                   >
-                    唱片架空置中 · 欢迎点播
+                    暂无待播歌曲
                   </div>
                 ) : (
                   <BoardQueueScroller
@@ -577,7 +577,7 @@ export const BoardTurntable: React.FC<SongBoardProps> = ({
                   backgroundColor: hexToRgba(brass, 0.12),
                 }}
               >
-                VFD
+                点歌
               </span>
             }
           />

@@ -302,8 +302,8 @@ impl FireflyEngine {
         if list.is_empty() {
             self.emit_toast(
                 "info",
-                "未在 OBS 中找到萤幕浏览器源",
-                "可点击「一键自动添加到 OBS」直接创建",
+                "未在 OBS 中找到歌匣浏览器源",
+                "可点击「添加到 OBS」自动创建",
             );
         } else {
             self.emit_toast(
@@ -441,10 +441,10 @@ impl FireflyEngine {
                     }
                     self.emit_toast(
                         "success",
-                        "音频后端已切换",
+                        "音频播放方式已切换",
                         match active {
-                            config::AudioBackendKind::NativeRodio => "已切换至 Rust 原生音频引擎 (rodio + EBU R128)",
-                            config::AudioBackendKind::MpvIpc => "已切换至外部 mpv IPC 音频引擎 (含 loudnorm)",
+                            config::AudioBackendKind::NativeRodio => "已切换至内置音频播放",
+                            config::AudioBackendKind::MpvIpc => "已切换至外部 mpv 播放器",
                         },
                     );
                 }
@@ -453,7 +453,7 @@ impl FireflyEngine {
                     self.storage.enqueue_save_config(new_cfg.clone());
                     self.emit_toast(
                         "warning",
-                        "mpv 后端启动失败，已回退原生内核",
+                        "mpv 启动失败，已切回内置播放",
                         err.to_string(),
                     );
                 }
@@ -720,7 +720,7 @@ impl FireflyEngine {
                     self.emit_toast(
                         "success",
                         "新版本安装包已就绪",
-                        "已完成 SHA-256 完整性校验，点击更新弹窗即可一键安装",
+                        "安装包校验完成，可在更新窗口点击安装",
                     );
                 }
                 Ok(state)

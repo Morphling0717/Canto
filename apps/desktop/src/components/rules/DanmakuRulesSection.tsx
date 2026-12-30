@@ -10,7 +10,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   SkipForward,
   Sparkles,
   Trash2,
@@ -50,7 +49,7 @@ const ENTER_MODES: ReadonlyArray<{ id: DanmakuEnterMode; label: string }> = [
   { id: "off", label: "关闭" },
   { id: "ticker", label: "底部滚条" },
   { id: "guard_only", label: "仅大航海" },
-  { id: "all", label: "全部入流" },
+  { id: "all", label: "全部显示" },
 ];
 
 export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
@@ -138,7 +137,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
     setUidInput("");
     if (added > 0) {
       patchDanmaku({ blocked_uids: merged });
-      flashNotice(`已拉黑 ${added} 个观众 UID`);
+      flashNotice(`已屏蔽 ${added} 个用户`);
     }
   };
 
@@ -161,7 +160,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
   const handleResetStats = async () => {
     try {
       await fireflyApi.resetChatStats();
-      flashNotice("已重置本场互动小计（可见弹幕不受影响）");
+      flashNotice("已重置本场弹幕统计");
     } catch {
       flashNotice("重置失败，请稍后重试");
     }
@@ -170,9 +169,9 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
   const handleBurstDemo = async () => {
     try {
       await fireflyApi.injectMockChatEvent("burst");
-      flashNotice("已注入 12 条模拟演练信号（含盲盒/SC/上舰/红包）");
+      flashNotice("已发送 12 条测试弹幕");
     } catch {
-      flashNotice("注入演练信号失败");
+      flashNotice("发送测试弹幕失败");
     }
   };
 
@@ -184,36 +183,28 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* 1. SESSION INTERACTION RECAP CARD (4-Tier Monetary Clarity · Zero Viewer-Detail Disk Persistence) */}
+      {/* 1. SESSION STATS CARD */}
       <section className="glass-panel min-w-0 space-y-4 rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <MessageSquareText className="h-4 w-4 canto-ink-amber" />
-              <h2 className="text-base font-bold text-[var(--canto-ink)]">
-                本场弹幕与互动小计
-              </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <MessageSquareText className="h-4 w-4 canto-ink-amber" />
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">
+              本场弹幕统计
+            </h2>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${
+                wsStatus === "connected"
+                  ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-400"
+                  : "border-amber-400/30 bg-amber-500/10 text-amber-400"
+              }`}
+            >
               <span
-                className={`canto-mono inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${
-                  wsStatus === "connected"
-                    ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-400"
-                    : "border-amber-400/30 bg-amber-500/10 text-amber-400"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  wsStatus === "connected" ? "bg-emerald-400" : "bg-amber-400"
                 }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    wsStatus === "connected" ? "bg-emerald-400" : "bg-amber-400"
-                  }`}
-                />
-                {wsStatus === "connected" ? "LIVE /ws/chat" : "重连中"}
-              </span>
-              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-                独立于 300 条展示缓冲 · 仅内存聚合 · 不落盘存观众明细
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[var(--canto-ink-secondary)]">
-              严格按「已核验实付 / 估算 / 免费银瓜子 / 未知新币种」四档分列统计；所有金额均为观众侧支出，绝非主播分成后实际收益。
-            </p>
+              />
+              {wsStatus === "connected" ? "已连接" : "重连中"}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -223,7 +214,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-xs font-medium text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)]/50 hover:text-[var(--canto-ink)]"
             >
               <Sparkles className="h-3.5 w-3.5 canto-ink-amber" />
-              演练 12 连信号
+              发送测试弹幕
             </button>
             <button
               type="button"
@@ -233,12 +224,12 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               {copiedRecap ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  已复制脱敏汇总
+                  已复制
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  复制脱敏汇总
+                  复制统计
                 </>
               )}
             </button>
@@ -248,7 +239,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              重置本场小计
+              重置
             </button>
           </div>
         </div>
@@ -259,33 +250,20 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
           </div>
         )}
 
-        {/* 4-Tier Monetary Clarity Grid */}
+        {/* 4 Stat Cards */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border border-[var(--canto-accent)]/30 bg-[var(--canto-accent-soft)]/50 p-3.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-              <span>已核验观众实付</span>
-              <span className="canto-mono rounded bg-[var(--canto-accent)]/20 px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--canto-accent)]">
-                VERIFIED
-              </span>
+            <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+              付费礼物与 SC
             </div>
             <div className="canto-mono mt-1.5 text-2xl font-bold tracking-tight text-[var(--canto-accent)]">
               {formatMilliCny(stats.confirmed_spend_milli_cny)}
             </div>
-            <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              仅计已实付核验金瓜子/SC/上舰（非主播收益）
-            </div>
           </div>
 
           <div className="rounded-2xl border border-sky-400/25 bg-sky-500/10 p-3.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-              <span>
-                {(stats.douyin_diamonds_total ?? 0) > 0
-                  ? "抖音钻数 / 估算参考"
-                  : "未实付核验估算"}
-              </span>
-              <span className="canto-mono rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-400">
-                ESTIMATED
-              </span>
+            <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+              抖音礼物（估算）
             </div>
             <div className="canto-mono mt-1.5 text-2xl font-bold tracking-tight text-sky-400">
               {(stats.douyin_diamonds_total ?? 0) > 0 ? (
@@ -302,35 +280,21 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 "¥0"
               )}
             </div>
-            <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              {(stats.douyin_diamonds_total ?? 0) > 0
-                ? "按公开换算参考（10 钻 ≈ ¥1.00），不等同于确认现金或主播实得，绝不混入实付总额"
-                : "红包/目录折算等估算值，绝不混入实付总额"}
-            </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-              <span>免费银瓜子礼物</span>
-              <span className="canto-mono rounded bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]">
-                FREE
-              </span>
+            <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+              免费礼物
             </div>
             <div className="canto-mono mt-1.5 text-2xl font-bold tracking-tight text-[var(--canto-ink)]">
               {stats.free_coin_total.toLocaleString()}
               <span className="ml-1 text-xs font-normal text-[var(--canto-ink-muted)]">银瓜子</span>
             </div>
-            <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              共 {stats.free_gift_count} 笔免费礼物，永不折算人民币
-            </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-              <span>盲盒盈亏 / 未知币种</span>
-              <span className="canto-mono rounded bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]">
-                BLIND · SAFE
-              </span>
+            <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+              盲盒盈亏
             </div>
             <div
               className={`canto-mono mt-1.5 text-2xl font-bold tracking-tight ${
@@ -346,9 +310,6 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 : stats.blind_box_net_profit_milli_cny < 0
                   ? `亏 ${formatMilliCny(Math.abs(stats.blind_box_net_profit_milli_cny))}`
                   : "¥0"}
-            </div>
-            <div className="mt-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-              未知/新币种隔离：{stats.unknown_currency_gift_count} 笔
             </div>
           </div>
         </div>
@@ -378,15 +339,15 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
         </div>
       </section>
 
-      {/* 2. TWO-COLUMN DECK: LEFT = OFFLINE LOCAL TTS, RIGHT = FINE-GRAINED FILTERS & BLOCKLISTS */}
+      {/* 2. TWO-COLUMN DECK: LEFT = TTS, RIGHT = FILTERS & BLOCKLISTS */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* LEFT 6 COLS: OFFLINE LOCAL WINDOWS TTS */}
+        {/* LEFT 6 COLS: DANMAKU TTS */}
         <section className="glass-panel min-w-0 space-y-4 rounded-3xl p-5 sm:p-6 xl:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Volume2 className="h-4 w-4 canto-ink-amber" />
               <h2 className="text-base font-bold text-[var(--canto-ink)]">
-                本地离线语音播报（TTS）
+                弹幕语音播报
               </h2>
             </div>
             <button
@@ -403,41 +364,34 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                   dm.tts_enabled ? "bg-current" : "bg-[var(--canto-hairline-strong)]"
                 }`}
               />
-              {dm.tts_enabled ? "已开启离线播报" : "开启离线播报"}
+              {dm.tts_enabled ? "开" : "关"}
             </button>
           </div>
 
-          {/* T15 Strict Offline Voice Availability Banner */}
-          <div
-            className={`flex items-start gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs ${
-              ttsSnap.availability === "ready"
-                ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-400"
-                : "border-amber-400/35 bg-amber-500/10 text-amber-300"
-            }`}
-          >
-            {ttsSnap.availability === "ready" ? (
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-            ) : (
+          {/* Voice Missing Warning Banner (hidden when ready) */}
+          {ttsSnap.availability !== "ready" && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            )}
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="font-semibold">
-                {ttsSnap.availability === "ready"
-                  ? "纯离线本机语音已就绪（断网可用 · 已屏蔽云端音色）"
-                  : "离线中文语音降级提示（T15 安全保护）"}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="font-semibold">未找到离线中文语音包</div>
+                <div className="leading-relaxed opacity-90">{ttsSnap.availabilityDetail}</div>
+                {ttsSnap.lastError && (
+                  <div className="pt-0.5 text-rose-400">{ttsSnap.lastError}</div>
+                )}
               </div>
-              <div className="opacity-90 leading-relaxed">{ttsSnap.availabilityDetail}</div>
-              {ttsSnap.lastError && (
-                <div className="pt-0.5 text-rose-400">{ttsSnap.lastError}</div>
-              )}
             </div>
-          </div>
+          )}
+          {ttsSnap.availability === "ready" && ttsSnap.lastError && (
+            <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+              {ttsSnap.lastError}
+            </div>
+          )}
 
           {/* Offline Voice Picker + Quick Transport Controls */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-                本机离线音色（仅列出系统本地语音包，共 {ttsSnap.localVoices.length} 个）
+                离线音色（{ttsSnap.localVoices.length} 个）
               </label>
               <button
                 type="button"
@@ -453,10 +407,10 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               onChange={(e) => patchDanmaku({ tts_voice_uri: e.target.value })}
               className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
             >
-              <option value="">自动选择本机离线中文音色（推荐）</option>
+              <option value="">自动选择离线中文音色</option>
               {ttsSnap.localVoices.map((v) => (
                 <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang}) · 离线
+                  {v.name} ({v.lang})
                 </option>
               ))}
             </select>
@@ -466,12 +420,12 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 type="button"
                 onClick={() => {
                   const ok = danmakuTtsController.speakTest();
-                  if (ok) flashNotice("正在用本机离线语音试听播报...");
+                  if (ok) flashNotice("正在试听语音播报...");
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
               >
                 <Play className="h-3.5 w-3.5" />
-                试听离线语音
+                试听
               </button>
               <button
                 type="button"
@@ -493,36 +447,36 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 {ttsSnap.sessionMuted ? (
                   <>
                     <VolumeX className="h-3.5 w-3.5" />
-                    已临时静音（点此恢复）
+                    已静音（点此恢复）
                   </>
                 ) : (
                   <>
                     <VolumeX className="h-3.5 w-3.5" />
-                    一键静音{scToggleTts ? ` (${scToggleTts})` : ""}
+                    静音{scToggleTts ? ` (${scToggleTts})` : ""}
                   </>
                 )}
               </button>
             </div>
           </div>
 
-          {/* Live Queue Status Strip (Max 5 · SC/Guard Preemption) */}
+          {/* Live Queue Status Strip */}
           <div className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="canto-mono text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-                队列 {ttsSnap.queue.length}/{MAX_TTS_QUEUE}（SC / 上舰高优插队）
+                队列 {ttsSnap.queue.length}/{MAX_TTS_QUEUE}
               </span>
               <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
-                已播 {ttsSnap.spokenCount} · 溢丢 {ttsSnap.droppedCount}
+                已播 {ttsSnap.spokenCount}
               </span>
             </div>
             <div className="mt-1.5 truncate text-[11.5px] text-[var(--canto-ink)]">
               {ttsSnap.speaking
                 ? `正在朗读：${ttsSnap.speaking.text}`
                 : ttsSnap.sessionMuted
-                  ? "播报已临时静音（清空队列且断开朗读）"
+                  ? "已静音"
                   : dm.tts_enabled
-                    ? "待命中：收到新弹幕 / SC / 上舰后自动排队播报（不回放历史积压）"
-                    : "未开启实时播报（可点击上方「试听离线语音」先测音色）"}
+                    ? "等待新弹幕"
+                    : "未开启播报"}
             </div>
           </div>
 
@@ -589,27 +543,27 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               [
                 {
                   key: "tts_read_super_chat",
-                  label: "SC 醒目留言（最高优）",
+                  label: "醒目留言 (SC)",
                   val: dm.tts_read_super_chat,
                 },
                 {
                   key: "tts_read_guard",
-                  label: "大航海 / 上舰（最高优）",
+                  label: "大航海 / 上舰",
                   val: dm.tts_read_guard,
                 },
                 {
                   key: "tts_read_gifts",
-                  label: "付费礼物与盲盒（高优）",
+                  label: "付费礼物与盲盒",
                   val: dm.tts_read_gifts,
                 },
                 {
                   key: "tts_read_danmaku",
-                  label: "普通聊天弹幕",
+                  label: "普通弹幕",
                   val: dm.tts_read_danmaku,
                 },
                 {
                   key: "tts_read_username",
-                  label: "朗读观众昵称前缀",
+                  label: "朗读观众昵称",
                   val: dm.tts_read_username,
                 },
               ] as const
@@ -622,13 +576,13 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               >
                 <span className="text-[var(--canto-ink-secondary)]">{row.label}</span>
                 <span
-                  className={`canto-mono rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     row.val
                       ? "bg-[var(--canto-accent)]/20 text-[var(--canto-accent)]"
                       : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-muted)]"
                   }`}
                 >
-                  {row.val ? "ON" : "OFF"}
+                  {row.val ? "开" : "关"}
                 </span>
               </button>
             ))}
@@ -636,11 +590,10 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
 
           <div className="space-y-1.5">
             <div className="text-xs text-[var(--canto-ink-secondary)]">
-              付费礼物语音播报最低门槛（防小礼物刷屏念稿，当前：
+              付费礼物播报最低金额：
               <span className="canto-mono font-semibold text-[var(--canto-ink)]">
                 {ttsMinGiftYuan > 0 ? `¥${ttsMinGiftYuan}` : "全部付费礼物"}
               </span>
-              ）
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {TTS_GIFT_PRESETS_CNY.map((yuan) => {
@@ -664,34 +617,27 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
           </div>
         </section>
 
-        {/* RIGHT 6 COLS: FINE-GRAINED FILTERS, THRESHOLDS & BLOCKLISTS */}
+        {/* RIGHT 6 COLS: FILTERS, THRESHOLDS & BLOCKLISTS */}
         <section className="glass-panel min-w-0 space-y-4 rounded-3xl p-5 sm:p-6 xl:col-span-6">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Filter className="h-4 w-4 canto-ink-amber" />
-              <h2 className="text-base font-bold text-[var(--canto-ink)]">
-                弹幕过滤、屏蔽词与黑名单
-              </h2>
-            </div>
-            <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-              实时同步悬浮窗 / OBS / Spout2
-            </span>
+          <div className="flex items-center gap-2">
+            <Filter className="h-4 w-4 canto-ink-amber" />
+            <h2 className="text-base font-bold text-[var(--canto-ink)]">
+              弹幕过滤与屏蔽
+            </h2>
           </div>
 
-          {/* Anti-Noise Filter Switches */}
+          {/* Filter Switches */}
           <div className="space-y-2">
             {(
               [
                 {
                   key: "hide_lottery_danmaku",
-                  title: "隐藏抽奖 / 红包 / 节奏风暴口令弹幕",
-                  desc: "自动过滤平台自带的抽奖、红包与节奏风暴口令，不干扰正常聊天",
+                  title: "隐藏抽奖、红包口令弹幕",
                   val: dm.hide_lottery_danmaku,
                 },
                 {
                   key: "hide_song_commands",
-                  title: "隐藏「点歌 / 切歌 / 调音」指令弹幕",
-                  desc: "只把指令交给歌匣点歌引擎执行，不再把弹幕区刷成一长串点歌命令",
+                  title: "隐藏点歌、切歌指令弹幕",
                   val: dm.hide_song_commands,
                 },
               ] as const
@@ -702,20 +648,17 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 onClick={() => patchDanmaku({ [item.key]: !item.val })}
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5 text-left transition-colors hover:border-[var(--canto-hairline-strong)]"
               >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[var(--canto-ink)]">{item.title}</div>
-                  <div className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                    {item.desc}
-                  </div>
-                </div>
+                <span className="min-w-0 text-xs font-semibold text-[var(--canto-ink)]">
+                  {item.title}
+                </span>
                 <span
-                  className={`canto-mono shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
                     item.val
                       ? "bg-[var(--canto-accent)] text-[var(--canto-text-on-accent)]"
                       : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-muted)]"
                   }`}
                 >
-                  {item.val ? "ON" : "OFF"}
+                  {item.val ? "开" : "关"}
                 </span>
               </button>
             ))}
@@ -724,13 +667,8 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
           {/* Min Paid Gift Display Threshold */}
           <div className="space-y-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-semibold text-[var(--canto-ink)]">
-                  付费礼物最低上屏金额门槛
-                </div>
-                <div className="text-[10.5px] text-[var(--canto-ink-muted)]">
-                  低于此金额的付费礼物仅隐藏显示，仍会精确计入本场实付小计
-                </div>
+              <div className="text-xs font-semibold text-[var(--canto-ink)]">
+                付费礼物最低显示金额
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-[var(--canto-ink-muted)]">¥</span>
@@ -791,7 +729,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     handleAddKeywords();
                   }
                 }}
-                placeholder="输入屏蔽词，支持逗号分隔批量添加（回车确认）"
+                placeholder="输入屏蔽词，多个用逗号分隔"
                 className="min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 py-1.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
               />
               <button
@@ -824,7 +762,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               </div>
             ) : (
               <div className="text-[11px] text-[var(--canto-ink-muted)]">
-                暂无弹幕屏蔽词；命中屏蔽词的普通弹幕与 SC 将不会上屏也不会触发语音播报。
+                暂无屏蔽词
               </div>
             )}
           </div>
@@ -834,7 +772,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--canto-ink)]">
                 <Ban className="h-3.5 w-3.5 text-rose-400" />
-                <span>弹幕黑名单 UID（{dm.blocked_uids.length}/256）</span>
+                <span>屏蔽用户（{dm.blocked_uids.length}/256）</span>
               </div>
               {dm.blocked_uids.length > 0 && (
                 <button
@@ -843,7 +781,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                   className="inline-flex items-center gap-1 text-[11px] text-rose-400 hover:underline"
                 >
                   <Trash2 className="h-3 w-3" />
-                  全部解封
+                  清空
                 </button>
               )}
             </div>
@@ -857,7 +795,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     handleAddUids();
                   }
                 }}
-                placeholder="输入 B 站 UID（或在导播舱弹幕行点屏蔽图标一键加入）"
+                placeholder="输入用户 UID"
                 className="canto-mono min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 py-1.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
               />
               <button
@@ -866,7 +804,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                 className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
               >
                 <Plus className="h-3.5 w-3.5" />
-                拉黑
+                添加
               </button>
             </div>
             {dm.blocked_uids.length > 0 ? (
@@ -880,7 +818,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRemoveUid(uid)}
-                      aria-label={`解封 UID ${uid}`}
+                      aria-label={`移除 UID ${uid}`}
                       className="rounded-full p-0.5 opacity-75 hover:opacity-100"
                     >
                       <X className="h-3 w-3" />
@@ -890,16 +828,16 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
               </div>
             ) : (
               <div className="text-[11px] text-[var(--canto-ink-muted)]">
-                暂无黑名单 UID；拉黑后该用户的弹幕、进房、礼物与 SC 均不会在弹幕姬显示。
+                暂无屏蔽用户
               </div>
             )}
           </div>
 
-          {/* Quick Enter & Animated Emoticon Resurrection Row */}
+          {/* Enter & Emoticon Options */}
           <div className="space-y-2 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-                进房欢迎提示
+                进房提示
               </span>
               <div className="flex flex-wrap items-center gap-1">
                 {ENTER_MODES.map((m) => (
@@ -920,7 +858,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
               <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-                还原 B 站动态装扮 / 收藏集 / 充电动态表情包
+                B 站动态表情包
               </span>
               <button
                 type="button"
@@ -935,12 +873,12 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
                 }`}
               >
-                {dm.animate_bilibili_emots !== false ? "已开启（自动动图）" : "已关闭（保持静态）"}
+                {dm.animate_bilibili_emots !== false ? "开" : "关"}
               </button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
               <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-                Spout2 (Shoost) 输出定格动态表情为静态帧
+                Spout2 输出静态表情
               </span>
               <button
                 type="button"
@@ -955,13 +893,13 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     : "bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
                 }`}
               >
-                {dm.spout_freeze_stickers ? "已开启（静态省性能）" : "已关闭（默认 60fps 动图）"}
+                {dm.spout_freeze_stickers ? "开" : "关"}
               </button>
             </div>
             {isTauriRuntime() && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2">
                 <span className="text-xs font-medium text-[var(--canto-ink-secondary)]">
-                  本房舰长表情本地自定义动图目录（custom-emotes/）
+                  自定义表情目录
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -980,7 +918,7 @@ export const DanmakuRulesSection: React.FC<DanmakuRulesSectionProps> = ({
                     }}
                     className="rounded-lg bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                   >
-                    刷新生效
+                    刷新
                   </button>
                 </div>
               </div>

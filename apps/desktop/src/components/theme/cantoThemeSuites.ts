@@ -56,7 +56,7 @@ export interface CantoThemeSuiteMeta {
 
 /**
  * 10 Built-in Themes (7 Dark Styled + 2 Light Styled + 1 Minimalist Customizable `simple`),
- * unified across `01 点歌板`, `03 逐字歌词`, `07 弹幕姬`, and `一键套装`.
+ * unified across Song Board, Karaoke Lyrics, and Danmaku.
  */
 export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
   {
@@ -67,7 +67,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "暗夜歌剧雕框、翼冠与五线谱音符",
+    desc: "",
     accent: "#d946ef",
     secondary: "#f0abfc",
     defaultBgHex: "#11071e",
@@ -84,7 +84,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "暮紫尖拱花窗、蓝闪蝶与星月珠链",
+    desc: "",
     accent: "#c084fc",
     secondary: "#67e8f9",
     defaultBgHex: "#120f26",
@@ -101,7 +101,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "酒红菱格丝绒、蕾丝花边与缎带蝴蝶结",
+    desc: "",
     accent: "#fb7185",
     secondary: "#ffe4e6",
     defaultBgHex: "#1e0a14",
@@ -118,7 +118,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "曜石切角星仪、日蚀星盘与月相轨道",
+    desc: "",
     accent: "#818cf8",
     secondary: "#e2e8f0",
     defaultBgHex: "#0a0d1a",
@@ -135,7 +135,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "暗梅描金画轴、工笔垂樱与朱砂印章",
+    desc: "",
     accent: "#f472b6",
     secondary: "#fde68a",
     defaultBgHex: "#230e19",
@@ -148,11 +148,11 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     id: "cyber",
     code: "C-06",
     name: "赛博战术仪",
-    shortName: "赛博战术",
+    shortName: "赛博战术仪",
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "切角战术视窗、扫描光束与霓虹标识",
+    desc: "",
     accent: "#22d3ee",
     secondary: "#f43f5e",
     defaultBgHex: "#060d1a",
@@ -169,7 +169,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "",
-    desc: "镂空几何蕾丝圆窗、晶体星云与缎带玫瑰",
+    desc: "",
     accent: "#818cf8",
     secondary: "#67e8f9",
     defaultBgHex: "#15163a",
@@ -186,7 +186,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "light",
     badge: "浅色",
-    desc: "象牙暖白底板、古铜金角花与剧场流苏",
+    desc: "",
     accent: "#b8742a",
     secondary: "#8c1d3d",
     defaultBgHex: "#faf3e4",
@@ -203,7 +203,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "light",
     badge: "浅色",
-    desc: "樱奶瓷白画框、糖霜蕾丝与深梅高对比字",
+    desc: "",
     accent: "#ec6fa4",
     secondary: "#60a5fa",
     defaultBgHex: "#fff6fa",
@@ -220,7 +220,7 @@ export const CANTO_THEME_SUITES: readonly CantoThemeSuiteMeta[] = [
     group: "couture",
     polarity: "dark",
     badge: "可配色",
-    desc: "无花哨装饰的极简风，支持自由定制全模块配色与圆角",
+    desc: "",
     accent: "#38bdf8",
     secondary: "#a78bfa",
     defaultBgHex: "#111520",
@@ -463,49 +463,49 @@ export const BOARD_LAYOUT_PRESETS: readonly BoardLayoutPresetMeta[] = [
   {
     id: "orbital_timeline",
     code: "BRD-01",
-    name: "标准主舞台",
-    badge: "原厂纵轨",
-    desc: "完整主题点歌主舱 + 饰件 + 纵轨待播席",
+    name: "默认竖排",
+    badge: "",
+    desc: "",
     accent: "#d946ef",
   },
   {
     id: "card_bento",
     code: "BRD-02",
-    name: "经典浮雕卡",
-    badge: "卡片",
-    desc: "大气顶栏 + 封面焦点卡片 + 层次感待播条，百搭任意直播间",
+    name: "分块卡片",
+    badge: "",
+    desc: "",
     accent: "#93c5fd",
   },
   {
     id: "turntable_deck",
     code: "BRD-03",
-    name: "双栏黑胶台",
-    badge: "机械双栏",
-    desc: "左栏 33⅓ 转速唱盘 + 联动 S 型机械唱臂，右栏 A1/A2 唱片套",
+    name: "黑胶双栏",
+    badge: "",
+    desc: "",
     accent: "#fb923c",
   },
   {
     id: "broadcast_bar",
     code: "BRD-04",
-    name: "演播底栏带",
-    badge: "超窄横条",
-    desc: "360° 环形进度封面 + 微型波形 + 横向胶囊队列，游戏不挡屏",
+    name: "紧凑横条",
+    badge: "",
+    desc: "",
     accent: "#38bdf8",
   },
   {
     id: "tactical_hud",
     code: "BRD-05",
-    name: "战术示波仪",
-    badge: "机甲仪表",
-    desc: "内置实时示波器 + 准星封面 + 24 格 LED 进度矩阵与编号队列",
+    name: "波形面板",
+    badge: "",
+    desc: "",
     accent: "#22d3ee",
   },
   {
     id: "editorial_scroll",
     code: "BRD-06",
-    name: "竖印诗笺轴",
-    badge: "国风立轴",
-    desc: "左栏竖排书法题头 + 朱红印章 + 月洞窗圆封面 + 传统点线节目单",
+    name: "古风竖标",
+    badge: "",
+    desc: "",
     accent: "#f472b6",
   },
 ] as const;
@@ -527,9 +527,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "signature",
     code: "DM-01",
-    name: "标准剧场",
-    badge: "标准",
-    desc: "完整呈现主题外框、名牌与礼物/SC/上舰专属卡片",
+    name: "标准列表",
+    badge: "",
+    desc: "",
     accent: "#d946ef",
     orientation: "portrait",
     recommendedSize: { w: 480, h: 720 },
@@ -537,9 +537,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "spotlight_split",
     code: "DM-02",
-    name: "荣光双区台",
-    badge: "神龛双舱",
-    desc: "上舱常驻付费 / SC 荣光焦点展台 + 雕花横梁 + 下舱实时弹幕席",
+    name: "礼物置顶",
+    badge: "",
+    desc: "",
     accent: "#f5b95f",
     orientation: "portrait",
     recommendedSize: { w: 480, h: 740 },
@@ -547,9 +547,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "duet_dialog",
     code: "DM-03",
-    name: "交错对谈台",
-    badge: "左右双轨",
-    desc: "普通观众左轨外置头像气泡 ↔ 大航海 / 主播 / 回复右轨流光应答",
+    name: "左右对话",
+    badge: "",
+    desc: "",
     accent: "#67e8f9",
     orientation: "portrait",
     recommendedSize: { w: 480, h: 720 },
@@ -557,9 +557,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "depth_cascade",
     code: "DM-04",
-    name: "景深追光流",
-    badge: "3D景深",
-    desc: "底部最新弹幕 1.04× 聚光主焦 + 上方 5 阶 Z 轴透视退远与柔和光束",
+    name: "远近渐隐",
+    badge: "",
+    desc: "",
     accent: "#c084fc",
     orientation: "portrait",
     recommendedSize: { w: 480, h: 720 },
@@ -567,9 +567,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "vertical_scroll",
     code: "DM-05",
-    name: "竖排诗笺卷",
-    badge: "真竖排卷",
-    desc: "90° 真竖排纵书手卷（从右向左展开）+ 竖向牙牌名签与立式圣旨",
+    name: "古风竖排",
+    badge: "",
+    desc: "",
     accent: "#fda4af",
     orientation: "handscroll",
     recommendedSize: { w: 720, h: 460 },
@@ -577,9 +577,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "orbital_compact",
     code: "DM-07",
-    name: "星轨战术轴",
-    badge: "双倍高密",
-    desc: "贯穿发光星轨时间脊（◉→○）+ 单行遥测密排矩阵 + 侧挂告警模块",
+    name: "单行紧凑",
+    badge: "",
+    desc: "",
     accent: "#34d399",
     orientation: "portrait",
     recommendedSize: { w: 460, h: 720 },
@@ -587,9 +587,9 @@ export const DANMAKU_LAYOUT_PRESETS: readonly DanmakuLayoutPresetMeta[] = [
   {
     id: "floating_stream",
     code: "DM-08",
-    name: "无框悬浮流",
-    badge: "无框",
-    desc: "零外框零底盒纯透明空气感 + 轮廓描边与身份徽标",
+    name: "纯字无框",
+    badge: "",
+    desc: "",
     accent: "#fb923c",
     orientation: "portrait",
     recommendedSize: { w: 460, h: 720 },
@@ -779,12 +779,7 @@ export interface CoutureColorVarsResult {
 }
 
 /**
- * 3-Mode Couture Color Engine (`theme_native` | `cover_auto` | `custom`) + optional
- * `ornament_hue_sync` for all 3 live sources (`01 点歌板` · `03 逐字歌词` · `07 弹幕姬`).
- *
- * - `theme_native` (default): 100% pure studio-authored Couture palette & untouched `@2x` illustrations.
- * - `cover_auto`: harmonizes accent & secondary with OKLab cover palette.
- * - `custom`: applies user palette / per-slot colors; optional gentle `hue-rotate()` on ornaments.
+ * Color variable resolver for built-in and external themes across Song Board, Lyrics, and Danmaku.
  */
 export function isSimpleCustomizableTheme(theme: string | undefined | null): boolean {
   return normalizeCantoThemeId(theme, "nocturne") === "simple";
@@ -1160,7 +1155,7 @@ function normalizeDanmakuAvatarMode(
 }
 
 /**
- * Explicit lossless legacy migration & bounds normalization for Song Board (`01 点歌板`).
+ * Explicit lossless legacy migration & bounds normalization for Song Board.
  * Kept in `cantoThemeSuites.ts` (outside `types.ts`) so `remote.html` stays strictly <= 380 KB.
  */
 export function resolveOverlayBoardConfig(
@@ -1340,7 +1335,7 @@ export function resolveOverlayBoardConfig(
 }
 
 /**
- * Explicit lossless legacy migration & Couture visual config resolver for Danmaku (`07 弹幕姬`).
+ * Explicit lossless legacy migration & visual config resolver for Danmaku.
  */
 export function resolveDanmakuVisualConfig(
   raw?: Partial<DanmakuAssistantConfig> | null,

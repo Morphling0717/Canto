@@ -212,9 +212,9 @@ impl FireflyEngine {
                         if tripped_breaker {
                             engine.emit_toast(
                                 "warning",
-                                "连续播放失败已暂停自动切歌",
+                                "连续播放失败，已暂停自动切歌",
                                 format!(
-                                    "连续 {} 首曲目播放出错，已熔断自动切歌以避免刷屏，请检查网络或平台登录态后手动继续",
+                                    "连续 {} 首歌曲播放出错，已暂停自动切歌，请检查网络或账号登录状态",
                                     MAX_CONSECUTIVE_PLAY_ERRORS
                                 ),
                             );
@@ -486,9 +486,9 @@ impl FireflyEngine {
                             } else {
                                 engine.emit_toast(
                                     "warning",
-                                    "B站弹幕未登录脱敏提醒",
+                                    "B 站弹幕未登录提醒",
                                     format!(
-                                        "直播间 {room_id}：{message}。请前往「直播间与账号」扫码登录 B站账号，即可获取完整昵称、UID 与粉丝牌"
+                                        "直播间 {room_id}：{message}。登录 B 站账号后可获取完整昵称、UID 与粉丝牌"
                                     ),
                                 );
                             }
@@ -1113,38 +1113,28 @@ impl FireflyEngine {
 
         // Step 3: Execute unified external ducking side effects safely with no locks held
         let duck_executed = match decision.duck_action.clone() {
-            DuckAction::PauseInternal { by_label, is_prior } => {
+            DuckAction::PauseInternal {
+                by_label,
+                is_prior: _,
+            } => {
                 self.pause_for_prior_ducking();
-                if is_prior {
-                    self.emit_toast(
-                        "info",
-                        "唱见自动避让已触发",
-                        format!("检测到 {by_label} 开唱，已平滑淡出暂停萤幕点歌 BGM"),
-                    );
-                } else {
-                    self.emit_toast(
-                        "info",
-                        "外部播放自动避让已触发",
-                        format!("检测到 {by_label} 开始播放，已平滑淡出暂停萤幕 BGM"),
-                    );
-                }
+                self.emit_toast(
+                    "info",
+                    "已自动暂停内置播放",
+                    format!("检测到 {by_label} 正在播放，已自动暂停歌匣播放"),
+                );
                 true
             }
-            DuckAction::ResumeInternal { by_label, is_prior } => {
+            DuckAction::ResumeInternal {
+                by_label,
+                is_prior: _,
+            } => {
                 self.resume_internal_only();
-                if is_prior {
-                    self.emit_toast(
-                        "info",
-                        "唱见演唱结束 · 自动续播",
-                        format!("{by_label} 已结束并度过宽限期，已淡入恢复点歌 BGM"),
-                    );
-                } else {
-                    self.emit_toast(
-                        "info",
-                        "外部播放结束 · 自动续播",
-                        format!("{by_label} 已暂停/结束，已平滑淡入恢复萤幕 BGM"),
-                    );
-                }
+                self.emit_toast(
+                    "info",
+                    "已自动恢复播放",
+                    format!("{by_label} 已停止播放，已恢复歌匣播放"),
+                );
                 true
             }
             DuckAction::None => false,
@@ -1679,7 +1669,7 @@ impl FireflyEngine {
         });
 
         if let Some(reason) = skip_reason {
-            self.emit_toast("warning", "播中超时强切", reason);
+            self.emit_toast("warning", "已达时长上限，自动切歌", reason);
             let eng = Arc::clone(self);
             self.rt_handle.spawn(async move {
                 let _ = eng.play_next_with_reason(false, false).await;

@@ -3,8 +3,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const playbillManifest: ThemeManifest = {
   id: "playbill",
-  name: "Playbill · 鎏金暖笺",
-  subtitle: "象牙棉浆歌剧节目单、古金羽毛笔火漆顶徽、撕口票根 SC 与绯红流苏红包",
+  name: "鎏金暖笺",
+  subtitle: "象牙暖色外框、羽毛笔火漆徽章与金角花装饰",
   version: "1.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Architecture Team",
@@ -12,13 +12,11 @@ export const playbillManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:playbill",
   designSummary:
-    "浅色暖调歌剧节目单舞台（支持鎏金剧场全框 grand_playbill 与无框暖笺浮条 ivory_margin 双变体），以古铜金巴洛克角花、破框羽毛笔竖琴火漆顶徽、垂坠绯红真丝流苏与深焙浓缩墨色精排文字打造高可读浅色弹幕体验。",
+    "浅色暖调风格，支持有外框与无外框两种样式，包含羽毛笔顶部徽章、金色角花、流苏装饰与深色清晰文字。",
   architectureHighlights: [
-    "独立 React 组件树 PlaybillRenderer（grand_playbill 鎏金节目单外框 + ivory_margin 纯净无框暖笺双变体）",
-    "3 件 2× 去溢色透明 PNG 原创插画（羽毛笔火漆顶徽 / 绯红剧场流苏 / 巴洛克金角花）+ 2 件原创结构 SVG（鎏金双线框 / 月桂花环）",
-    "SC 采用经典剧场撕口票根（Box-Office Perforated Ticket）结构，总督弹幕极性反转为皇家包厢绯红丝绒烫金铭牌",
-    "盲盒配备高对比古铜印记「花·标价·赚」三联票条，全组件零省略号、零截断并支持常驻流苏微摆与金箔星芒动效",
-    "原生支持 0%~100% 空心外框独立透明、气泡宽度与左中右对齐，以及 13px+ 高对比进房/在线状态胶囊",
+    "支持有外框（grand_playbill）与无外框（ivory_margin）切换",
+    "醒目留言采用票根样式，总督弹幕采用深红烫金反色卡片",
+    "支持气泡宽度、左右居中对齐与外框/背景独立透明度调节",
   ],
   assets: {
     frames: ["./danmaku-assets/playbill/playbill-gold-frame.svg"],
@@ -53,13 +51,13 @@ export const playbillManifest: ThemeManifest = {
   variants: [
     {
       id: "grand_playbill",
-      label: "鎏金剧场节目单",
-      description: "完整象牙棉浆外框 + 羽毛笔竖琴火漆顶徽 + 四角巴洛克金花与垂坠绯红流苏",
+      label: "有外框",
+      description: "显示象牙暖色外框、顶部徽章、四角金花与流苏",
     },
     {
       id: "ivory_margin",
-      label: "无框暖笺浮条",
-      description: "隐藏节目单外框与底板，保留象牙烫金暖笺条与剧场票根事件卡清爽悬浮",
+      label: "无外框",
+      description: "隐藏外框与背景，仅显示暖色弹幕条与事件卡片",
     },
   ],
 };

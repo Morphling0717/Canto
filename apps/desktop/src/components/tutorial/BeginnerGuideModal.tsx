@@ -30,7 +30,7 @@ interface BeginnerGuideModalProps {
 type AudienceFilter = "all" | TutorialAudience;
 
 const AUDIENCE_FILTERS: Array<{ id: AudienceFilter; label: string }> = [
-  { id: "all", label: "全部 10 课" },
+  { id: "all", label: "全部" },
   { id: "vtuber", label: "虚拟主播" },
   { id: "singer", label: "唱见 / 歌回" },
   { id: "obs", label: "OBS / 直播姬" },
@@ -56,9 +56,7 @@ function saveCompletedSet(set: Set<string>): void {
 }
 
 /**
- * 歌匣 · Canto 内置「新手上手指南 · Beginner Guide」
- * - 10 课全「说人话」保姆级图文动图教程，适配暗夜剧场与宣纸明场双主题
- * - 左侧分组目录 + 人群筛选 + 学习勾选进度；右侧高清动图舞台 + 步骤卡 + 避坑提示 + 一键「带我去这里」
+ * 使用教程弹窗：左侧分组章节与完成进度，右侧视频演示、步骤说明与快捷跳转。
  */
 export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
   open,
@@ -157,7 +155,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="歌匣新手上手指南"
+      aria-label="使用教程"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -173,18 +171,13 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
               <BookOpen className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="canto-serif text-[17px] font-semibold tracking-tight text-[var(--canto-ink)]">
-                  歌匣 · 新手上手指南
-                </h2>
-                <span className="canto-mono rounded-full border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)]">
-                  已学 {doneCount}/{totalCount}
-                </span>
-              </div>
-              <p className="mt-0.5 truncate text-xs text-[var(--canto-ink-secondary)]">
-                全篇说人话 · 高清自动缩放动图演示 · 每课底部点一下直接带你去配置
-              </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="canto-serif text-[17px] font-semibold tracking-tight text-[var(--canto-ink)]">
+                使用教程
+              </h2>
+              <span className="canto-mono rounded-full border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)]">
+                已完成 {doneCount}/{totalCount}
+              </span>
             </div>
           </div>
 
@@ -213,7 +206,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="关闭新手上手指南"
+              aria-label="关闭使用教程"
               title="关闭 (Esc)"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--canto-hairline)] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
             >
@@ -229,7 +222,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
             {/* Progress Track */}
             <div className="border-b border-[var(--canto-hairline)] px-4 py-3">
               <div className="flex items-center justify-between text-[11px] text-[var(--canto-ink-secondary)]">
-                <span>上手进度</span>
+                <span>完成进度</span>
                 <span className="canto-mono font-semibold text-[var(--canto-accent)]">
                   {Math.round((doneCount / totalCount) * 100)}%
                 </span>
@@ -322,7 +315,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="canto-mono rounded-md border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--canto-accent)]">
-                      第 {chapter.num} 课
+                      第 {chapter.num} 节
                     </span>
                     <button
                       type="button"
@@ -334,7 +327,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
                       }`}
                     >
                       <CheckCircle2 className="h-3 w-3" />
-                      {isDone ? "已学会" : "标为已学会"}
+                      {isDone ? "已完成" : "标为已完成"}
                     </button>
                   </div>
                   <h3 className="canto-serif mt-2 text-xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[22px]">
@@ -359,7 +352,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
               <section className="space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--canto-ink)]">
                   <Sparkles className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                  <span>跟着点这几步就行</span>
+                  <span>操作步骤</span>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {chapter.steps.map((step, idx) => (
@@ -395,7 +388,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
                 <section className="rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-accent-soft)]/55 p-3.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--canto-accent)]">
                     <Lightbulb className="h-3.5 w-3.5" />
-                    <span>常见避坑 & 顺手技巧</span>
+                    <span>提示与注意事项</span>
                   </div>
                   <ul className="mt-2 space-y-1.5 text-[11.5px] leading-relaxed text-[var(--canto-ink)]/90">
                     {chapter.tips.map((tip, idx) => (
@@ -419,7 +412,7 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
                   className="inline-flex h-9 items-center gap-1 rounded-full border border-[var(--canto-hairline)] px-3 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)] disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  上一课
+                  上一节
                 </button>
                 <button
                   type="button"
@@ -428,13 +421,13 @@ export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
                 >
                   {nextChapter ? (
                     <>
-                      已学会，下一课
+                      已完成，下一节
                       <ChevronRight className="h-3.5 w-3.5" />
                     </>
                   ) : (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      全部学完！
+                      已完成
                     </>
                   )}
                 </button>

@@ -32,7 +32,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
       const kb = Math.max(1, Math.round(res.size_bytes / 1024));
       setBackupNotice({
         ok: true,
-        msg: `已生成本地脱敏诊断包 ${res.file_name}（${kb} KB，含 ${res.included_files.length} 个文件），已在文件夹中定位供核查或删除`,
+        msg: `已导出故障诊断包 ${res.file_name}（${kb} KB）`,
       });
     } catch (e) {
       setBackupNotice({ ok: false, msg: `导出诊断包失败：${String(e)}` });
@@ -59,7 +59,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       setBackupNotice({
         ok: true,
-        msg: `已导出备份（${bundle.saved_playlists.length} 个歌单，${bundle.blacklist.length} 条黑名单，不含账号 Cookie）`,
+        msg: `已导出备份（${bundle.saved_playlists.length} 个歌单，${bundle.blacklist.length} 条黑名单）`,
       });
     } catch (e) {
       setBackupNotice({ ok: false, msg: `导出失败：${String(e)}` });
@@ -94,14 +94,11 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
       <div className="space-y-3">
         <div className="flex items-center gap-2">
           <ArrowUpCircle className="h-4 w-4 canto-ink-amber" />
-          <h3 className="text-sm font-bold text-[var(--canto-ink)]">桌面生态与更新</h3>
+          <h3 className="text-sm font-bold text-[var(--canto-ink)]">常规与更新</h3>
         </div>
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
-          <div>
-            <div className="font-medium">点右上角 X 最小化到托盘</div>
-            <div className="text-[11px] text-[var(--canto-ink-secondary)]">关闭窗口时缩小到右下角托盘继续运行</div>
-          </div>
+          <span className="font-medium">关闭窗口时最小化到托盘</span>
           <input
             type="checkbox"
             checked={cfg.close_to_tray ?? true}
@@ -113,10 +110,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
         </label>
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
-          <div>
-            <div className="font-medium">退出后保留未播放队列</div>
-            <div className="text-[11px] text-[var(--canto-ink-secondary)]">下次启动自动恢复未播的点歌与视频队列</div>
-          </div>
+          <span className="font-medium">退出后保留未播放队列</span>
           <input
             type="checkbox"
             checked={cfg.preserve_queue_on_exit ?? true}
@@ -128,10 +122,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
         </label>
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
-          <div>
-            <div className="font-medium">Windows SMTC 媒体控制</div>
-            <div className="text-[11px] text-[var(--canto-ink-secondary)]">支持键盘多媒体键与系统音控弹窗</div>
-          </div>
+          <span className="font-medium">支持键盘多媒体按键</span>
           <input
             type="checkbox"
             checked={cfg.smtc_enabled}
@@ -143,10 +134,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
         </label>
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-xs text-[var(--canto-ink)]">
-          <div>
-            <div className="font-medium">启动自动检查更新</div>
-            <div className="text-[11px] text-[var(--canto-ink-secondary)]">优先中国高速镜像（Ed25519 验签），不可达自动回退 GitHub</div>
-          </div>
+          <span className="font-medium">启动时自动检查更新</span>
           <input
             type="checkbox"
             checked={cfg.auto_check_updates}
@@ -159,13 +147,13 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
       </div>
 
       <div className="space-y-2 border-t border-[var(--canto-hairline)] pt-3">
-        <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">备份恢复与本地日志</div>
+        <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">备份与文件</div>
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => void handleExportBackup()}
             disabled={backupBusy}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium canto-ink-sky hover:bg-sky-500/25 disabled:opacity-50"
-            title="导出全部配置、OBS样式、歌单与黑名单（不含账号 Cookie）"
+            title="导出设置、歌单与黑名单"
           >
             <Download className="h-3.5 w-3.5" /> 导出备份
           </button>
@@ -173,9 +161,9 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
             onClick={() => restoreInputRef.current?.click()}
             disabled={backupBusy}
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-medium canto-ink-emerald hover:bg-emerald-500/25 disabled:opacity-50"
-            title="从之前导出的 JSON 备份文件一键还原配置、歌单与黑名单"
+            title="从备份文件恢复设置、歌单与黑名单"
           >
-            <Upload className="h-3.5 w-3.5" /> 导入恢复
+            <Upload className="h-3.5 w-3.5" /> 导入备份
           </button>
           <input
             ref={restoreInputRef}
@@ -189,18 +177,18 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
               fireflyApi.openLogsDir().catch((err) => reportActionError("打开日志目录", err))
             }
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
-            title="打开按天滚动保存的本地运行日志目录（保留最近 7 天）"
+            title="打开运行日志文件夹"
           >
-            <FileText className="h-3.5 w-3.5" /> 日志目录
+            <FileText className="h-3.5 w-3.5" /> 打开日志
           </button>
           <button
             onClick={() =>
               fireflyApi.openDataDir().catch((err) => reportActionError("打开数据目录", err))
             }
             className="inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-[11px] text-[var(--canto-ink)] hover:border-[var(--canto-hairline-strong)] hover:bg-[var(--canto-surface-hover)]"
-            title="打开本地数据库与缓存数据目录"
+            title="打开本地数据文件夹"
           >
-            <FolderOpen className="h-3.5 w-3.5" /> 数据目录
+            <FolderOpen className="h-3.5 w-3.5" /> 数据文件夹
           </button>
         </div>
         {inTauri && (
@@ -212,10 +200,10 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink)] hover:border-[var(--canto-accent)] hover:bg-[var(--canto-surface-hover)] disabled:opacity-50"
             >
               <FileArchive className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              {diagBusy ? "正在打包脱敏诊断信息..." : "一键导出脱敏诊断包 (ZIP)"}
+              {diagBusy ? "正在导出诊断包..." : "导出故障诊断包"}
             </button>
             <div className="text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
-              仅保存在本地且不自动上传；含白名单配置摘要、近期日志、崩溃文本摘要及 Spout2 / 热键 / 声卡状态，已自动剔除 Cookie、Token、密码、原始内存转储与用户名路径。
+              用于反馈问题，不含账号密码
             </div>
           </div>
         )}
@@ -236,7 +224,7 @@ export const SystemBackupSection: React.FC<SystemBackupSectionProps> = ({
         className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/15 py-2 text-xs font-medium canto-ink-amber hover:bg-amber-400/25 disabled:opacity-60"
       >
         <ArrowUpCircle className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
-        {checkingUpdate ? "正在检查新版本..." : "立即检查新版本"}
+        {checkingUpdate ? "正在检查更新..." : "检查更新"}
       </button>
     </div>
   );

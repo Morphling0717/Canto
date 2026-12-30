@@ -354,7 +354,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
   const trackKey = isExternal
     ? `ext:${stage?.source_id}:${stage?.track_key}`
     : np?.item.id ?? null;
-  const title = isExternal ? stage?.title || "外部舞台" : np?.item.media.title || "等待开场曲目";
+  const title = isExternal ? stage?.title || "外部播放器" : np?.item.media.title || "暂无播放";
   const artist = isExternal
     ? stage?.artist || stage?.source_label || ""
     : np?.item.media.artist || "";
@@ -946,7 +946,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
     setOledMode((prev) => {
       const next = !prev;
       writeStored(OLED_MODE_KEY, next ? "1" : "0");
-      flashBadge(next ? "OLED 纯黑高对比舞台" : "流光氛围舞台");
+      flashBadge(next ? "纯黑背景" : "动态背景");
       return next;
     });
   };
@@ -956,7 +956,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
     setMirrorMode((prev) => {
       const next = !prev;
       writeStored(MIRROR_MODE_KEY, next ? "1" : "0");
-      flashBadge(next ? "水平镜像已开启（分光镜）" : "已恢复正常视角");
+      flashBadge(next ? "水平镜像已开启" : "已恢复正常显示");
       return next;
     });
   };
@@ -964,14 +964,14 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
   const handleTogglePlayPause = useCallback(() => {
     hapticCommit();
     if (isExternal) {
-      flashBadge("外源播放中 · 请在原播放器控制");
-      onToast?.("info", "当前由外部播放器接管", "请在原播放器中暂停或恢复播放");
+      flashBadge("外部播放中 · 请在原播放器控制");
+      onToast?.("info", "当前正在同步外部播放器", "请在原播放器中暂停或恢复播放");
       return;
     }
     const ok = sendCmd({ cmd: "toggle_pause" });
     if (!ok) {
-      flashBadge("控制通道重连中");
-      onToast?.("warning", "控制通道正在重连，请稍后再试");
+      flashBadge("正在重连...");
+      onToast?.("warning", "正在重连电脑端，请稍后再试");
       return;
     }
     flashGlyph(isPlaying ? "pause" : "play");
@@ -1318,7 +1318,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
               renderActiveLine(curLine)
             ) : (
               <span className="text-white/55">
-                {trackKey ? "♪ 间奏进行中..." : "暂无播放曲目"}
+                {trackKey ? "♪ 间奏" : "暂未播放歌曲"}
               </span>
             )}
           </div>
@@ -1393,13 +1393,13 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
               e.stopPropagation();
               hapticTick();
               onTriggerSync();
-              flashBadge("已重校 NTP 时钟");
+              flashBadge("已同步时间");
             }}
             className="canto-mono inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-2 py-1 text-[11px] text-emerald-300 backdrop-blur active:scale-95"
-            title="重新校准时钟"
+            title="重新同步时间"
           >
             <RefreshCw className="h-3 w-3" />
-            <span>{rttMs !== null ? `${rttMs}ms` : "校准"}</span>
+            <span>{rttMs !== null ? `${rttMs}ms` : "同步"}</span>
           </button>
 
           <button
@@ -1408,8 +1408,8 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
               e.stopPropagation();
               toggleOledMode();
             }}
-            aria-label="切换 OLED 纯黑舞台"
-            title="OLED 纯黑舞台"
+            aria-label="切换纯黑背景"
+            title="纯黑背景"
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium backdrop-blur active:scale-95 ${
               oledMode
                 ? "border-white/50 bg-white text-[#06080b]"
@@ -1417,7 +1417,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
             }`}
           >
             <Contrast className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">OLED</span>
+            <span className="hidden sm:inline">纯黑</span>
           </button>
 
           <button
@@ -1445,7 +1445,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
               hapticTick();
               onClose();
             }}
-            aria-label="退出无线提词台"
+            aria-label="退出全屏歌词"
             className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white active:scale-90"
           >
             <X className="h-4 w-4" />
@@ -1480,7 +1480,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
             data-offset-btn="step"
             onClick={() => adjustLocalOffset(-50)}
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 active:bg-white/15"
-            aria-label="提词延迟减 50 毫秒"
+            aria-label="歌词延后 50 毫秒"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -1504,7 +1504,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
             data-offset-btn="step"
             onClick={() => adjustLocalOffset(50)}
             className="flex h-8 w-8 items-center justify-center rounded-full text-white/80 active:bg-white/15"
-            aria-label="提词延迟加 50 毫秒"
+            aria-label="歌词提前 50 毫秒"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -1545,7 +1545,7 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
             type="button"
             onClick={toggleMirrorMode}
             aria-label="水平镜像翻转"
-            title="分光镜水平镜像"
+            title="水平镜像翻转"
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium active:scale-95 ${
               mirrorMode
                 ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
@@ -1576,8 +1576,8 @@ export const RemoteTeleprompterView: React.FC<RemoteTeleprompterViewProps> = Rea
             onClick={() => {
               hapticTick();
               if (!sendCmd({ cmd: "play_next" })) {
-                flashBadge("控制通道重连中");
-                onToast?.("warning", "控制通道正在重连，请稍后再试");
+                flashBadge("正在重连...");
+                onToast?.("warning", "正在重连电脑端，请稍后再试");
               }
             }}
             aria-label="切歌"

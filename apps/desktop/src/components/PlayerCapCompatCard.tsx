@@ -136,18 +136,13 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
           : "glass-panel space-y-4 rounded-3xl border border-[var(--canto-hairline-strong)] p-5 text-xs text-[var(--canto-ink)]"
       }
     >
-      <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-accent)]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-accent)]">
             <Plug className="h-3.5 w-3.5" />
           </div>
-          <div className="min-w-0">
-            <div className="font-semibold text-[var(--canto-ink)]">
-              给第三方网页挂件供词（PlayerCap 兼容）
-            </div>
-            <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-              如果你还在用其他支持 PlayerCap 的第三方歌词或频谱网页，开启后即可直接读取歌匣当前播放内容。
-            </div>
+          <div className="min-w-0 font-semibold text-[var(--canto-ink)]">
+            PlayerCap 兼容接口
           </div>
         </div>
 
@@ -200,7 +195,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
 
       {status?.error && pcCfg.enabled && (
         <div className="rounded-xl border border-[var(--canto-on-air)]/45 bg-[var(--canto-on-air)]/10 px-3 py-2 text-[11px] text-[var(--canto-on-air)]">
-          端口 {activePort} 启动失败：{status.error}（如同时开了原版 PlayerCap，改用 8766 等其他端口或关闭其中一个即可）
+          端口 {activePort} 启动失败：{status.error}
         </div>
       )}
 
@@ -224,7 +219,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
             <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
               <span className="flex items-center gap-1.5 whitespace-nowrap">
                 <Waves className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />
-                同时开放音频频谱
+                开放音频频谱
               </span>
               <input
                 type="checkbox"
@@ -235,7 +230,7 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
             </label>
 
             <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
-              <span className="whitespace-nowrap">允许局域网设备接入</span>
+              <span className="whitespace-nowrap">允许局域网访问</span>
               <input
                 type="checkbox"
                 checked={Boolean(pcCfg.allow_lan)}
@@ -248,13 +243,13 @@ export const PlayerCapCompatCard: React.FC<PlayerCapCompatCardProps> = ({
           <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--canto-ink-muted)]">
               <span>
-                当前歌曲来源：
+                当前来源：
                 <span className="canto-mono ml-1 text-[var(--canto-ink)]">
-                  {status?.active_player || "空闲待机"}
+                  {status?.active_player || "无"}
                 </span>
               </span>
               <span>
-                已连挂件：
+                已连接：
                 <strong className="canto-mono ml-0.5 text-[var(--canto-ink)]">
                   {(status?.ws_clients ?? 0) + (status?.audio_ws_clients ?? 0)}
                 </strong>

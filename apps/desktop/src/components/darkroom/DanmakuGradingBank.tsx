@@ -339,14 +339,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onClick={() => onAuditionGiftFx()}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2.5 py-2 text-[11px] font-semibold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
           >
-            <Sparkles className="h-3.5 w-3.5" /> 试放礼物/上舰特效
+            <Sparkles className="h-3.5 w-3.5" /> 测试礼物特效
           </button>
           <button
             type="button"
             onClick={onAuditionArrival}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2.5 py-2 text-[11px] font-semibold text-[var(--canto-ink)] transition-colors hover:border-[var(--canto-accent)]"
           >
-            <Play className="h-3 w-3 text-[var(--canto-accent)]" /> 演练弹幕入场
+            <Play className="h-3 w-3 text-[var(--canto-accent)]" /> 发送测试弹幕
           </button>
         </div>
 
@@ -355,14 +355,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--canto-ink)]">
               <Film className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              B 站官方动画试放
+              B站礼物动画预览
             </span>
             <button
               type="button"
               onClick={() => setFxLibraryOpen((v) => !v)}
               className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
-              {fxLibraryOpen ? "收起礼物动画库" : "展开全部礼物动画"}
+              {fxLibraryOpen ? "收起动画列表" : "查看全部礼物动画"}
               {fxLibraryOpen ? (
                 <ChevronUp className="h-3 w-3" />
               ) : (
@@ -373,9 +373,9 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <div className="grid grid-cols-3 gap-1">
             {(
               [
-                [397, 3, "舰长登船", "¥138"],
-                [398, 2, "提督就任", "¥1,998"],
-                [399, 1, "总督上任", "¥19,998"],
+                [397, 3, "舰长", "¥138"],
+                [398, 2, "提督", "¥1,998"],
+                [399, 1, "总督", "¥19,998"],
               ] as const
             ).map(([eid, gl, label, amt]) => (
               <button
@@ -401,8 +401,8 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               <div className="flex items-center justify-between gap-2 text-[9.5px] text-[var(--canto-ink-muted)]">
                 <span>
                   {fxCatalog.length > 0
-                    ? `已同步 ${fxCatalog.length.toLocaleString()} 套 B 站官方动画`
-                    : "正在同步 B 站官方动画目录..."}
+                    ? `共 ${fxCatalog.length.toLocaleString()} 个礼物动画`
+                    : "正在加载动画列表..."}
                 </span>
                 <div className="flex items-center gap-1">
                   {(
@@ -462,7 +462,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                   type="text"
                   value={fxSearch}
                   onChange={(e) => setFxSearch(e.target.value)}
-                  placeholder="全库搜索礼物 / 盲盒名或特效 ID（如：盲盒 / 烟火 / 715）"
+                  placeholder="搜索礼物名称或 ID"
                   className="w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] py-1 pl-6 pr-2 text-[10.5px] text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
                 />
               </div>
@@ -481,11 +481,11 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               >
                 {fxCatalogLoading && fxCatalog.length === 0 ? (
                   <div className="py-3 text-center text-[10.5px] text-[var(--canto-ink-muted)]">
-                    正在同步 B 站官方全屏礼物目录...
+                    正在加载动画列表...
                   </div>
                 ) : visibleFxCatalog.length === 0 ? (
                   <div className="py-3 text-center text-[10.5px] text-[var(--canto-ink-muted)]">
-                    未找到匹配的官方动画
+                    未找到匹配的动画
                   </div>
                 ) : (
                   <>
@@ -563,7 +563,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                             </div>
                           </div>
                           <span className="shrink-0 text-[10px] font-semibold text-[var(--canto-accent)]">
-                            试放
+                            预览
                           </span>
                         </button>
                       );
@@ -586,7 +586,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           )}
         </div>
 
-        {/* 10 Built-in Themes + External Workshop Packs (Strictly preserves active DM-01..08 layout!) */}
+        {/* 10 Built-in Themes + External Packs */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs font-semibold text-[var(--canto-ink)]">
@@ -598,14 +598,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                 onClick={() => setWorkshopOpen(true)}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
               >
-                <Boxes className="h-2.5 w-2.5 text-[var(--canto-accent)]" /> 主题工坊
+                <Boxes className="h-2.5 w-2.5 text-[var(--canto-accent)]" /> 外部主题
               </button>
               <button
                 type="button"
                 onClick={onOpenSuiteSync}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-black"
               >
-                <Sparkles className="h-2.5 w-2.5" /> 三源同步
+                <Sparkles className="h-2.5 w-2.5" /> 统一主题
               </button>
             </div>
           </div>
@@ -701,7 +701,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: swatch }} />
                     <span className="truncate text-[11px] font-bold text-[var(--canto-ink)]">{p.name}</span>
                     <span className="ml-auto shrink-0 rounded bg-emerald-500/15 px-1 text-[8.5px] font-semibold text-emerald-400">
-                      工坊
+                      外部
                     </span>
                   </div>
                 </button>
@@ -733,7 +733,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           {availableVariants.length > 0 && (
             <div className="space-y-1.5 border-t border-[var(--canto-hairline)] pt-2">
               <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-                {activeExtPack ? activeExtPack.name : platformManifest?.name} · 主题专属构图变体
+                外框样式
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {availableVariants.map((v) => {
@@ -781,7 +781,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           onClick={() => fireflyApi.injectMockChatEvent("burst").catch(() => {})}
           className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
         >
-          向真实弹幕流发送 12 条压力演练消息
+          发送多条测试弹幕
         </button>
 
         {isTauriRuntime() && (
@@ -790,20 +790,20 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onClick={() => fireflyApi.toggleDesktopDanmaku().catch(() => {})}
             className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
           >
-            弹出 / 隐藏桌面悬浮弹幕窗（Alt+J）
+            显示 / 隐藏桌面悬浮弹幕窗（Alt+J）
           </button>
         )}
 
-        {/* 7 Spatial Layouts (Decoupled Orthogonally from All Themes!) */}
+        {/* 7 Spatial Layouts */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--canto-ink)]">
-              弹幕空间排版（7 套 · 不改皮肤）
+              布局样式
             </span>
             <button
               type="button"
               onClick={resetDanmakuVisuals}
-              title="恢复弹幕姬默认排版、主题、配色与字号"
+              title="恢复默认弹幕外观"
               className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
               <RotateCcw className="h-2.5 w-2.5" /> 恢复默认
@@ -842,28 +842,17 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           </div>
         </div>
 
-        {/* Bubble Width Mode, Custom Percentage, Horizontal Alignment & Frame Breathing Clearance */}
+        {/* Bubble Width Mode, Custom Percentage, Horizontal Alignment & Padding */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-              BUBBLE &amp; BREATHING // 气泡占宽、对齐与框内留白
-            </span>
-            <span className="text-[9.5px] text-[var(--canto-ink-muted)]">
-              {canonicalLayout === "duet_dialog"
-                ? "左右双轨 · 控制单轨气泡宽"
-                : canonicalLayout === "vertical_scroll"
-                  ? "竖排卷 · 锚点与列容"
-                  : canonicalLayout === "orbital_compact"
-                    ? "靠右时星轨脊自动贴右"
-                    : "7 套排版全生效"}
-            </span>
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">
+            气泡宽度与对齐
           </div>
           <div className="grid grid-cols-3 gap-1">
             {(
               [
-                ["fill", "铺满舞台宽"],
-                ["fit", "随内容自适应"],
-                ["custom", "自定义占宽"],
+                ["fill", "铺满宽度"],
+                ["fit", "适应内容"],
+                ["custom", "自定义"],
               ] as [DanmakuBubbleWidthMode, string][]
             ).map(([mode, label]) => (
               <button
@@ -885,10 +874,10 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             <ConsoleSlider
               label={
                 cfg.bubble_width_mode === "fit"
-                  ? "自适应最大占宽上限"
+                  ? "最大宽度比例"
                   : cfg.bubble_width_mode === "custom"
-                    ? "自定义气泡占宽比例"
-                    : "气泡宽度（当前铺满 100%）"
+                    ? "气泡宽度比例"
+                    : "气泡宽度"
               }
               valueText={cfg.bubble_width_mode === "fill" ? "100%" : `${cfg.bubble_width_pct}%`}
               min={50}
@@ -907,15 +896,15 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           </div>
           {canonicalLayout === "duet_dialog" ? (
             <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[10px] text-[var(--canto-ink-muted)]">
-              当前为「交错对谈台」：普通观众自动靠左轨、舰长/提督/总督与回复自动靠右轨；上方占宽控制单轨气泡宽度。
+              当前布局下普通弹幕靠左，大航海与回复靠右。
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-1">
               {(
                 [
-                  ["left", "靠左对齐"],
-                  ["center", "居中对齐"],
-                  ["right", "靠右对齐"],
+                  ["left", "左对齐"],
+                  ["center", "居中"],
+                  ["right", "右对齐"],
                 ] as [DanmakuMessageAlign, string][]
               ).map(([al, label]) => (
                 <button
@@ -936,7 +925,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           )}
           <div className="border-t border-[var(--canto-hairline)] pt-1.5">
             <ConsoleSlider
-              label="框内留白（空间呼吸感）"
+              label="内边距"
               valueText={`${Math.round(cfg.stage_padding_scale * 100)}%`}
               min={0.65}
               max={1.65}
@@ -947,11 +936,11 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           </div>
         </div>
 
-        {/* Stage Outer Frame, Ornaments & Header Crest Controls */}
+        {/* Stage Outer Frame, Ornaments & Header Controls */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-              OUTER STAGE FRAME // 舞台外框、精绘饰件与常驻动效
+            <span className="text-xs font-semibold text-[var(--canto-ink)]">
+              边框与装饰
             </span>
             <button
               type="button"
@@ -963,13 +952,12 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               }
               className="rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[9.5px] font-medium text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
             >
-              纯透明无外框
+              无边框透明
             </button>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             <ConsoleToggle
-              label="显示独立舞台外框"
-              desc="0% 底透仍保留镂空雕框"
+              label="显示外框"
               checked={cfg.show_stage_frame}
               onChange={(v) =>
                 onUpdateDanmaku(
@@ -983,32 +971,25 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             />
             {!isSimpleTheme && (
               <ConsoleToggle
-                label="精绘角饰与徽章"
-                desc="蝴蝶 / 王冠 / 花枝"
+                label="主题装饰"
                 checked={cfg.show_ornaments}
                 onChange={(v) => onUpdateDanmaku({ show_ornaments: v }, true)}
               />
             )}
             {!isSimpleTheme && (
               <ConsoleToggle
-                label="常驻循环动效"
-                desc="轻柔振翅 / 飘落 / 扫光"
+                label="装饰动效"
                 checked={cfg.ambient_motion_enabled}
                 onChange={(v) => onUpdateDanmaku({ ambient_motion_enabled: v }, true)}
               />
             )}
             <ConsoleToggle
-              label="顶部主题标头"
+              label="显示顶部标题"
               checked={cfg.show_stage_header}
               onChange={(v) => onUpdateDanmaku({ show_stage_header: v }, true)}
             />
             <ConsoleToggle
-              label="创意舞台倾角"
-              desc={
-                cfg.enable_stage_tilt && Math.abs(cfg.stage_tilt_deg) >= 0.05
-                  ? `当前 ${cfg.stage_tilt_deg > 0 ? "+" : ""}${cfg.stage_tilt_deg.toFixed(2)}°`
-                  : "默认 0° 水平归正"
-              }
+              label="画面倾斜"
               checked={cfg.enable_stage_tilt && Math.abs(cfg.stage_tilt_deg) >= 0.05}
               onChange={(v) =>
                 onUpdateDanmaku(
@@ -1025,7 +1006,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               }
             />
             <ConsoleToggle
-              label="最新消息聚焦光"
+              label="高亮最新弹幕"
               checked={cfg.highlight_latest}
               onChange={(v) => onUpdateDanmaku({ highlight_latest: v }, true)}
             />
@@ -1034,7 +1015,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             <div className="space-y-1.5 rounded-lg border border-[var(--canto-accent)]/35 bg-[var(--canto-bg-elevated)] p-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-semibold text-[var(--canto-ink-secondary)]">
-                  舞台倾斜角度（自动保比防切边）
+                  倾斜角度
                 </span>
                 <button
                   type="button"
@@ -1043,11 +1024,11 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                   }
                   className="rounded border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                 >
-                  归正 0°
+                  重置
                 </button>
               </div>
               <ConsoleSlider
-                label="左倾 (-) ↔ 右倾 (+)"
+                label="倾斜角度"
                 valueText={`${cfg.stage_tilt_deg > 0 ? "+" : ""}${cfg.stage_tilt_deg.toFixed(2)}°`}
                 min={-6}
                 max={6}
@@ -1064,7 +1045,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           )}
           {!isSimpleTheme && cfg.show_ornaments && (
             <ConsoleSlider
-              label="精绘饰件缩放比例"
+              label="装饰大小"
               valueText={`${Math.round(cfg.ornament_scale * 100)}%`}
               min={0.6}
               max={1.4}
@@ -1076,14 +1057,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           {cfg.show_stage_frame && cfg.show_stage_header && (
             <label className="block space-y-1">
               <span className="text-[10.5px] font-medium text-[var(--canto-ink-secondary)]">
-                自定义舞台标头文字（留空用主题专属标头）
+                顶部标题文字（留空使用默认）
               </span>
               <input
                 type="text"
                 maxLength={40}
                 value={cfg.stage_title}
                 onChange={(e) => onUpdateDanmaku({ stage_title: e.target.value })}
-                placeholder="例如：阿水的互动席 / CHATROOM"
+                placeholder="例如：弹幕互动"
                 className="w-full rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
               />
             </label>
@@ -1094,7 +1075,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-              OBS / Spout2 画布尺寸预设
+              画布尺寸预设
             </span>
             {(cfg.overlay_width !== activeLayoutMeta.recommendedSize.w ||
               cfg.overlay_height !== activeLayoutMeta.recommendedSize.h) && (
@@ -1118,9 +1099,9 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
-                { label: "立式 480×720", w: 480, h: 720 },
+                { label: "竖版 480×720", w: 480, h: 720 },
                 { label: "紧凑 420×640", w: 420, h: 640 },
-                { label: "横卷 720×460", w: 720, h: 460 },
+                { label: "横版 720×460", w: 720, h: 460 },
                 { label: "高屏 540×960", w: 540, h: 960 },
               ] as const
             ).map((p) => {
@@ -1167,7 +1148,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         </div>
 
         <ConsoleSlider
-          label="同屏最大渲染条数（高频防卡）"
+          label="最多显示条数"
           valueText={`${cfg.overlay_max_items} 条`}
           min={8}
           max={60}
@@ -1178,8 +1159,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
 
         <div className="grid grid-cols-2 gap-1.5">
           <ConsoleToggle
-            label="进房欢迎提示"
-            desc={cfg.enter_mode === "off" ? "已关闭进房提示" : "开启 · 下方可选呈现位置"}
+            label="显示进房提示"
             checked={cfg.enter_mode !== "off"}
             onChange={(on) =>
               onUpdateDanmaku(
@@ -1191,8 +1171,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             }
           />
           <ConsoleToggle
-            label="在线人数状态胶囊"
-            desc="可独立开关 · 无框同样显示"
+            label="显示在线人数"
             checked={cfg.show_online_count}
             onChange={(v) => onUpdateDanmaku({ show_online_count: v }, true)}
           />
@@ -1236,14 +1215,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         {cfg.enter_mode !== "off" && (
           <div className="space-y-1.5 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-surface)] p-2.5">
             <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-              进房欢迎提示展示方式
+              进房提示显示位置
             </div>
             <div className="grid grid-cols-3 gap-1">
               {(
                 [
-                  ["ticker", "底部欢迎条"],
+                  ["ticker", "底部提示条"],
                   ["guard_only", "仅大航海进房"],
-                  ["all", "进弹幕列表"],
+                  ["all", "加入弹幕列表"],
                 ] as [Exclude<DanmakuEnterMode, "off">, string][]
               ).map(([m, label]) => (
                 <button
@@ -1331,50 +1310,49 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           onChangeFxQuality={(fx_quality) => onUpdateDanmaku({ fx_quality }, true)}
         />
 
-        {/* 5-Tier Identity & Gift FX Controls */}
+        {/* Identity & Gift FX Controls */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--canto-ink)]">
-              5 档身份区分与礼物动效
+              身份样式与礼物特效
             </span>
             <button
               type="button"
               onClick={() => onAuditionGiftFx()}
               className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-accent)]/55 bg-[var(--canto-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-black"
             >
-              <Sparkles className="h-2.5 w-2.5" /> 试放特效
+              <Sparkles className="h-2.5 w-2.5" /> 测试礼物特效
             </button>
           </div>
           <ConsoleToggle
-            label="5 档观众身份视觉区分"
-            desc="一般用户 / 粉丝团 / 舰长 / 提督 / 总督（无气泡模式同样生效）"
+            label="按观众身份区分样式"
             checked={cfg.tier_styling_enabled}
             onChange={(v) => onUpdateDanmaku({ tier_styling_enabled: v }, true)}
           />
           <div className="grid grid-cols-2 gap-1.5">
             <ConsoleToggle
-              label="仅本房粉丝牌生效"
+              label="仅识别本直播间粉丝牌"
               checked={cfg.fan_medal_current_room_only}
               onChange={(v) => onUpdateDanmaku({ fan_medal_current_room_only: v }, true)}
             />
             <ConsoleToggle
-              label="进场与卡片动效"
+              label="弹幕入场动画"
               checked={cfg.enable_animations}
               onChange={(v) => onUpdateDanmaku({ enable_animations: v }, true)}
             />
             <ConsoleToggle
-              label="礼物/SC/上舰光效"
+              label="礼物与上舰高亮光效"
               checked={cfg.gift_fx_enabled}
               onChange={(v) => onUpdateDanmaku({ gift_fx_enabled: v }, true)}
             />
             <ConsoleToggle
-              label="保留 B 站原名色"
+              label="保留B站昵称颜色"
               checked={cfg.respect_user_name_color}
               onChange={(v) => onUpdateDanmaku({ respect_user_name_color: v }, true)}
             />
           </div>
           <ConsoleSlider
-            label="粒子与特效强度"
+            label="特效强度"
             valueText={`${Math.round(cfg.fx_intensity * 100)}%`}
             min={0}
             max={1.5}
@@ -1385,29 +1363,28 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           <div className="space-y-2 border-t border-[var(--canto-hairline)] pt-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-                礼物与上舰大特效方案
+                礼物与上舰特效
               </span>
               {activeExtPack &&
                 (hasExternalThemeCustomAnimations(activeExtPack) ||
                   hasExternalThemeCustomSpotlight(activeExtPack)) && (
                   <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-400">
-                    当前主题含作者自制特效
+                    当前主题自带特效
                   </span>
                 )}
             </div>
             <div className="grid grid-cols-2 gap-1">
               {(
                 [
-                  ["bilibili_official", "B 站官方动画（默认）", "上舰与全屏礼物直接播 B 站原版透明动画"],
-                  ["theme_custom", "主题作者自制优先", "优先播主题包自制特效，未覆盖时回退官方"],
-                  ["canto_spotlight", "歌匣原厂聚光灯", "围绕礼物主图与上舰头像的内置法阵特效"],
-                  ["off", "关闭大特效", "仅保留弹幕列表内的礼物与上舰卡片"],
-                ] as [DanmakuOfficialFxStyle, string, string][]
-              ).map(([m, label, desc]) => (
+                  ["bilibili_official", "B站原版动画"],
+                  ["theme_custom", "主题自带优先"],
+                  ["canto_spotlight", "内置聚光特效"],
+                  ["off", "关闭"],
+                ] as [DanmakuOfficialFxStyle, string][]
+              ).map(([m, label]) => (
                 <button
                   key={m}
                   type="button"
-                  title={desc}
                   onClick={() => onUpdateDanmaku({ official_fx_style: m }, true)}
                   className={`rounded-lg border px-2 py-1.5 text-left transition-all ${
                     cfg.official_fx_style === m
@@ -1416,9 +1393,6 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                   }`}
                 >
                   <div className="text-[10.5px] font-semibold leading-snug">{label}</div>
-                  <div className="mt-0.5 break-words text-[9px] leading-snug text-[var(--canto-ink-muted)]">
-                    {desc}
-                  </div>
                 </button>
               ))}
             </div>
@@ -1428,8 +1402,8 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                 <div className="grid grid-cols-2 gap-1 pt-0.5">
                   {(
                     [
-                      ["danmaku_and_standalone", "弹幕姬内 + 独立全屏源"],
-                      ["standalone_only", "仅独立全屏特效源播放"],
+                      ["danmaku_and_standalone", "弹幕内 + 独立全屏源"],
+                      ["standalone_only", "仅独立全屏源"],
                     ] as [DanmakuOfficialFxTarget, string][]
                   ).map(([t, label]) => (
                     <button
@@ -1454,11 +1428,11 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                 >
                   {copiedGiftFxUrl ? (
                     <>
-                      <Check className="h-3 w-3 text-emerald-400" /> 已复制独立全屏特效 OBS 地址（?widget=gift_fx）
+                      <Check className="h-3 w-3 text-emerald-400" /> 已复制独立全屏特效链接
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3 w-3 text-[var(--canto-accent)]" /> 复制独立全屏特效 OBS 地址（?widget=gift_fx）
+                      <Copy className="h-3 w-3 text-[var(--canto-accent)]" /> 复制独立全屏特效链接
                     </>
                   )}
                 </button>
@@ -1466,7 +1440,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                 {(cfg.official_fx_style === "bilibili_official" ||
                   cfg.official_fx_style === "theme_custom") && (
                   <ConsoleSlider
-                    label="官方/自制视频动画缩放"
+                    label="特效画面缩放"
                     valueText={`${Math.round(cfg.official_fx_scale * 100)}%`}
                     min={0.5}
                     max={1.35}
@@ -1482,7 +1456,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               cfg.official_fx_style === "theme_custom") && (
               <div className="space-y-1 pt-1">
                 <div className="text-[10px] font-semibold text-[var(--canto-ink-muted)]">
-                  聚光灯法阵触发门槛
+                  触发条件
                 </div>
                 <div className="grid grid-cols-4 gap-1">
                   {(
@@ -1512,14 +1486,14 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           </div>
         </div>
 
-        {/* 4-Way Orthogonal Opacity Sliders (Frame / Backdrop / Cards / Text strictly decoupled!) */}
+        {/* 4-Way Orthogonal Opacity Sliders */}
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-          <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-            4-LAYER OPACITY // 四层独立不透明度
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">
+            不透明度
           </div>
           <div className="grid grid-cols-2 gap-2">
             <ConsoleSlider
-              label="文字与徽章不透明度"
+              label="文字"
               valueText={`${Math.round(cfg.text_opacity * 100)}%`}
               min={0.2}
               max={1}
@@ -1528,10 +1502,10 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               onChange={(v) => onUpdateDanmaku({ text_opacity: v })}
             />
             <ConsoleSlider
-              label="舞台外框与角饰浓度"
+              label="外框"
               valueText={
                 isFramelessVariant
-                  ? "纯无框变体"
+                  ? "无外框"
                   : !cfg.show_stage_frame
                     ? "已隐藏"
                     : `${Math.round(cfg.frame_opacity * 100)}%`
@@ -1543,7 +1517,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               onChange={(v) => onUpdateDanmaku({ frame_opacity: v })}
             />
             <ConsoleSlider
-              label="单条卡片/气泡底透"
+              label="气泡背景"
               valueText={
                 cfg.overlay_layout === "stream" || cfg.overlay_layout === "floating_stream"
                   ? "无气泡"
@@ -1556,12 +1530,8 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
               onChange={(v) => onUpdateDanmaku({ card_bg_opacity: v, overlay_opacity: v })}
             />
             <ConsoleSlider
-              label="舞台内部底板底透"
-              valueText={
-                cfg.panel_bg_opacity <= 0.01
-                  ? "0% 纯透"
-                  : `${Math.round(cfg.panel_bg_opacity * 100)}%`
-              }
+              label="背景透明度"
+              valueText={`${Math.round(cfg.panel_bg_opacity * 100)}%`}
               min={0}
               max={1}
               step={0.02}
@@ -1575,7 +1545,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         {isSimpleTheme && (
           <div className="space-y-2 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-surface)] p-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--canto-ink)]">各模块颜色定制</span>
+              <span className="text-xs font-semibold text-[var(--canto-ink)]">自定义颜色</span>
               <span className="canto-mono text-[10px] uppercase text-[var(--canto-ink-muted)]">
                 {cfg.accent_color}
               </span>
@@ -1604,26 +1574,26 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
 
             <div className="grid grid-cols-2 gap-1.5 border-t border-[var(--canto-hairline)] pt-2">
               <ConsoleColorCell
-                label="舞台底板色"
+                label="背景颜色"
                 value={cfg.bg_color}
                 fallbackHex="#111520"
-                autoLabel="默认暗底"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ bg_color: hex })}
                 onClear={() => onUpdateDanmaku({ bg_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="外框边框色"
+                label="外框颜色"
                 value={cfg.frame_border_color}
                 fallbackHex="#334155"
-                autoLabel="默认灰边"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ frame_border_color: hex })}
                 onClear={() => onUpdateDanmaku({ frame_border_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="气泡 / 卡片底色"
+                label="气泡背景色"
                 value={cfg.card_bg_color}
                 fallbackHex="#1b2234"
-                autoLabel="随底板"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ card_bg_color: hex })}
                 onClear={() => onUpdateDanmaku({ card_bg_color: "" }, true)}
               />
@@ -1631,55 +1601,55 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                 label="气泡边框色"
                 value={cfg.card_border_color}
                 fallbackHex="#334155"
-                autoLabel="自动柔边"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ card_border_color: hex })}
                 onClear={() => onUpdateDanmaku({ card_border_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="礼物 / SC 卡底色"
+                label="礼物卡片底色"
                 value={cfg.gift_card_bg_color}
                 fallbackHex="#1e293b"
-                autoLabel="默认突出"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ gift_card_bg_color: hex })}
                 onClear={() => onUpdateDanmaku({ gift_card_bg_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="主题强调色"
+                label="主色调"
                 value={cfg.accent_color}
                 fallbackHex="#38bdf8"
                 onChange={(hex) => onUpdateDanmaku({ color_mode: "custom", accent_color: hex })}
               />
               <ConsoleColorCell
-                label="副强调色"
+                label="辅助色"
                 value={cfg.accent_secondary_color}
                 fallbackHex="#a78bfa"
-                autoLabel="默认副色"
+                autoLabel="自动"
                 onChange={(hex) =>
                   onUpdateDanmaku({ color_mode: "custom", accent_secondary_color: hex })
                 }
                 onClear={() => onUpdateDanmaku({ accent_secondary_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="昵称文字色"
+                label="昵称颜色"
                 value={cfg.name_color}
                 fallbackHex="#93c5fd"
-                autoLabel="随强调色"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ name_color: hex })}
                 onClear={() => onUpdateDanmaku({ name_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="弹幕正文色"
+                label="弹幕文字色"
                 value={cfg.text_color}
                 fallbackHex="#f8fafc"
-                autoLabel="明暗自判"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ text_color: hex })}
                 onClear={() => onUpdateDanmaku({ text_color: "" }, true)}
               />
               <ConsoleColorCell
-                label="时间 / 次级色"
+                label="次要文字色"
                 value={cfg.meta_color}
                 fallbackHex="#94a3b8"
-                autoLabel="自动柔化"
+                autoLabel="自动"
                 onChange={(hex) => onUpdateDanmaku({ meta_color: hex })}
                 onClear={() => onUpdateDanmaku({ meta_color: "" }, true)}
               />
@@ -1693,7 +1663,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
 
             <div className="border-t border-[var(--canto-hairline)] pt-2">
               <ConsoleSlider
-                label="外框与气泡圆角"
+                label="圆角大小"
                 valueText={`${cfg.corner_radius}px`}
                 min={0}
                 max={28}
@@ -1706,7 +1676,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         )}
 
         <ConsoleSlider
-          label="桌面悬浮窗底透"
+          label="桌面悬浮窗透明度"
           valueText={`${Math.round(cfg.desktop_opacity * 100)}%`}
           min={0.15}
           max={1.0}
@@ -1716,18 +1686,16 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         />
 
         <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
-          <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-            ANIMATED EMOTICONS // 动态表情与本房自定义动图
+          <div className="text-xs font-semibold text-[var(--canto-ink)]">
+            动态表情
           </div>
           <ConsoleToggle
-            label="还原 B 站动态装扮 / 收藏集 / 充电表情"
-            desc="自动把直播间被压成静态的付费动图还原为高清透明动态 WebP"
+            label="显示B站动态表情"
             checked={cfg.animate_bilibili_emots !== false}
             onChange={(v) => onUpdateDanmaku({ animate_bilibili_emots: v }, true)}
           />
           <ConsoleToggle
-            label="Spout2 输出时定格动态表情为静态帧"
-            desc="默认关闭（Shoost / Spout2 流畅播放 60fps 动图）；仅极低配省性能时再开"
+            label="Spout2 输出时将动态表情转为静态"
             checked={Boolean(cfg.spout_freeze_stickers)}
             onChange={(v) => onUpdateDanmaku({ spout_freeze_stickers: v }, true)}
           />
@@ -1735,11 +1703,11 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--canto-hairline)] pt-2">
               <div className="min-w-0 flex-1">
                 <div className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-                  本房舰长/粉丝团表情本地动图替换
+                  本地自定义表情
                 </div>
                 <div className="text-[9.5px] text-[var(--canto-ink-muted)]">
                   {customEmotesNotice ??
-                    "把画师原版 .webp / .gif 按表情名放进 custom-emotes/ 即可覆盖 B 站静态房标"}
+                    "将同名 .webp 或 .gif 放入目录可替换直播间表情"}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1749,7 +1717,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                     fireflyApi
                       .openCustomEmotesDir()
                       .then((res) =>
-                        setCustomEmotesNotice(`已打开目录（当前已加载 ${res.count} 个自定义表情）`),
+                        setCustomEmotesNotice(`已打开目录（已加载 ${res.count} 个自定义表情）`),
                       )
                       .catch((e) => setCustomEmotesNotice(`打开失败：${String(e)}`));
                   }}
@@ -1763,7 +1731,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
                     fireflyApi
                       .reloadCustomEmotes()
                       .then((res) =>
-                        setCustomEmotesNotice(`已刷新本地自定义表情：共 ${res.count} 个生效`),
+                        setCustomEmotesNotice(`已刷新：共 ${res.count} 个自定义表情生效`),
                       )
                       .catch((e) => setCustomEmotesNotice(`刷新失败：${String(e)}`));
                   }}
@@ -1783,7 +1751,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
   return (
     <>
       <CantoFontPicker
-        label="弹幕姬本机字体"
+        label="字体"
         value={cfg.font_family}
         fonts={systemFonts}
         loading={loadingFonts}
@@ -1792,7 +1760,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
       />
 
       <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
-        <div className="text-[11px] font-semibold text-[var(--canto-ink-secondary)]">文字字重</div>
+        <div className="text-[11px] font-semibold text-[var(--canto-ink-secondary)]">字体粗细</div>
         <div className="grid grid-cols-6 gap-1">
           {CANTO_WEIGHT_STEPS.map((w) => (
             <button
@@ -1813,12 +1781,12 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
 
       {/* Independent Per-Section Font Sizes */}
       <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3">
-        <div className="canto-mono text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-          SECTION SIZES // 分版块独立字号与头像
+        <div className="text-xs font-semibold text-[var(--canto-ink)]">
+          字号与头像
         </div>
         <div className="grid grid-cols-2 gap-2">
           <ConsoleSlider
-            label="全局基准字号"
+            label="整体字号"
             valueText={`${cfg.font_scale.toFixed(2)}x`}
             min={0.7}
             max={1.8}
@@ -1827,7 +1795,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onChange={(v) => onUpdateDanmaku({ font_scale: v })}
           />
           <ConsoleSlider
-            label="观众昵称字号"
+            label="昵称字号"
             valueText={`${cfg.name_font_scale.toFixed(2)}x`}
             min={0.7}
             max={1.6}
@@ -1836,7 +1804,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onChange={(v) => onUpdateDanmaku({ name_font_scale: v })}
           />
           <ConsoleSlider
-            label="弹幕正文字号"
+            label="弹幕字号"
             valueText={`${cfg.body_font_scale.toFixed(2)}x`}
             min={0.7}
             max={1.8}
@@ -1845,7 +1813,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onChange={(v) => onUpdateDanmaku({ body_font_scale: v })}
           />
           <ConsoleSlider
-            label="礼物 / SC 字号"
+            label="礼物与 SC 字号"
             valueText={`${cfg.gift_font_scale.toFixed(2)}x`}
             min={0.7}
             max={1.6}
@@ -1854,7 +1822,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onChange={(v) => onUpdateDanmaku({ gift_font_scale: v })}
           />
           <ConsoleSlider
-            label="牌子 / 时间字号"
+            label="粉丝牌与时间字号"
             valueText={`${cfg.meta_font_scale.toFixed(2)}x`}
             min={0.65}
             max={1.5}
@@ -1863,7 +1831,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
             onChange={(v) => onUpdateDanmaku({ meta_font_scale: v })}
           />
           <ConsoleSlider
-            label="进房 / 在线状态字号"
+            label="进房与在线人数字号"
             valueText={`${cfg.status_font_scale.toFixed(2)}x`}
             min={0.75}
             max={1.65}
@@ -1887,18 +1855,18 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
       <div className="space-y-1.5 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10.5px] font-semibold text-[var(--canto-ink-secondary)]">
-            观众头像显示策略
+            头像显示
           </span>
           {avatarOmittedByTheme && cfg.avatar_mode === "theme" && (
-            <span className="text-[9.5px] text-[var(--canto-ink-muted)]">当前原厂省略头像</span>
+            <span className="text-[9.5px] text-[var(--canto-ink-muted)]">当前主题默认不显示头像</span>
           )}
         </div>
         <div className="grid grid-cols-3 gap-1">
           {(
             [
-              ["theme", "随主题原厂"],
-              ["always", "强制全部显示"],
-              ["hidden", "全部隐藏"],
+              ["theme", "跟随主题"],
+              ["always", "始终显示"],
+              ["hidden", "隐藏"],
             ] as [DanmakuAvatarMode, string][]
           ).map(([mode, label]) => (
             <button
@@ -1922,10 +1890,10 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
         </div>
       </div>
 
-      {/* Spacing, Stroke & Shadows (Dead corner_radius retired!) */}
+      {/* Spacing, Stroke & Shadows */}
       <div className="grid grid-cols-2 gap-2">
         <ConsoleSlider
-          label="条目垂直间距"
+          label="弹幕间距"
           valueText={`${cfg.item_gap}px`}
           min={2}
           max={18}
@@ -1934,7 +1902,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           onChange={(v) => onUpdateDanmaku({ item_gap: v })}
         />
         <ConsoleSlider
-          label="卡片内边距"
+          label="气泡内边距"
           valueText={`${Math.round(cfg.card_padding * 100)}%`}
           min={0.6}
           max={1.5}
@@ -1970,7 +1938,7 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
           onChange={(v) => onUpdateDanmaku({ stroke_width: v })}
         />
         <ConsoleSlider
-          label="立体阴影深度"
+          label="文字阴影"
           valueText={`${Math.round(cfg.text_shadow_strength * 100)}%`}
           min={0}
           max={1.5}
@@ -1982,23 +1950,22 @@ export const DanmakuGradingBank: React.FC<DanmakuGradingBankProps> = ({
 
       <div className="space-y-1.5">
         <ConsoleToggle
-          label="显示粉丝勋章与牌子等级"
+          label="显示粉丝牌"
           checked={cfg.show_medal}
           onChange={(v) => onUpdateDanmaku({ show_medal: v }, true)}
         />
         <ConsoleToggle
-          label="显示消息时间戳"
+          label="显示时间"
           checked={cfg.show_timestamp}
           onChange={(v) => onUpdateDanmaku({ show_timestamp: v }, true)}
         />
         <ConsoleToggle
-          label="自动隐藏抽奖 / 红包自动口令弹幕"
+          label="隐藏抽奖与红包口令弹幕"
           checked={cfg.hide_lottery_danmaku}
           onChange={(v) => onUpdateDanmaku({ hide_lottery_danmaku: v }, true)}
         />
         <ConsoleToggle
-          label="在弹幕姬中隐藏点歌 / 切歌指令"
-          desc="仅在弹幕流隐藏，不影响正常点歌功能"
+          label="隐藏点歌与切歌指令弹幕"
           checked={cfg.hide_song_commands}
           onChange={(v) => onUpdateDanmaku({ hide_song_commands: v }, true)}
         />

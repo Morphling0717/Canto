@@ -7,7 +7,6 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
@@ -82,7 +81,7 @@ const LazyTabFallback: React.FC = () => (
   <div className="flex h-full w-full items-center justify-center">
     <div className="canto-glass-sheet flex items-center gap-2 rounded-full px-4 py-2 text-xs text-[var(--canto-ink-secondary)]">
       <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--canto-accent)]" />
-      <span>正在载入控制台...</span>
+      <span>正在加载...</span>
     </div>
   </div>
 );
@@ -790,7 +789,7 @@ export const App: React.FC = () => {
     shellMeta.serverPort,
   );
 
-  // Sync OKLab palette tokens & ambient aura RGB to CSS custom properties
+  // Sync palette tokens & ambient aura RGB to CSS custom properties
   useEffect(() => {
     applyStagePaletteToDocument(theme, accentMode, coverPalette?.primary ?? null);
   }, [theme, accentMode, coverPalette?.primary]);
@@ -939,10 +938,10 @@ export const App: React.FC = () => {
     if (!loc) {
       pushLocalToast(
         "info",
-        "当前歌曲不在曲目册中",
+        "当前歌曲不在歌单中",
         snap?.now_playing
-          ? `《${snap.now_playing.item.media.title}》来自观众点播或临时曲目`
-          : "目前没有正在播放的歌曲",
+          ? `《${snap.now_playing.item.media.title}》来自点播队列`
+          : "当前未在播放",
       );
       return;
     }
@@ -969,10 +968,9 @@ export const App: React.FC = () => {
         : np.position_secs ?? 0;
     const url = extractBilibiliVideoUrl(np.item, liveSecs);
     if (!url) {
-      pushLocalToast("warning", "当前曲目不是 B 站视频", "无法生成浏览器跳转链接");
+      pushLocalToast("warning", "当前歌曲不是 B 站视频");
       return;
     }
-    // Auto-pause Canto playback before handing off to browser so there is zero double-audio echo
     const pausedCanto = snap.status === "playing";
     if (pausedCanto) {
       await fireflyApi.togglePause().catch(() => {});
@@ -982,8 +980,8 @@ export const App: React.FC = () => {
       const stamp = liveSecs >= 1 ? `从 ${formatTime(liveSecs)} 续播` : "从头播放";
       pushLocalToast(
         "success",
-        "已在浏览器打开 B 站视频",
-        pausedCanto ? `${stamp}，已自动暂停歌匣防止回音` : stamp,
+        "已在浏览器打开视频",
+        pausedCanto ? `${stamp}，已暂停本地播放` : stamp,
       );
     } catch (e) {
       pushLocalToast("error", "打开浏览器失败", String(e));
@@ -1018,19 +1016,15 @@ export const App: React.FC = () => {
             );
             pushLocalToast(
               "warning",
-              "快捷键已锁定（打游戏防误触）",
+              "快捷键已锁定",
               scLock
-                ? `普通全局热键已归还给游戏，按 ${scLock} 或点顶栏小锁随时解锁`
-                : "普通全局热键已归还给游戏，右键系统托盘或点顶栏小锁随时解锁",
+                ? `按 ${scLock} 或点击顶部锁图标解锁`
+                : "点击顶部锁图标或托盘菜单解锁",
             );
           } else if (next.auto_locked_app && next.auto_lock_bypassed) {
-            pushLocalToast(
-              "info",
-              `已为「${next.auto_locked_app}」临时放行热键`,
-              "切出当前窗口后自动恢复防误触保护",
-            );
+            pushLocalToast("info", `已为「${next.auto_locked_app}」临时恢复快捷键`);
           } else {
-            pushLocalToast("success", "快捷键已解锁", "所有全局热键与窗口快捷键均已恢复");
+            pushLocalToast("success", "快捷键已解锁");
           }
         })
         .catch(() => {});
@@ -1039,7 +1033,7 @@ export const App: React.FC = () => {
         const nextLocked = !prev.manual_locked;
         pushLocalToast(
           nextLocked ? "warning" : "success",
-          nextLocked ? "应用内快捷键已锁定" : "应用内快捷键已解锁",
+          nextLocked ? "快捷键已锁定" : "快捷键已解锁",
         );
         return {
           ...prev,
@@ -1054,28 +1048,28 @@ export const App: React.FC = () => {
     fireflyApi
       .toggleDesktopLyrics()
       .then(setDesktopLyrics)
-      .catch((err) => reportActionError("切换桌面提词器", err));
+      .catch((err) => reportActionError("切换桌面歌词", err));
   }, []);
 
   const handleToggleClickThrough = useCallback(() => {
     fireflyApi
       .setDesktopLyricsClickThrough(!desktopLyricsRef.current.click_through)
       .then(setDesktopLyrics)
-      .catch((err) => reportActionError("切换提词器穿透锁", err));
+      .catch((err) => reportActionError("切换桌面歌词锁定", err));
   }, []);
 
   const handleToggleDesktopDanmaku = useCallback(() => {
     fireflyApi
       .toggleDesktopDanmaku()
       .then(setDesktopDanmaku)
-      .catch((err) => reportActionError("切换桌面弹幕姬", err));
+      .catch((err) => reportActionError("切换桌面弹幕", err));
   }, []);
 
   const handleToggleDanmakuClickThrough = useCallback(() => {
     fireflyApi
       .setDesktopDanmakuClickThrough(!desktopDanmakuRef.current.click_through)
       .then(setDesktopDanmaku)
-      .catch((err) => reportActionError("切换弹幕窗穿透锁", err));
+      .catch((err) => reportActionError("切换桌面弹幕锁定", err));
   }, []);
 
   const syncLocalVideoPreviewSeek = useCallback((targetSecs: number) => {
@@ -1197,7 +1191,7 @@ export const App: React.FC = () => {
             .catch((err) => reportActionError("切换播放顺序", err));
           const labels: Record<PlayOrderMode, string> = {
             sequential: "顺序播放",
-            shuffle: "随机漫游",
+            shuffle: "随机播放",
             repeat_one: "单曲循环",
           };
           pushLocalToast("info", `播放顺序：${labels[next]}`);
@@ -1256,10 +1250,7 @@ export const App: React.FC = () => {
               .then((res) => {
                 pushLocalToast(
                   "info",
-                  res.effective_plane === "front"
-                    ? "舞台歌词已置前（皮套前）"
-                    : "舞台歌词已置后（皮套后）",
-                  res.overridden ? "已为当前歌曲临时覆盖自动规则" : "已实时无闪烁切换",
+                  res.effective_plane === "front" ? "歌词已置前" : "歌词已置后",
                 );
               })
               .catch((err) => reportActionError("切换歌词前后层", err));
@@ -1284,16 +1275,15 @@ export const App: React.FC = () => {
               if (!snap.config.danmaku?.tts_enabled) {
                 pushLocalToast(
                   "info",
-                  "离线弹幕播报尚未开启",
-                  "可在「06 规则 → 06 弹幕姬 · TTS · 屏蔽」中一键启用",
+                  "语音播报未开启",
+                  "可在「设置 → 弹幕与语音」中开启",
                 );
                 return;
               }
               const muted = danmakuTtsController.toggleSessionMuted();
               pushLocalToast(
                 muted ? "warning" : "success",
-                muted ? "弹幕离线播报已静音" : "弹幕离线播报已恢复",
-                muted ? "已立即清空播报队列，再按快捷键即可恢复" : "新弹幕与高优 SC / 上舰将自动朗读",
+                muted ? "语音播报已静音" : "语音播报已恢复",
               );
             })
             .catch(() => {});
@@ -1356,7 +1346,7 @@ export const App: React.FC = () => {
             .then(() => {
               pushLocalToast(
                 "info",
-                nextSpout.master_enabled ? "Spout2 画面直连已开启" : "Spout2 画面直连已暂停",
+                nextSpout.master_enabled ? "Spout2 输出已开启" : "Spout2 输出已关闭",
               );
             })
             .catch((err) => pushLocalToast("error", "切换 Spout2 失败", String(err)));
@@ -1399,9 +1389,9 @@ export const App: React.FC = () => {
                 latest.config,
               )
                 .then(() => {
-                  pushLocalToast("info", `特效 PV 皮肤：${chosen.name}`);
+                  pushLocalToast("info", `歌词特效：${chosen.name}`);
                 })
-                .catch((err) => reportActionError("切换特效 PV 皮肤", err));
+                .catch((err) => reportActionError("切换歌词特效", err));
             })
             .catch((err) => reportActionError("载入特效预设列表", err));
           return;
@@ -1427,10 +1417,10 @@ export const App: React.FC = () => {
             .then(() => {
               pushLocalToast(
                 nextEnabled ? "success" : "warning",
-                nextEnabled ? "已恢复观众弹幕点歌" : "已截单 · 暂停观众弹幕点歌",
+                nextEnabled ? "已开启弹幕点歌" : "已暂停弹幕点歌",
               );
             })
-            .catch((err) => reportActionError("切换观众点歌开关", err));
+            .catch((err) => reportActionError("切换点歌开关", err));
           return;
         }
         case "cycle_auto_play_mode": {
@@ -1439,13 +1429,13 @@ export const App: React.FC = () => {
           const next = modes[(modes.indexOf(cur) + 1) % modes.length];
           fireflyApi
             .setAutoPlayMode(next)
-            .catch((err) => reportActionError("切换接播策略", err));
+            .catch((err) => reportActionError("切换自动播放", err));
           const labels: Record<AutoPlayMode, string> = {
-            auto_all: "全自动接播（歌+视频）",
-            audio_only_auto: "仅歌自动 · 视频待点击",
-            manual_all: "纯手动点单",
+            auto_all: "全部自动播放",
+            audio_only_auto: "仅音频自动播放",
+            manual_all: "手动播放",
           };
-          pushLocalToast("info", `接播策略：${labels[next]}`);
+          pushLocalToast("info", `自动播放：${labels[next]}`);
           return;
         }
         case "locate_now_playing":
@@ -1454,7 +1444,7 @@ export const App: React.FC = () => {
         case "clear_queue":
           fireflyApi
             .clearQueue()
-            .then(() => pushLocalToast("warning", "已清空观众待播队列"))
+            .then(() => pushLocalToast("warning", "已清空待播队列"))
             .catch((err) => reportActionError("清空待播队列", err));
           return;
         case "toggle_main_window":
@@ -1596,8 +1586,8 @@ export const App: React.FC = () => {
           const unlockHint = getActionShortcutLabel(snap.config, "toggle_hotkey_lock");
           pushLocalToast(
             "warning",
-            "快捷键当前已锁定",
-            unlockHint ? `按 ${unlockHint} 或点顶栏小锁即可解锁` : "点击顶栏小锁即可解锁",
+            "快捷键已锁定",
+            unlockHint ? `按 ${unlockHint} 或点击顶部锁图标解锁` : "点击顶部锁图标解锁",
           );
         }
         return;
@@ -1663,7 +1653,7 @@ export const App: React.FC = () => {
           if (inTauri && !desktopLyricsRef.current.visible) {
             void handleToggleDesktopLyrics();
           } else if (!inTauri) {
-            pushLocalToast("info", "桌面提词窗需在桌面端使用", "可在歌匣客户端底栏点「词」呼出");
+            pushLocalToast("info", "桌面歌词需在客户端中使用");
           }
           return;
         case "mobile_remote":
@@ -1826,8 +1816,8 @@ export const App: React.FC = () => {
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
                 <span className="truncate">
-                  默认开发者联调账号 <strong className="canto-mono">UID: 8628183</strong>{" "}
-                  已启用，可在「06 规则」随时一键关闭。
+                  开发者调试账号 <strong className="canto-mono">UID: 8628183</strong>{" "}
+                  已开启，可在「设置」中关闭。
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -1871,7 +1861,7 @@ export const App: React.FC = () => {
               aria-hidden={tab !== "stage"}
             >
               <StagePageTransition tab="stage" active={tab === "stage"}>
-                <AppErrorBoundary scopeLabel="直播舞台控制台">
+                <AppErrorBoundary scopeLabel="播放页">
                   <StageDashboardSlot
                     videoSeekSignal={videoSeekSignal}
                     previewVideoRef={previewVideoRef}
@@ -1890,7 +1880,7 @@ export const App: React.FC = () => {
               <div className="relative h-full w-full overflow-hidden">
                 <StagePageTransition tab={tab}>
                   <AppErrorBoundary
-                    scopeLabel="工作台页面"
+                    scopeLabel="页面"
                     resetKey={tab}
                     onReturnHome={handleNavigateStage}
                   >
@@ -1992,7 +1982,7 @@ export const App: React.FC = () => {
             </Suspense>
           )}
 
-          {/* Gentle Non-Intrusive First-Run Welcome Card (only for brand-new users) */}
+          {/* Welcome Card (only for brand-new users) */}
           {!tutorialSeen && !welcomeDismissed && !tutorialOpen && shellMeta.isBrandNewUser && (
             <div className="canto-glass-sheet animate-toast-in fixed bottom-[86px] left-[66px] z-40 w-[320px] max-w-[calc(100vw-88px)] rounded-2xl border border-[var(--canto-accent)]/45 p-4 text-[var(--canto-ink)] shadow-[0_18px_48px_rgba(0,0,0,0.45)]">
               <div className="flex items-start justify-between gap-2">
@@ -2001,16 +1991,16 @@ export const App: React.FC = () => {
                     <BookOpen className="h-3.5 w-3.5" />
                   </span>
                   <div>
-                    <div className="text-xs font-semibold">第一次用歌匣？</div>
+                    <div className="text-xs font-semibold">第一次使用？</div>
                     <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
-                      3 分钟动图教程，手把手连房间与接画面
+                      查看连接直播间与画面输出教程
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleDismissWelcome}
-                  aria-label="忽略新手欢迎提示"
+                  aria-label="关闭欢迎提示"
                   className="rounded-full p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -2022,14 +2012,14 @@ export const App: React.FC = () => {
                   onClick={() => handleOpenTutorial("01-connect-room")}
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--canto-cta-ink)] shadow-sm transition-transform hover:scale-[1.02]"
                 >
-                  看动图新手教程 →
+                  查看教程
                 </button>
                 <button
                   type="button"
                   onClick={handleDismissWelcome}
                   className="rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                 >
-                  先自己逛逛
+                  关闭
                 </button>
               </div>
             </div>
@@ -2087,7 +2077,7 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Signed China-Mirror & GitHub Update Frosted Sheet */}
+          {/* Update Modal */}
           {updateModalOpen && activeUpdate && (
             <div
               role="dialog"
@@ -2116,13 +2106,8 @@ export const App: React.FC = () => {
                           {activeUpdate.has_update
                             ? activeUpdate.release_name ||
                               `发现新版本 v${activeUpdate.latest_version}`
-                            : "版本更新检查"}
+                            : "检查更新"}
                         </h3>
-                        {activeUpdate.verified && activeUpdate.source === "china_mirror" && (
-                          <span className="canto-mono inline-flex items-center gap-1 rounded-full border border-emerald-500/45 px-2 py-0.5 text-[9px] text-emerald-400">
-                            <ShieldCheck className="h-3 w-3" /> 中国高速镜像 · Ed25519
-                          </span>
-                        )}
                       </div>
                       <p className="mt-0.5 text-xs text-[var(--canto-ink-secondary)]">
                         {activeUpdate.status_message}
@@ -2151,8 +2136,8 @@ export const App: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5 font-medium">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--canto-accent)]" />
                         {activeUpdate.stage === "verifying"
-                          ? "正在校验 SHA-256 完整性..."
-                          : `正在高速下载 ${activeUpdate.installer_file_name ?? ""}`}
+                          ? "正在校验文件..."
+                          : `正在下载 ${activeUpdate.installer_file_name ?? ""}`}
                       </span>
                       <span className="canto-mono text-[var(--canto-accent)]">
                         {activeUpdate.stage === "verifying"
@@ -2190,10 +2175,10 @@ export const App: React.FC = () => {
                 {activeUpdate.stage === "ready" && (
                   <div className="mt-4 rounded-xl border-l-2 border-emerald-500 bg-[var(--canto-surface)] p-3 text-xs leading-relaxed">
                     <div className="font-semibold">
-                      安装包已通过 SHA-256 校验（{formatBytes(activeUpdate.installer_size)}）
+                      更新包已下载完成（{formatBytes(activeUpdate.installer_size)}）
                     </div>
                     <div className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                      直播中请勿立即重启，可先关闭弹窗，下播后再点右上更新按钮一键安装；歌单、规则与登录态全部无损保留。
+                      安装时会退出软件，直播中可稍后点击右上角更新按钮再安装。
                     </div>
                   </div>
                 )}
@@ -2262,10 +2247,10 @@ export const App: React.FC = () => {
                           <Download className="h-3.5 w-3.5" />
                         )}
                         {downloadingUpdate
-                          ? "正在启动下载..."
+                          ? "正在下载..."
                           : activeUpdate.stage === "error"
-                          ? "重试高速下载"
-                          : `应用内高速下载${
+                          ? "重试下载"
+                          : `立即下载${
                               activeUpdate.installer_size
                                 ? ` (${formatBytes(activeUpdate.installer_size)})`
                                 : ""

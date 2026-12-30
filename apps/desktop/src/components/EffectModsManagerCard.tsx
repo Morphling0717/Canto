@@ -116,14 +116,9 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
         <div className="flex items-start gap-2">
           <Package className="mt-0.5 h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
           <div>
-            <div className="font-bold text-[var(--canto-ink)]">第三方特效模组（兼容 Folium ZIP）</div>
+            <div className="font-bold text-[var(--canto-ink)]">外部特效模组 (.zip)</div>
             <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-              拖入或导入纯前端视觉特效 ZIP（如 52Hz），自动拦截含 Node 系统脚本的包。
-              <span className="font-medium text-amber-300">
-                {" "}
-                特效模组以浏览器 JavaScript 运行，并非安全沙箱
-              </span>
-              ，新导入或内容变更后默认停用，请仅启用可信来源的模组。
+              仅启用可信来源的前端特效模组，新导入或文件变更后默认停用。
             </div>
           </div>
         </div>
@@ -132,7 +127,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
           <button
             type="button"
             onClick={onRefresh}
-            title="刷新模组列表并复核完整性"
+            title="刷新模组列表"
             className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-1.5 text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -155,7 +150,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--canto-ink)] hover:border-[var(--canto-accent)] disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-            {importing ? "导入校验中..." : "导入模组 (.zip)"}
+            {importing ? "导入中..." : "导入模组 (.zip)"}
           </button>
         </div>
       </div>
@@ -174,7 +169,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
 
       {mods.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 py-4 text-center text-[11px] text-[var(--canto-ink-muted)]">
-          暂未安装第三方特效模组——可直接将 Folium 视觉特效模组 `.zip` 文件拖放到此处导入
+          暂未安装外部特效模组，可将模组 .zip 文件拖放到此处导入
         </div>
       ) : (
         <div className="space-y-2">
@@ -203,16 +198,16 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                       {mod.needs_reapproval ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-300">
                           <AlertTriangle className="h-2.5 w-2.5" />
-                          内容变更·需重审
+                          文件已变更，需重新确认
                         </span>
                       ) : mod.enabled && isApproved ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-300">
                           <ShieldCheck className="h-2.5 w-2.5" />
-                          已信任启用
+                          已启用
                         </span>
                       ) : (
                         <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]">
-                          待授权 / 未启用
+                          未启用
                         </span>
                       )}
                     </div>
@@ -226,11 +221,6 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                       <span>入口：{mod.client}</span>
                       <span>{mod.file_count} 个文件</span>
                       <span>{formatBytes(mod.total_bytes)}</span>
-                      {mod.content_sha256 && (
-                        <span className="font-mono" title={mod.content_sha256}>
-                          sha256:{shortHash(mod.content_sha256)}
-                        </span>
-                      )}
                     </div>
                   </div>
 
@@ -249,9 +239,9 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                         if (pendingApprovalMod?.id === mod.id) setPendingApprovalMod(null);
                         onDeleteMod(mod.id);
                       }}
-                      confirmLabel="确认卸载"
-                      title="卸载删除该模组"
-                      ariaLabel={`卸载模组 ${mod.name}`}
+                      confirmLabel="确认删除"
+                      title="删除该模组"
+                      ariaLabel={`删除模组 ${mod.name}`}
                       className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-1 text-[10px] text-[var(--canto-ink-muted)] hover:border-rose-400/45 hover:text-rose-400 whitespace-nowrap"
                       armedClassName="canto-tone-rose border px-2 py-0.5 font-semibold"
                     >
@@ -276,15 +266,11 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                       <div className="min-w-0 space-y-1">
                         <div className="font-semibold text-[var(--canto-ink)]">
                           {mod.needs_reapproval
-                            ? "模组内容已变化，请重新确认信任"
-                            : "首次启用第三方特效模组 · 信任确认"}
+                            ? "模组文件已变更，请重新确认"
+                            : "启用外部特效模组"}
                         </div>
                         <p className="leading-relaxed text-[var(--canto-ink-secondary)]">
-                          该模组代码将以浏览器端 JavaScript 运行在{" "}
-                          <code className="rounded bg-[var(--canto-surface)] px-1 py-0.5 font-mono text-[10px]">
-                            /effect.html
-                          </code>{" "}
-                          中，<strong>不是安全沙箱</strong>。请核对以下信息并确认来源可信后再启用：
+                          该模组包含前端脚本代码，请核对信息并确认来源可信后再启用：
                         </p>
                       </div>
                     </div>
@@ -294,7 +280,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                         名称：<span className="font-medium text-[var(--canto-ink)]">{mod.name}</span>
                       </div>
                       <div className="text-[var(--canto-ink-muted)]">
-                        模组 ID：<span className="font-mono text-[var(--canto-ink)]">{mod.id}</span>
+                        ID：<span className="font-mono text-[var(--canto-ink)]">{mod.id}</span>
                       </div>
                       <div className="text-[var(--canto-ink-muted)]">
                         版本：<span className="font-mono text-[var(--canto-ink)]">v{mod.version}</span>
@@ -304,19 +290,19 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                         <span className="text-[var(--canto-ink)]">{mod.author || "未署名"}</span>
                       </div>
                       <div className="text-[var(--canto-ink-muted)]">
-                        入口脚本：
+                        入口文件：
                         <span className="font-mono text-[var(--canto-ink)]">{mod.client}</span>
                       </div>
                       <div className="text-[var(--canto-ink-muted)]">
-                        规模：
+                        文件大小：
                         <span className="text-[var(--canto-ink)]">
-                          {mod.file_count} 文件 · {formatBytes(mod.total_bytes)}
+                          {mod.file_count} 个文件 · {formatBytes(mod.total_bytes)}
                         </span>
                       </div>
                       <div className="col-span-2 break-all text-[var(--canto-ink-muted)]">
-                        内容 SHA-256：
+                        校验码：
                         <span className="font-mono text-[10px] text-[var(--canto-ink)]">
-                          {mod.content_sha256 || "未计算"}
+                          {shortHash(mod.content_sha256)}
                         </span>
                       </div>
                     </div>
@@ -335,7 +321,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
                         className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-black hover:bg-amber-400"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
-                        我信任此模组，确认启用
+                        确认启用
                       </button>
                     </div>
                   </div>
@@ -343,7 +329,7 @@ export const EffectModsManagerCard: React.FC<EffectModsManagerCardProps> = ({
 
                 {mod.enabled && modVis.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="text-[10px] text-[var(--canto-ink-muted)]">已注册特效：</span>
+                    <span className="text-[10px] text-[var(--canto-ink-muted)]">包含特效：</span>
                     {modVis.map((v) => {
                       const isCurrent = activeMode === v.mode;
                       return (

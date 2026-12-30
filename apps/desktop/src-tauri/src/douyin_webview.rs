@@ -303,7 +303,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
 
             emit_status(
                 ConnectionState::Connecting,
-                format!("正在启动静音抖音采集窗 ({})...", target.identity.web_rid),
+                format!("正在连接抖音直播间 ({})...", target.identity.web_rid),
             );
 
             // Destroy any stale window with the same label first
@@ -338,7 +338,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                         tracing::error!(slot_id = %slot_id, %err, "Failed to create Douyin companion window");
                         emit_status(
                             ConnectionState::Disconnected,
-                            format!("创建抖音采集窗口失败：{err}"),
+                            format!("创建抖音窗口失败：{err}"),
                         );
                         break;
                     }
@@ -359,7 +359,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                     let _ = window.destroy();
                     emit_status(
                         ConnectionState::Disconnected,
-                        format!("静音校验或采集初始化失败（已安全中止）：{err}"),
+                        format!("抖音窗口初始化失败：{err}"),
                     );
                     break;
                 }
@@ -406,8 +406,8 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                             PageProbeStatus::VerificationRequired => {
                                                 awaiting_user_verify = true;
                                                 ws_closed_at_ms = None;
-                                                let msg = "抖音页面触发人机安全验证：请点击「打开抖音窗口」手动完成验证或扫码登录，完成后自动恢复采集".to_string();
-                                                *runtime_state.auth_required_hint.lock() = Some("需要人工完成安全验证或登录".into());
+                                                let msg = "抖音页面需要安全验证，可点击「打开抖音窗口」完成验证或扫码登录".to_string();
+                                                *runtime_state.auth_required_hint.lock() = Some("需要完成安全验证或登录".into());
                                                 let _ = ctx.tx.send(LiveRoomEvent::LoginNotice {
                                                     slot_id: slot_id.clone(),
                                                     room_id: room_code,
@@ -416,7 +416,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                                 emit_status(ConnectionState::Connecting, msg);
                                             }
                                             _ => {
-                                                need_rebuild_reason = Some("抖音弹幕 WebSocket 连接已关闭".into());
+                                                need_rebuild_reason = Some("抖音弹幕连接已断开".into());
                                                 break;
                                             }
                                         }
@@ -443,8 +443,8 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                     }
                                     PageProbeStatus::VerificationRequired => {
                                         awaiting_user_verify = true;
-                                        let msg = "抖音页面触发人机安全验证：请点击「打开抖音窗口」手动完成验证或扫码登录，完成后自动恢复采集".to_string();
-                                        *runtime_state.auth_required_hint.lock() = Some("需要人工完成安全验证或登录".into());
+                                        let msg = "抖音页面需要安全验证，可点击「打开抖音窗口」完成验证或扫码登录".to_string();
+                                        *runtime_state.auth_required_hint.lock() = Some("需要完成安全验证或登录".into());
                                         let _ = ctx.tx.send(LiveRoomEvent::LoginNotice {
                                             slot_id: slot_id.clone(),
                                             room_id: room_code,
@@ -473,8 +473,8 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                     }
                                     PageProbeStatus::VerificationRequired => {
                                         awaiting_user_verify = true;
-                                        let msg = "抖音页面触发人机安全验证：请点击「打开抖音窗口」手动完成验证或扫码登录，完成后自动恢复采集".to_string();
-                                        *runtime_state.auth_required_hint.lock() = Some("需要人工完成安全验证或登录".into());
+                                        let msg = "抖音页面需要安全验证，可点击「打开抖音窗口」完成验证或扫码登录".to_string();
+                                        *runtime_state.auth_required_hint.lock() = Some("需要完成安全验证或登录".into());
                                         let _ = ctx.tx.send(LiveRoomEvent::LoginNotice {
                                             slot_id: slot_id.clone(),
                                             room_id: room_code,
@@ -483,7 +483,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                         emit_status(ConnectionState::Connecting, msg);
                                     }
                                     _ => {
-                                        need_rebuild_reason = Some("等待抖音弹幕建连超时 (20s)".into());
+                                        need_rebuild_reason = Some("连接抖音直播间超时".into());
                                         break;
                                     }
                                 }
@@ -510,7 +510,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                         let _ = window.destroy();
                                         break 'reconnect;
                                     }
-                                    need_rebuild_reason = Some("超过 25 秒未收到新弹幕帧，正在自动恢复".into());
+                                    need_rebuild_reason = Some("长时间未收到消息，正在重新连接".into());
                                     break;
                                 }
                             }
@@ -582,11 +582,11 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                                     let hint = runtime_state.auth_required_hint.lock().clone();
                                                     let status_msg = match hint {
                                                         Some(_) => format!(
-                                                            "已连接抖音 {}（游客态：部分礼物可能受限，可打开窗口扫码登录）",
+                                                            "已连接抖音直播间 {}（未登录，可点击「打开抖音窗口」扫码登录）",
                                                             target.identity.web_rid
                                                         ),
                                                         None => format!(
-                                                            "已连接抖音直播间 {}（后台静音监听中）",
+                                                            "已连接抖音直播间 {}",
                                                             target.identity.web_rid
                                                         ),
                                                     };
@@ -735,7 +735,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                         let _ = ctx.tx.send(LiveRoomEvent::LoginNotice {
                                             slot_id: slot_id.clone(),
                                             room_id: room_code,
-                                            message: format!("抖音提示：{prompt}（可在「05 连接」打开静音抖音窗口扫码登录）"),
+                                            message: format!("抖音提示：{prompt}（可点击「打开抖音窗口」扫码登录）"),
                                         });
                                     }
                                 }
@@ -756,8 +756,8 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                             }
                                             PageProbeStatus::VerificationRequired => {
                                                 awaiting_user_verify = true;
-                                                let msg = "抖音页面触发人机安全验证：请点击「打开抖音窗口」手动完成验证或扫码登录，完成后自动恢复采集".to_string();
-                                                *runtime_state.auth_required_hint.lock() = Some("需要人工完成安全验证或登录".into());
+                                                let msg = "抖音页面需要安全验证，可点击「打开抖音窗口」完成验证或扫码登录".to_string();
+                                                *runtime_state.auth_required_hint.lock() = Some("需要完成安全验证或登录".into());
                                                 let _ = ctx.tx.send(LiveRoomEvent::LoginNotice {
                                                     slot_id: slot_id.clone(),
                                                     room_id: room_code,
@@ -770,7 +770,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                                     }
                                 }
                                 CdpBridgeMessage::ProcessFailed { reason } => {
-                                    need_rebuild_reason = Some(format!("伴生浏览器渲染进程异常：{reason}"));
+                                    need_rebuild_reason = Some(format!("抖音窗口连接异常：{reason}"));
                                     break;
                                 }
                             }
@@ -787,7 +787,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
                     break;
                 }
 
-                let reason = need_rebuild_reason.unwrap_or_else(|| "采集会话中断".into());
+                let reason = need_rebuild_reason.unwrap_or_else(|| "抖音窗口连接异常".into());
                 runtime_state.reconnect_count.fetch_add(1, Ordering::Relaxed);
                 *runtime_state.last_reconnect_reason.lock() = Some(reason.clone());
                 emit_status(
@@ -822,15 +822,15 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
 
     fn show_companion_window(&self, slot_id: Option<&str>) -> Result<(), String> {
         let Some(st) = self.resolve_target_slot(slot_id) else {
-            return Err("当前没有正在运行的抖音采集房间，请先连接一个抖音直播间".into());
+            return Err("请先连接抖音直播间".into());
         };
         let Some(win) = self.app.get_webview_window(&st.window_label) else {
-            return Err("抖音采集窗口正在初始化中，请稍候重试".into());
+            return Err("抖音窗口正在启动，请稍候重试".into());
         };
         // Re-verify hardware mute BEFORE bringing companion window to foreground!
         verify_window_mute_and_audio_state(&win, &st);
         if !st.is_muted.load(Ordering::Relaxed) {
-            return Err("静音校验未通过，为防止直播回声已阻止前台显示".into());
+            return Err("抖音窗口静音失败，为防止回声已取消打开".into());
         }
         st.is_visible.store(true, Ordering::Relaxed);
         win.show().map_err(|e| format!("打开抖音窗口失败: {e}"))?;
@@ -856,7 +856,7 @@ impl DouyinWebviewDriver for TauriDouyinWebviewDriver {
         path: Option<PathBuf>,
     ) -> Result<(), String> {
         let Some(st) = self.resolve_target_slot(slot_id) else {
-            return Err("当前没有正在运行的抖音采集房间".into());
+            return Err("当前未连接抖音直播间".into());
         };
         if let Some(p) = path {
             let rec = Arc::new(DouyinJsonlRecorder::open(p)?);
@@ -896,7 +896,7 @@ fn build_silent_douyin_window(
 
     let blank_url: tauri::Url = "about:blank".parse().expect("valid about:blank url");
     let win = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank_url))
-        .title(format!("歌匣 · 抖音伴生采集窗 ({web_rid} · 已硬件静音)"))
+        .title(format!("歌匣 · 抖音直播间 ({web_rid} · 已静音)"))
         .inner_size(1120.0, 760.0)
         .center()
         .visible(false)
@@ -996,14 +996,14 @@ async fn attach_windows_mute_and_cdp(
                 // 1) HARD FAIL-CLOSED MUTE INIT BEFORE ANY DOUYIN NAVIGATION (V2.1 §2.1)
                 let wv8: ICoreWebView2_8 = core
                     .cast()
-                    .map_err(|e| format!("当前系统 WebView2 不支持 ICoreWebView2_8 硬件静音接口: {e}"))?;
+                    .map_err(|e| format!("当前系统 WebView2 版本过旧，不支持窗口静音: {e}"))?;
                 wv8.SetIsMuted(true)
-                    .map_err(|e| format!("设置 WebView2 硬件静音失败: {e}"))?;
+                    .map_err(|e| format!("抖音窗口静音设置失败: {e}"))?;
                 let mut muted_check = BOOL(0);
                 wv8.IsMuted(&mut muted_check)
-                    .map_err(|e| format!("回读 WebView2 静音状态失败: {e}"))?;
+                    .map_err(|e| format!("读取抖音窗口静音状态失败: {e}"))?;
                 if !muted_check.as_bool() {
-                    return Err("回读 WebView2 IsMuted 返回 false，已熔断阻止导航".into());
+                    return Err("抖音窗口静音失败，已停止连接以防回声".into());
                 }
                 runtime_state.is_muted.store(true, Ordering::Relaxed);
 
@@ -1434,8 +1434,8 @@ async fn attach_windows_mute_and_cdp(
 
     tokio::time::timeout(Duration::from_secs(12), done_rx)
         .await
-        .map_err(|_| "初始化静音 WebView2 超时 (12s)".to_string())?
-        .map_err(|_| "静音 WebView2 初始化通道异常关闭".to_string())?
+        .map_err(|_| "初始化抖音窗口超时".to_string())?
+        .map_err(|_| "抖音窗口初始化连接中断".to_string())?
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -1446,7 +1446,7 @@ async fn attach_windows_mute_and_cdp(
     _runtime_state: Arc<SlotRuntimeState>,
     _cdp_tx: mpsc::Sender<CdpBridgeMessage>,
 ) -> Result<(), String> {
-    Err("原生静音伴生 WebView2 采集仅支持 Windows 平台，非 Windows 请使用本地转发桥接模式".into())
+    Err("抖音直播间内置连接仅支持 Windows 平台，其他系统请使用本地转发模式".into())
 }
 
 #[cfg(target_os = "windows")]

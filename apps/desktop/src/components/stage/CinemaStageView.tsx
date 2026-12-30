@@ -18,7 +18,6 @@ import {
   Rows3,
   Search,
   ShieldAlert,
-  Sliders,
   Trash2,
 } from "lucide-react";
 import { fireflyApi, isTauriRuntime } from "../../api/bridge";
@@ -71,12 +70,9 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /**
- * Soundstage Mode A —『剧场主景 · Cinema Stage』:
- * - Zero box borders: 100% open atmospheric soundstage with monumental 3D Canto Case + 3-line floating lyrics
- * - Right-edge Live A/B Queue Renderer (`queueStyle: "spines" | "posters"`):
- *   1) `spines` (New Original): Pull-Out Vinyl-Spine Rack — ultra-calm 46px color-edged record spines that
- *      physically pull out to the left on hover to reveal full album art & peeking vinyl (VIP half-pulled out!)
- *   2) `posters` (Preserved): Photographic Concert Ticket Cards — preserved 100% for live side-by-side decision
+ * Standard Playback View (`CinemaStageView`):
+ * - Centerpiece album cover (or 16:9 video preview) + floating lyrics
+ * - Right-edge queue panel (`queueStyle: "spines" | "posters"`)
  */
 export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
   snapshot,
@@ -268,16 +264,16 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
         {/* Whisper-Clean Cinema-Gate Telemetry Strip */}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[10px]">
-            <span className="canto-mono rounded-full bg-[var(--canto-cta-bg)] px-2 py-0.5 font-semibold tracking-[0.14em] text-[var(--canto-cta-ink)]">
+            <span className="rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 font-semibold text-[var(--canto-cta-ink)]">
               {isExternalActive
-                ? "SIGNAL FUSION"
+                ? "外部播放"
                 : snapshot.status === "playing"
-                ? "ON STAGE"
+                ? "播放中"
                 : snapshot.status === "loading"
-                ? "BUFFERING"
+                ? "加载中"
                 : snapshot.status === "paused"
-                ? "PAUSED"
-                : "STANDBY"}
+                ? "已暂停"
+                : "未播放"}
             </span>
 
             {extOut && (
@@ -287,7 +283,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                 ) : (
                   <Radio className="h-3 w-3" />
                 )}
-                {extOut.source_label || "外部接管"}
+                {extOut.source_label || "外部播放"}
               </span>
             )}
 
@@ -296,8 +292,8 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                 <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-glass)] px-2.5 py-0.5 text-[var(--canto-ink-secondary)] backdrop-blur-md">
                   {providerBadge(np.item.media.meta.provider).label}
                 </span>
-                <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-glass)] px-2.5 py-0.5 text-[var(--canto-ink-secondary)] backdrop-blur-md">
-                  REQ · {np.item.requester.name}
+                <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-glass)] px-2.5 py-0.5 text-[var(--canto-ink-secondary)] backdrop-blur-md">
+                  点播 · {np.item.requester.name}
                 </span>
                 {(() => {
                   const prio = getPriorityBadge(np.item.priority, np.item.sc_price_cny, np.item.requester);
@@ -312,23 +308,23 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                   <button
                     type="button"
                     onClick={onLocateNowPlaying}
-                    title={`点击定位到曲目册「${playingPlaylistLoc.playlistName}」中的这首歌${scLocate ? `（快捷键 ${scLocate}）` : ""}`}
-                    className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[var(--canto-accent)] transition-colors hover:border-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
+                    title={`定位到歌单「${playingPlaylistLoc.playlistName}」${scLocate ? ` (${scLocate})` : ""}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-accent)]/45 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[var(--canto-accent)] transition-colors hover:border-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
                   >
                     <Crosshair className="h-2.5 w-2.5" />
-                    <span>定位曲目册 · {playingPlaylistLoc.playlistName}</span>
+                    <span>定位歌单 · {playingPlaylistLoc.playlistName}</span>
                   </button>
                 )}
                 {nowPlayingBvUrl && !isVideoActive && onOpenVideoInBrowser && (
                   <button
                     type="button"
                     onClick={() => void onOpenVideoInBrowser()}
-                    title="在浏览器打开此 B 站视频并从当前进度续播（同时自动暂停歌匣防回音）"
+                    title="在浏览器打开视频并从当前进度续播"
                     className="canto-mono canto-tone-sky inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:brightness-110"
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
                     <span>
-                      浏览器续播{np.position_secs >= 1 ? ` (${formatTime(np.position_secs)})` : ""}
+                      浏览器打开{np.position_secs >= 1 ? ` (${formatTime(np.position_secs)})` : ""}
                     </span>
                   </button>
                 )}
@@ -342,12 +338,6 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
               </span>
             )}
 
-            {cap?.wasapi_helper_active && (
-              <span className="canto-mono rounded-full border border-[var(--canto-accent)]/40 bg-[var(--canto-glass)] px-2 py-0.5 text-[var(--canto-accent)] backdrop-blur-md">
-                WASAPI · {cap.wasapi_helper_pid}
-              </span>
-            )}
-
             {snapshot.vote_skip_count > 0 && (
               <span className="canto-mono rounded-full border border-[var(--canto-on-air)]/60 bg-[var(--canto-on-air)]/15 px-2.5 py-0.5 text-[var(--canto-on-air)]">
                 投票切歌 {snapshot.vote_skip_count}/{snapshot.config.qiege.vote_skip_threshold}
@@ -358,8 +348,8 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
           {duckedByExternal && (
             <div className="canto-capsule inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] text-[var(--canto-ink)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--canto-accent)]" />
-              已柔和避让 <strong>{duckedLabel || "外部播放器"}</strong> ·{" "}
-              {duckingAutoResumeOn ? "停播后自动续播" : "手动恢复"}
+              已自动暂停（<strong>{duckedLabel || "外部播放器"}</strong>） ·{" "}
+              {duckingAutoResumeOn ? "停播后自动恢复" : "手动恢复"}
             </div>
           )}
 
@@ -408,8 +398,8 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                     {np.item.media.artist || "B站视频"} · 点播：{np.item.requester.name}
                   </p>
                 </div>
-                <span className="canto-mono shrink-0 rounded-full border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[10px] text-[var(--canto-accent)]">
-                  OBS VIDEO LIVE
+                <span className="shrink-0 rounded-full border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--canto-accent)]">
+                  视频播放中
                 </span>
               </div>
             </div>
@@ -445,14 +435,9 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <h1 className="canto-serif text-[34px] font-semibold leading-tight tracking-[0.06em] text-[var(--canto-ink)] xl:text-[42px]">
-                        静候第一束追光
+                      <h1 className="canto-serif text-[32px] font-semibold leading-tight tracking-[0.04em] text-[var(--canto-ink)] xl:text-[38px]">
+                        暂无播放
                       </h1>
-                      <p className="mt-2.5 max-w-md text-[13px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                        直播间声场已就绪。点按下方进入 9 源点播、拉起右侧「导播舱」演练弹幕点歌，或按{" "}
-                        <span className="canto-mono text-[var(--canto-accent)]">{scStageView}</span>{" "}
-                        掀开 3D 声匣弧轨。
-                      </p>
                       <div className="mt-4 flex flex-wrap items-center gap-2">
                         {onOpenSearch && (
                           <button
@@ -460,36 +445,19 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                             onClick={onOpenSearch}
                             className="inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-4 py-2 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.03]"
                           >
-                            <Search className="h-3.5 w-3.5" /> 去点播一首
+                            <Search className="h-3.5 w-3.5" /> 搜索歌曲
                           </button>
                         )}
-                        {onOpenRackDrawer && (
+                        {onOpenTutorial && (
                           <button
                             type="button"
-                            onClick={onOpenRackDrawer}
+                            onClick={onOpenTutorial}
                             className="canto-capsule inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-[var(--canto-ink)] transition-transform hover:scale-[1.03]"
                           >
-                            <Sliders className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 打开导播舱
+                            <BookOpen className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 使用教程
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={onOpenCarousel}
-                          className="canto-capsule inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs text-[var(--canto-ink-secondary)] transition-transform hover:scale-[1.03] hover:text-[var(--canto-ink)]"
-                        >
-                          <Disc3 className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 掀开声匣弧轨
-                        </button>
                       </div>
-                      {onOpenTutorial && (
-                        <button
-                          type="button"
-                          onClick={onOpenTutorial}
-                          className="mt-3 inline-flex items-center gap-1.5 text-xs text-[var(--canto-ink-secondary)] transition-colors hover:text-[var(--canto-accent)]"
-                        >
-                          <BookOpen className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                          <span>首次使用歌匣？看 3 分钟高清动图新手教程 →</span>
-                        </button>
-                      )}
                     </>
                   )}
                 </div>
@@ -518,10 +486,8 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                         ) : null}
                       </>
                     ) : (
-                      <p className="canto-mono text-[11px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                        {np?.item.media.media_kind === "video"
-                          ? "VIDEO TRACK // B 站视频免歌词模式"
-                          : "LYRIC STAGE // 实时歌词轨道待命"}
+                      <p className="text-xs text-[var(--canto-ink-muted)]">
+                        {np?.item.media.media_kind === "video" ? "视频播放模式" : "暂无歌词"}
                       </p>
                     )}
 
@@ -539,7 +505,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                           }}
                           className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--canto-accent)]/70 bg-[var(--canto-accent-soft)] px-3 py-1 text-[11px] font-medium text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-[var(--canto-text-on-accent)]"
                         >
-                          <Film className="h-3.5 w-3.5" /> 切至 16:9 视频银幕
+                          <Film className="h-3.5 w-3.5" /> 播放视频画面
                         </button>
                       )}
                   </div>
@@ -549,26 +515,33 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
           )}
         </div>
 
-        {/* Bottom Whisper Optical Telemetry */}
+        {/* Bottom Queue Readout */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-baseline gap-4">
-            <div className="canto-mono flex items-baseline gap-2 leading-none">
-              <span className="text-[32px] font-medium tracking-tight text-[var(--canto-ink)] opacity-85">
-                {String(snapshot.queue.length).padStart(2, "0")}
+            <div className="flex items-baseline gap-2.5 text-xs text-[var(--canto-ink-secondary)]">
+              <span>
+                待播{" "}
+                <strong className="canto-mono text-lg font-semibold text-[var(--canto-ink)]">
+                  {snapshot.queue.length}
+                </strong>
               </span>
-              <span className="text-[11px] font-medium tracking-[0.14em] text-[var(--canto-ink-secondary)]">
-                QUEUE / {String(snapshot.idle_playlist.length).padStart(2, "0")} IDLE
+              <span className="opacity-35">/</span>
+              <span>
+                空闲{" "}
+                <strong className="canto-mono text-lg font-semibold text-[var(--canto-ink)]">
+                  {snapshot.idle_playlist.length}
+                </strong>
               </span>
             </div>
 
             {manualOnly && (
-              <span className="canto-mono rounded-full border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[10px] text-[var(--canto-accent)]">
-                手动模式 · 点击曲目复制歌名
+              <span className="rounded-full border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-2.5 py-0.5 text-[10px] text-[var(--canto-accent)]">
+                手动播放 · 点击歌曲复制歌名
               </span>
             )}
             {deferVideos && (
-              <span className="canto-mono rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-glass)] px-2.5 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
-                仅歌自动 · 视频暂存待看
+              <span className="rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-glass)] px-2.5 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
+                仅音频自动播放 · 视频点击后播放
               </span>
             )}
           </div>
@@ -641,10 +614,10 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
-            {/* Live A/B Queue Style Toggle (`侧脊抽匣` vs `封面卡片`) */}
+            {/* Queue Style Toggle (`列表` vs `卡片`) */}
             <div
               className="canto-capsule inline-flex h-7 items-center rounded-full p-0.5 text-[9px]"
-              title="实时对比切换：抽匣唱片侧脊架 ↔ 原封面卡片流"
+              title="队列样式：列表 / 卡片"
             >
               <button
                 type="button"
@@ -655,7 +628,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                <Rows3 className="h-2.5 w-2.5" /> 侧脊
+                <Rows3 className="h-2.5 w-2.5" /> 列表
               </button>
               <button
                 type="button"
@@ -686,38 +659,38 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
             <button
               type="button"
               onClick={onOpenCarousel}
-              title={`掀开 3D 声匣弧轨 Canto Carousel (${scStageView})`}
+              title={`切换到封面轮播 (${scStageView})`}
               className="canto-capsule inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[10px] font-medium text-[var(--canto-ink)] transition-all hover:scale-[1.04] hover:border-[var(--canto-accent)]"
             >
               <Disc3 className="h-3 w-3 text-[var(--canto-accent)]" />
-              <span>弧轨</span>
+              <span>轮播</span>
             </button>
           </div>
         </div>
 
-        {/* Dedicated Background Album Pool Banner (paused breakpoint / remaining album tracks) */}
+        {/* Requested Album Banner */}
         {(hasAlbumPool || np?.item.is_album) && (
           <div className="mb-2.5 flex items-center justify-between gap-2 rounded-2xl border border-sky-400/30 bg-sky-500/[0.08] px-3 py-2 text-[11px]">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 font-medium text-[var(--canto-ink)]">
                 <Disc3 className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                 <span className="truncate">
-                  背景专辑池{activeAlbumTitle ? ` · 《${activeAlbumTitle}》` : ""}
+                  点播专辑{activeAlbumTitle ? ` · 《${activeAlbumTitle}》` : ""}
                 </span>
               </div>
               <div className="canto-mono mt-0.5 truncate text-[10px] text-[var(--canto-ink-secondary)]">
                 {pausedAlbum
-                  ? `已暂停 @ ${formatTime(pausedAlbum.position_secs)}（${pausedAlbum.item.media.title}）· 余 ${albumQueue.length + 1} 首 · 点歌完自动续播`
+                  ? `已暂停 @ ${formatTime(pausedAlbum.position_secs)}（${pausedAlbum.item.media.title}）· 剩余 ${albumQueue.length + 1} 首 · 点歌播完自动继续`
                   : np?.item.is_album
-                  ? `正在播放 · 池内余 ${albumQueue.length} 首（有人点歌自动让位）`
-                  : `待播 ${albumQueue.length} 首 · 当前点歌播完后自动顺播`}
+                  ? `正在播放 · 剩余 ${albumQueue.length} 首（有人点歌自动优先）`
+                  : `待播 ${albumQueue.length} 首 · 点歌播完后自动播放`}
               </div>
             </div>
             <ConfirmActionButton
               onConfirm={() => fireflyApi.clearAlbumQueue().catch(() => {})}
               confirmLabel="确认清空"
-              title="清空背景专辑池"
-              ariaLabel="清空背景专辑池"
+              title="清空点播专辑"
+              ariaLabel="清空点播专辑"
               className="shrink-0 rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-1.5 text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:border-[var(--canto-tone-rose-border)] hover:text-[var(--canto-tone-rose-ink)] whitespace-nowrap"
               armedClassName="canto-tone-rose border px-2.5 py-1 font-semibold"
             >
@@ -726,7 +699,7 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
           </div>
         )}
 
-        {/* Scrollable Queue Container (extra left padding in `spines` mode so pulled-out sleeves never clip!) */}
+        {/* Scrollable Queue Container */}
         <div
           className={`min-h-0 flex-1 overflow-y-auto pr-1 ${
             queueStyle === "spines" ? "space-y-1.5 pl-4" : "space-y-2.5"
@@ -734,35 +707,28 @@ export const CinemaStageView: React.FC<CinemaStageViewProps> = ({
         >
           {isQueueFallbackToAlbum && (
             <div className="flex items-center justify-between px-1 pb-0.5 text-[10px] text-sky-400/90">
-              <span className="canto-mono tracking-[0.14em]">
-                待播为空 · 即将顺播背景专辑池 ({albumQueue.length})
-              </span>
-              <span className="canto-mono opacity-75">ALBUM POOL</span>
+              <span>待播为空 · 即将播放点播专辑 ({albumQueue.length})</span>
             </div>
           )}
           {isQueueFallbackToIdle && (
             <div className="flex items-center justify-between px-1 pb-0.5 text-[10px] text-[var(--canto-ink-muted)]">
-              <span className="canto-mono tracking-[0.14em]">待播为空 · 即将垫播空闲歌单</span>
-              <span className="canto-mono opacity-60">UP NEXT</span>
+              <span>待播为空 · 即将播放空闲歌单</span>
             </div>
           )}
 
           {stripItems.length === 0 ? (
             <div className="canto-capsule flex h-44 flex-col items-center justify-center rounded-2xl px-6 text-center">
-              <span className="canto-mono text-[10px] tracking-[0.2em] text-[var(--canto-ink-muted)]">
-                EMPTY PLAYBILL
-              </span>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
+              <p className="text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
                 {stripTab === "queue"
-                  ? "观众弹幕「点歌 歌名」或「点视频 BV号」将自动排入此架"
+                  ? "暂无待播歌曲，观众发送「点歌 歌名」即可点歌"
                   : stripTab === "idle"
-                  ? "当前空闲歌单为空，可前往「03 曲目册」导入歌单"
-                  : "本场演出尚无历史曲目"}
+                  ? "空闲歌单暂无歌曲，可前往「歌单」页添加"
+                  : "暂无播放历史"}
               </p>
             </div>
           ) : queueStyle === "spines" ? (
             /* ===================================================================== */
-            /* NEW ORIGINAL: PULL-OUT VINYL-SPINE RACK (`抽匣式立体唱片侧脊排期架`)   */
+            /* QUEUE MODE A: EXPANDABLE LIST ROWS                                    */
             /* ===================================================================== */
             stripItems.map((item, idx) => {
               const prio =

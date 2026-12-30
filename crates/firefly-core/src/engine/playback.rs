@@ -1116,9 +1116,9 @@ impl FireflyEngine {
         if tripped_breaker {
             self.emit_toast(
                 "warning",
-                "连续播放失败已暂停自动切歌",
+                "连续播放失败，已暂停自动切歌",
                 format!(
-                    "连续 {} 首曲目解析/下载失败，已暂停自动连跳，请检查网络或音乐平台账号后手动继续",
+                    "连续 {} 首歌曲加载失败，已暂停自动切歌，请检查网络或平台账号登录状态",
                     MAX_CONSECUTIVE_PLAY_ERRORS
                 ),
             );
@@ -1310,7 +1310,7 @@ impl FireflyEngine {
                 .map(|np| np.item.is_album)
                 .unwrap_or(false)
         };
-        self.emit_toast("info", "已清空背景专辑池", "待播专辑队列与断点已清除");
+        self.emit_toast("info", "已清空待播专辑", "待播专辑列表与播放进度已清除");
         if playing_album {
             self.stage_router.lock().notify_manual_internal_action();
             self.play_next_with_reason(false, false).await?;
@@ -1345,7 +1345,7 @@ impl FireflyEngine {
         };
         if let Some(pos) = target_opt {
             self.seek(pos);
-            self.emit_toast("info", "已触发音画校准", "已同步刷新 OBS 与桌面审片窗的视频解码时钟");
+            self.emit_toast("info", "已重新同步视频进度", "已同步 OBS 与桌面预览画面的播放进度");
         }
     }
 
@@ -1517,7 +1517,7 @@ impl FireflyEngine {
         }
         if backend == AudioBackendKind::MpvIpc && !self.audio.mpv_supports_rubberband() {
             return PitchCapability::Unsupported {
-                reason: "当前 mpv 缺少 rubberband 滤镜，切回内置音频引擎可用".into(),
+                reason: "当前 mpv 缺少升降调滤镜，切回内置音频播放后可用".into(),
             };
         }
         PitchCapability::Supported
@@ -2041,15 +2041,15 @@ impl FireflyEngine {
         let (title, detail) = match mode {
             AutoPlayMode::AutoAll => (
                 "已切换为全部自动播放",
-                "观众点的歌曲与视频均按队列顺序自动播放",
+                "队列中的歌曲和视频都会按顺序自动播放",
             ),
             AutoPlayMode::AudioOnlyAuto => (
-                "已切换为仅歌曲自动播（视频暂存待看）",
-                "歌曲自动连续播放；视频会被略过并保留在点歌台，等主播自己点击播放或打开",
+                "已切换为仅自动播放歌曲",
+                "歌曲自动连续播放，视频保留在队列中等待手动播放",
             ),
             AutoPlayMode::ManualAll => (
-                "已开启全部不自动播放模式",
-                "观众点歌仅入队不自动播；点击歌名直接复制，点击 BV 号直接打开浏览器",
+                "已切换为手动播放模式",
+                "观众点歌只加入队列，不自动播放",
             ),
         };
         self.emit_toast("info", title, detail);

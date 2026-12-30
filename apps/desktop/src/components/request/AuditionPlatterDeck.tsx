@@ -79,11 +79,11 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
         <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] text-[var(--canto-ink-muted)]">
           <Disc3 className="h-7 w-7 opacity-60" />
         </div>
-        <div className="canto-serif mt-4 text-lg font-medium text-[var(--canto-ink)]">
-          试听唱盘待命中
+        <div className="mt-4 text-base font-medium text-[var(--canto-ink)]">
+          选择左侧歌曲查看详情
         </div>
         <p className="mt-1 text-xs text-[var(--canto-ink-muted)]">
-          在左侧翻阅任意唱片或按 ↑ ↓ 方向键，即可放上唱盘端详与投送
+          点击左侧列表或按 ↑ ↓ 键切换歌曲
         </p>
       </div>
     );
@@ -104,13 +104,11 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
         className="pointer-events-none absolute inset-0 transition-all duration-500"
       />
 
-      {/* Top Precision Telemetry Bar */}
+      {/* Top Info Bar */}
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
+        <div className="canto-mono flex items-center gap-2 text-[11px] text-[var(--canto-ink-secondary)]">
           <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-          <span>{isVideo ? "SCREENING FRAME" : "AUDITION PLATTER"}</span>
-          <span className="opacity-45">·</span>
-          <span className="text-[var(--canto-ink-secondary)]">
+          <span>
             {String(index + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}
           </span>
         </div>
@@ -143,8 +141,8 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
         }`}
       >
         {draggingMedia && (
-          <div className="canto-mono mb-3 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1 text-[10px] font-semibold tracking-[0.12em] text-[var(--canto-cta-ink)] shadow-md">
-            {dropTarget === "play" ? "松手立即推上主舞台播控" : "拖放至唱盘：立即插播"}
+          <div className="mb-3 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--canto-cta-ink)] shadow-md">
+            {dropTarget === "play" ? "松手立即播放" : "拖到这里立即播放"}
           </div>
         )}
 
@@ -157,8 +155,8 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
             {/* Top Film Sprocket Strip */}
             <div className="flex h-5 items-center justify-between border-b border-white/10 bg-[#0c0e13] px-2.5">
               <div className="canto-film-sprockets-x h-3 w-24 opacity-80" />
-              <span className="canto-mono text-[8px] font-semibold tracking-[0.2em] text-[var(--canto-accent)]">
-                16:9 BV FILM
+              <span className="text-[10px] font-semibold text-[var(--canto-accent)]">
+                视频
               </span>
               <div className="canto-film-sprockets-x h-3 w-24 opacity-80" />
             </div>
@@ -298,7 +296,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
                 onClick={onNavigateStage}
                 className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--canto-cta-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--canto-cta-ink)]"
               >
-                去台前 <ArrowUpRight className="h-2.5 w-2.5" />
+                去播放页 <ArrowUpRight className="h-2.5 w-2.5" />
               </button>
             )}
           </div>
@@ -313,7 +311,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-3 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98]"
             >
               <Film className="h-4 w-4" />
-              <span>推上 16:9 银幕</span>
+              <span>播放视频</span>
             </button>
             <button
               type="button"
@@ -321,7 +319,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-3 text-xs font-semibold text-[var(--canto-ink)] transition-all hover:border-[var(--canto-accent)] active:scale-[0.98]"
             >
               <Play className="h-3.5 w-3.5 fill-current text-[var(--canto-accent)]" />
-              <span>仅推纯音频轨</span>
+              <span>仅播音频</span>
             </button>
           </div>
         ) : (
@@ -331,14 +329,14 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
             className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--canto-cta-bg)] px-4 text-xs font-semibold text-[var(--canto-cta-ink)] shadow-lg transition-transform hover:scale-[1.015] active:scale-[0.985]"
           >
             <Radio className="h-4 w-4" />
-            <span>推上主舞台 · 立即插播</span>
+            <span>立即播放</span>
             <span className="canto-mono rounded bg-black/15 px-1.5 py-0.5 text-[9px] opacity-75">
               SHIFT+↵
             </span>
           </button>
         )}
 
-        {/* Secondary Hardware Split: Queue Insert Drop-Zone + Archive-to-Any-Folio Drop-Zone */}
+        {/* Secondary Actions: Add to Queue + Add to Playlist */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
@@ -350,7 +348,7 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
           >
             <span className="inline-flex items-center gap-1.5">
               <ListPlus className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>{dropTarget === "queue" ? "松手入队" : "滑入待播匣"}</span>
+              <span>{dropTarget === "queue" ? "松手加入待播" : "加入待播"}</span>
             </span>
             <span className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
               #{nextQueuePos} · Q
@@ -366,17 +364,17 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
             <button
               type="button"
               onClick={() => onArchiveToFolio(media)}
-              title="收藏到右侧选定的曲目册 (快捷键 S)"
+              title="加入右侧选中的歌单 (快捷键 S)"
               className="inline-flex h-full shrink-0 items-center gap-1.5 px-3 text-xs font-medium text-[var(--canto-ink)] transition-colors hover:bg-[var(--canto-surface-hover)]"
             >
               <BookmarkPlus className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>{dropTarget === "archive" ? "松手归档" : "收藏"}</span>
+              <span>{dropTarget === "archive" ? "松手加入歌单" : "加入歌单"}</span>
             </button>
             <span className="h-4 w-[1px] bg-[var(--canto-hairline)]" />
             <select
               value={archivePlaylistId}
               onChange={(e) => onChangeArchivePlaylistId(e.target.value)}
-              aria-label="选择收藏目标曲目册"
+              aria-label="选择目标歌单"
               className="h-full min-w-0 flex-1 truncate bg-transparent px-2 text-[11px] text-[var(--canto-ink-secondary)] outline-none"
             >
               {playlists.map((pl) => (
@@ -392,10 +390,10 @@ export const AuditionPlatterDeck: React.FC<AuditionPlatterDeckProps> = ({
           </div>
         </div>
 
-        {/* DJ Keyboard Shortcuts Telemetry Footer */}
-        <div className="canto-mono flex flex-wrap items-center justify-between gap-2 pt-1 text-[9px] tracking-[0.12em] text-[var(--canto-ink-muted)]">
-          <span>↑↓ 翻匣 · 双击/拖拽投送唱盘</span>
-          <span>/ 聚焦检索 · Q 入队 · S 归档</span>
+        {/* Keyboard Shortcuts Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-[var(--canto-ink-muted)]">
+          <span>↑↓ 切换 · 双击立即播放</span>
+          <span>/ 搜索 · Q 加入待播 · S 加入歌单</span>
         </div>
       </div>
     </div>

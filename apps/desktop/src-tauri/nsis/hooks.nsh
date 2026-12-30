@@ -31,7 +31,7 @@ _canto_have_legacy_dir:
   StrCmp $0 "$INSTDIR" _canto_cleanup_stray_links 0
 
   IfFileExists "$0\uninstall.exe" 0 _canto_cleanup_stray_links
-    DetailPrint "检测到旧版 萤幕 FireflyStage，正在无缝迁移并清理旧程序目录（完整保留本地歌单与配置）..."
+    DetailPrint "检测到旧版 FireflyStage，正在清理旧程序目录（保留本地歌单与配置）..."
     ; `_?=$0` ensures ExecWait blocks synchronously until legacy uninstall completes
     ; and does NOT pass /DELETE_APP_DATA so local user data is 100% preserved.
     ExecWait '"$0\uninstall.exe" /S _?=$0' $1
@@ -54,7 +54,7 @@ _canto_cleanup_stray_links:
 ; Runs elevated (perMachine) during install and removes cleanly on uninstall.
 ; ============================================================================
 !macro NSIS_HOOK_POSTINSTALL
-  DetailPrint "正在配置 Windows 专用网络防火墙放行规则（用于局域网 OBS 与手机无线遥控）..."
+  DetailPrint "正在配置 Windows 防火墙规则..."
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Canto LAN Remote"'
   nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Canto LAN Remote" dir=in action=allow protocol=TCP localport=29580 profile=private'
   nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Canto LAN Remote" dir=in action=allow protocol=UDP localport=29581 profile=private'

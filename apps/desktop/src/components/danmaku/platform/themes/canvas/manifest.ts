@@ -3,8 +3,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const canvasManifest: ThemeManifest = {
   id: "canvas",
-  name: "纯净画布底盘",
-  subtitle: "零内置纹理残留的 declarative:v2 语义化开放舞台底盘",
+  name: "外部主题底盘",
+  subtitle: "供外部主题包使用的无预设弹幕底盘",
   version: "2.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Architecture Team",
@@ -12,11 +12,11 @@ export const canvasManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:canvas",
   designSummary:
-    "专为 declarative:v2 外部主题包设计的零预设纯净底盘：100% 由 `--canto-pack-*` CSS 变量、24 层响应式场景图与公共语义化 `data-canto-*` DOM 契约驱动。",
+    "专为外部主题包设计的纯净弹幕底盘，完全由主题包的样式变量、装饰图层与结构钩子驱动。",
   architectureHighlights: [
-    "零内置皮肤纹理残留，支持任意异形几何轮廓、九宫格 border-image 与 @property 流光边",
-    "完整暴露 5 档观众身份阶梯（normal..governor）与 6 类独立特殊事件巨作 DOM 钩子",
-    "原生对接包内 components 微雕插画槽（气泡角饰 / 总督冠冕 / SC 与盲盒火漆印）",
+    "无内置皮肤纹理，支持自定义外框、九宫格边框与多层装饰图",
+    "支持各档观众身份标签与礼物、醒目留言、大航海、盲盒、红包独立样式",
+    "支持主题包自定义气泡角饰、总督徽章与事件图标",
   ],
   assets: {},
   capabilities: {

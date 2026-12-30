@@ -89,13 +89,11 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
 
   if (!open) return null;
 
-  const isMergingIntoExisting = importTarget !== "__new__";
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="装入新黑胶盒匣"
+      aria-label="新建或导入歌单"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -105,7 +103,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
         onMouseDown={(e) => e.stopPropagation()}
         className="canto-rack-chassis animate-toast-in w-full max-w-xl overflow-hidden rounded-2xl p-5 text-[var(--canto-ink)]"
       >
-        {/* Dual-Lighting Studio Header + Mode Switcher */}
+        {/* Modal Header + Mode Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-4 py-3 text-[var(--canto-ink)]">
           <div className="flex items-center gap-2.5">
             <Disc3
@@ -113,13 +111,8 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 importing || creating ? "animate-spin" : ""
               }`}
             />
-            <div>
-              <div className="canto-mono text-[9px] tracking-[0.2em] text-[var(--canto-accent)]">
-                ARCHIVE INTAKE // 装入新黑胶盒匣
-              </div>
-              <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                链接歌单默认增量同步（永不刷掉你手动加的歌），也可新建纯本地合集册
-              </div>
+            <div className="text-sm font-semibold text-[var(--canto-ink)]">
+              新建 / 导入歌单
             </div>
           </div>
 
@@ -134,7 +127,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                链接灌录
+                导入歌单
               </button>
               <button
                 type="button"
@@ -145,7 +138,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                     : "text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                新建空册
+                新建歌单
               </button>
             </div>
             <button
@@ -161,31 +154,26 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
         {mode === "import" ? (
           <div className="mt-4 space-y-3">
             <div>
-              <label className="canto-mono mb-1.5 block text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-                TARGET BOX-SET · 归档方式
+              <label className="mb-1.5 block text-xs font-medium text-[var(--canto-ink-secondary)]">
+                导入到
               </label>
               <select
                 value={importTarget}
                 onChange={(e) => onChangeImportTarget(e.target.value)}
                 className="h-10 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
               >
-                <option value="__new__">自动新建独立黑胶盒匣（推荐）</option>
+                <option value="__new__">新建同名歌单</option>
                 {playlists.map((pl) => (
                   <option key={pl.id} value={pl.id}>
-                    合并装入：{pl.name}（{pl.items.length} 首）
+                    添加到：{pl.name}（{pl.items.length} 首）
                   </option>
                 ))}
               </select>
-              {isMergingIntoExisting && (
-                <p className="mt-1.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                  合并装入仅按曲目自动去重追加，不会覆盖或删掉该盒匣里原本手动收藏的曲目。
-                </p>
-              )}
             </div>
 
             <div>
-              <label className="canto-mono mb-1.5 block text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-                PLAYLIST LINK / SHARE TEXT / LOCAL FOLDER
+              <label className="mb-1.5 block text-xs font-medium text-[var(--canto-ink-secondary)]">
+                歌单链接或本地文件夹
               </label>
               <input
                 autoFocus
@@ -198,7 +186,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                     });
                   }
                 }}
-                placeholder="支持网易云/日推、QQ音乐网页与短链、酷狗、酷我、咪咕、B站收藏夹合集或本地目录..."
+                placeholder="粘贴网易云、QQ、酷狗、酷我、咪咕歌单链接、B站收藏夹或本地文件夹路径..."
                 className="h-11 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3.5 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
               />
             </div>
@@ -226,15 +214,15 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 ) : (
                   <FolderInput className="h-3.5 w-3.5" />
                 )}
-                <span>灌录并归档</span>
+                <span>导入</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="mt-4 space-y-3">
             <div>
-              <label className="canto-mono mb-1.5 block text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-                NEW FOLIO TITLE · 新盒匣名称
+              <label className="mb-1.5 block text-xs font-medium text-[var(--canto-ink-secondary)]">
+                歌单名称
               </label>
               <input
                 autoFocus
@@ -247,7 +235,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                     });
                   }
                 }}
-                placeholder="例如：深夜吉他垫场 / 燃系开场曲..."
+                placeholder="输入新歌单名称..."
                 className="h-11 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-3.5 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] outline-none focus:border-[var(--canto-accent)]"
               />
             </div>
@@ -257,7 +245,7 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--canto-ink)]">
                     <Layers className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                    <span>顺便从已有盒匣导入曲目（可选 · 自动去重）</span>
+                    <span>从已有歌单复制歌曲（可选）</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px]">
                     <button
@@ -316,16 +304,12 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                   })}
                 </div>
 
-                <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
-                  {selectedSourceIds.length > 0 ? (
-                    <span>
-                      已选 <strong className="text-[var(--canto-accent)]">{selectedSourceIds.length}</strong> 个盒匣，去重后将一次性灌入{" "}
-                      <strong className="text-[var(--canto-accent)]">{selectedUniqueTrackCount}</strong> 首曲目至新本地盒匣（独立保存，不受原歌单同步影响）。
-                    </span>
-                  ) : (
-                    <span>不勾选则创建纯空盒匣；创建后仍可随时从其他盒匣拖歌进来或在「02 点播」收藏归档。</span>
-                  )}
-                </div>
+                {selectedSourceIds.length > 0 && (
+                  <div className="text-[10.5px] text-[var(--canto-ink-secondary)]">
+                    已选 <strong className="text-[var(--canto-accent)]">{selectedSourceIds.length}</strong> 个歌单，共复制{" "}
+                    <strong className="text-[var(--canto-accent)]">{selectedUniqueTrackCount}</strong> 首歌曲
+                  </div>
+                )}
               </div>
             )}
 
@@ -354,8 +338,8 @@ export const ArchiveIntakeModal: React.FC<ArchiveIntakeModalProps> = ({
                 )}
                 <span>
                   {selectedSourceIds.length > 0
-                    ? `新建并灌入 ${selectedUniqueTrackCount} 首`
-                    : "新建盒匣"}
+                    ? `新建并复制 ${selectedUniqueTrackCount} 首`
+                    : "新建歌单"}
                 </span>
               </button>
             </div>

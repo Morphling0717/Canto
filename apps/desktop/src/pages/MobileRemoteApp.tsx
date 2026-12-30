@@ -186,11 +186,11 @@ const MiniTapeStrip: React.FC<MiniTapeStripProps> = React.memo(
             <p className="truncate text-[10px] text-[var(--canto-ink-muted)]">
               {liveLyric ||
                 (isLoading
-                  ? "装碟缓冲中..."
+                  ? "加载中..."
                   : isExternal
-                    ? "外源接管中 · 轻点回到台前"
+                    ? "外部播放中"
                     : isPlaying
-                      ? "演出进行中 · 轻点回到台前"
+                      ? "播放中"
                       : "已暂停")}
             </p>
           </div>
@@ -213,7 +213,7 @@ const MiniTapeStrip: React.FC<MiniTapeStripProps> = React.memo(
         <button
           type="button"
           onClick={onOpenTeleprompter}
-          aria-label="展开提词台"
+          aria-label="全屏歌词"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-accent)] transition active:scale-90"
         >
           <Maximize2 className="h-4 w-4" />
@@ -476,8 +476,8 @@ export const MobileRemoteApp: React.FC = () => {
       const next = !prev;
       pushLocalToast(
         "info",
-        next ? "省电静默档已开启" : "完整动态与实时频谱已开启",
-        next ? "已关闭背景光晕并断开实时频谱流" : "恢复 OKLab 活体光晕与 24fps 立体声 VU 频谱",
+        next ? "省电模式已开启" : "动态效果已开启",
+        next ? "已关闭背景动态效果与实时频谱" : "",
       );
       return next;
     });
@@ -542,11 +542,11 @@ export const MobileRemoteApp: React.FC = () => {
   const handleMiniTogglePause = useCallback(() => {
     hapticTick();
     if (isExternalActive) {
-      pushLocalToast("info", "当前由外部播放器接管", "请在原播放器中暂停或恢复播放");
+      pushLocalToast("info", "当前正在同步外部播放器", "请在原播放器中暂停或恢复播放");
       return;
     }
     if (!sendCmd({ cmd: "toggle_pause" })) {
-      pushLocalToast("warning", "控制通道正在重连，请稍后再试");
+      pushLocalToast("warning", "正在重连电脑端，请稍后再试");
     }
   }, [isExternalActive, sendCmd, pushLocalToast]);
 
@@ -659,9 +659,9 @@ export const MobileRemoteApp: React.FC = () => {
                 alt="歌匣 Canto"
                 className="h-14 w-14 rounded-2xl shadow-md"
               />
-              <h1 className="mt-3 text-[20px] font-bold tracking-tight">歌匣 · Canto 遥控台</h1>
+              <h1 className="mt-3 text-[20px] font-bold tracking-tight">歌匣 · 手机遥控</h1>
               <p className="mt-1 text-[12px] text-[var(--canto-ink-muted)]">
-                局域网无线导播仪 &amp; 低延迟无线提词器
+                手机与电脑连接同一 Wi-Fi，远程控制播放与查看歌词
               </p>
             </div>
 
@@ -682,20 +682,20 @@ export const MobileRemoteApp: React.FC = () => {
               <div className="flex flex-col items-center py-10">
                 <Loader2 className="h-7 w-7 animate-spin text-[var(--canto-accent)]" />
                 <p className="mt-3 text-[13px] text-[var(--canto-ink-secondary)]">
-                  正在与桌面端握手验证配对码...
+                  正在连接电脑端...
                 </p>
               </div>
             ) : (
               <form onSubmit={(e) => void handleManualPair(e)} className="mt-5 flex flex-col gap-3">
                 <div>
                   <label className="mb-1.5 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                    一次性配对码（扫码会自动填充）
+                    配对码
                   </label>
                   <input
                     type="text"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
-                    placeholder="粘贴配对码或扫码链接中的 pair 码"
+                    placeholder="输入或粘贴配对码"
                     autoCapitalize="none"
                     autoCorrect="off"
                     className="canto-mono h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3.5 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[13px] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
@@ -704,13 +704,13 @@ export const MobileRemoteApp: React.FC = () => {
 
                 <div>
                   <label className="mb-1.5 block text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                    本机显示名称（可选）
+                    设备名称（可选）
                   </label>
                   <input
                     type="text"
                     value={manualDeviceName}
                     onChange={(e) => setManualDeviceName(e.target.value)}
-                    placeholder="例如：主唱 iPhone / 提词 iPad"
+                    placeholder="例如：我的手机 / iPad"
                     maxLength={32}
                     className="h-11 w-full rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3.5 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
                   />
@@ -722,15 +722,15 @@ export const MobileRemoteApp: React.FC = () => {
                   className="mt-1 flex h-11 items-center justify-center gap-2 rounded-2xl bg-[var(--canto-accent)] text-[14px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-[0.98] disabled:opacity-45"
                 >
                   <QrCode className="h-4 w-4" />
-                  <span>配对接入剧场</span>
+                  <span>连接</span>
                 </button>
               </form>
             )}
 
             <div className="mt-5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)]/70 p-3 text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
-              <p className="font-medium text-[var(--canto-ink-secondary)]">如何重新扫码配对？</p>
+              <p className="font-medium text-[var(--canto-ink-secondary)]">如何扫码连接？</p>
               <p className="mt-1">
-                在电脑端 歌匣 · Canto 右上角点击「遥控」打开二维码，使用手机相机或浏览器扫码即可免输密码自动配对。
+                在电脑端歌匣顶部点击「手机遥控」打开二维码，用手机相机或浏览器扫码即可自动连接。
               </p>
             </div>
           </div>
@@ -826,8 +826,8 @@ export const MobileRemoteApp: React.FC = () => {
           <button
             type="button"
             onClick={toggleEcoMode}
-            aria-label={ecoMode ? "关闭省电静默档" : "开启省电静默档"}
-            title={ecoMode ? "省电静默档（已关光晕与频谱）" : "完整动态与实时频谱"}
+            aria-label={ecoMode ? "关闭省电模式" : "开启省电模式"}
+            title={ecoMode ? "省电模式已开启" : "省电模式"}
             className={`flex h-8 w-8 items-center justify-center rounded-xl border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--canto-accent)]/55 active:scale-90 ${
               ecoMode
                 ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-400"
@@ -852,16 +852,16 @@ export const MobileRemoteApp: React.FC = () => {
             {wakeActive ? <Lightbulb className="h-3.5 w-3.5" /> : <LightbulbOff className="h-3.5 w-3.5" />}
           </button>
 
-          {/* Fullscreen Wireless Teleprompter Pill */}
+          {/* Fullscreen Lyrics Pill */}
           <button
             type="button"
             onClick={openTeleprompter}
-            aria-label="打开全屏无线提词台"
-            title="无线提词台"
+            aria-label="全屏歌词"
+            title="全屏歌词"
             className="flex h-8 items-center gap-1 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-accent)]/14 px-2 text-[11px] font-semibold text-[var(--canto-accent)] transition active:scale-95"
           >
             <Maximize2 className="h-3.5 w-3.5" />
-            <span>提词</span>
+            <span>歌词</span>
           </button>
 
           {/* Radial Ink-Wave Light/Dark Theme Toggle */}
@@ -913,7 +913,7 @@ export const MobileRemoteApp: React.FC = () => {
         </div>
       </header>
 
-      {/* Optional True Landscape Teleprompter Quick-Launch Banner */}
+      {/* Optional True Landscape Lyrics Quick-Launch Banner */}
       {isCompactLandscape && snapshot && !teleprompterOpen && (
         <button
           type="button"
@@ -921,7 +921,7 @@ export const MobileRemoteApp: React.FC = () => {
           className="relative z-20 flex shrink-0 items-center justify-center gap-2 border-b border-[var(--canto-accent)]/30 bg-[var(--canto-accent)]/15 px-4 py-2 text-[12px] font-semibold text-[var(--canto-accent)]"
         >
           <Maximize2 className="h-3.5 w-3.5" />
-          <span>检测到横屏姿态 · 点击一键展开无线提词台</span>
+          <span>横屏模式 · 点击打开全屏歌词</span>
         </button>
       )}
 
@@ -938,9 +938,9 @@ export const MobileRemoteApp: React.FC = () => {
           <div className="flex h-full flex-col items-center justify-center px-6 text-center text-[var(--canto-ink-muted)]">
             <Loader2 className="mb-3 h-7 w-7 animate-spin text-[var(--canto-accent)]" />
             <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">
-              {isConnected ? "正在同步歌匣舞台快照..." : "正在连接歌匣主机..."}
+              {isConnected ? "正在同步播放状态..." : "正在连接电脑端..."}
             </p>
-            <p className="mt-1 text-[11px]">请确保手机与电脑处于同一局域网 Wi-Fi</p>
+            <p className="mt-1 text-[11px]">请确保手机与电脑处于同一 Wi-Fi</p>
           </div>
         ) : (
           <div
@@ -1134,14 +1134,14 @@ export const MobileRemoteApp: React.FC = () => {
               [
                 {
                   id: "stage",
-                  label: "01 台前",
+                  label: "播放",
                   icon: <Disc3 className="h-4.5 w-4.5" />,
                   badge: snapshot?.queue.length ?? 0,
                 },
-                { id: "search", label: "02 点播", icon: <Search className="h-4.5 w-4.5" /> },
-                { id: "archive", label: "03 曲目册", icon: <Library className="h-4.5 w-4.5" /> },
-                { id: "danmaku", label: "04 弹幕", icon: <MessageSquareText className="h-4.5 w-4.5" /> },
-                { id: "darkroom", label: "05 放映室", icon: <SlidersHorizontal className="h-4.5 w-4.5" /> },
+                { id: "search", label: "搜歌", icon: <Search className="h-4.5 w-4.5" /> },
+                { id: "archive", label: "歌单", icon: <Library className="h-4.5 w-4.5" /> },
+                { id: "danmaku", label: "弹幕", icon: <MessageSquareText className="h-4.5 w-4.5" /> },
+                { id: "darkroom", label: "画面", icon: <SlidersHorizontal className="h-4.5 w-4.5" /> },
               ] as { id: RemoteTabId; label: string; icon: React.ReactNode; badge?: number }[]
             ).map((tab) => {
               const active = activeTab === tab.id;
@@ -1191,7 +1191,7 @@ export const MobileRemoteApp: React.FC = () => {
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold text-amber-300">
               <Activity className="h-3.5 w-3.5" />
-              <span>PWA 实时诊断面板</span>
+              <span>连接诊断</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -1253,14 +1253,14 @@ export const MobileRemoteApp: React.FC = () => {
         </div>
       )}
 
-      {/* Global Cover-to-Dock Parabolic Flight Layer ("抛碟入匣") */}
+      {/* Global Cover-to-Dock Flight Layer */}
       <RemoteFlightOverlay
         flights={flights}
         ecoMode={ecoMode}
         onFlightComplete={handleFlightComplete}
       />
 
-      {/* Fullscreen Wireless Teleprompter Overlay */}
+      {/* Fullscreen Lyrics Overlay */}
       {teleprompterOpen && snapshot && (
         <Suspense fallback={null}>
           <RemoteTeleprompterView

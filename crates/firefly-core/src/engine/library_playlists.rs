@@ -422,12 +422,12 @@ impl FireflyEngine {
             "导入歌单成功",
             if added_count < count && !create_new {
                 format!(
-                    "《{}》去重后新增 {added_count} 首曲目（跳过 {} 首已存在曲目）",
+                    "《{}》新增 {added_count} 首歌曲（跳过 {} 首重复歌曲）",
                     playlist.title,
                     count.saturating_sub(added_count)
                 )
             } else {
-                format!("《{}》共导入 {added_count} 首曲目（已永久保存）", playlist.title)
+                format!("《{}》共导入 {added_count} 首歌曲", playlist.title)
             },
         );
         self.publish_full_snapshot();
@@ -821,7 +821,7 @@ impl FireflyEngine {
         self.emit_toast(
             "success",
             "已生成本地副本",
-            format!("《{}》共 {} 首（纯本地保存，不受刷新影响）", cloned_pl.name, cloned_pl.items.len()),
+            format!("《{}》共 {} 首歌曲", cloned_pl.name, cloned_pl.items.len()),
         );
         self.publish_full_snapshot();
         Ok(cloned_pl)
@@ -848,7 +848,7 @@ impl FireflyEngine {
         self.emit_toast(
             "info",
             "已解除外链绑定",
-            format!("《{pl_name}》已转为纯本地盒匣，全部曲目永久保留"),
+            format!("《{pl_name}》已转为本地歌单"),
         );
         self.publish_full_snapshot();
         Ok(())
@@ -959,8 +959,8 @@ impl FireflyEngine {
             if already_exists {
                 self.emit_toast(
                     "info",
-                    "该曲目已在盒匣中",
-                    format!("《{}》已存在于 {name}（已标记为手动保留，刷新不丢）", item.media.title),
+                    "该歌曲已在歌单中",
+                    format!("《{}》已在 {name} 中", item.media.title),
                 );
             } else {
                 self.emit_toast(

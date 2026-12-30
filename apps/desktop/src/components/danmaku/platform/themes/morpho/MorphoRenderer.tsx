@@ -44,7 +44,7 @@ export const MorphoRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId === "open_sky" ? "open_sky" : "ogee_arch";
   const isFrameless = variantId === "open_sky" || !settings.showStageFrame;
   const showArchFrame = !isFrameless && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "MORPHO · SANCTUARY";
+  const headerLabel = settings.stageTitle.trim() || "星蝶浮光";
   const onlineText = settings.showOnlineCount
     ? formatRoomOnlineLabel(roomMeta)
     : null;
@@ -282,7 +282,7 @@ const MorphoEventNode: React.FC<{
             fontSize: "0.85em",
           }}
         >
-          ☾ 星图提示：{event.message}
+          系统提示：{event.message}
         </div>
       );
     default:
@@ -565,7 +565,7 @@ const MorphoLightBeamCard: React.FC<{ event: SuperChatEvent; enterCls: string }>
         </span>
         <AmountLabel
           money={event.money}
-          prefix="✦ SC "
+          prefix="SC "
           className="morpho-crystal-amount morpho-crystal-amount-sc"
         />
       </div>
@@ -611,8 +611,8 @@ const MorphoAstrolabeGuard: React.FC<{ event: GuardEvent; enterCls: string }> = 
           style={{ position: "relative", zIndex: 2, width: "52px", height: "50px", objectFit: "contain" }}
         />
       </div>
-      <div className="canto-cjk-outline" style={{ fontSize: "0.78em", letterSpacing: "0.34em", color: tone, fontWeight: 800 }}>
-        ✦ ASTROLABE · {event.guardName} ✦
+      <div className="canto-cjk-outline" style={{ fontSize: "0.78em", letterSpacing: "0.2em", color: tone, fontWeight: 800 }}>
+        大航海 · {event.guardName}
       </div>
       <div className="morpho-guard-pill" style={{ marginTop: "4px" }}>
         <span>{event.user.name}</span>
@@ -644,7 +644,7 @@ const MorphoConstellationReveal: React.FC<{ event: BlindBoxEvent; enterCls: stri
   >
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: `max(11px, calc(0.8em * var(--canto-meta-scale, 1)))` }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#7dd3fc", fontWeight: 800 }}>
-        <Sparkles size={13} /> 星图盲盒 · {event.boxName}
+        <Sparkles size={13} /> 盲盒 · {event.boxName}
       </span>
       <AmountLabel
         money={event.money}
@@ -652,7 +652,7 @@ const MorphoConstellationReveal: React.FC<{ event: BlindBoxEvent; enterCls: stri
       />
     </div>
     <div className="canto-cjk-outline" style={{ marginTop: "5px", fontFamily: "Georgia, Songti SC, serif", color: "#f8fafc", lineHeight: 1.4 }}>
-      {event.user.name} 摘获 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
+      {event.user.name} 开出 <strong style={{ color: "#fde68a" }}>{event.revealedGiftName} ×{event.revealedNum}</strong>
     </div>
     {event.sourceCapabilities.hasBlindLedger && event.ledger && (
       <div className="morpho-ledger-strip">
@@ -774,7 +774,7 @@ const MorphoLanternPocket: React.FC<{ event: RedPocketEvent; enterCls: string }>
           {event.user.name} · {event.pocketName}
         </div>
         <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fecdd3", overflowWrap: "anywhere" }}>
-          月夜星灯祈愿 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
+          红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
         </div>
       </div>
       <AmountLabel

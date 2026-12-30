@@ -54,10 +54,10 @@ export class AppErrorBoundary extends React.Component<
       <div className="flex h-full w-full items-center justify-center p-6 text-[var(--canto-ink)]">
         <div className="w-full max-w-md rounded-2xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] p-5 shadow-xl">
           <div className="text-sm font-semibold text-[var(--canto-on-air)]">
-            {label}渲染出现异常
+            {label}加载出错
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[var(--canto-ink-secondary)]">
-            故障已隔离在当前区域内，播放队列、音频输出与 Spout2 后台推流仍正常运行。
+            当前页面出现错误，音乐播放与画面输出不受影响。
           </p>
           <div className="mt-3 max-h-24 overflow-auto rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-2 font-mono text-[11px] text-[var(--canto-ink-muted)]">
             {this.state.error}
@@ -72,7 +72,7 @@ export class AppErrorBoundary extends React.Component<
                 }}
                 className="rounded-full border border-[var(--canto-hairline-strong)] px-3.5 py-1.5 text-xs text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
               >
-                返回直播台
+                返回播放页
               </button>
             )}
             <button
@@ -80,7 +80,7 @@ export class AppErrorBoundary extends React.Component<
               onClick={this.handleRetry}
               className="rounded-full bg-[var(--canto-cta-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--canto-cta-ink)] hover:brightness-105"
             >
-              重试渲染
+              重试
             </button>
           </div>
         </div>

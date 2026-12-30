@@ -298,40 +298,40 @@ pub fn run() {
             let lyrics_i = MenuItem::with_id(
                 app,
                 "toggle_desktop_lyrics",
-                "显示 / 隐藏桌面提词窗",
+                "显示 / 隐藏桌面歌词",
                 true,
                 None::<&str>,
             )?;
             let unlock_lyrics_i = MenuItem::with_id(
                 app,
                 "unlock_desktop_lyrics",
-                "解锁提词窗鼠标穿透",
+                "解锁桌面歌词鼠标穿透",
                 true,
                 None::<&str>,
             )?;
             let danmaku_i = MenuItem::with_id(
                 app,
                 "toggle_desktop_danmaku",
-                "显示 / 隐藏桌面弹幕窗",
+                "显示 / 隐藏桌面弹幕",
                 true,
                 None::<&str>,
             )?;
             let unlock_danmaku_i = MenuItem::with_id(
                 app,
                 "unlock_desktop_danmaku",
-                "解锁弹幕窗鼠标穿透",
+                "解锁桌面弹幕鼠标穿透",
                 true,
                 None::<&str>,
             )?;
             let lock_hotkeys_i = MenuItem::with_id(
                 app,
                 "toggle_hotkey_lock",
-                "🔒 锁定快捷键（打游戏防误触）",
+                "锁定全局快捷键",
                 true,
                 None::<&str>,
             )?;
             let pause_i = MenuItem::with_id(app, "toggle_pause", "播放 / 暂停", true, None::<&str>)?;
-            let next_i = MenuItem::with_id(app, "play_next", "切下一首", true, None::<&str>)?;
+            let next_i = MenuItem::with_id(app, "play_next", "下一首", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
@@ -645,7 +645,7 @@ pub fn run() {
             let tray_danmaku_lock = Arc::clone(&desktop_danmaku_lock);
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&tray_menu)
-                .tooltip("歌匣 · Canto — 左键还原窗口 / 右键快捷控制")
+                .tooltip("歌匣 · Canto")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,

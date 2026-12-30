@@ -70,15 +70,15 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
 
   return (
     <>
-      {/* Audio Backend & mpv IPC */}
+      {/* Audio Playback Backend */}
       <div className="glass-panel min-w-0 space-y-4 rounded-3xl p-6 2xl:col-span-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Cpu className="h-4 w-4 text-sky-400" />
-            <h3 className="text-sm font-bold text-[var(--canto-ink)]">音频播放内核（原生 / mpv IPC）</h3>
+            <h3 className="text-sm font-bold text-[var(--canto-ink)]">音频播放方式</h3>
           </div>
-          <span className="rounded-full border border-sky-400/30 bg-sky-400/15 px-2.5 py-0.5 font-mono text-[11px] canto-ink-sky">
-            当前：{snapshot.active_audio_backend === "mpv_ipc" ? "mpv IPC" : "Rust 原生"}
+          <span className="rounded-full border border-sky-400/30 bg-sky-400/15 px-2.5 py-0.5 text-[11px] canto-ink-sky">
+            当前：{snapshot.active_audio_backend === "mpv_ipc" ? "外部 mpv" : "内置播放"}
           </span>
         </div>
 
@@ -87,13 +87,11 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             [
               {
                 id: "native_rodio" as AudioBackendKind,
-                title: "Rust 原生内核",
-                desc: "零外部依赖 · rodio + symphonia",
+                title: "内置播放（默认）",
               },
               {
                 id: "mpv_ipc" as AudioBackendKind,
-                title: "外部 mpv IPC",
-                desc: "Named Pipe · FFmpeg loudnorm",
+                title: "外部 mpv 播放器",
               },
             ] as const
           ).map((opt) => (
@@ -107,14 +105,13 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
               }`}
             >
               <div className="font-semibold">{opt.title}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">{opt.desc}</div>
             </button>
           ))}
         </div>
 
         <div className="space-y-2.5 text-xs">
           <div>
-            <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 可执行文件路径（移开焦点或回车保存）</label>
+            <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 程序路径</label>
             <div className="flex gap-2">
               <input
                 value={mpvPathDraft}
@@ -143,7 +140,7 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             )}
           </div>
           <div>
-            <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 附加启动参数（移开焦点或回车保存，空格分隔）</label>
+            <label className="mb-1 block text-[var(--canto-ink-secondary)]">mpv 附加启动参数（可选）</label>
             <div className="flex gap-2">
               <input
                 value={mpvArgsDraft}
@@ -164,15 +161,10 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             </div>
           </div>
 
-          {/* Smooth Pause Fade-Out & Resume Fade-In Control */}
+          {/* Pause Fade-Out & Resume Fade-In */}
           <div className="space-y-2.5 border-t border-[var(--canto-hairline)] pt-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="font-semibold canto-ink-amber">暂停柔和淡出（音频 + BV 视频）</div>
-                <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                  点击暂停时平滑衰减音量，恢复播放时轻柔淡入；切歌与停止保持即时响应
-                </div>
-              </div>
+              <div className="font-semibold canto-ink-amber">暂停与恢复时音量淡入淡出</div>
               <input
                 type="checkbox"
                 checked={cfg.pause_fade_enabled !== false}
@@ -186,7 +178,7 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             {cfg.pause_fade_enabled !== false && (
               <div>
                 <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
-                  <span>暂停淡出时长</span>
+                  <span>淡入淡出时长</span>
                   <span className="font-mono canto-ink-amber">
                     {sliderDrafts.pause_fade_ms ?? cfg.pause_fade_ms ?? 450} ms
                   </span>
@@ -208,9 +200,9 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
                   className="w-full accent-amber-400"
                 />
                 <div className="mt-1 flex justify-between text-[10px] text-[var(--canto-ink-muted)]">
-                  <span>0ms（立即）</span>
-                  <span>450ms（推荐）</span>
-                  <span>1500ms（电影级缓停）</span>
+                  <span>0ms</span>
+                  <span>450ms</span>
+                  <span>1500ms</span>
                 </div>
               </div>
             )}
@@ -218,12 +210,12 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
         </div>
       </div>
 
-      {/* EBU R128 Loudness Normalization & 5D Lyrics */}
+      {/* Auto Volume Balance & Lyrics Settings */}
       <div className="glass-panel min-w-0 space-y-4 rounded-3xl p-6 2xl:col-span-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-[var(--canto-ink)]">EBU R128 响度均衡</h3>
+            <h3 className="text-sm font-bold text-[var(--canto-ink)]">自动平衡歌曲音量</h3>
           </div>
           <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--canto-ink-secondary)]">
             <input
@@ -240,14 +232,11 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             启用
           </label>
         </div>
-        <p className="text-xs text-[var(--canto-ink-secondary)]">
-          按 ITU-R BS.1770-4 标准自动测算每首歌的综合响度并带防削波峰值保护，避免不同平台歌曲音量忽大忽小。
-        </p>
 
         <div className="space-y-3 text-xs">
           <div>
             <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
-              <span>目标响度（推荐流媒体 -14 LUFS）</span>
+              <span>基准音量</span>
               <span className="font-mono canto-ink-emerald">
                 {(sliderDrafts.target_lufs ?? cfg.loudness.target_lufs).toFixed(1)} LUFS
               </span>
@@ -273,7 +262,7 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
-                <span>最大增益上限</span>
+                <span>最大放大</span>
                 <span className="font-mono canto-ink-amber">
                   +{(sliderDrafts.max_gain_db ?? cfg.loudness.max_gain_db).toFixed(0)} dB
                 </span>
@@ -297,7 +286,7 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             </div>
             <div>
               <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
-                <span>最大衰减下限</span>
+                <span>最大压低</span>
                 <span className="font-mono canto-ink-sky">
                   {(sliderDrafts.min_gain_db ?? cfg.loudness.min_gain_db).toFixed(0)} dB
                 </span>
@@ -321,10 +310,10 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
             </div>
           </div>
 
-          {/* 5D Word-Level Lyrics & Cross-Source Enrichment */}
+          {/* Lyrics Settings */}
           <div className="space-y-2.5 border-t border-[var(--canto-hairline)] pt-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold canto-ink-emerald">5 维逐字歌词与跨源补全引擎</span>
+              <span className="font-semibold canto-ink-emerald">歌词设置</span>
               {(sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0) !== 0 && (
                 <button
                   onClick={() => {
@@ -333,14 +322,14 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
                   }}
                   className="rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
                 >
-                  提前量归零
+                  重置
                 </button>
               )}
             </div>
 
             <div>
               <div className="mb-1 flex justify-between text-[var(--canto-ink-secondary)]">
-                <span>全局歌词提前量（校准蓝牙/虚拟声卡延迟）</span>
+                <span>歌词时间偏移</span>
                 <span className="font-mono canto-ink-emerald">
                   {(sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0) >= 0
                     ? `+${sliderDrafts.lyric_offset_ms ?? cfg.lyric_offset_ms ?? 0}`
@@ -363,13 +352,8 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
               />
             </div>
 
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
-              <div>
-                <div className="font-medium">跨源自动补全歌词与日韩逐字音译</div>
-                <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                  B站翻唱、本地曲库缺词或外语缺音译时后台异步补全，零起播延迟
-                </div>
-              </div>
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-[var(--canto-ink)]">
+              <span className="font-medium">自动补全缺失歌词与日韩音译</span>
               <input
                 type="checkbox"
                 checked={cfg.auto_enrich_lyrics !== false}
@@ -380,13 +364,8 @@ export const AudioRulesSection: React.FC<AudioRulesSectionProps> = ({
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
-              <div>
-                <div className="font-medium">普通 LRC 自动升级为逐字卡拉OK</div>
-                <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                  严格 ±3s 时长与文本相似度校验，安全升级 60fps 逐字扫光与振假名
-                </div>
-              </div>
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-[var(--canto-ink)]">
+              <span className="font-medium">自动匹配逐字歌词</span>
               <input
                 type="checkbox"
                 checked={cfg.upgrade_lrc_to_karaoke !== false}

@@ -37,8 +37,7 @@ interface RemoteDarkroomPreviewProps {
 }
 
 /**
- * Handcrafted miniature vector/CSS art signature for each of the 18 Folia PV presets
- * (used in both the CH-05 live viewfinder and the 35mm Filmstrip Contact-Sheet Reel).
+ * Miniature vector art signature for each effect preset.
  */
 export const EffectArtSignature: React.FC<{
   mode: string;
@@ -351,9 +350,7 @@ const MiniSpectrumCanvas: React.FC<{
 };
 
 /**
- * Collapsible Zero-Bloat 5-Channel Live Miniature OBS Stage Monitor:
- * - Zero PixiJS / Three.js / Shaders (pure SVG/CSS + single CH-04 Canvas 2D)
- * - Instant 60fps WYSIWYG visual response while grading Board / Video / Lyrics / Spectrum / Effect PV
+ * Collapsible 5-Channel Live Miniature Preview
  */
 export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React.memo(({
   channel,
@@ -417,20 +414,20 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
   const metaLine = (() => {
     switch (channel) {
       case "board":
-        return `CH-01 · ${activeBoard.name} · ${Math.round((overlay.opacity ?? 0.9) * 100)}%`;
+        return `点歌板 · ${activeBoard.name} · ${Math.round((overlay.opacity ?? 0.9) * 100)}%`;
       case "video":
-        return `CH-02 · 16:9 视频源 · ${Math.round((videoCfg.scale ?? 1) * 100)}%`;
+        return `点播视频 · ${Math.round((videoCfg.scale ?? 1) * 100)}%`;
       case "lyrics":
-        return `CH-03 · ${activeLyricsEffect.name} × ${activeLyricsMotion.name} · ${activeLyricsTheme.name}`;
+        return `逐字歌词 · ${activeLyricsEffect.name} · ${activeLyricsMotion.name} · ${activeLyricsTheme.name}`;
       case "spectrum":
-        return `CH-04 · ${activeSpecStyle.name} · ${spectrumCfg.bar_count} 段`;
+        return `音频频谱 · ${activeSpecStyle.name} · ${spectrumCfg.bar_count} 段`;
       case "effect":
-        return `CH-05 · ${activeEffect.name} · ${effectCfg.width}×${effectCfg.height}`;
+        return `歌词特效 · ${activeEffect.name} · ${effectCfg.width}×${effectCfg.height}`;
     }
   })();
 
-  const songTitle = activeTitle || "晴天 · 歌匣示例舞台";
-  const songArtist = activeArtist || "Canto Live Preview";
+  const songTitle = activeTitle || "晴天";
+  const songArtist = activeArtist || "周杰伦";
   const boardAccent = overlay.accent_color || "#f5b95f";
   const aspectRatio = Math.min(2.4, Math.max(0.55, (effectCfg.width || 1920) / Math.max(1, effectCfg.height || 1080)));
 
@@ -451,7 +448,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          aria-label={collapsed ? "展开实时微缩监视器" : "收起实时微缩监视器"}
+          aria-label={collapsed ? "展开预览" : "收起预览"}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/12 bg-white/6 px-2 py-0.5 text-[10px] text-white/70 active:scale-95"
         >
           <span>{collapsed ? "展开预览" : "收起"}</span>
@@ -461,7 +458,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
 
       {!collapsed && (
         <div className="checkerboard-bg relative flex min-h-[126px] items-center justify-center overflow-hidden p-3">
-          {/* CH-01: 6 Bespoke Board Architectures Live WYSIWYG */}
+          {/* Board Live Preview */}
           {channel === "board" && (
             <div
               className="w-full max-w-[300px] border p-2.5 text-left transition-all duration-200"
@@ -487,11 +484,11 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
                     </span>
                   )}
                   <span className="text-[10px] font-bold tracking-wide" style={{ color: boardAccent }}>
-                    {overlay.board_title || "歌匣 · 直播点歌台"}
+                    {overlay.board_title || "点歌板"}
                   </span>
                 </div>
                 <span className="canto-mono text-[8.5px] opacity-65">
-                  {activeBoard.arch} · {overlay.max_visible_queue} 首
+                  {overlay.max_visible_queue} 首
                 </span>
               </div>
 
@@ -552,14 +549,14 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
               )}
               {overlay.show_queue && (
                 <div className="mt-1.5 flex items-center justify-between text-[8.5px] opacity-60">
-                  <span>01 · 下一首待播示例</span>
-                  <span className="canto-mono">QUEUE</span>
+                  <span>01 · 下一首待播歌曲</span>
+                  <span>待播</span>
                 </div>
               )}
             </div>
           )}
 
-          {/* CH-02: 16:9 Video Stage Live Preview */}
+          {/* Video Stage Live Preview */}
           {channel === "video" && (
             <div
               className="relative flex aspect-video w-[210px] flex-col justify-between overflow-hidden border bg-gradient-to-br from-[#0e1726] via-[#12192b] to-[#090d16] p-2.5 shadow-lg transition-transform duration-200"
@@ -585,8 +582,8 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
               ) : (
                 <div />
               )}
-              <div className="canto-mono text-center text-[10px] tracking-[0.22em] text-white/38">
-                16:9 BV STAGE
+              <div className="text-center text-[10px] tracking-widest text-white/38">
+                16:9 视频画面
               </div>
               {videoCfg.show_progress ? (
                 <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
@@ -746,8 +743,8 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
                         </p>
                       </div>
                       <div className="h-10 w-[1px]" style={{ backgroundColor: `${accent}66` }} />
-                      <p className="text-[9px] italic opacity-75" style={{ color: lyricsCfg.text_color }}>
-                        Double-language editorial note
+                      <p className="text-[9px] opacity-75" style={{ color: lyricsCfg.text_color }}>
+                        双语翻译预览
                       </p>
                     </div>
                   ) : lyricsStageId === "vinyl_marquee" ? (
@@ -764,22 +761,13 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
                         </p>
                         {lyricsCfg.show_translation && (
                           <p className="truncate text-[9px] opacity-70" style={{ color: lyricsCfg.text_color }}>
-                            Double-language translation preview
+                            双语翻译预览
                           </p>
                         )}
                       </div>
                     </div>
                   ) : (
                     <>
-                      {lyricsStageId === "morpho_stage" && (
-                        <div
-                          className="canto-mono mb-1 flex items-center justify-between text-[8px] tracking-widest"
-                          style={{ color: accent }}
-                        >
-                          <span>MORPHO // STAGE</span>
-                          <span>01:24</span>
-                        </div>
-                      )}
                       {lyricsCfg.show_prev_next && lyricsStageId !== "morpho_stage" && (
                         <p
                           className="text-[10px]"
@@ -817,7 +805,7 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
                             opacity: 0.78,
                           }}
                         >
-                          Double-language translation preview
+                          双语翻译预览
                         </p>
                       )}
                       {lyricsCfg.show_roma && (
@@ -896,11 +884,11 @@ export const RemoteDarkroomPreview: React.FC<RemoteDarkroomPreviewProps> = React
                   />
                 </div>
                 <span className="canto-mono absolute bottom-1 right-1.5 rounded bg-black/70 px-1 py-0.5 text-[8px] text-white/80">
-                  {effectCfg.transparent ? "ALPHA" : effectCfg.is_daylight ? "DAY" : "NIGHT"}
+                  {effectCfg.transparent ? "透明" : effectCfg.is_daylight ? "浅色" : "深色"}
                 </span>
               </div>
               <div className="canto-mono flex items-center gap-2 text-[9.5px] text-white/60">
-                <span>{activeEffect.code} · {activeEffect.tier}</span>
+                <span>{activeEffect.name}</span>
                 <span>·</span>
                 <span>{effectCfg.width}×{effectCfg.height}</span>
               </div>

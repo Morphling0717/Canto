@@ -14,10 +14,7 @@ export interface RemoteDanmakuTabProps {
 }
 
 /**
- * Lazy-loaded Mobile / iPad PWA Live Danmaku Assistant tab (`04 弹幕`).
- * - Connects to isolated `GET /ws/chat` ONLY while this tab is visible (`isActive === true`),
- *   saving mobile battery & network bandwidth while browsing Stage / Search / Archive / Darkroom.
- * - Uses existing Tier 1 `POST /api/chat/clear` and `POST /api/chat/mock` via authenticated `remoteFetch`.
+ * Mobile Live Danmaku Tab
  */
 export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
   snapshot,
@@ -44,7 +41,7 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
     try {
       const res = await remoteFetch("/api/chat/clear", { method: "POST" });
       if (res.ok) {
-        onToast("info", "已清空弹幕显示", "本场礼金统计不受影响");
+        onToast("info", "已清空弹幕显示");
       }
     } catch {
       onToast("error", "清空失败", "请检查与电脑的连接");
@@ -59,10 +56,10 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
         body: JSON.stringify({ kind: "burst" }),
       });
       if (res.ok) {
-        onToast("success", "已触发模拟演练", "发送 12 条弹幕、SC、盲盒与上舰信号");
+        onToast("success", "已发送测试弹幕");
       }
     } catch {
-      onToast("error", "模拟触发失败", "请检查遥控配对连接");
+      onToast("error", "发送测试弹幕失败", "请检查与电脑的连接");
     }
   };
 
@@ -80,14 +77,11 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
               }`}
             />
             <span className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
-              实时弹幕姬
+              实时弹幕
             </span>
             {(feed.roomState.bilibili_online != null &&
               feed.roomState.douyin_online != null) ? (
-              <span
-                title="各平台在线人数简单相加，不代表跨平台去重"
-                className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]"
-              >
+              <span className="canto-mono inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-muted)]">
                 <Radio className="h-2.5 w-2.5 text-emerald-400" />
                 B站 {feed.roomState.bilibili_online} · 抖音 {feed.roomState.douyin_online}
               </span>
@@ -103,11 +97,11 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
             <button
               type="button"
               onClick={() => void handleBurstDemo()}
-              title="发送 12 条模拟演练信号"
+              title="发送测试弹幕"
               className="inline-flex items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--canto-ink-secondary)] active:scale-95"
             >
               <Sparkles className="h-3 w-3 text-[var(--canto-accent)]" />
-              演练
+              测试
             </button>
             <button
               type="button"
@@ -126,8 +120,8 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
             {(
               [
                 { id: "all", label: "全部" },
-                { id: "chat", label: "纯弹幕" },
-                { id: "paid", label: "礼金/SC" },
+                { id: "chat", label: "弹幕" },
+                { id: "paid", label: "礼物 / SC" },
               ] as const
             ).map((tab) => (
               <button
@@ -149,7 +143,7 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
             <span>弹幕 {feed.sessionStats.danmaku_count}</span>
             {confirmedText && (
               <span className="font-semibold text-[var(--canto-accent)]">
-                实付 {confirmedText}
+                礼物 {confirmedText}
               </span>
             )}
             {estText && <span className="text-sky-400">{estText}</span>}
@@ -176,7 +170,7 @@ export const RemoteDanmakuTab: React.FC<RemoteDanmakuTabProps> = ({
         animateEmots={feed.config.animate_bilibili_emots}
         fontScale={Math.max(0.95, Math.min(1.25, feed.config.font_scale))}
         variant="rack"
-        emptyHint="连接直播间后，弹幕、SC、礼物与上舰将在此实时同步；也可点右上角「演练」体验"
+        emptyHint="连接直播间后弹幕会实时显示在这里，也可点击右上角「测试」预览效果"
       />
     </section>
   );

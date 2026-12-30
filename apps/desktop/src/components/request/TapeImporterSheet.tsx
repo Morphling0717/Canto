@@ -52,7 +52,7 @@ export const TapeImporterSheet: React.FC<TapeImporterSheetProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="磁带直通歌单灌录舱"
+      aria-label="导入歌单"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -62,19 +62,16 @@ export const TapeImporterSheet: React.FC<TapeImporterSheetProps> = ({
         onMouseDown={(e) => e.stopPropagation()}
         className="canto-rack-chassis animate-toast-in w-full max-w-xl overflow-hidden rounded-2xl p-5 text-[var(--canto-ink)]"
       >
-        {/* Dual-Lighting Cassette Header */}
+        {/* Modal Header */}
         <div className="flex items-center justify-between rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-4 py-3 text-[var(--canto-ink)]">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]">
               <Disc3 className={`h-4 w-4 text-[var(--canto-accent)] ${importing ? "animate-spin" : ""}`} />
             </div>
             <div>
-              <div className="canto-mono flex items-center gap-2 text-[9px] tracking-[0.2em] text-[var(--canto-accent)]">
-                <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-                <span>TAPE LOADER // 磁带直通灌录舱</span>
-              </div>
+              <div className="text-sm font-semibold text-[var(--canto-ink)]">导入歌单</div>
               <div className="mt-0.5 text-xs text-[var(--canto-ink-secondary)]">
-                支持网易云 / QQ / 酷狗 / 酷我 / 咪咕歌单、B站收藏夹合集或本地文件夹
+                支持网易云、QQ、酷狗、酷我、咪咕歌单、B站收藏夹合集或本地文件夹
               </div>
             </div>
           </div>
@@ -89,26 +86,26 @@ export const TapeImporterSheet: React.FC<TapeImporterSheetProps> = ({
 
         <div className="mt-4 space-y-3">
           <div>
-            <label className="canto-mono mb-1.5 block text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-              DESTINATION FOLIO · 归档目标歌单
+            <label className="mb-1.5 block text-xs font-medium text-[var(--canto-ink-secondary)]">
+              导入到
             </label>
             <select
               value={targetPlaylistId}
               onChange={(e) => onChangeTarget(e.target.value)}
               className="h-10 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
             >
-              <option value="__new__">自动新建独立同名歌单（推荐）</option>
+              <option value="__new__">新建同名歌单</option>
               {playlists.map((pl) => (
                 <option key={pl.id} value={pl.id}>
-                  合并灌录到：{pl.name}（{pl.items.length} 首）
+                  添加到：{pl.name}（{pl.items.length} 首）
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="canto-mono mb-1.5 block text-[10px] tracking-[0.14em] text-[var(--canto-ink-muted)]">
-              SOURCE URI OR LOCAL PATH · 粘贴歌单链接或目录
+            <label className="mb-1.5 block text-xs font-medium text-[var(--canto-ink-secondary)]">
+              歌单链接或本地文件夹路径
             </label>
             <input
               autoFocus
@@ -137,7 +134,7 @@ export const TapeImporterSheet: React.FC<TapeImporterSheetProps> = ({
                 className="inline-flex items-center gap-1 rounded-full border border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
               >
                 <FolderInput className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                <span>管理全部曲目册</span>
+                <span>管理歌单</span>
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             ) : (
@@ -163,7 +160,7 @@ export const TapeImporterSheet: React.FC<TapeImporterSheetProps> = ({
                 ) : (
                   <Plus className="h-3.5 w-3.5" />
                 )}
-                <span>开始灌录</span>
+                <span>导入</span>
               </button>
             </div>
           </div>

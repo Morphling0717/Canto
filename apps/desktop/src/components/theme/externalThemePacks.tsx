@@ -129,11 +129,8 @@ registerExternalThemeMetaResolver((extThemeId: string): CantoThemeSuiteMeta | un
     shortName: pack.name,
     group: "couture",
     polarity: isLight ? "light" : "dark",
-    badge: isLight ? "浅色工坊" : "主题工坊",
-    desc:
-      pack.subtitle ||
-      pack.description ||
-      `外部声明式三源主题包（基座：${pack.base_suite === "canvas" ? "纯净画布底盘" : pack.base_suite}）`,
+    badge: isLight ? "浅色" : "外部主题",
+    desc: pack.subtitle || pack.description || "",
     accent: pack.tokens.accent,
     secondary: pack.tokens.secondary,
     defaultBgHex: pack.tokens.bg_color,

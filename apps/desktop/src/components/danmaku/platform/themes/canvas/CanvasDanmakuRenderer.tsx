@@ -71,7 +71,7 @@ export const CanvasDanmakuRenderer: React.FC<ThemeRendererProps> = ({
     settings.stageTitle.trim() ||
     extPack?.emblem_label?.trim() ||
     extPack?.name?.trim() ||
-    "CANTO STAGE";
+    "直播弹幕";
 
   const stageMaskUrl = resolveThemePackAssetUrl(extPack?.stage_mask?.portrait);
 
@@ -608,14 +608,14 @@ const CanvasMonumentCard: React.FC<{
 
   const kindLabel =
     event.kind === "super_chat"
-      ? "✦ 醒目留言 SC"
+      ? "醒目留言 SC"
       : event.kind === "guard"
-        ? `♛ 大航海 · ${event.guardName}`
+        ? `大航海 · ${event.guardName}`
         : event.kind === "blind_box"
-          ? `❖ 璀璨盲盒 · ${event.boxName}`
+          ? `盲盒 · ${event.boxName}`
           : event.kind === "red_pocket"
-            ? `❖ 幸运红包 · ${event.pocketName}`
-            : "✦ 礼物致谢";
+            ? `红包 · ${event.count} 份`
+            : "送出礼物";
 
   const headline =
     event.kind === "super_chat"
@@ -625,7 +625,7 @@ const CanvasMonumentCard: React.FC<{
         : event.kind === "blind_box"
           ? `开出 ${event.revealedGiftName} ×${event.revealedNum}`
           : event.kind === "red_pocket"
-            ? `派发 ${event.count} 个直播间红包`
+            ? `${event.pocketName} · ${event.phase === "start" ? "开抢中" : "预告"}`
             : `${event.action || "投喂"} ${event.giftName} ×${event.num}`;
 
   const rawSeal =

@@ -51,84 +51,84 @@ const OFFICIAL_REFERENCE_TEMPLATES: readonly {
 }[] = [
   {
     id: "canto-prism-cathedral",
-    name: "棱镜圣咏（源码参考）",
-    tag: "异形圆窗",
+    name: "棱镜花窗（示例）",
+    tag: "异形边框",
     polarity: "dark",
     accent: "#818cf8",
     secondary: "#67e8f9",
-    desc: "圆形/椭圆镂空几何蕾丝花窗 + 多面体星云底幕 + 星芒缎带垂坠与蓝玫瑰挂件 + 音频低音联动",
+    desc: "圆形镂空几何花窗边框与低音联动示例",
   },
   {
     id: "canto-ref-nocturne",
-    name: "夜曲乐章 · 官方参考包",
-    tag: "暗色",
+    name: "夜曲乐章（示例）",
+    tag: "深色",
     polarity: "dark",
     accent: "#d946ef",
     secondary: "#f0abfc",
-    desc: "丝绒竖纹歌剧院 + 顶部翼冠 + 四角镜像卷草 + 总督浅色反差卡与蜡封图标",
+    desc: "深色丝绒底纹与四角边框装饰示例",
   },
   {
     id: "canto-ref-morpho",
-    name: "星蝶浮光 · 官方参考包",
-    tag: "双变体",
+    name: "星蝶浮光（示例）",
+    tag: "双样式",
     polarity: "dark",
     accent: "#c084fc",
     secondary: "#67e8f9",
-    desc: "全框/无框双变体 + 左上与右下双蓝闪蝶 + 星月珠链 + 卡片角标微蝶",
+    desc: "有框与无框双样式及蝴蝶装饰示例",
   },
   {
     id: "canto-ref-velvet-lace",
-    name: "绒缎蕾丝 · 官方参考包",
-    tag: "暗色",
+    name: "绒缎蕾丝（示例）",
+    tag: "深色",
     polarity: "dark",
     accent: "#fb7185",
     secondary: "#ffe4e6",
-    desc: "酒红斜格底纹 + 双缝虚线蕾丝边框 + 右上双缎带蝴蝶结 + 玫瑰与香囊图标",
+    desc: "酒红斜格底纹、蕾丝边框与蝴蝶结装饰示例",
   },
   {
     id: "canto-ref-astral",
-    name: "月蚀星图 · 官方参考包",
-    tag: "暗色",
+    name: "月蚀星图（示例）",
+    tag: "深色",
     polarity: "dark",
     accent: "#818cf8",
     secondary: "#e2e8f0",
-    desc: "45° 八角切角视窗 + 日蚀顶徽 + 星象网格底纹 + 五相月轨与罗盘图标",
+    desc: "八角切角边框与星象网格底纹示例",
   },
   {
     id: "canto-ref-sakura",
-    name: "宣纸花笺 · 官方参考包",
+    name: "宣纸花笺（示例）",
     tag: "国风",
     polarity: "dark",
     accent: "#f472b6",
     secondary: "#fde68a",
-    desc: "双侧朱漆画轴 + 右上垂樱摆动动效 + 洒金宣纸底纹 + 折扇印章与落樱粒子",
+    desc: "画轴边框、樱花装饰与宣纸底纹示例",
   },
   {
     id: "canto-ref-cyber",
-    name: "赛博战术仪 · 官方参考包",
-    tag: "暗色",
+    name: "赛博终端（示例）",
+    tag: "深色",
     polarity: "dark",
     accent: "#22d3ee",
     secondary: "#f43f5e",
-    desc: "45° 斜切直角卡片 + 扫描线网格 + 顶部扫描光束 + 等宽终端字体配置",
+    desc: "斜切直角卡片、网格底纹与等宽字体示例",
   },
   {
     id: "canto-ref-playbill",
-    name: "鎏金暖笺 · 官方亮色包",
-    tag: "浅色双变体",
+    name: "鎏金暖笺（示例）",
+    tag: "浅色",
     polarity: "light",
     accent: "#b8742a",
     secondary: "#8f1d32",
-    desc: "浅暖白底板高对比深色字 + 四角金花 + 红绒流苏 + 总督深红反差卡片",
+    desc: "浅色高对比底板与金花流苏装饰示例",
   },
   {
     id: "canto-ref-pastel",
-    name: "云朵茶会 · 官方亮色包",
-    tag: "浅色双变体",
+    name: "云朵茶会（示例）",
+    tag: "浅色",
     polarity: "light",
     accent: "#ec6fa4",
     secondary: "#38bdf8",
-    desc: "浅粉蓝双色描边 + 左上铃铛挂件 + 右上双层蝴蝶结 + 茶壶图标与圆角气泡",
+    desc: "浅粉蓝双色描边与圆角气泡示例",
   },
 ];
 
@@ -139,19 +139,14 @@ function fmtBytes(bytes: number): string {
 }
 
 function fmtTargetLabel(t: string): string {
-  if (t === "board") return "01 点歌板";
-  if (t === "lyrics") return "03 逐字歌词";
-  if (t === "danmaku") return "07 弹幕姬";
+  if (t === "board") return "点歌板";
+  if (t === "lyrics") return "逐字歌词";
+  if (t === "danmaku") return "弹幕";
   return t;
 }
 
 /**
- * Declarative 3-Source External Theme Pack Workshop (`declarative:v1` & `declarative:v2`, `.canto-theme.zip`).
- *
- * Includes full Creator Mode workflow:
- * - One-click scaffolding of all 8 official High-Couture reference themes + Beyond-Couture starter pack
- * - Local unpacked dev-folder direct mount + 0.1s live hot-reload + one-click `.canto-theme.zip` export
- * - 7-Layer Rust Zero-JS security sandbox preflight inspection & deterministic SHA-256 verification
+ * External Theme Pack Manager (`.canto-theme.zip` & local folder live reload).
  */
 export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
   activeTheme,
@@ -209,7 +204,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
       await refreshExternalThemePacks();
       setPendingFile(null);
       setInspected(null);
-      setOkMsg(`已安全导入主题包「${installed.name}」（${installed.theme_id}）`);
+      setOkMsg(`已导入主题包「${installed.name}」`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -229,7 +224,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
       });
       await refreshExternalThemePacks();
       setDevDirInput("");
-      setOkMsg(`已挂载开发目录「${mounted.name}」，修改文件后点击「热重载」即可实时刷新`);
+      setOkMsg(`已加载本地目录「${mounted.name}」，修改文件后点击「重新加载」即可生效`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -244,7 +239,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
     try {
       const reloaded = await invoke<ThemePackInfo>("reload_dev_theme_pack", { id: pack.id });
       await refreshExternalThemePacks();
-      setOkMsg(`已热重载「${reloaded.name}」（SHA-256 ${reloaded.content_sha256.slice(0, 10)}…）`);
+      setOkMsg(`已重新加载「${reloaded.name}」`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -258,7 +253,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
     setOkMsg(null);
     try {
       const outPath = await invoke<string>("export_theme_pack_zip", { id: pack.id });
-      setOkMsg(`已校验并导出主题包：${outPath}`);
+      setOkMsg(`已导出主题包：${outPath}`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -285,9 +280,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
         templateId,
       });
       await refreshExternalThemePacks();
-      setOkMsg(
-        `已将「${created.name}」完整可编辑源码生成至本地工作区并启用！点击该包旁的「打开源码」即可在 VS Code 中自由修改。`,
-      );
+      setOkMsg(`已生成「${created.name}」源码并启用`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -319,7 +312,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
     try {
       await invoke("delete_theme_pack", { id: pack.id });
       await refreshExternalThemePacks();
-      setOkMsg(`已卸载外部主题包「${pack.name}」`);
+      setOkMsg(`已删除主题包「${pack.name}」`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -331,7 +324,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="三源声明式外部主题工坊"
+      aria-label="外部主题包"
       className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -344,33 +337,23 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
               <Boxes className="h-4 w-4" />
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold">外部主题包管理与本地调试</span>
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400">
-                  declarative:v2
-                </span>
-              </div>
-              <div className="text-[11px] text-[var(--canto-ink-muted)]">
-                支持 canvas 空白基础模板、多图层异形边框、九宫格、@property 动画、自定义字体与本地目录热重载
-              </div>
-            </div>
+            <span className="text-sm font-bold">外部主题包</span>
           </div>
           <div className="flex items-center gap-1.5">
             {isDesktop && (
               <button
                 type="button"
                 onClick={() => void handleOpenDir(null)}
-                title="在资源管理器中打开本地主题创作工作区"
+                title="打开本地主题目录"
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-[10.5px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
               >
-                <FolderOpen className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 创作工作区
+                <FolderOpen className="h-3.5 w-3.5 text-[var(--canto-accent)]" /> 主题目录
               </button>
             )}
             <button
               type="button"
               onClick={() => void refreshExternalThemePacks()}
-              title="刷新已安装主题包列表"
+              title="刷新主题包列表"
               className="rounded-lg p-1.5 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -387,19 +370,15 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
 
         {/* Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 [scrollbar-width:thin]">
-          {/* Upload ZIP + Toggle Official Reference Templates */}
+          {/* Upload ZIP + Toggle Reference Templates */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                <span>静态安全沙箱校验（支持 v1 / v2 三源声明式主题包）</span>
+                <span>导入或创建主题包</span>
               </div>
-              <div className="text-[10.5px] leading-relaxed text-[var(--canto-ink-muted)]">
-                禁止包含脚本文件与外部网络请求，自动将 CSS 作用域限制在{" "}
-                <code className="canto-mono text-[10px] text-[var(--canto-accent)]">
-                  [data-canto-ext-theme]
-                </code>
-                ，支持三源语义选择器、.woff2 字体与实时音频变量。
+              <div className="text-[10.5px] text-[var(--canto-ink-muted)]">
+                支持导入 .zip 主题包，或从示例模板生成可编辑的主题文件。
               </div>
             </div>
 
@@ -412,7 +391,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--canto-accent)]/60 bg-[var(--canto-accent-soft)] px-3 py-2 text-xs font-bold text-[var(--canto-accent)] transition-colors hover:bg-[var(--canto-accent)] hover:text-black"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
-                  {showRefCatalog ? "收起官方参考包" : "官方 8+1 参考示例包"}
+                  {showRefCatalog ? "收起示例模板" : "示例模板"}
                 </button>
                 <input
                   ref={fileInputRef}
@@ -432,12 +411,12 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
               </div>
             ) : (
               <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] text-amber-300">
-                请在歌匣桌面客户端内导入或开发主题包
+                请在桌面客户端中导入或管理主题包
               </span>
             )}
           </div>
 
-          {/* Creator Dev-Folder Direct Mount Bar */}
+          {/* Local Dev-Folder Direct Mount Bar */}
           {isDesktop && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-3">
               <Zap className="h-4 w-4 shrink-0 text-amber-400" />
@@ -448,7 +427,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void handleMountDevDir();
                 }}
-                placeholder="本地目录调试：粘贴未打包的主题文件夹路径（需包含 theme.json），回车直接挂载..."
+                placeholder="本地主题文件夹路径（需包含 theme.json），按回车加载"
                 className="min-w-[220px] flex-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-1.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
               />
               <button
@@ -457,21 +436,16 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                 onClick={() => void handleMountDevDir()}
                 className="shrink-0 rounded-lg border border-[var(--canto-accent)] bg-[var(--canto-accent-soft)] px-3 py-1.5 text-xs font-bold text-[var(--canto-accent)] hover:bg-[var(--canto-accent)] hover:text-black disabled:opacity-40"
               >
-                挂载开发目录
+                加载本地目录
               </button>
             </div>
           )}
 
-          {/* Official 8 Couture Reference Packs + 1 Beyond-Couture Showcase Catalog */}
+          {/* Official Reference Packs Catalog */}
           {isDesktop && showRefCatalog && (
             <div className="space-y-2.5 rounded-xl border border-[var(--canto-accent)]/45 bg-[var(--canto-surface)] p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-[var(--canto-ink)]">
-                  官方参考示例包（基于 `baseSuite: &quot;canvas&quot;` 构建 · 一键解压可编辑源码）
-                </div>
-                <span className="text-[10px] text-[var(--canto-ink-muted)]">
-                  解压至本地工作区后可用 VS Code 编辑并点击「热重载」实时预览
-                </span>
+              <div className="text-xs font-bold text-[var(--canto-ink)]">
+                示例模板
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {OFFICIAL_REFERENCE_TEMPLATES.map((tpl) => {
@@ -544,7 +518,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                       {inspected.theme_id}
                     </span>
                     <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                      预检通过 · {inspected.render_mode || "declarative:v1"}
+                      校验通过
                     </span>
                   </div>
                   <div className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
@@ -556,35 +530,31 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
 
               <div className="grid grid-cols-2 gap-2 text-[10.5px] sm:grid-cols-4">
                 <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[var(--canto-ink-muted)]">极性 / 底盘</div>
+                  <div className="text-[var(--canto-ink-muted)]">色调 / 基础模板</div>
                   <div className="mt-0.5 font-semibold">
-                    {inspected.polarity === "light" ? "☀ 浅色" : "✦ 暗色"} ·{" "}
-                    {inspected.base_suite === "canvas" ? "纯净画布" : inspected.base_suite}
+                    {inspected.polarity === "light" ? "浅色" : "深色"} ·{" "}
+                    {inspected.base_suite === "canvas" ? "空白模板" : inspected.base_suite}
                   </div>
                 </div>
                 <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[var(--canto-ink-muted)]">适配直播源</div>
+                  <div className="text-[var(--canto-ink-muted)]">适用范围</div>
                   <div className="mt-0.5 font-semibold">
                     {inspected.targets.map(fmtTargetLabel).join(" / ")}
                   </div>
                 </div>
                 <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[var(--canto-ink-muted)]">图层 / 变体 / 文件</div>
+                  <div className="text-[var(--canto-ink-muted)]">图层 / 样式 / 大小</div>
                   <div className="mt-0.5 font-semibold">
-                    {inspected.layers?.length ?? 0} 层 · {inspected.variants?.length || 1} 变体 ·{" "}
+                    {inspected.layers?.length ?? 0} 层 · {inspected.variants?.length || 1} 套 ·{" "}
                     {fmtBytes(inspected.total_bytes)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5">
-                  <div className="text-[var(--canto-ink-muted)]">贴图像素预算</div>
+                  <div className="text-[var(--canto-ink-muted)]">图片尺寸</div>
                   <div className="mt-0.5 font-semibold">
                     {(inspected.total_pixels / 1_000_000).toFixed(2)} / 24.00 MP
                   </div>
                 </div>
-              </div>
-
-              <div className="canto-mono truncate rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[10px] text-[var(--canto-ink-muted)]">
-                SHA-256: {inspected.content_sha256}
               </div>
 
               <div className="flex items-center justify-end gap-2">
@@ -605,7 +575,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                   onClick={() => void handleConfirmInstall()}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--canto-cta-bg)] px-3.5 py-1.5 text-xs font-bold text-[var(--canto-cta-ink)]"
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" /> 确认安全安装
+                  <ShieldCheck className="h-3.5 w-3.5" /> 确认安装
                 </button>
               </div>
             </div>
@@ -613,11 +583,8 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
 
           {/* Installed Packs List */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span>已安装的三源主题包（{packs.length}）</span>
-              <span className="text-[10px] text-[var(--canto-ink-muted)]">
-                停用或删除时正在使用的源会自动无损回退至内置主题
-              </span>
+            <div className="text-xs font-semibold">
+              已安装主题包（{packs.length}）
             </div>
 
             {packs.length === 0 ? (
@@ -625,9 +592,6 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                 <FileArchive className="h-7 w-7 text-[var(--canto-ink-muted)] opacity-60" />
                 <div className="text-xs font-medium text-[var(--canto-ink-secondary)]">
                   暂未安装外部主题包
-                </div>
-                <div className="max-w-md text-[10.5px] text-[var(--canto-ink-muted)]">
-                  点击上方「参考示例包」即可一键生成内置主题或异形圆窗示范包的可编辑源码，或导入 `.canto-theme.zip`。
                 </div>
               </div>
             ) : (
@@ -659,12 +623,11 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                               {pack.theme_id}
                             </span>
                             <span className="rounded bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9.5px] text-[var(--canto-ink-muted)]">
-                              v{pack.version} · {pack.polarity === "light" ? "浅色" : "暗色"} ·{" "}
-                              {pack.base_suite === "canvas" ? "canvas v2" : `基座 ${pack.base_suite}`}
+                              v{pack.version} · {pack.polarity === "light" ? "浅色" : "深色"}
                             </span>
                             {pack.has_dev_source && (
                               <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-300">
-                                本地开发
+                                本地目录
                               </span>
                             )}
                             {!pack.enabled && (
@@ -679,17 +642,13 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                             </div>
                           )}
                           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[var(--canto-ink-muted)]">
-                            <span>适配：{pack.targets.map(fmtTargetLabel).join(" / ")}</span>
+                            <span>适用：{pack.targets.map(fmtTargetLabel).join(" / ")}</span>
                             <span>·</span>
                             <span>
-                              {pack.layers?.length ?? 0} 图层 / {pack.variants?.length || 1} 变体
+                              {pack.layers?.length ?? 0} 图层 / {pack.variants?.length || 1} 样式
                             </span>
                             <span>·</span>
                             <span>{fmtBytes(pack.total_bytes)}</span>
-                            <span>·</span>
-                            <span className="canto-mono">
-                              SHA-256 {pack.content_sha256.slice(0, 10)}…
-                            </span>
                           </div>
                           {pack.error && (
                             <div className="mt-1.5 text-[10.5px] text-rose-300">{pack.error}</div>
@@ -706,7 +665,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                               }}
                               className="inline-flex items-center gap-1 rounded-lg bg-[var(--canto-cta-bg)] px-2.5 py-1.5 text-[10.5px] font-bold text-[var(--canto-cta-ink)]"
                             >
-                              <Sparkles className="h-3 w-3" /> {isCurrent ? "正在使用" : "套用此包"}
+                              <Sparkles className="h-3 w-3" /> {isCurrent ? "使用中" : "应用"}
                             </button>
                           )}
                           {isDesktop && (
@@ -716,10 +675,10 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => void handleHotReload(pack)}
-                                  title="从本地开发目录 0.1 秒重新校验并热刷新"
+                                  title="重新加载本地主题目录"
                                   className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/15 px-2 py-1.5 text-[10.5px] font-bold text-amber-300 hover:bg-amber-500/25"
                                 >
-                                  <Zap className="h-3 w-3" /> 热重载
+                                  <Zap className="h-3 w-3" /> 重新加载
                                 </button>
                               )}
                               {pack.dev_source_dir && (
@@ -727,17 +686,17 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                                   type="button"
                                   disabled={busy}
                                   onClick={() => void handleOpenDir(pack.dev_source_dir)}
-                                  title={`打开源码文件夹：${pack.dev_source_dir}`}
+                                  title={`打开文件夹：${pack.dev_source_dir}`}
                                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-1.5 text-[10.5px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                                 >
-                                  <FolderOpen className="h-3 w-3" /> 打开源码
+                                  <FolderOpen className="h-3 w-3" /> 打开目录
                                 </button>
                               )}
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void handleExportZip(pack)}
-                                title="校验并打包导出标准 .canto-theme.zip 发布包"
+                                title="导出 .canto-theme.zip 主题包"
                                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2 py-1.5 text-[10.5px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                               >
                                 <Download className="h-3 w-3" /> 导出 ZIP
@@ -746,7 +705,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void handleToggle(pack)}
-                                title={pack.enabled ? "停用该外部主题包" : "启用该外部主题包"}
+                                title={pack.enabled ? "停用该主题包" : "启用该主题包"}
                                 className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[10.5px] font-medium ${
                                   pack.enabled
                                     ? "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] text-[var(--canto-ink-secondary)]"
@@ -759,7 +718,7 @@ export const ThemePackWorkshopModal: React.FC<ThemePackWorkshopModalProps> = ({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void handleDelete(pack)}
-                                title="卸载并删除该外部主题包"
+                                title="删除该主题包"
                                 className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />

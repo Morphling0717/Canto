@@ -163,7 +163,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
                 <span style={{ color: "var(--couture-secondary, #67e8f9)" }}>✦</span>
                 <span>{boardTitle}</span>
                 <span style={{ color: "var(--couture-accent, #c084fc)", fontSize: "10.5px" }}>
-                  {isPlaying ? "· LIVE" : "· IDLE"}
+                  {isPlaying ? "· 正在播放" : "· 未播放"}
                 </span>
               </div>
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" className="canto-amb-is-twinkle">
@@ -288,7 +288,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
                         fontWeight: 800,
                       }}
                     >
-                      ✦ 星蝶演艺
+                      正在播放
                     </span>
                     {badge && (
                       <span
@@ -307,7 +307,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
                     )}
                     {overlay.show_requester && requesterName && (
                       <BoardScrollText animOn={animOn} className="max-w-full" style={{ fontSize: fsMeta(11.5), color: "#bae6fd" }}>
-                        点播 · {requesterName}
+                        点歌 · {requesterName}
                       </BoardScrollText>
                     )}
                   </div>
@@ -365,10 +365,10 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
               />
               <div>
                 <div className="font-bold" style={{ fontSize: fsSong(16.5), color: "#f0f9ff" }}>
-                  星蝶圣殿静候佳音...
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "#bae6fd" }}>
-                  发送「点歌 歌名」唤醒下一抹蝶影流光
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -383,7 +383,7 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
               }}
             >
               <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(15), color: "#ffffff" }}>
-                {nowPlaying.lyric_now.now.text || "✦ 间奏流光 ✦"}
+                {nowPlaying.lyric_now.now.text || "间奏"}
               </div>
               {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                 <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(12), color: "#bae6fd" }}>
@@ -402,12 +402,12 @@ export const MorphoBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#bae6fd" }}
             >
-              <span>✦ SANCTUARY QUEUE // 星蝶待播</span>
-              <span style={{ color: "#e9d5ff", fontWeight: 800 }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#e9d5ff", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#bae6fd" }}>
-                星月清辉待客来 · 发送弹幕点歌 ✦
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller

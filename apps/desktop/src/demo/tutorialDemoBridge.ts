@@ -631,7 +631,7 @@ function makeInitialSnapshot(scene: string): StageSnapshot {
     capture: {
       active_source: "internal",
       active_source_id: "internal",
-      active_source_label: "歌匣内置播放",
+      active_source_label: "内置播放器",
       routing_state: { state: "active" },
       internal_ducked_by_prior: false,
       wasapi_helper_active: false,
@@ -639,20 +639,20 @@ function makeInitialSnapshot(scene: string): StageSnapshot {
         {
           kind: "we_sing",
           id: "we_sing",
-          label: "全民K歌伴奏接管",
+          label: "全民K歌",
           enabled: true,
           phase: "idle",
           permission: { state: "ok" },
-          message: "待命中 · 开启全民K歌后自动无缝切换歌词",
+          message: "未运行",
         },
         {
           kind: "gsmtc",
           id: "gsmtc",
-          label: "网易云 / QQ / 汽水外源",
+          label: "外部播放器",
           enabled: true,
           phase: "idle",
           permission: { state: "ok" },
-          message: "待命中",
+          message: "未运行",
         },
       ],
     },
@@ -1593,7 +1593,7 @@ export function installTutorialDemoBridge(): void {
         };
         snapshot.saved_playlists = [...snapshot.saved_playlists, created];
         broadcastSnapshot();
-        emitToast("success", "已新建盒匣歌单", name);
+        emitToast("success", "已新建歌单", name);
         return created;
       }
 

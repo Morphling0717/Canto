@@ -268,7 +268,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                         fontWeight: 800,
                       }}
                     >
-                      ♡ 正在演唱
+                      正在播放
                     </span>
                     {badge && (
                       <span
@@ -287,7 +287,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                     )}
                     {overlay.show_requester && requesterName && (
                       <BoardScrollText animOn={animOn} className="max-w-full" style={{ fontSize: fsMeta(11.5), color: "#9d174d", fontWeight: 700 }}>
-                        点播 · {requesterName}
+                        点歌 · {requesterName}
                       </BoardScrollText>
                     )}
                   </div>
@@ -341,10 +341,10 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
             <div className="flex items-center gap-3 py-2">
               <div>
                 <div className="font-extrabold" style={{ fontSize: fsSong(16.5), color: "#4c0519", textShadow: "none" }}>
-                  绒缎沙龙等待点播...
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "#881337", textShadow: "none" }}>
-                  发送「点歌 歌名」系上今日第一枚缎带
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -359,7 +359,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
               }}
             >
               <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(14.5), color: "#4c0519", textShadow: "none" }}>
-                {nowPlaying.lyric_now.now.text || "♡ 间奏中 ♡"}
+                {nowPlaying.lyric_now.now.text || "间奏"}
               </div>
               {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                 <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(11.5), color: "#881337", textShadow: "none" }}>
@@ -393,12 +393,12 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#fbcfe8" }}
             >
-              <span>♡ ATELIER PLAYLIST // 待播歌单</span>
-              <span style={{ color: "#fde68a", fontWeight: 800 }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#fde68a", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#fbcfe8" }}>
-                缎带歌单空空如也 · 来点一首吧 ♡
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -443,7 +443,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
-                  ♡ VELVET LACE · {isPlaying ? "正在演出" : "待机中"}
+                  ♡ {boardTitle || "绒缎蕾丝"}
                 </BoardScrollText>
               )}
             </div>
@@ -456,7 +456,7 @@ export const VelvetLaceBoardRenderer: React.FC<SongBoardProps> = ({
                 flexShrink: 0,
               }}
             >
-              {isPlaying ? "LIVE" : "IDLE"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

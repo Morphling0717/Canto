@@ -289,7 +289,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                           fontWeight: 800,
                         }}
                       >
-                        PROGRAM · NOW
+                        正在播放
                       </span>
                       {badge && (
                         <span
@@ -312,7 +312,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                           className="max-w-full"
                           style={{ fontSize: fsMeta(11.5), color: "#8f1d32", fontWeight: 700, textShadow: "none" }}
                         >
-                          点曲 · {requesterName}
+                          点歌 · {requesterName}
                         </BoardScrollText>
                       )}
                     </div>
@@ -366,10 +366,10 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
             ) : (
               <div className="relative z-10 py-2">
                 <div className="font-extrabold" style={{ fontSize: fsSong(16.5), color: "#2b1e16", textShadow: "none" }}>
-                  鎏金暖笺 · 静候开幕...
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "#6e503d", textShadow: "none" }}>
-                  发送「点歌 歌名」为今宵演出添写序曲
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             )}
@@ -386,7 +386,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                   className="whitespace-normal break-words font-bold"
                   style={{ fontSize: fsLyric(14.5), color: "#2b1e16", textShadow: "none" }}
                 >
-                  {nowPlaying.lyric_now.now.text || "❖ 幕间演奏 ❖"}
+                  {nowPlaying.lyric_now.now.text || "间奏"}
                 </div>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                   <div
@@ -407,15 +407,15 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#8f1d32", fontWeight: 800, textShadow: "none" }}
             >
-              <span>❖ ENCORE PROGRAM // 剧场待播单</span>
-              <span style={{ color: "#4a2315" }}>{queue.length} ACTS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#4a2315" }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
                 className="py-2 text-center"
                 style={{ fontSize: fsQueue(12.5), color: "#6e503d", textShadow: "none" }}
               >
-                节目单尚有空席 · 发送弹幕点歌 ❖
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -445,7 +445,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-amber-100">
-                  ❖ GRAND PLAYBILL · {isPlaying ? "ACT IN PROGRESS" : "INTERMISSION"}
+                  ❖ {boardTitle || "鎏金暖笺"}
                 </BoardScrollText>
               )}
             </div>
@@ -458,7 +458,7 @@ export const PlaybillBoardRenderer: React.FC<SongBoardProps> = ({
                 flexShrink: 0,
               }}
             >
-              {isPlaying ? "ON STAGE" : "STANDBY"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

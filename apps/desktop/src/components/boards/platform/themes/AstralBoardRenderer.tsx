@@ -250,7 +250,7 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
                   fontSize: fsMeta(10.5),
                 }}
               >
-                ◐ NOW PLAYING
+                正在播放
               </span>
               {badge && (
                 <span
@@ -278,7 +278,7 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
                     fontSize: fsMeta(10.5),
                   }}
                 >
-                  REQ // {requesterName}
+                  点歌 · {requesterName}
                 </BoardScrollText>
               )}
             </div>
@@ -384,10 +384,10 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
                 />
                 <div>
                   <div className="font-bold" style={{ fontSize: fsSong(16.5), color: "#f8fafc" }}>
-                    月蚀星仪观测待命...
+                    等待点歌
                   </div>
                   <div style={{ fontSize: fsMeta(12), color: "#94a3b8" }}>
-                    发送「点歌 歌名」锁定下一颗星轨坐标
+                    发送「点歌 歌名」即可点歌
                   </div>
                 </div>
               </div>
@@ -402,7 +402,7 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
                 }}
               >
                 <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(15), color: "#ffffff" }}>
-                  {nowPlaying.lyric_now.now.text || "◐ 轨道间奏 ◐"}
+                  {nowPlaying.lyric_now.now.text || "间奏"}
                 </div>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                   <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(12), color: "#cbd5e1" }}>
@@ -422,12 +422,12 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#94a3b8" }}
             >
-              <span>✦ EPHEMERIS QUEUE // 星轨序列</span>
-              <span style={{ color: "#e0e7ff", fontWeight: 800 }}>{queue.length} TRACKS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#e0e7ff", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#94a3b8" }}>
-                星图空轨待命 · 发弹幕点歌 ✦
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -457,12 +457,12 @@ export const AstralBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full">
-                  ☾ ASTRAL OBSERVATORY // {isPlaying ? "ORBIT LOCKED" : "STANDBY"}
+                  ☾ {boardTitle || "点歌板"}
                 </BoardScrollText>
               )}
             </div>
             <span style={{ color: "#a5b4fc", flexShrink: 0 }}>
-              {isPlaying ? "00°E · LIVE" : "00°E · SYNC"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

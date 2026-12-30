@@ -3,7 +3,6 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   AlertTriangle,
   Check,
-  CheckCircle2,
   Copy,
   Edit3,
   Globe,
@@ -62,11 +61,7 @@ function platformLabel(platform: string): string {
 }
 
 /**
- * 歌匣 · Canto 手机无线遥控配对中心
- * - 物理网卡智能优选（过滤 Clash / Tailscale / WSL / VMware 虚拟网卡）
- * - 5 分钟一次性扫码配对 + 持久化设备令牌（重启免重扫）
- * - 实时设备在线状态监控、重命名与一键踢出立即断连
- * - Windows 专用网络防火墙状态检测与 UAC 一键放行
+ * 手机遥控连接与设备管理弹窗
  */
 export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
   open,
@@ -284,11 +279,11 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
     try {
       const ok = await fireflyApi.revokeRemoteDevice(dev.id);
       if (ok) {
-        onToast?.("info", `已踢出并吊销「${dev.name}」`, "该设备需重新扫码才能再次控制");
+        onToast?.("info", `已移除「${dev.name}」`, "该设备需重新扫码才能再次连接");
       }
       await fetchPairingInfo(true);
     } catch (e) {
-      onToast?.("error", "吊销设备失败", String(e));
+      onToast?.("error", "移除设备失败", String(e));
     } finally {
       setRevokingId(null);
     }
@@ -300,7 +295,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="手机无线遥控配对中心"
+      aria-label="手机遥控"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -310,7 +305,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
         onMouseDown={(e) => e.stopPropagation()}
         className="canto-glass-sheet canto-deck animate-toast-in flex max-h-[88vh] w-full max-w-[880px] flex-col overflow-hidden rounded-2xl text-[var(--canto-ink)]"
       >
-        {/* Top Editorial Header */}
+        {/* Top Header */}
         <div className="flex items-center justify-between gap-4 border-b border-[var(--canto-hairline)] px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--canto-accent)]/50 bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
@@ -319,11 +314,8 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="canto-serif text-base font-semibold tracking-tight text-[var(--canto-ink)]">
-                  手机无线遥控与提词台
+                  手机遥控
                 </h2>
-                <span className="canto-mono rounded-full border border-[var(--canto-hairline-strong)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] tracking-[0.12em] text-[var(--canto-ink-secondary)]">
-                  LAN REMOTE · PWA
-                </span>
                 {onlineCount > 0 && (
                   <span className="canto-mono inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
@@ -332,7 +324,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                 )}
               </div>
               <p className="mt-0.5 truncate text-xs text-[var(--canto-ink-secondary)]">
-                iOS / 鸿蒙 / Android 同 Wi-Fi 扫码即控，自动记住设备免重扫，横屏即变低延迟无线提词器
+                手机与电脑连接同一 Wi-Fi，扫码即可控制播放与查看歌词
               </p>
             </div>
           </div>
@@ -351,16 +343,16 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6">
           {!inTauri ? (
             <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-6 text-center text-sm text-[var(--canto-ink-secondary)]">
-              手机配对二维码与设备管理仅在 歌匣 · Canto 桌面客户端中可用。
+              手机配对二维码与设备管理仅在桌面客户端中可用。
             </div>
           ) : loading && !info ? (
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-xs text-[var(--canto-ink-secondary)]">
               <Loader2 className="h-6 w-6 animate-spin text-[var(--canto-accent)]" />
-              <span>正在检测本机局域网物理网卡与防火墙状态...</span>
+              <span>正在检测局域网与防火墙状态...</span>
             </div>
           ) : error && !info ? (
             <div className="rounded-xl border border-[var(--canto-on-air)]/50 bg-[var(--canto-surface)] p-5 text-xs text-[var(--canto-on-air)]">
-              获取无线遥控状态失败：{error}
+              获取状态失败：{error}
             </div>
           ) : info ? (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-[340px_minmax(0,1fr)]">
@@ -374,7 +366,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold">当前已关闭局域网访问</div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                          手机无法连接仅绑定本机的端口。开启后重启歌匣即可生效。
+                          开启并重启歌匣后，手机即可扫码连接。
                         </p>
                         <button
                           type="button"
@@ -383,7 +375,7 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                           className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--canto-cta-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--canto-cta-ink)] hover:opacity-90 disabled:opacity-60"
                         >
                           {enablingLan && <Loader2 className="h-3 w-3 animate-spin" />}
-                          立即开启局域网遥控
+                          开启局域网遥控
                         </button>
                       </div>
                     </div>
@@ -393,18 +385,14 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                       <div className="min-w-0 flex-1">
-                        <div className="font-semibold">等待重启以监听局域网</div>
+                        <div className="font-semibold">重启后生效</div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                          局域网配置已保存，请重新启动 歌匣 · Canto 使手机端可从局域网连入。
+                          设置已保存，请重启歌匣使局域网连接生效。
                         </p>
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-3 py-2 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                    局域网监听已启用：同 Wi-Fi / 网线下的双机 OBS 等设备可只读访问透明舞台源与实时弹幕流；敏感操控仍需扫码配对设备令牌。
-                  </div>
-                )}
+                ) : null}
 
                 {/* QR Stage Card */}
                 <div className="flex flex-col items-center rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-4">
@@ -464,12 +452,12 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                   </div>
                 </div>
 
-                {/* Physical NIC Selector + mDNS Switch */}
+                {/* Physical NIC Selector + Local Domain Switch */}
                 <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-medium text-[var(--canto-ink)]">
                       <Network className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                      局域网出口网卡
+                      局域网网卡
                     </span>
                     {selectedIface?.is_virtual && (
                       <span className="rounded-full border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-300">
@@ -498,17 +486,12 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                     )}
                   </select>
 
-                  {/* mDNS Toggle */}
+                  {/* Local Domain Toggle */}
                   <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--canto-hairline)] pt-2.5">
                     <div className="min-w-0">
                       <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--canto-ink)]">
                         <Globe className="h-3 w-3 text-[var(--canto-accent)]" />
-                        优先使用 {info.mdns_host}
-                      </div>
-                      <div className="text-[10px] text-[var(--canto-ink-muted)]">
-                        {info.mdns_active
-                          ? "mDNS 广播运行中（iOS Safari 免记 IP 推荐）"
-                          : "局域网未启动时自动回退 IP 地址"}
+                        使用 {info.mdns_host} 域名连接
                       </div>
                     </div>
                     <button
@@ -546,13 +529,10 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                       <div className="min-w-0">
                         <div className="font-medium text-[var(--canto-ink)]">
                           {info.firewall_allowed === true
-                            ? "Windows 专用网络防火墙已放行"
+                            ? "Windows 防火墙已放行"
                             : info.firewall_allowed === false
-                            ? "尚未检测到防火墙放行规则"
+                            ? "Windows 防火墙未放行"
                             : "防火墙状态待确认"}
-                        </div>
-                        <div className="canto-mono text-[10px] text-[var(--canto-ink-muted)]">
-                          TCP :{info.server_port} / UDP :29581 · 仅限 Private 局域网
                         </div>
                       </div>
                     </div>
@@ -583,17 +563,12 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                 </div>
               </div>
 
-              {/* RIGHT COLUMN: Paired Devices Management & PWA Guide */}
+              {/* RIGHT COLUMN: Paired Devices Management */}
               <div className="flex min-w-0 flex-col gap-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-semibold tracking-wide text-[var(--canto-ink)]">
-                      已配对的遥控设备
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                      令牌仅以 SHA-256 摘要保存在本机；踢出后手机 WebSocket 将在毫秒内强制断开
-                    </p>
-                  </div>
+                  <h3 className="text-xs font-semibold tracking-wide text-[var(--canto-ink)]">
+                    已配对设备
+                  </h3>
                   <span className="canto-mono shrink-0 rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
                     在线 {onlineCount} / 共 {info.devices.length}
                   </span>
@@ -607,10 +582,10 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                         <Wifi className="h-5 w-5" />
                       </div>
                       <div className="mt-3 text-xs font-medium text-[var(--canto-ink)]">
-                        还没有已配对的手机或平板
+                        暂无已配对设备
                       </div>
                       <p className="mt-1 max-w-xs text-[11px] leading-relaxed text-[var(--canto-ink-muted)]">
-                        使用手机系统相机或微信/浏览器扫描左侧二维码，配对成功后设备会立即出现在这里，下次开播无需再扫。
+                        用手机相机或浏览器扫描左侧二维码即可连接。
                       </p>
                     </div>
                   ) : (
@@ -696,9 +671,9 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                             <ConfirmActionButton
                               onConfirm={() => handleRevoke(dev)}
                               disabled={revokingId === dev.id}
-                              confirmLabel="确认踢出"
-                              title="踢出并永久吊销此设备"
-                              ariaLabel={`踢出并吊销 ${dev.name}`}
+                              confirmLabel="确认移除"
+                              title="移除此设备"
+                              ariaLabel={`移除 ${dev.name}`}
                               className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--canto-on-air)]/45 px-2.5 py-1 text-[10px] font-medium text-[var(--canto-on-air)] transition-colors hover:bg-[var(--canto-on-air)] hover:text-white disabled:opacity-50 whitespace-nowrap"
                               armedClassName="border-[var(--canto-on-air)] bg-[var(--canto-on-air)] text-white font-semibold"
                             >
@@ -707,32 +682,13 @@ export const MobileRemoteModal: React.FC<MobileRemoteModalProps> = ({
                               ) : (
                                 <Trash2 className="h-3 w-3" />
                               )}
-                              踢出
+                              移除
                             </ConfirmActionButton>
                           </div>
                         </div>
                       );
                     })
                   )}
-                </div>
-
-                {/* PWA Pro-Tip Card */}
-                <div className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3.5 py-3 text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                  <div className="flex items-center gap-1.5 font-medium text-[var(--canto-ink)]">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                    主播上手小贴士
-                  </div>
-                  <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--canto-ink-secondary)]">
-                    <li>
-                      • <strong>iOS / iPadOS</strong>：Safari 扫码打开后，点底部分享按钮选择「添加到主屏幕」，即可全屏无地址栏常驻，体验等同原生 App。
-                    </li>
-                    <li>
-                      • <strong>无线提词器</strong>：点击手机端歌词条或横屏旋转手机，即刻进入低延迟逐字卡拉 OK 提词视图（内置 NTP 时钟对齐与毫秒微调）。
-                    </li>
-                    <li>
-                      • <strong>连不上排查</strong>：确认手机与电脑在同一路由 Wi-Fi 下，且未开启「AP 隔离」；如有 Clash/代理请优先选择物理 Wi-Fi/以太网 IP。
-                    </li>
-                  </ul>
                 </div>
               </div>
             </div>

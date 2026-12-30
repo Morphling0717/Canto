@@ -110,7 +110,7 @@ export const ConsoleToggle: React.FC<{
           checked ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
         }`}
       />
-      {checked ? "ON" : "OFF"}
+      {checked ? "开" : "关"}
     </span>
   </button>
 );

@@ -3,8 +3,8 @@ import type { ThemeManifest } from "../../themeContract";
 
 export const sakuraManifest: ThemeManifest = {
   id: "sakura",
-  name: "Sakura · 宣纸花笺",
-  subtitle: "工笔垂樱卷轴画框、朱砂方印笺条、洒金御笺总督卡与月窗折扇上舰",
+  name: "宣纸花笺",
+  subtitle: "朱漆卷轴外框、垂樱花枝与宣纸弹幕条",
   version: "1.0.0",
   themeApiVersion: 1,
   author: "Canto Visual Architecture Team",
@@ -12,13 +12,11 @@ export const sakuraManifest: ThemeManifest = {
   trustLevel: "builtin",
   renderer: "builtin:sakura",
   designSummary:
-    "传统朱漆鎏金画卷外框与无框落英流双变体、破框工笔垂樱枝、朱砂印章宣纸笺条、总督洒金象牙宣纸御笺、织锦卷轴 SC、月洞花窗+描金折扇上舰、莳绘漆盒盲盒及垂坠宫灯香囊红包。",
+    "支持有外框与无外框两种样式，包含朱漆卷轴外框、垂樱装饰、印章名牌与卷轴醒目留言。",
   architectureHighlights: [
-    "独立 React 组件树 SakuraRenderer（支持古卷宣纸花窗框 ink_scroll 与无框落英墨韵流 floating_petal）",
-    "混合美术资产：3 件 2× 去溢色透明 PNG 核心插画（工笔垂樱枝/描金樱花折扇/朱红宫灯挂坠）+ 3 件国风矢量 SVG（回纹卷轴框/月洞花窗/祥云洒金纹）",
-    "SC 采用左右卷轴木轴织锦横幅 + 祥云洒金纹，总督弹幕极性反转为洒金象牙宣纸御笺 + 墨韵重彩",
-    "盲盒配备 2× 清晰「花·标价·赚」青瓷漆印三联条，原生联动 2.5D 旋落樱瓣粒子（sakura_petals）",
-    "支持气泡铺满/自适应/自定义占宽、左中右对齐，以及 0%~100% 外框/底板独立透明调节",
+    "支持有外框（ink_scroll）与无外框（floating_petal）切换",
+    "醒目留言采用卷轴横幅样式，总督弹幕采用浅色宣纸反色卡片",
+    "支持气泡宽度、左右居中对齐与外框/背景独立透明度调节",
   ],
   assets: {
     frames: ["./danmaku-assets/sakura/sakura-scroll-frame.svg"],
@@ -53,13 +51,13 @@ export const sakuraManifest: ThemeManifest = {
   variants: [
     {
       id: "ink_scroll",
-      label: "古卷宣纸花窗框",
-      description: "朱漆鎏金画卷外框 + 回纹角饰 + 破框工笔垂樱枝与底部朱砂卷轴条",
+      label: "有外框",
+      description: "显示朱漆卷轴外框、角饰与顶部垂樱花枝",
     },
     {
       id: "floating_petal",
-      label: "无框落英墨韵流",
-      description: "完全移除画卷外框与底板，仅保留朱印花笺与织锦事件卡轻盈悬浮",
+      label: "无外框",
+      description: "隐藏卷轴外框与背景，仅显示弹幕条与事件卡片",
     },
   ],
 };

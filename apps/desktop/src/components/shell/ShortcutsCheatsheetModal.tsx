@@ -86,12 +86,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
               <Keyboard className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--canto-ink)]">快捷键速查表</h2>
-              <p className="text-[11px] text-[var(--canto-ink-muted)]">
-                实时反映您当前的自定义键位 · 蓝色徽章表示后台 / 游戏内也生效的全局热键
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-[var(--canto-ink)]">快捷键列表</h2>
           </div>
 
           <div className="flex items-center gap-2">
@@ -109,17 +104,17 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
               {hotkeyStatus.manual_locked ? (
                 <>
                   <Unlock className="h-3 w-3" />
-                  <span>已锁定 · 点此解锁</span>
+                  <span>已锁定</span>
                 </>
               ) : hotkeyStatus.auto_locked_app && !hotkeyStatus.auto_lock_bypassed ? (
                 <>
                   <Gamepad2 className="h-3 w-3" />
-                  <span>避让中</span>
+                  <span>已暂停</span>
                 </>
               ) : (
                 <>
                   <Lock className="h-3 w-3" />
-                  <span>快捷键锁</span>
+                  <span>锁定快捷键</span>
                 </>
               )}
             </button>
@@ -127,7 +122,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
             <button
               type="button"
               onClick={onClose}
-              aria-label="关闭速查表"
+              aria-label="关闭快捷键列表"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--canto-ink-muted)] hover:bg-[var(--canto-surface-hover)] hover:text-[var(--canto-ink)]"
             >
               <X className="h-4 w-4" />
@@ -143,7 +138,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="快速查找按键或功能，如「降调」「皮套」「提词器」「截单」…"
+              placeholder="搜索按键或功能..."
               className="w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] py-1.5 pl-9 pr-3 text-xs text-[var(--canto-ink)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
             />
           </div>
@@ -157,9 +152,6 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
               className="rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)]/80 p-3.5"
             >
               <div className="mb-2 flex items-center gap-2 border-b border-[var(--canto-hairline)]/70 pb-1.5">
-                <span className="canto-mono text-[10px] font-semibold text-[var(--canto-accent)]">
-                  {cat.code}
-                </span>
                 <span className="text-xs font-semibold text-[var(--canto-ink)]">{cat.label}</span>
               </div>
               <div className="space-y-1.5">
@@ -175,7 +167,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
                       {entry.app && <Keycaps combo={entry.app} />}
                       {entry.global && (
                         <span
-                          title="系统全局热键（后台 / 游戏内生效）"
+                          title="全局快捷键（后台生效）"
                           className="inline-flex items-center gap-1"
                         >
                           <Globe className="canto-ink-sky h-2.5 w-2.5" />
@@ -192,7 +184,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
 
         {/* Footer CTA */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/55 px-5 py-3 text-[11px] text-[var(--canto-ink-muted)]">
-          <span>按 Esc 关闭 · 歌匣内还有点播列表方向键、画布方向键微调等上下文手势</span>
+          <span>按 Esc 关闭</span>
           <button
             type="button"
             onClick={() => {
@@ -201,7 +193,7 @@ export const ShortcutsCheatsheetModal: React.FC<ShortcutsCheatsheetModalProps> =
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--canto-accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--canto-text-on-accent)] transition-transform hover:scale-[1.02]"
           >
-            <span>前往自定义改键与全局热键</span>
+            <span>快捷键设置</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>

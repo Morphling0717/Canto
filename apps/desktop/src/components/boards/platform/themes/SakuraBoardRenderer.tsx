@@ -343,7 +343,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                         fontWeight: 800,
                       }}
                     >
-                      御笺 · 现唱
+                      正在播放
                     </span>
                     {badge && (
                       <span
@@ -362,7 +362,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                     )}
                     {overlay.show_requester && requesterName && (
                       <BoardScrollText animOn={animOn} className="max-w-full" style={{ fontSize: fsMeta(11.5), color: "#9f1239", fontWeight: 700, textShadow: "none" }}>
-                        点曲 · {requesterName}
+                        点歌 · {requesterName}
                       </BoardScrollText>
                     )}
                   </div>
@@ -415,10 +415,10 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
           ) : (
             <div className="relative z-10 py-2">
               <div className="font-extrabold" style={{ fontSize: fsSong(16.5), color: "#3b0a18", textShadow: "none" }}>
-                宣纸花笺静候题曲...
+                等待点歌
               </div>
               <div style={{ fontSize: fsMeta(12), color: "#7f1d1d", textShadow: "none" }}>
-                发送「点歌 歌名」落笔今宵第一首雅曲
+                发送「点歌 歌名」即可点歌
               </div>
             </div>
           )}
@@ -432,7 +432,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
               }}
             >
               <div className="whitespace-normal break-words font-bold" style={{ fontSize: fsLyric(14.5), color: "#3b0a18", textShadow: "none" }}>
-                {nowPlaying.lyric_now.now.text || "❀ 间奏落樱 ❀"}
+                {nowPlaying.lyric_now.now.text || "间奏"}
               </div>
               {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                 <div className="whitespace-normal break-words" style={{ fontSize: fsLyric(11.5), color: "#7f1d1d", textShadow: "none" }}>
@@ -451,12 +451,12 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#fde68a" }}
             >
-              <span>❀ 雅集曲目单 // 待唱花笺</span>
-              <span style={{ color: "#fff7f2", fontWeight: 800 }}>{queue.length} 曲</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#fff7f2", fontWeight: 800 }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div className="py-2 text-center" style={{ fontSize: fsQueue(12.5), color: "#fbcfe8" }}>
-                花笺留白待客题 · 发送弹幕点歌 ❀
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -486,7 +486,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-rose-50">
-                  ❀ 宣纸花笺 · {isPlaying ? "雅乐奏响" : "静候佳音"}
+                  ❀ {boardTitle || "宣纸花笺"}
                 </BoardScrollText>
               )}
             </div>
@@ -499,7 +499,7 @@ export const SakuraBoardRenderer: React.FC<SongBoardProps> = ({
                 flexShrink: 0,
               }}
             >
-              {isPlaying ? "雅集 · 启" : "候曲中"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

@@ -355,7 +355,7 @@ pub fn verify_signed_manifest_json(
     };
     if raw.signature.trim().is_empty() {
         return Err(ManifestError::InvalidSignature(
-            "更新清单缺少 Ed25519 数字签名，已拒绝使用".into(),
+            "更新清单缺少数字签名，已拒绝使用".into(),
         ));
     }
     if raw.title.len() > 512 || raw.notes.len() > 32_768 || raw.published_at.len() > 64 {
@@ -365,7 +365,7 @@ pub fn verify_signed_manifest_json(
         return Err(ManifestError::InvalidFormat("更新清单安装包文件名无效".into()));
     }
     if !is_valid_sha256_hex(&raw.windows.sha256) {
-        return Err(ManifestError::InvalidFormat("更新清单安装包 SHA-256 哈希无效".into()));
+        return Err(ManifestError::InvalidFormat("更新清单安装包校验值无效".into()));
     }
     if raw.windows.size == 0 || raw.windows.size > MAX_INSTALLER_SIZE_BYTES {
         return Err(ManifestError::InvalidFormat("更新清单安装包体积超出安全范围".into()));
@@ -413,7 +413,7 @@ pub fn verify_signed_manifest_json(
         .verify_strict(&payload_bytes, &signature)
         .map_err(|_| {
             ManifestError::InvalidSignature(
-                "更新清单 Ed25519 数字签名校验失败，已拒绝使用（防篡改保护）".into(),
+                "更新清单数字签名校验失败，已拒绝使用".into(),
             )
         })?;
 
@@ -875,18 +875,18 @@ impl UpdateManager {
                         let status_message = if has_update {
                             if already_ready {
                                 format!(
-                                    "新版本 v{} 已下载校验就绪（中国高速镜像 · Ed25519 已验签）",
+                                    "新版本 v{} 已下载就绪（国内镜像）",
                                     manifest.version
                                 )
                             } else {
                                 format!(
-                                    "发现新版本 v{}（当前 v{} · 中国高速镜像 · Ed25519 已验签）",
+                                    "发现新版本 v{}（当前 v{} · 国内镜像）",
                                     manifest.version, self.cfg.current_version
                                 )
                             }
                         } else {
                             format!(
-                                "已是最新版本 v{}（中国高速镜像 · Ed25519 已验签）",
+                                "已是最新版本 v{}（国内镜像）",
                                 self.cfg.current_version
                             )
                         };
@@ -1047,7 +1047,7 @@ impl UpdateManager {
                 || st.result.installer_sha256.is_none()
                 || st.result.installer_file_name.is_none()
             {
-                return Err("当前没有可应用内下载的已签名更新，请先检查更新".into());
+                return Err("当前没有可下载的更新，请先检查更新".into());
             }
             let file_name = st.result.installer_file_name.clone().unwrap();
             let sha = st.result.installer_sha256.clone().unwrap();
@@ -1176,14 +1176,14 @@ impl UpdateManager {
             let mut st = self.inner.lock();
             st.result.stage = "verifying".into();
             st.result.speed_bytes_per_sec = 0;
-            st.result.status_message = "正在校验安装包 SHA-256 完整性...".into();
+            st.result.status_message = "正在校验安装包完整性...".into();
         }
         on_change(self.current_result());
 
         let pp_clone = part_path.clone();
         let hash_res = tokio::task::spawn_blocking(move || hash_file_sha256(&pp_clone))
             .await
-            .map_err(|e| format!("校验任务异常: {e}"))
+            .map_err(|e| format!("安装包校验失败: {e}"))
             .and_then(|r| r.map_err(|e| format!("读取已下载文件失败: {e}")));
 
         let (actual_sha, actual_size) = match hash_res {
@@ -1198,7 +1198,7 @@ impl UpdateManager {
 
         if actual_sha != expected_sha || actual_size != expected_size {
             let _ = std::fs::remove_file(&part_path);
-            let msg = "安装包完整性校验失败（SHA-256 不匹配），已自动删除".to_string();
+            let msg = "安装包完整性校验失败，已自动删除".to_string();
             let res = self.fail_download(&msg, false);
             on_change(res);
             return Err(msg);
@@ -1253,7 +1253,7 @@ impl UpdateManager {
             st.result.speed_bytes_per_sec = 0;
             st.result.error = None;
             st.result.status_message = format!(
-                "v{} 已下载并完成 SHA-256 校验，可随时点击安装",
+                "v{} 已下载就绪，可随时点击安装",
                 st.result.latest_version.as_deref().unwrap_or("")
             );
             st.result.clone()

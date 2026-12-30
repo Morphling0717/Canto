@@ -201,7 +201,7 @@ function loadStoredSession(): StoredRemoteSession | null {
     return {
       device_id: parsed.device_id,
       device_token: parsed.device_token,
-      device_name: parsed.device_name || "无线遥控终端",
+      device_name: parsed.device_name || "手机遥控",
       platform: parsed.platform || "other",
       mdns_host: parsed.mdns_host || "canto.local",
       lan_ips: Array.isArray(parsed.lan_ips) ? parsed.lan_ips : [],
@@ -282,7 +282,7 @@ function consumeResumeSessionFromUrl(): StoredRemoteSession | null {
     const restored: StoredRemoteSession = {
       device_id: parsed.device_id,
       device_token: parsed.device_token,
-      device_name: parsed.device_name || "无线遥控终端",
+      device_name: parsed.device_name || "手机遥控",
       platform: parsed.platform || "other",
       mdns_host: parsed.mdns_host || "canto.local",
       lan_ips: Array.isArray(parsed.lan_ips) ? parsed.lan_ips : [],
@@ -417,7 +417,7 @@ export function useRemoteSession() {
       setRttMs(null);
       setStatus("revoked");
       setRevokedNotice(
-        reason || "该终端已被主机移除信任授权，请重新扫描桌面端「手机无线遥控」二维码配对。",
+        reason || "此设备已被移除，请在电脑端打开「手机遥控」重新扫码连接。",
       );
       logDiag("auth", "device revoked");
     },
@@ -525,7 +525,7 @@ export function useRemoteSession() {
     async <T = unknown>(path: string, init?: RequestInit): Promise<T> => {
       const cur = sessionRef.current;
       if (!cur) {
-        throw new Error("终端尚未配对");
+        throw new Error("设备未连接");
       }
       const headers = new Headers(init?.headers || {});
       headers.set("X-Canto-Token", cur.device_token);
@@ -544,7 +544,7 @@ export function useRemoteSession() {
         logDiag("http", `${path} -> ${res.status} (${elapsed}ms)`);
       }
       if (res.status === 401) {
-        clearSessionRevoked("设备凭据已失效或被主机踢出，请重新扫码配对。");
+        clearSessionRevoked("连接已失效或已被电脑端移除，请重新扫码连接。");
         throw new Error("设备认证已失效");
       }
       if (!res.ok) {
@@ -647,7 +647,7 @@ export function useRemoteSession() {
         sessionRef.current = nextSession;
         setSession(nextSession);
         setStatus("connecting");
-        pushLocalToast("success", "已配对歌匣主机", nextSession.device_name);
+        pushLocalToast("success", "已连接电脑端", nextSession.device_name);
         return true;
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

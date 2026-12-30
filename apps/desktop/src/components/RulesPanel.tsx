@@ -39,13 +39,13 @@ interface RulesPanelProps {
 }
 
 const RULE_BANKS: ReadonlyArray<{ id: RulesBankId; code: string; label: string }> = [
-  { id: "all", code: "ALL", label: "全部控制台" },
-  { id: "requests", code: "01", label: "点歌规则与黑名单" },
-  { id: "sources", code: "02", label: "9 音源指令与插件" },
-  { id: "audio", code: "03", label: "音频内核 · 响度 · 备份" },
-  { id: "capture", code: "04", label: "唱见融合与 PlayerCap" },
-  { id: "shortcuts", code: "05", label: "快捷键与全局热键" },
-  { id: "danmaku", code: "06", label: "弹幕姬 · TTS · 屏蔽" },
+  { id: "all", code: "ALL", label: "全部" },
+  { id: "requests", code: "01", label: "点歌规则" },
+  { id: "sources", code: "02", label: "音源与指令" },
+  { id: "audio", code: "03", label: "播放与系统" },
+  { id: "capture", code: "04", label: "外部播放器" },
+  { id: "shortcuts", code: "05", label: "快捷键" },
+  { id: "danmaku", code: "06", label: "弹幕与语音" },
 ];
 
 export const RulesPanel: React.FC<RulesPanelProps> = ({
@@ -99,7 +99,7 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
     }
     if (Object.keys(diff).length === 0) return;
     patchDesktopConfig(diff as Partial<AppConfig>, { debounceMs: 0 }, base).catch((err) =>
-      reportActionError("保存规则配置", err),
+      reportActionError("保存设置", err),
     );
   };
 
@@ -185,32 +185,14 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
   return (
     <div className="canto-deck h-full w-full overflow-y-auto pl-[64px] pr-5 pt-12 pb-32 sm:pl-[74px] sm:pr-8">
       <div className="mx-auto flex max-w-[1380px] flex-col gap-5">
-        {/* Editorial Masthead + 5-Bank Hardware Engine Switcher */}
+        {/* Header + Category Tabs */}
         <header className="flex flex-col gap-4 border-b border-[var(--canto-hairline)] pb-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="canto-mono flex items-center gap-2 text-[10px] tracking-[0.22em] text-[var(--canto-ink-muted)]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--canto-accent)]" />
-                <span>06 // ENGINE CONTROL DECK</span>
-                <span className="opacity-40">·</span>
-                <span>点歌策略 · 多音源优先级 · 声卡响度与外源采集</span>
-              </div>
-              <h1 className="canto-serif mt-2 text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
-                规则与系统引擎
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
-                BACKEND · {snapshot.active_audio_backend === "mpv_ipc" ? "MPV IPC" : "RUST RODIO"}
-              </span>
-              <span className="canto-mono rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-1 text-[10px] text-[var(--canto-ink-secondary)]">
-                QUEUE MAX {cfg.diange.queue_max} · BLACKLIST {snapshot.blacklist.length}
-              </span>
-            </div>
+          <div>
+            <h1 className="canto-serif text-3xl font-semibold tracking-tight text-[var(--canto-ink)] sm:text-[34px]">
+              设置
+            </h1>
           </div>
 
-          {/* Mechanical Sub-Bank Selector Rail */}
           <div className="flex flex-wrap items-center gap-1.5">
             {RULE_BANKS.map((bank) => {
               const active = ruleBank === bank.id;
@@ -225,12 +207,6 @@ export const RulesPanel: React.FC<RulesPanelProps> = ({
                       : "border-[var(--canto-hairline)] bg-[var(--canto-surface)] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-hairline-strong)] hover:text-[var(--canto-ink)]"
                   }`}
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      active ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
-                    }`}
-                  />
-                  <span className="canto-mono text-[10px] opacity-65">{bank.code}</span>
                   <span>{bank.label}</span>
                 </button>
               );

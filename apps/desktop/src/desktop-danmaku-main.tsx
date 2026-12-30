@@ -79,7 +79,7 @@ class DanmakuWindowErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-[#0b0d13]/95 p-4 text-center text-xs text-rose-200">
-          <div className="font-semibold">歌匣 · 桌面弹幕窗渲染异常</div>
+          <div className="font-semibold">桌面弹幕显示异常</div>
           <div className="mt-1 max-w-full whitespace-normal break-words text-[11px] text-rose-300/80">
             {this.state.error}
           </div>
@@ -88,7 +88,7 @@ class DanmakuWindowErrorBoundary extends React.Component<
             onClick={() => desktopDanmakuApi.toggleDesktopDanmaku().catch(() => {})}
             className="mt-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-white hover:bg-white/20"
           >
-            关闭弹幕窗
+            关闭桌面弹幕
           </button>
         </div>
       );
@@ -283,7 +283,7 @@ const DesktopDanmakuApp: React.FC = () => {
               {/* Drag Grip & Live Room Badge */}
               <div
                 onMouseDown={handleDragStart}
-                title="按住拖动悬浮弹幕窗位置"
+                title="按住拖动窗口位置"
                 className="flex min-w-0 flex-1 cursor-grab items-center gap-1.5 active:cursor-grabbing"
               >
                 <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-white/45" />
@@ -295,17 +295,10 @@ const DesktopDanmakuApp: React.FC = () => {
                   }`}
                 />
                 <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold tracking-wide text-white/90">
-                  歌匣弹幕姬
+                  桌面弹幕
                 </span>
                 {onlineBadgeText && (
-                  <span
-                    title={
-                      roomState.bilibili_online != null && roomState.douyin_online != null
-                        ? "双平台各平台在线人数（未跨平台去重）"
-                        : undefined
-                    }
-                    className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-white/70"
-                  >
+                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-white/70">
                     <Radio className="mr-0.5 inline h-2.5 w-2.5 text-emerald-300" />
                     {onlineBadgeText}
                   </span>
@@ -347,10 +340,10 @@ const DesktopDanmakuApp: React.FC = () => {
                         .then((st) => setWinState(st))
                         .catch(() => {})
                     }
-                    title="开启鼠标穿透锁定（按 Alt+Shift+J 或右键系统托盘可随时解锁）"
+                    title="锁定窗口并允许鼠标点击穿透（按 Alt+Shift+J 或右键托盘解锁）"
                     className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/35"
                   >
-                    <Lock className="h-2.5 w-2.5" /> 穿透
+                    <Lock className="h-2.5 w-2.5" /> 锁定
                   </button>
                 )}
                 {inTauri && (
@@ -362,7 +355,7 @@ const DesktopDanmakuApp: React.FC = () => {
                         .then((st) => setWinState(st))
                         .catch(() => {})
                     }
-                    title="隐藏悬浮弹幕窗（隐藏时自动断开连接不占资源）"
+                    title="关闭桌面弹幕"
                     className="rounded p-1 text-white/65 hover:bg-rose-500/30 hover:text-rose-200"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -377,8 +370,8 @@ const DesktopDanmakuApp: React.FC = () => {
                 {(
                   [
                     { id: "all", label: "全部" },
-                    { id: "chat", label: "纯弹幕" },
-                    { id: "paid", label: "礼金/SC" },
+                    { id: "chat", label: "弹幕" },
+                    { id: "paid", label: "礼物 / SC" },
                   ] as const
                 ).map((t) => (
                   <button
@@ -397,7 +390,7 @@ const DesktopDanmakuApp: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="text-[9px] text-white/50">底透</span>
+                <span className="text-[9px] text-white/50">透明度</span>
                 <input
                   type="range"
                   min={0.15}
@@ -406,7 +399,7 @@ const DesktopDanmakuApp: React.FC = () => {
                   value={prefs.opacity}
                   onChange={(e) => updatePrefs({ opacity: Number(e.target.value) }, true)}
                   className="h-1 w-16 accent-amber-400"
-                  title={`背景不透明度 ${Math.round(prefs.opacity * 100)}%`}
+                  title={`透明度 ${Math.round(prefs.opacity * 100)}%`}
                 />
               </div>
             </div>
@@ -415,7 +408,7 @@ const DesktopDanmakuApp: React.FC = () => {
           <div className="flex shrink-0 items-center justify-between border-b border-white/8 bg-black/20 px-2.5 py-0.5 text-[9px] text-white/50">
             <span className="inline-flex items-center gap-1">
               <Lock className="h-2.5 w-2.5 text-amber-300" />
-              鼠标穿透已锁定 · 右键托盘或按 Alt+Shift+J 解锁
+              已锁定 · 右键托盘或按 Alt+Shift+J 解锁
             </span>
             {onlineBadgeText && (
               <span className="font-mono">
@@ -448,18 +441,18 @@ const DesktopDanmakuApp: React.FC = () => {
           variant="floating"
         />
 
-        {/* Subtle Audience-Side Session Counter Strip (Strictly separates Confirmed vs Estimated) */}
+        {/* Session Counter Strip */}
         {(confirmedText || estText || sessionStats.danmaku_count > 0) && (
           <div className="flex shrink-0 items-center justify-between border-t border-white/10 bg-black/30 px-2.5 py-1 font-mono text-[10px] text-white/60">
             <span>弹幕 {sessionStats.danmaku_count}</span>
             <div className="flex items-center gap-2">
               {confirmedText && (
-                <span className="text-amber-300" title="已核验观众侧支出（非主播分成收入）">
-                  实付 {confirmedText}
+                <span className="text-amber-300">
+                  礼物 {confirmedText}
                 </span>
               )}
               {estText && (
-                <span className="text-sky-300" title="未核验/标价估算金额（与实付严格分离）">
+                <span className="text-sky-300">
                   {estText}
                 </span>
               )}

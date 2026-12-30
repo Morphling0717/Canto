@@ -12,29 +12,29 @@ import "./coutureLyrics.css";
 export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricThemeManifest> = {
   canvas: {
     id: "canvas",
-    name: "纯净画布底盘",
-    emblemLabel: "CANTO · LYRICS",
+    name: "外部主题底盘",
+    emblemLabel: "逐字歌词",
     polarity: "dark",
     assets: [],
   },
   prism: {
     id: "prism",
     name: "棱镜圣咏",
-    emblemLabel: "PRISM · MEDALLION",
+    emblemLabel: "棱镜圣咏",
     polarity: "dark",
     assets: [],
   },
   simple: {
     id: "simple",
     name: "极简自定义",
-    emblemLabel: "LYRICS",
+    emblemLabel: "逐字歌词",
     polarity: "dark",
     assets: [],
   },
   nocturne: {
     id: "nocturne",
-    name: "Nocturne · 夜曲乐章",
-    emblemLabel: "NOCTURNE · LIBRETTO",
+    name: "夜曲乐章",
+    emblemLabel: "夜曲乐章",
     polarity: "dark",
     assets: [
       "./danmaku-assets/nocturne/opera-crown.png",
@@ -45,8 +45,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   morpho: {
     id: "morpho",
-    name: "Morpho · 星蝶浮光",
-    emblemLabel: "MORPHO · SANCTUARY",
+    name: "星蝶浮光",
+    emblemLabel: "星蝶浮光",
     polarity: "dark",
     assets: [
       "./danmaku-assets/morpho/morpho-butterfly-hero.png",
@@ -57,8 +57,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   velvet_lace: {
     id: "velvet_lace",
-    name: "Velvet Lace · 绒缎蕾丝",
-    emblemLabel: "VELVET LACE",
+    name: "绒缎蕾丝",
+    emblemLabel: "绒缎蕾丝",
     polarity: "dark",
     assets: [
       "./danmaku-assets/velvet_lace/velvet-bow-hero.png",
@@ -67,8 +67,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   astral: {
     id: "astral",
-    name: "Astral · 月蚀星图",
-    emblemLabel: "ASTRAL · OBSERVATORY",
+    name: "月蚀星图",
+    emblemLabel: "月蚀星图",
     polarity: "dark",
     assets: [
       "./danmaku-assets/astral/astral-eclipse-emblem.png",
@@ -78,7 +78,7 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   sakura: {
     id: "sakura",
-    name: "Sakura · 宣纸花笺",
+    name: "宣纸花笺",
     emblemLabel: "宣纸花笺",
     polarity: "dark",
     assets: [
@@ -88,8 +88,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   cyber: {
     id: "cyber",
-    name: "Cyber · 赛博战术仪",
-    emblemLabel: "CYBER // LYRIC SYNC",
+    name: "赛博战术仪",
+    emblemLabel: "赛博战术仪",
     polarity: "dark",
     assets: [
       "./danmaku-assets/cyber/cyber-visor-crest.png",
@@ -98,8 +98,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   playbill: {
     id: "playbill",
-    name: "Playbill · 鎏金暖笺",
-    emblemLabel: "GRAND PLAYBILL · OPERA",
+    name: "鎏金暖笺",
+    emblemLabel: "鎏金暖笺",
     polarity: "light",
     assets: [
       "./danmaku-assets/playbill/playbill-quill-crest.png",
@@ -109,8 +109,8 @@ export const COUTURE_LYRIC_MANIFESTS: Record<CoutureShellThemeId, CoutureLyricTh
   },
   pastel: {
     id: "pastel",
-    name: "Pastel · 云朵茶会",
-    emblemLabel: "CLOUD TEA PARTY",
+    name: "云朵茶会",
+    emblemLabel: "云朵茶会",
     polarity: "light",
     assets: [
       "./danmaku-assets/pastel/pastel-sugar-bell.png",

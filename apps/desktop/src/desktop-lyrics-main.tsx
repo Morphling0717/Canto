@@ -68,7 +68,7 @@ class TeleprompterErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div className="flex h-screen w-screen flex-col items-center justify-center rounded-2xl border border-rose-400/50 bg-[#0b0d13]/95 p-4 text-center text-xs text-rose-200">
-          <div className="font-semibold">歌匣 · 桌面提词台渲染异常</div>
+          <div className="font-semibold">桌面歌词显示异常</div>
           <div className="mt-1 max-w-full whitespace-normal break-words text-[11px] text-rose-300/80">
             {this.state.error}
           </div>
@@ -76,7 +76,7 @@ class TeleprompterErrorBoundary extends React.Component<
             onClick={() => desktopLyricsApi.toggleDesktopLyrics().catch(() => {})}
             className="mt-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-white hover:bg-white/20"
           >
-            关闭提词台
+            关闭桌面歌词
           </button>
         </div>
       );
@@ -539,11 +539,11 @@ const DesktopLyricsApp: React.FC = () => {
           <span
             className="inline-flex shrink-0 cursor-move items-center gap-1.5 font-medium"
             style={{ color: palette.primary }}
-            title="按住空白区域拖拽提词台，拖边角缩放；点击「锁定穿透」后隐去窗框且鼠标穿透"
+            title="按住空白处拖动位置，拖边角调整大小"
           >
             <GripHorizontal className="h-3.5 w-3.5 opacity-85" />
             <OverflowAutoScroller axis="x" className="hidden max-w-[160px] text-[11px] font-semibold tracking-wide xl:block">
-              <span>{np ? np.item.media.title : "歌匣提词台"}</span>
+              <span>{np ? np.item.media.title : "桌面歌词"}</span>
             </OverflowAutoScroller>
           </span>
 
@@ -569,7 +569,7 @@ const DesktopLyricsApp: React.FC = () => {
           data-no-drag="true"
           className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] p-0.5"
           role="tablist"
-          aria-label="提词声景特效预设"
+          aria-label="歌词样式"
         >
           {TELEPROMPTER_PRESETS.map((item) => {
             const active = prefs.preset === item.id;
@@ -579,7 +579,7 @@ const DesktopLyricsApp: React.FC = () => {
                 role="tab"
                 aria-selected={active}
                 onClick={() => updatePrefs({ preset: item.id })}
-                title={`${item.name} — ${item.desc}`}
+                title={item.name}
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-[2px] text-[10.5px] font-medium transition-all duration-150 ${
                   active
                     ? "text-white shadow-sm"
@@ -621,7 +621,7 @@ const DesktopLyricsApp: React.FC = () => {
                 ? "border-emerald-400/40 bg-emerald-500/18 text-emerald-100 hover:bg-emerald-500/28"
                 : "border-white/12 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
             }`}
-            title="独立控制提词台「下一句」预览行数（2句 / 1句 / 关；不受 OBS 设置影响）"
+            title="下一句预览行数"
           >
             {prefs.nextLines === 2 ? "下句×2" : prefs.nextLines === 1 ? "下句×1" : "下句关"}
           </button>
@@ -731,10 +731,10 @@ const DesktopLyricsApp: React.FC = () => {
                 ? "border-white/35 bg-white/18 text-white"
                 : "border-white/12 bg-white/5 text-slate-300 hover:bg-white/12 hover:text-white"
             }`}
-            title="打开细调面板（字号 / 配色 / 特效强度 / 对齐 / 上句 / 假名 / 透明度）"
+            title="歌词设置"
           >
             <SlidersHorizontal className="h-3 w-3" />
-            <span className="hidden lg:inline">细调</span>
+            <span className="hidden lg:inline">设置</span>
           </button>
 
           <button
@@ -748,15 +748,15 @@ const DesktopLyricsApp: React.FC = () => {
               backgroundColor: hexToRgba(palette.primary, 0.18),
               color: "#ffffff",
             }}
-            title="锁定后隐去背景框并完全穿透鼠标点击（主控台或系统托盘右键可随时解锁）"
+            title="锁定窗口并允许鼠标点击穿透（可在主界面或托盘菜单解锁）"
           >
-            <Lock className="h-3 w-3" /> 锁定穿透
+            <Lock className="h-3 w-3" /> 锁定
           </button>
 
           <button
             onClick={() => desktopLyricsApi.toggleDesktopLyrics().catch(() => {})}
             className="rounded-full p-1 text-slate-400 hover:bg-rose-500/25 hover:text-rose-200"
-            title="隐藏桌面提词台"
+            title="关闭桌面歌词"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -783,7 +783,7 @@ const DesktopLyricsApp: React.FC = () => {
           <div className="flex flex-col gap-2.5">
             {/* Row 1: Font scale + Aux line switches */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400">提词字号</span>
+              <span className="text-slate-400">字号</span>
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => updatePrefs({ fontScale: prefs.fontScale - 0.08 })}
@@ -809,7 +809,7 @@ const DesktopLyricsApp: React.FC = () => {
 
             {/* Row 2: Color mode swatches */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400">流光配色</span>
+              <span className="text-slate-400">颜色</span>
               <div className="flex items-center gap-1.5">
                 {TELEPROMPTER_COLOR_MODES.map((cm) => {
                   const active = prefs.colorMode === cm.id;
@@ -832,13 +832,13 @@ const DesktopLyricsApp: React.FC = () => {
 
             {/* Row 3: FX Intensity */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400">特效强度</span>
+              <span className="text-slate-400">动效</span>
               <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] p-0.5">
                 {(
                   [
-                    { id: "vivid", label: "炫彩" },
-                    { id: "subtle", label: "柔和" },
-                    { id: "off", label: "纯字" },
+                    { id: "vivid", label: "强" },
+                    { id: "subtle", label: "弱" },
+                    { id: "off", label: "关" },
                   ] as Array<{ id: TeleprompterFxLevel; label: string }>
                 ).map((lvl) => (
                   <button
@@ -911,7 +911,7 @@ const DesktopLyricsApp: React.FC = () => {
             {/* Row 5: Unlocked backdrop opacity */}
             <div className="flex flex-col gap-1 border-t border-white/8 pt-2">
               <div className="flex items-center justify-between text-[10.5px]">
-                <span className="text-slate-400">未锁定底框透明度</span>
+                <span className="text-slate-400">背景透明度</span>
                 <span className="canto-mono text-slate-200">
                   {Math.round(prefs.glassOpacity * 100)}%
                 </span>
@@ -952,7 +952,7 @@ const DesktopLyricsApp: React.FC = () => {
                 ♪ {np.item.media.title}
               </div>
               <div className="mt-1 text-xs text-slate-300/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                {np.item.media.artist ? `${np.item.media.artist} · ` : ""}当前曲目暂无时间轴歌词
+                {np.item.media.artist ? `${np.item.media.artist} · ` : ""}暂无歌词
               </div>
             </div>
           ) : (
@@ -971,17 +971,6 @@ const DesktopLyricsApp: React.FC = () => {
           )}
         </div>
       </div>
-
-      {/* Subtle Bottom Whisper Hint (zero vertical shift when locked; hidden on ultra-short windows) */}
-      <OverflowAutoScroller
-        axis="x"
-        disabled={locked}
-        className={`pointer-events-none relative z-20 shrink-0 px-2 text-center text-[10px] leading-4 text-slate-400/85 transition-opacity duration-200 [@media(max-height:175px)]:hidden ${
-          locked ? "select-none opacity-0" : "opacity-100"
-        }`}
-      >
-        <span>{activePresetMeta.name} · {activePresetMeta.desc} · 点「锁定穿透」隐框穿透鼠标</span>
-      </OverflowAutoScroller>
     </div>
   );
 };

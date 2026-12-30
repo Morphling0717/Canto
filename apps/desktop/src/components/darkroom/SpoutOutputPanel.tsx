@@ -96,28 +96,28 @@ const WIDGET_RESOLUTION_PRESETS: Partial<
   Record<SpoutChannelKey, { label: string; w: number; h: number }[]>
 > = {
   board: [
-    { label: "推荐 · 高清紧凑点歌板 (960×960)", w: 960, h: 960 },
-    { label: "超清大卡片 · 2K/4K 屏推荐 (1200×1200)", w: 1200, h: 1200 },
-    { label: "省显存紧凑版 (720×840)", w: 720, h: 840 },
-    { label: "横屏条形点歌栏专用 (1600×480)", w: 1600, h: 480 },
+    { label: "推荐 · 960×960", w: 960, h: 960 },
+    { label: "大图 · 1200×1200", w: 1200, h: 1200 },
+    { label: "紧凑 · 720×840", w: 720, h: 840 },
+    { label: "横条 · 1600×480", w: 1600, h: 480 },
   ],
   lyrics: [
-    { label: "推荐 · 超清横幅歌词 (1920×480)", w: 1920, h: 480 },
-    { label: "2K 超清横幅歌词 (2560×640)", w: 2560, h: 640 },
-    { label: "标准横幅歌词 (1280×360)", w: 1280, h: 360 },
-    { label: "竖排诗笺 K-04 专用 (560×1440)", w: 560, h: 1440 },
+    { label: "推荐 · 横幅 1920×480", w: 1920, h: 480 },
+    { label: "高清横幅 · 2560×640", w: 2560, h: 640 },
+    { label: "标准横幅 · 1280×360", w: 1280, h: 360 },
+    { label: "竖排歌词 · 560×1440", w: 560, h: 1440 },
   ],
   spectrum: [
-    { label: "推荐 · 超清音频频谱 (1920×360)", w: 1920, h: 360 },
-    { label: "2K 超清频谱条 (2560×480)", w: 2560, h: 480 },
-    { label: "标准紧凑频谱条 (1280×256)", w: 1280, h: 256 },
+    { label: "推荐 · 1920×360", w: 1920, h: 360 },
+    { label: "高清 · 2560×480", w: 2560, h: 480 },
+    { label: "紧凑 · 1280×256", w: 1280, h: 256 },
   ],
   danmaku: [
-    { label: "推荐 · 2× 超清竖版弹幕栏 (960×1440)", w: 960, h: 1440 },
-    { label: "2× 紧凑游戏侧栏 (840×1280)", w: 840, h: 1280 },
-    { label: "2× 竖屏长条弹幕 (1080×1920)", w: 1080, h: 1920 },
-    { label: "1.5× 平衡省显存 (720×1080)", w: 720, h: 1080 },
-    { label: "1× 轻量兼容版 (480×720)", w: 480, h: 720 },
+    { label: "推荐 · 竖版 960×1440", w: 960, h: 1440 },
+    { label: "紧凑侧栏 · 840×1280", w: 840, h: 1280 },
+    { label: "长条竖版 · 1080×1920", w: 1080, h: 1920 },
+    { label: "标准竖版 · 720×1080", w: 720, h: 1080 },
+    { label: "轻量竖版 · 480×720", w: 480, h: 720 },
   ],
 };
 
@@ -129,12 +129,12 @@ const CHANNEL_META: {
   icon: React.ComponentType<{ className?: string }>;
   supportsRoute: boolean;
   supportsDemo: boolean;
-  lightweightTag?: string;
+  skipBloomFx?: boolean;
 }[] = [
   {
     key: "stage_composite",
-    title: "单路总舞台",
-    subtitle: "特效、点歌板、频谱和点播视频合在一个透明画面里",
+    title: "组合画面",
+    subtitle: "将特效、点歌板、频谱、视频和弹幕合并输出",
     dot: "#34d399",
     icon: Layers,
     supportsRoute: true,
@@ -142,8 +142,8 @@ const CHANNEL_META: {
   },
   {
     key: "effect",
-    title: "特效歌词舞台",
-    subtitle: "18 套文字 PV 动效，可拆成背景与前景做皮套夹心",
+    title: "特效歌词",
+    subtitle: "动态歌词画面，可拆分为背景与前景两层",
     dot: "#fb7185",
     icon: Sparkles,
     supportsRoute: true,
@@ -151,18 +151,18 @@ const CHANNEL_META: {
   },
   {
     key: "stage_light",
-    title: "律动舞台光",
-    subtitle: "跟着歌曲封面自动变色、踩鼓点发光的舞台氛围光",
+    title: "舞台灯光",
+    subtitle: "随歌曲封面变色并跟随节拍跳动的氛围灯光",
     dot: "#c084fc",
     icon: Sun,
     supportsRoute: false,
     supportsDemo: false,
-    lightweightTag: "超省资源",
+    skipBloomFx: true,
   },
   {
     key: "board",
-    title: "透明点歌板",
-    subtitle: "显示当前歌名、待播队列与弹幕点歌提示",
+    title: "点歌板",
+    subtitle: "显示当前歌曲、待播队列与点歌提示",
     dot: "#f5b95f",
     icon: Layout,
     supportsRoute: true,
@@ -170,8 +170,8 @@ const CHANNEL_META: {
   },
   {
     key: "lyrics",
-    title: "轻量逐字歌词",
-    subtitle: "透明滚动卡拉 OK 歌词，支持日语注音与双语翻译",
+    title: "逐字歌词",
+    subtitle: "透明滚动歌词字幕，支持注音与翻译",
     dot: "#2dd4bf",
     icon: Music2,
     supportsRoute: true,
@@ -179,8 +179,8 @@ const CHANNEL_META: {
   },
   {
     key: "spectrum",
-    title: "实时音频频谱",
-    subtitle: "随歌声实时跳动的透明声波条",
+    title: "音频频谱",
+    subtitle: "随音频实时跳动的频谱条",
     dot: "#e879f9",
     icon: Activity,
     supportsRoute: true,
@@ -188,8 +188,8 @@ const CHANNEL_META: {
   },
   {
     key: "video",
-    title: "B 站视频画面",
-    subtitle: "有人点视频时自动浮现，平时保持全透明隐藏",
+    title: "点播视频",
+    subtitle: "播放B站视频时显示，平时保持透明",
     dot: "#38bdf8",
     icon: Film,
     supportsRoute: false,
@@ -197,13 +197,13 @@ const CHANNEL_META: {
   },
   {
     key: "danmaku",
-    title: "实时弹幕姬",
-    subtitle: "10 套内置主题 + 礼物/SC/盲盒/上舰，与 HUD 合批零额外进程",
+    title: "弹幕",
+    subtitle: "直播间弹幕、礼物、醒目留言与上舰消息",
     dot: "#fb923c",
     icon: MessageSquareText,
     supportsRoute: false,
     supportsDemo: true,
-    lightweightTag: "零新增进程",
+    skipBloomFx: true,
   },
 ];
 
@@ -215,40 +215,40 @@ const PLAYSTYLE_PRESETS: {
 }[] = [
   {
     id: "stage_simple",
-    badge: "新手推荐",
-    title: "一图全包",
-    desc: "特效、点歌板、频谱和视频合在一个源里，可自由拖拽排版",
+    badge: "推荐",
+    title: "单层合并",
+    desc: "所有组件合并为一个画面源输出，支持自由拖拽排版",
   },
   {
     id: "vtuber_2layer",
-    badge: "VTuber 最省心",
-    title: "VTuber 两源夹心",
-    desc: "只需 2 个源（Stage BG + Stage）：每个组件放皮套前或皮套后自由选",
+    badge: "虚拟主播",
+    title: "前后双层",
+    desc: "输出前后两层画面（Stage BG + Stage），分别放在虚拟形象前后",
   },
   {
     id: "shoost_sandwich",
-    badge: "多源精调",
-    title: "经典多源夹心",
-    desc: "把背景、前景、舞台光与点歌板拆成独立源，适合逐个在 Shoost 摆位",
+    badge: "独立多源",
+    title: "多路独立输出",
+    desc: "将特效背景、前景、灯光与点歌板拆分为独立源，方便分别摆放",
   },
   {
     id: "vts_light",
-    badge: "游戏直播",
-    title: "轻量省电脑",
-    desc: "只送出透明歌词、频谱和点歌板，边打大作也流畅",
+    badge: "轻量",
+    title: "仅挂件输出",
+    desc: "仅输出点歌板、逐字歌词和频谱，适合游戏直播",
   },
   {
     id: "obs_high_fps",
-    badge: "替代网页源",
-    title: "OBS 顺滑直连",
-    desc: "觉得 OBS 浏览器源偶尔掉帧时用它，画质更顺滑",
+    badge: "OBS",
+    title: "OBS 多源输出",
+    desc: "通过 Spout2 插件将特效、点歌板与视频送入 OBS",
   },
 ];
 
 const LIGHT_STYLES: { id: SpoutStageLightStyle; label: string; hint: string }[] = [
-  { id: "aurora", label: "极光幕", hint: "顶部流动丝绸光带" },
-  { id: "stage_rim", label: "舞台轮廓光", hint: "两侧聚光与舞台斜束" },
-  { id: "pulse_wash", label: "节拍柔光", hint: "中央呼吸光与鼓点波纹" },
+  { id: "aurora", label: "极光", hint: "顶部流动光带" },
+  { id: "stage_rim", label: "轮廓光", hint: "两侧聚光灯束" },
+  { id: "pulse_wash", label: "节拍柔光", hint: "中央呼吸柔光" },
 ];
 
 function detectActivePreset(cfg: SpoutConfig): SpoutPresetId | "custom" | null {
@@ -335,11 +335,7 @@ const PlainSlider: React.FC<{
 );
 
 /**
- * Plain-Chinese, editorial 2-column『画面直连（Spout2）』panel.
- * Features progressive disclosure:
- * - Left: 4 visual SVG playstyle cards + app-switched 3-step guide
- * - Right: collapsed 7-channel overview <-> focused single-channel inspector (Content / FX tabs)
- * - Footer: quiet 1-line health bar + on-demand troubleshooting drawer
+ * 2-column Spout2 output panel.
  */
 export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
   active,
@@ -390,7 +386,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
       setAdapters(gpus);
       setActiveSenders(senders);
     } catch (err) {
-      setNotice({ tone: "err", text: `读取画面直连状态失败：${String(err)}` });
+      setNotice({ tone: "err", text: `读取 Spout2 状态失败：${String(err)}` });
     } finally {
       setProbingSenders(false);
     }
@@ -444,8 +440,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             text: st.last_error
               ? `部分画面未能启动：${st.last_error}`
               : next.master_enabled
-              ? `已生效，当前正在送出 ${st.active_sender_count} 路画面`
-              : "已关闭画面直连",
+              ? `已生效，当前输出 ${st.active_sender_count} 路画面`
+              : "已关闭 Spout2 输出",
           });
           fireflyApi
             .listActiveSpoutSenders()
@@ -484,10 +480,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
       onStatusChange(st);
       const senders = await fireflyApi.listActiveSpoutSenders().catch(() => []);
       setActiveSenders(senders);
-      const presetTitle = PLAYSTYLE_PRESETS.find((p) => p.id === presetId)?.title ?? "玩法";
+      const presetTitle = PLAYSTYLE_PRESETS.find((p) => p.id === presetId)?.title ?? "预设";
       setNotice({
         tone: "ok",
-        text: `已切换到「${presetTitle}」，当前共 ${st.active_sender_count} 路画面正在送出`,
+        text: `已切换为「${presetTitle}」，当前输出 ${st.active_sender_count} 路画面`,
       });
     } catch (err) {
       setNotice({ tone: "err", text: String(err) });
@@ -663,7 +659,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
         <div className="shrink-0 space-y-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-surface)]/70 px-5 py-3">
           {!desktop && (
             <div className="rounded-xl border border-[var(--canto-accent)]/40 bg-[var(--canto-accent-soft)] px-3.5 py-2 text-xs text-[var(--canto-ink)]">
-              画面直连功能仅在 Windows 电脑端可用，当前网页模式仅供预览设置。
+              Spout2 输出仅在 Windows 桌面端可用，当前网页端仅供预览。
             </div>
           )}
 
@@ -673,10 +669,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
                 <div>
                   <div className="font-semibold text-[var(--canto-ink)]">
-                    提示：现在点播 B 站视频可能会没声音
+                    当前点播视频声音设为由 OBS 网页源播放
                   </div>
                   <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                    当前视频声音设成了由 OBS 网页源播放；如果你改用画面直连，点右侧改成「桌面出声」就能正常听到。
+                    使用 Spout2 输出视频画面时，请切换为桌面出声。
                   </p>
                 </div>
               </div>
@@ -689,7 +685,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     await onSwitchVideoAudioToDesktop();
                     setNotice({
                       tone: "ok",
-                      text: "已改好声音设置：B 站视频现在会直接从电脑桌面出声",
+                      text: "已切换为桌面播放视频声音",
                     });
                   } finally {
                     setFixingVideoAudio(false);
@@ -702,7 +698,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 ) : (
                   <Check className="h-3 w-3" />
                 )}
-                <span>一键改好声音</span>
+                <span>切换为桌面出声</span>
               </button>
             </div>
           )}
@@ -713,10 +709,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--canto-on-air)]" />
                 <div>
                   <div className="font-semibold text-[var(--canto-ink)]">
-                    检测到双显卡不一致，对方软件可能会黑屏
+                    检测到显卡不一致，接收端可能黑屏
                   </div>
                   <p className="mt-0.5 text-[11px] text-[var(--canto-ink-secondary)]">
-                    「{crossGpuConflicts[0].name}」正运行在另一张显卡上，对齐到同一张显卡后画面就能正常显示。
+                    「{crossGpuConflicts[0].name}」运行在另一张显卡上，请切换为同一张显卡。
                   </p>
                 </div>
               </div>
@@ -732,7 +728,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   }
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-3 text-[11px] font-semibold text-[var(--canto-cta-ink)] hover:opacity-90"
                 >
-                  一键对齐显卡
+                  切换到同一显卡
                 </button>
               ) : (
                 <button
@@ -740,7 +736,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   onClick={() => setShowTroubleshoot(true)}
                   className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-3 text-[11px] font-medium text-[var(--canto-ink)]"
                 >
-                  打开排障工具
+                  排障设置
                 </button>
               )}
             </div>
@@ -781,12 +777,12 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   1
                 </span>
                 <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
-                  选一种开播玩法
+                  选择输出方案
                 </h3>
               </div>
               {activePreset === "custom" && (
                 <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)]">
-                  当前为自定义组合
+                  自定义组合
                 </span>
               )}
             </div>
@@ -842,7 +838,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   2
                 </span>
                 <h3 className="text-[12.5px] font-semibold text-[var(--canto-ink)]">
-                  在直播软件里这样加
+                  软件接入步骤
                 </h3>
               </div>
 
@@ -874,9 +870,9 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
               <div className="space-y-2 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
                 <ol className="space-y-1.5">
                   <li className="flex gap-2">
-                    <span className="canto-mono shrink-0 text-[var(--canto-accent)]">01</span>
+                    <span className="shrink-0 font-semibold text-[var(--canto-accent)]">1.</span>
                     <span>
-                      先在 Shoost 顶部打开{" "}
+                      在 Shoost 打开{" "}
                       <strong className="font-semibold text-[var(--canto-ink)]">
                         设置 → Spout设置
                       </strong>
@@ -884,11 +880,11 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="canto-mono shrink-0 text-[var(--canto-accent)]">02</span>
+                    <span className="shrink-0 font-semibold text-[var(--canto-accent)]">2.</span>
                     <span>
-                      新建图层切到{" "}
-                      <strong className="font-semibold text-[var(--canto-ink)]">Spout 捕获</strong>
-                      ，在下拉里选中下面对应的名字，混合模式保持「正常」就能自动透明。
+                      新建{" "}
+                      <strong className="font-semibold text-[var(--canto-ink)]">Spout 捕获</strong>{" "}
+                      图层，选择下方对应的源名称，混合模式保持「正常」。
                     </span>
                   </li>
                 </ol>
@@ -896,10 +892,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 {draft.stage_composite.enabled &&
                 draft.composite_options.effect_layer_mode === "fg_only" ? (
                   <ShoostLayerStackBadge
-                    bgTitle="后景（皮套后）"
+                    bgTitle="后层（形象后方）"
                     bgLabel={stageBgSenderName}
                     bgSummary={compositePlaneSummary.backText}
-                    fgTitle="前景（皮套前）"
+                    fgTitle="前层（形象前方）"
                     fgLabel={draft.stage_composite.sender_name}
                     fgSummary={compositePlaneSummary.frontText}
                   />
@@ -911,7 +907,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                 {hasEnabledStraight && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-accent-soft)] px-2.5 py-2 text-[11px]">
                     <span className="text-[var(--canto-ink)]">
-                      觉得 Shoost 里半透明卡片发灰偏透？开启透明校正即可与歌匣预览对齐。
+                      若在 Shoost 中半透明背景偏灰，可开启透明校正。
                     </span>
                     <button
                       type="button"
@@ -919,13 +915,13 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       onClick={() => setAllChannelsAlphaMode("unity_blend_compat")}
                       className="shrink-0 rounded-lg bg-[var(--canto-cta-bg)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--canto-cta-ink)] hover:opacity-90 disabled:opacity-50"
                     >
-                      一键开启 Shoost 透明校正
+                      开启 Shoost 透明校正
                     </button>
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[10.5px] text-[var(--canto-ink-muted)]">点名称可复制：</span>
+                  <span className="text-[10.5px] text-[var(--canto-ink-muted)]">点击复制：</span>
                   {enabledSourceChips.map((name) => (
                     <button
                       key={name}
@@ -948,28 +944,28 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             {guideApp === "vts" && (
               <ol className="space-y-1.5 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
                 <li className="flex gap-2">
-                  <span className="canto-mono shrink-0 text-[var(--canto-accent)]">01</span>
+                  <span className="shrink-0 font-semibold text-[var(--canto-accent)]">1.</span>
                   <span>
                     在 VTube Studio 打开{" "}
                     <strong className="font-semibold text-[var(--canto-ink)]">
                       设置 → 相机 → Spout2 配置
                     </strong>
-                    ，打开「激活 Spout2」。
+                    ，开启「激活 Spout2」。
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span className="canto-mono shrink-0 text-[var(--canto-accent)]">02</span>
+                  <span className="shrink-0 font-semibold text-[var(--canto-accent)]">2.</span>
                   <span>
-                    VTS 会把你的透明皮套送进{" "}
+                    将 VTube Studio 输出的画面放入{" "}
                     <strong className="font-semibold text-[var(--canto-ink)]">
                       Shoost 中间层
                     </strong>{" "}
-                    或 OBS，不需要绿幕抠像。
+                    或 OBS。
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span className="canto-mono shrink-0 text-[var(--canto-accent)]">03</span>
-                  <span>再把歌匣的背景放最底层、歌词放最顶层，就能做出立体舞台效果。</span>
+                  <span className="shrink-0 font-semibold text-[var(--canto-accent)]">3.</span>
+                  <span>将后层放在底层、前层放在顶层即可组合前后层次。</span>
                 </li>
               </ol>
             )}
@@ -978,15 +974,15 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
               <div className="space-y-2 text-[11.5px] leading-relaxed text-[var(--canto-ink-secondary)]">
                 <ol className="space-y-1.5">
                   <li className="flex gap-2">
-                    <span className="canto-mono shrink-0 text-[var(--canto-accent)]">01</span>
+                    <span className="shrink-0 font-semibold text-[var(--canto-accent)]">1.</span>
                     <span>
-                      在 OBS 安装 Spout2 插件后，点来源「+」添加{" "}
+                      在 OBS 安装 Spout2 插件后，点击来源「+」添加{" "}
                       <strong className="font-semibold text-[var(--canto-ink)]">Spout2 捕获</strong>。
                     </span>
                   </li>
                   <li className="flex gap-2">
-                    <span className="canto-mono shrink-0 text-[var(--canto-accent)]">02</span>
-                    <span>在下拉列表里选中下面对应的歌匣画面名称，默认混合模式就会自动透明。</span>
+                    <span className="shrink-0 font-semibold text-[var(--canto-accent)]">2.</span>
+                    <span>在下拉列表中选择下方对应的源名称。</span>
                   </li>
                 </ol>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -1017,16 +1013,9 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             <>
               {/* Overview Header + Master Power Switch */}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--canto-hairline)] px-4 py-3">
-                <div>
-                  <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
-                    要送出哪些画面
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--canto-ink-muted)]">
-                    {draft.master_enabled
-                      ? "点右侧「调节」可单独改画布比例、文字发光和鼓点色散"
-                      : "点左侧任意玩法可直接开播，或先勾选画面再点右侧总开关"}
-                  </p>
-                </div>
+                <h3 className="text-[13px] font-semibold text-[var(--canto-ink)]">
+                  输出通道
+                </h3>
 
                 <button
                   type="button"
@@ -1051,7 +1040,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   <span>
                     {draft.master_enabled
                       ? `已开启 · ${status?.active_sender_count ?? 0} 路`
-                      : "开启画面直连"}
+                      : "开启 Spout2 输出"}
                   </span>
                 </button>
               </div>
@@ -1163,25 +1152,6 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                             <span className="text-[12.5px] font-semibold text-[var(--canto-ink)]">
                               {meta.title}
                             </span>
-                            {meta.lightweightTag && (
-                              <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-1.5 py-0 text-[9.5px] text-[var(--canto-ink-secondary)]">
-                                {meta.lightweightTag}
-                              </span>
-                            )}
-                            {telPrimary?.reused_effect_surface && (
-                              <span className="rounded-full border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-1.5 py-0 text-[9.5px] text-[var(--canto-ink-secondary)]">
-                                智能省资源
-                              </span>
-                            )}
-                            {meta.key === "video" &&
-                              isLive &&
-                              telPrimary &&
-                              !telPrimary.uses_webview &&
-                              liveFps === 0 && (
-                                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0 text-[9.5px] text-emerald-600 dark:text-emerald-300">
-                                  待机零占用
-                                </span>
-                              )}
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--canto-ink-muted)]">
                             <span className="truncate">{meta.subtitle}</span>
@@ -1285,10 +1255,10 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           >
                             <div className="min-w-0">
                               <div className="text-[12px] font-semibold text-[var(--canto-ink)]">
-                                打开自由拖拽排版编辑器（06 全包舞台）
+                                打开组合画面排版
                               </div>
                               <div className="mt-0.5 text-[10.5px] text-[var(--canto-ink-secondary)]">
-                                像排画布一样拖动点歌板、歌词、频谱和视频的位置与大小，横/竖屏独立记忆
+                                拖拽调整各组件的位置、大小与前后层级
                               </div>
                             </div>
                             <ChevronRight className="h-4 w-4 shrink-0 text-[var(--canto-accent)]" />
@@ -1297,13 +1267,13 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[var(--canto-ink)]">
-                            皮套夹心层级
+                            输出层级
                           </span>
                           <div className="inline-flex rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px]">
                             {(
                               [
-                                ["full", "单路一图全包"],
-                                ["fg_only", "VTuber 双层夹心"],
+                                ["full", "单层合并"],
+                                ["fg_only", "前后双层"],
                               ] as [CompositeEffectLayerMode, string][]
                             ).map(([val, label]) => (
                               <button
@@ -1333,12 +1303,12 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[var(--canto-ink)]">
                             {draft.composite_options.effect_layer_mode === "fg_only"
-                              ? "画面组件与前后景分配"
-                              : "画面里要包含哪些内容"}
+                              ? "包含组件与前后层"
+                              : "包含组件"}
                           </span>
                           {draft.composite_options.effect_layer_mode === "fg_only" && (
                             <span className="text-[10px] text-[var(--canto-ink-muted)]">
-                              后景={stageBgSenderName} · 前景={draft.stage_composite.sender_name}
+                              后层={stageBgSenderName} · 前层={draft.stage_composite.sender_name}
                             </span>
                           )}
                         </div>
@@ -1381,19 +1351,19 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           }[] = [
                             {
                               key: "effect_bg",
-                              label: "特效舞台背景",
+                              label: "特效背景",
                               on: wantBg,
                               toggle: () => commitCompPatch({ include_effect_bg: !wantBg }),
                             },
                             {
                               key: "effect_lyrics",
-                              label: "特效 PV 歌词",
+                              label: "特效歌词",
                               on: wantLy,
                               toggle: () => commitCompPatch({ include_effect_lyrics: !wantLy }),
                             },
                             {
                               key: "stage_light",
-                              label: "律动舞台光",
+                              label: "舞台灯光",
                               on: Boolean(comp.include_stage_light),
                               toggle: () =>
                                 commitCompPatch({
@@ -1402,7 +1372,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                             },
                             {
                               key: "board",
-                              label: "透明点歌板",
+                              label: "点歌板",
                               on: Boolean(comp.include_board),
                               toggle: () =>
                                 commitCompPatch({ include_board: !comp.include_board }),
@@ -1416,21 +1386,21 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                             },
                             {
                               key: "lyrics",
-                              label: "轻量逐字歌词",
+                              label: "逐字歌词",
                               on: Boolean(comp.include_lyrics),
                               toggle: () =>
                                 commitCompPatch({ include_lyrics: !comp.include_lyrics }),
                             },
                             {
                               key: "video",
-                              label: "B 站视频自动浮现",
+                              label: "点播视频",
                               on: Boolean(comp.include_video),
                               toggle: () =>
                                 commitCompPatch({ include_video: !comp.include_video }),
                             },
                             {
                               key: "danmaku",
-                              label: "实时弹幕姬",
+                              label: "弹幕",
                               on: Boolean(comp.include_danmaku),
                               toggle: () =>
                                 commitCompPatch({ include_danmaku: !comp.include_danmaku }),
@@ -1468,8 +1438,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                                     <div className="inline-flex shrink-0 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] p-0.5 text-[10px]">
                                       {(
                                         [
-                                          ["back", "后景"],
-                                          ["front", "前景"],
+                                          ["back", "后层"],
+                                          ["front", "前层"],
                                         ] as [CompositePlane, string][]
                                       ).map(([pVal, pLabel]) => (
                                         <button
@@ -1502,13 +1472,13 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       <div className="space-y-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-[var(--canto-ink)]">
-                            皮套夹心分层
+                            输出层级
                           </span>
                           <div className="inline-flex rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-0.5 text-[11px]">
                             {(
                               [
-                                ["full", "合在一起"],
-                                ["split_bg_fg", "拆成背景 + 前景"],
+                                ["full", "单层合并"],
+                                ["split_bg_fg", "前后双层"],
                               ] as [SpoutEffectLayerMode, string][]
                             ).map(([val, label]) => (
                               <button
@@ -1532,15 +1502,15 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           </div>
                         </div>
                         <p className="text-[11px] leading-relaxed text-[var(--canto-ink-secondary)]">
-                          拆成两层后，歌匣会分别送出{" "}
+                          前后双层将分别输出{" "}
                           <span className="canto-mono text-[var(--canto-ink)]">
                             {inspectedChannel.sender_name} BG
                           </span>
-                          （垫在皮套后）和{" "}
+                          （后层背景）和{" "}
                           <span className="canto-mono text-[var(--canto-ink)]">
                             {inspectedChannel.sender_name} FG
                           </span>
-                          （透明歌词飘在皮套前），18 套特效全部自动适配。
+                          （前层透明歌词）。
                         </p>
                       </div>
                     )}
@@ -1548,7 +1518,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     {inspectedMeta.key === "stage_light" && (
                       <div className="space-y-2.5 rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/70 p-3.5">
                         <div className="text-xs font-semibold text-[var(--canto-ink)]">
-                          舞台光风格（随歌自动换色、踩鼓点发光）
+                          灯光样式
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           {LIGHT_STYLES.map((st) => (
@@ -1591,16 +1561,9 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       return (
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                           <div className="space-y-1.5 sm:col-span-7">
-                            <div className="flex items-center justify-between gap-2">
-                              <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                                {isWidgetChannel ? "挂件画布尺寸（矢量自动铺满）" : "画面尺寸与屏幕比例"}
-                              </label>
-                              {isWidgetChannel && (
-                                <span className="text-[10px] text-[var(--canto-ink-muted)]">
-                                  画布越大字越锐利
-                                </span>
-                              )}
-                            </div>
+                            <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                              画布尺寸
+                            </label>
                             <select
                               value={matchedPreset ? currentKey : "custom"}
                               onChange={(e) => {
@@ -1620,7 +1583,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                               className="h-9 w-full rounded-xl border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
                             >
                               {isWidgetChannel && (
-                                <optgroup label="推荐紧凑挂件尺寸（在 Shoost 里最好拖拽、最清晰）">
+                                <optgroup label="推荐尺寸">
                                   {widgetPresets.map((p) => (
                                     <option key={p.label} value={`${p.w}x${p.h}`}>
                                       {p.label}
@@ -1628,9 +1591,9 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                                   ))}
                                 </optgroup>
                               )}
-                              <optgroup label={isWidgetChannel ? "全屏画布尺寸" : "常用屏幕比例"}>
+                              <optgroup label={isWidgetChannel ? "全屏尺寸" : "常用比例"}>
                                 <option value="sync_effect">
-                                  跟着放映室画布走 ({effectCanvasWidth}×{effectCanvasHeight})
+                                  跟随特效画布 ({effectCanvasWidth}×{effectCanvasHeight})
                                 </option>
                                 {RESOLUTION_PRESETS.map((p) => (
                                   <option key={p.label} value={`${p.w}x${p.h}`}>
@@ -1648,7 +1611,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
 
                           <div className="space-y-1.5 sm:col-span-5">
                             <label className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
-                              流畅度（帧率）
+                              帧率
                             </label>
                             <div className="grid grid-cols-3 gap-1">
                               {[30, 60, 120].map((fps) => (
@@ -1676,7 +1639,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     {inspectedMeta.key === "danmaku" && inspectedChannel.width < 720 && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/95">
                         <span>
-                          当前 1× 纹理（{inspectedChannel.width}×{inspectedChannel.height}）在 Shoost / 2K 屏放大后会发糊，建议升级 2× 矢量超清。
+                          当前尺寸（{inspectedChannel.width}×{inspectedChannel.height}）偏小，放大后可能模糊，建议切换为 960×1440。
                         </span>
                         <button
                           type="button"
@@ -1696,7 +1659,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           }
                           className="shrink-0 rounded-lg border border-amber-300/60 bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-400/30"
                         >
-                          一键切 960×1440（2× 超清 + Shoost 兼容）
+                          切换为 960×1440
                         </button>
                       </div>
                     )}
@@ -1756,7 +1719,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                             }
                             className="accent-[var(--canto-accent)]"
                           />
-                          <span>没播歌时放演示画面（方便排版）</span>
+                          <span>空闲时显示示例内容</span>
                         </label>
                       )}
                     </div>
@@ -1770,7 +1733,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                       >
                         <span className="inline-flex items-center gap-1.5">
                           <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-                          <span>改源名称、切换跟随音源或显示对齐测试图</span>
+                          <span>源名称、歌曲来源与测试图</span>
                         </span>
                         {showAdvancedChannel ? (
                           <ChevronUp className="h-3.5 w-3.5" />
@@ -1783,7 +1746,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         <div className="space-y-3 border-t border-[var(--canto-hairline)] p-3.5">
                           <div className="space-y-1">
                             <label className="text-[11px] text-[var(--canto-ink-secondary)]">
-                              在 Shoost / OBS 里显示的名字（请用英文和数字，方便软件识别）
+                              Spout2 源名称（建议使用英文与数字）
                             </label>
                             <input
                               value={inspectedChannel.sender_name}
@@ -1815,9 +1778,9 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                                 }
                                 className="h-8 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 text-[11.5px] text-[var(--canto-ink)] outline-none"
                               >
-                                <option value="auto">歌曲来源：自动联动（歌匣 + 外部播放器）</option>
-                                <option value="internal">歌曲来源：只看歌匣内播</option>
-                                <option value="wesing">歌曲来源：只看全民K歌</option>
+                                <option value="auto">歌曲来源：自动切换</option>
+                                <option value="internal">歌曲来源：仅内置播放</option>
+                                <option value="wesing">歌曲来源：仅全民K歌</option>
                               </select>
                             )}
 
@@ -1838,8 +1801,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                             >
                               <span>
                                 {inspectedChannel.test_pattern
-                                  ? "关闭对齐测试图"
-                                  : "显示对齐测试图"}
+                                  ? "关闭测试图"
+                                  : "显示测试图"}
                               </span>
                             </button>
                           </div>
@@ -1851,8 +1814,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   /* TAB 2: VISUAL FX & COMPATIBILITY */
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11.5px] text-[var(--canto-ink-secondary)]">
-                        拖动滑块立刻生效，不需要重启直播软件
+                      <span className="text-[11.5px] font-semibold text-[var(--canto-ink)]">
+                        画面效果调节
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1860,7 +1823,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                           onClick={() => syncFxToAllChannels(inspectedChannel.fx)}
                           className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                         >
-                          应用到全部画面
+                          应用到全部通道
                         </button>
                         <button
                           type="button"
@@ -1876,7 +1839,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5">
-                      {!inspectedMeta.lightweightTag && (
+                      {!inspectedMeta.skipBloomFx && (
                         <>
                           <PlainSlider
                             label="文字发光强度"
@@ -1959,7 +1922,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         onClick={() => setShowAlphaCompat((v) => !v)}
                         className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-[11.5px] font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                       >
-                        <span>画面边缘出现灰边、黑边或上下倒置？</span>
+                        <span>透明混合与画面翻转</span>
                         {showAlphaCompat ? (
                           <ChevronUp className="h-3.5 w-3.5" />
                         ) : (
@@ -1971,7 +1934,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                         <div className="space-y-3 border-t border-[var(--canto-hairline)] p-3.5">
                           <div className="space-y-1.5">
                             <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                              透明混合适配（Shoost 线性渲染建议选「Shoost 透明校正」，OBS / VTS 保持标准模式）
+                              透明混合模式
                             </div>
                             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                               {(
@@ -2016,7 +1979,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                               }
                               className="accent-[var(--canto-accent)]"
                             />
-                            <span>上下翻转画面（如果对方软件里字是倒的再勾这个）</span>
+                            <span>上下翻转画面</span>
                           </label>
                         </div>
                       )}
@@ -2044,13 +2007,13 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             />
             <span className="truncate">
               {crossGpuConflicts.length > 0
-                ? "发现双显卡不一致，请打开右侧排障工具一键对齐"
+                ? "检测到显卡不一致，请在排障设置中切换为同一显卡"
                 : status?.running
-                ? `画面通道正常 · ${status.active_adapter?.name ?? "高性能显卡"}`
-                : `待机中 · ${
+                ? `运行中 · ${status.active_adapter?.name ?? "默认显卡"}`
+                : `未运行 · ${
                     status?.active_adapter?.name ??
                     adapters.find((a) => a.is_high_performance_default)?.name ??
-                    "默认使用高性能独显"
+                    "自动选择显卡"
                   }`}
             </span>
           </div>
@@ -2061,7 +2024,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--canto-ink-secondary)] transition-colors hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
           >
             <Wrench className="h-3 w-3 text-[var(--canto-accent)]" />
-            <span>{showTroubleshoot ? "收起排障工具" : "画面出不来？打开排障工具"}</span>
+            <span>{showTroubleshoot ? "收起排障设置" : "排障设置"}</span>
             {showTroubleshoot ? (
               <ChevronDown className="h-3 w-3" />
             ) : (
@@ -2073,13 +2036,8 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
         {showTroubleshoot && (
           <div className="max-h-[250px] space-y-3 overflow-y-auto border-t border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/90 px-5 py-3.5 text-xs [scrollbar-width:thin]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="font-semibold text-[var(--canto-ink)]">
-                  双显卡对齐与活跃画面排查
-                </div>
-                <p className="text-[11px] text-[var(--canto-ink-muted)]">
-                  笔记本电脑如果同时有核显和独显，需要让歌匣和 Shoost / OBS 用同一张显卡才能互相看到画面。
-                </p>
+              <div className="font-semibold text-[var(--canto-ink)]">
+                显卡选择与活动源列表
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -2089,7 +2047,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
                   className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2.5 text-[11px] text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                 >
                   <ExternalLink className="h-3 w-3" />
-                  <span>打开 Windows 显卡设置</span>
+                  <span>Windows 显卡设置</span>
                 </button>
                 <button
                   type="button"
@@ -2106,7 +2064,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
               <div className="space-y-1 sm:col-span-6">
                 <label className="text-[11px] text-[var(--canto-ink-secondary)]">
-                  选择歌匣使用的显卡
+                  输出显卡
                 </label>
                 <select
                   value={draft.gpu_adapter_luid ? String(draft.gpu_adapter_luid) : "auto"}
@@ -2145,7 +2103,7 @@ export const SpoutOutputPanel: React.FC<SpoutOutputPanelProps> = ({
 
               <div className="space-y-1 sm:col-span-6">
                 <div className="text-[11px] text-[var(--canto-ink-secondary)]">
-                  当前电脑里可被接收的 Spout 画面（{activeSenders.length}）
+                  当前系统活动 Spout2 源（{activeSenders.length}）
                 </div>
                 {activeSenders.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-[var(--canto-hairline)] px-3 py-1.5 text-[11px] text-[var(--canto-ink-muted)]">

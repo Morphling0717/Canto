@@ -194,16 +194,6 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
           style={{ borderColor: tokens.dividerColor }}
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span
-              className="canto-mono shrink-0 border px-1.5 py-0.5 text-[11px] font-bold tracking-widest"
-              style={{
-                borderColor: hexToRgba(cyan, 0.55),
-                backgroundColor: hexToRgba(cyan, 0.14),
-                color: cyan,
-              }}
-            >
-              SYS.CANTO
-            </span>
             {boardTitle && (
               <OverflowAutoScroller
                 axis="x"
@@ -256,7 +246,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                   fontSize: fsMeta(10.5),
                 }}
               >
-                Q:{String(queue.length).padStart(2, "0")}
+                {queue.length} 首
               </span>
             )}
           </div>
@@ -354,7 +344,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                           fontSize: fsMeta(10),
                         }}
                       >
-                        <Film className="h-3 w-3" /> VIDEO_CH
+                        <Film className="h-3 w-3" /> 视频
                       </span>
                     )}
                     {(() => {
@@ -385,7 +375,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                         className="canto-mono min-w-0 max-w-full"
                         style={{ fontSize: fsMeta(11), color: tokens.textMuted }}
                       >
-                        <span>REQ://{requesterName}</span>
+                        <span>点歌 · {requesterName}</span>
                       </OverflowAutoScroller>
                     )}
                   </div>
@@ -411,7 +401,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                     className="canto-mono w-full"
                     style={{ fontSize: fsMeta(12.5), color: tokens.textMuted }}
                   >
-                    <span>ARTIST // {nowPlaying.item.media.artist || "UNKNOWN"}</span>
+                    <span>{nowPlaying.item.media.artist || "未知歌手"}</span>
                   </OverflowAutoScroller>
 
                   {/* 24-Cell Segmented LED Progress Matrix */}
@@ -475,7 +465,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                       className="canto-mono mt-0.5 shrink-0 text-[10px] font-bold"
                       style={{ color: magenta }}
                     >
-                      LYRIC›
+                      歌词
                     </span>
                     <span
                       className="min-w-0 flex-1 whitespace-normal break-words font-bold"
@@ -487,7 +477,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                           : `0 0 10px ${hexToRgba(cyan, 0.48)}`,
                       }}
                     >
-                      {nowPlaying.lyric_now.now.text || "[ INSTRUMENTAL ]"}
+                      {nowPlaying.lyric_now.now.text || "间奏"}
                     </span>
                   </div>
                   {overlay.show_translation &&
@@ -519,13 +509,13 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                   className="canto-mono font-bold"
                   style={{ fontSize: fsSong(16), color: tokens.textPrimary }}
                 >
-                  SIGNAL_IDLE // 等待指令接入
+                  等待点歌
                 </div>
                 <div
                   className="canto-mono mt-0.5"
                   style={{ fontSize: fsMeta(12), color: tokens.textMuted }}
                 >
-                  INPUT: 点歌 &lt;歌名&gt; | 点视频 &lt;BV号&gt;
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             </div>
@@ -543,8 +533,8 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(10.5), color: tokens.textMuted }}
             >
-              <span>QUEUE_MATRIX // 待播数据栈</span>
-              <span>{queue.length} ENTRIES</span>
+              <span>待播歌单</span>
+              <span>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
@@ -555,7 +545,7 @@ export const BoardCyberHud: React.FC<SongBoardProps> = ({
                   color: tokens.textMuted,
                 }}
               >
-                [ BUFFER EMPTY · 等待弹幕写入 ]
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller

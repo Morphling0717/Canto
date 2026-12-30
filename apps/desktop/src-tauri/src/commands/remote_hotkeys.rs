@@ -56,7 +56,7 @@ pub async fn revoke_remote_device(
     let hub = Arc::clone(&state.remote_hub);
     tokio::task::spawn_blocking(move || hub.revoke_device(&device_id))
         .await
-        .map_err(|e| format!("吊销遥控设备任务异常: {e}"))
+        .map_err(|e| format!("移除遥控设备失败: {e}"))
 }
 
 #[tauri::command]
@@ -68,7 +68,7 @@ pub async fn rename_remote_device(
     let hub = Arc::clone(&state.remote_hub);
     tokio::task::spawn_blocking(move || hub.rename_device(&device_id, &name))
         .await
-        .map_err(|e| format!("重命名遥控设备任务异常: {e}"))
+        .map_err(|e| format!("重命名遥控设备失败: {e}"))
 }
 
 #[tauri::command]
@@ -76,7 +76,7 @@ pub async fn repair_windows_firewall(state: State<'_, AppState>) -> Result<Strin
     let port = state.engine.config().server_port;
     tokio::task::spawn_blocking(move || firefly_server::remote::repair_windows_firewall_rule(port))
         .await
-        .map_err(|e| format!("防火墙放行任务异常: {e}"))?
+        .map_err(|e| format!("配置防火墙规则失败: {e}"))?
 }
 
 #[tauri::command]

@@ -76,21 +76,18 @@ const CHAT_DRILL_KEYS: Array<{ kind: string; code: string; label: string }> = [
   { kind: "sticker", code: "D3", label: "大贴纸" },
   { kind: "reply", code: "D4", label: "@回复" },
   { kind: "gift_gold", code: "G1", label: "付费礼物" },
-  { kind: "gift_silver", code: "G2", label: "免费银瓜子" },
-  { kind: "blind_box", code: "G3", label: "盲盒盈亏" },
-  { kind: "combo", code: "G4", label: "连击校准" },
-  { kind: "super_chat", code: "S1", label: "SC 倒计时" },
-  { kind: "guard", code: "S2", label: "上舰融合" },
-  { kind: "red_pocket", code: "S3", label: "电池红包" },
-  { kind: "burst", code: "S4", label: "突发 12 连" },
+  { kind: "gift_silver", code: "G2", label: "免费礼物" },
+  { kind: "blind_box", code: "G3", label: "盲盒" },
+  { kind: "combo", code: "G4", label: "连击礼物" },
+  { kind: "super_chat", code: "S1", label: "SC 醒目留言" },
+  { kind: "guard", code: "S2", label: "开通舰长" },
+  { kind: "red_pocket", code: "S3", label: "红包" },
+  { kind: "burst", code: "S4", label: "连续 12 条" },
 ];
 
 /**
- * Original Invention ③ —『导播电传与硬件跳线舱 · Broadcast Teletype & Hardware Patchbay』(Ctrl+D):
- * - Inspired by Swiss Nagra field recorders & Braun/Teenage-Engineering precision studio hardware
- * - Left-edge vertical 4-key mechanical switch bank with glowing micro LED indicators
- * - Top recessed OLED telemetry slit + Live `/ws/chat` Danmaku Assistant Feed
- * - Adapts seamlessly: dark anodized titanium in Nocturne, brushed silver aluminum in Daylight
+ * Right-edge Sidebar Drawer (`Ctrl+D`):
+ * - 4 tabs: 弹幕 / 测试 / 历史 / 音频
  */
 export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
   open,
@@ -169,38 +166,33 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
 
   const channels: Array<{
     id: RackChannelId;
-    num: string;
     short: string;
-    oledName: string;
+    title: string;
     readout: string;
   }> = [
     {
       id: "teletype",
-      num: "01",
       short: "弹幕",
-      oledName: "DANMAKU ASSISTANT // 实时弹幕姬",
-      readout: `${String(chatFeed.items.length || snapshot.recent_danmaku.length).padStart(2, "0")} MSG`,
+      title: "实时弹幕",
+      readout: `${chatFeed.items.length || snapshot.recent_danmaku.length} 条`,
     },
     {
       id: "injector",
-      num: "02",
-      short: "注入",
-      oledName: "SIGNAL MATRIX // 9身份指令演练",
-      readout: "9 ROLES",
+      short: "测试",
+      title: "点歌与弹幕测试",
+      readout: "",
     },
     {
       id: "reel",
-      num: "03",
-      short: "留声",
-      oledName: "PLAYED REEL // 已唱磁带档案",
-      readout: `${String(snapshot.history.length).padStart(2, "0")} TRK`,
+      short: "历史",
+      title: "播放历史",
+      readout: `${snapshot.history.length} 首`,
     },
     {
       id: "patchbay",
-      num: "04",
-      short: "跳线",
-      oledName: "AUDIO PATCHBAY // 声卡与路由",
-      readout: snapshot.config.global_video_enabled ? "BV ON" : "AUDIO",
+      short: "音频",
+      title: "音频与播放设置",
+      readout: "",
     },
   ];
 
@@ -269,10 +261,10 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
       />
       <aside
         ref={panelRef}
-        aria-label="歌匣导播电传与硬件跳线舱"
+        aria-label="侧边栏"
         className="fixed bottom-4 right-4 top-12 z-[58] flex max-w-[94vw] items-stretch select-none"
       >
-      {/* LEFT-EDGE VERTICAL MECHANICAL SWITCH BANK (4 Anodized Hardware Keys + Glowing Micro LEDs) */}
+      {/* LEFT-EDGE VERTICAL TAB BANK (4 Tabs) */}
       <div className="flex w-[46px] shrink-0 flex-col justify-between py-2 pr-1">
         <div className="flex flex-col gap-1.5">
           {channels.map((ch) => {
@@ -282,37 +274,33 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 key={ch.id}
                 type="button"
                 onClick={() => setChannel(ch.id)}
-                title={`${ch.num} ${ch.short}`}
+                title={ch.short}
                 style={{
                   backgroundColor: active ? "var(--canto-rack-key-active)" : "var(--canto-rack-key)",
                   borderColor: active ? "var(--canto-accent)" : "var(--canto-rack-key-border)",
                 }}
-                className={`group relative flex h-[64px] w-full flex-col items-center justify-between rounded-l-lg border border-r-0 py-2 transition-all duration-200 ${
+                className={`group relative flex h-[56px] w-full flex-col items-center justify-center gap-2 rounded-l-lg border border-r-0 py-2 transition-all duration-200 ${
                   active
                     ? "-translate-x-0.5 text-[var(--canto-ink)] shadow-[-6px_6px_18px_rgba(0,0,0,0.32)]"
                     : "text-[var(--canto-ink-muted)] hover:text-[var(--canto-ink)]"
                 }`}
               >
-                {/* Micro Phosphor LED Pip */}
                 <span
                   className={`h-[5px] w-[5px] rounded-full transition-all ${
                     active ? "canto-led-active" : "bg-[var(--canto-hairline-strong)]"
                   }`}
                 />
-                <span className="canto-mono text-[9px] font-bold tracking-[0.06em] opacity-65">
-                  {ch.num}
-                </span>
-                <span className="text-[10px] font-semibold tracking-[0.06em]">{ch.short}</span>
+                <span className="text-[11px] font-semibold">{ch.short}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Recessed Mechanical Retract Key */}
+        {/* Close Button */}
         <button
           type="button"
           onClick={onClose}
-          title={`收起导播机柜${scRack ? ` (${scRack})` : ""}`}
+          title={`收起侧边栏${scRack ? ` (${scRack})` : ""}`}
           style={{
             backgroundColor: "var(--canto-rack-key)",
             borderColor: "var(--canto-rack-key-border)",
@@ -323,34 +311,22 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
         </button>
       </div>
 
-      {/* MAIN ANODIZED STUDIO RACK CHASSIS */}
+      {/* MAIN SIDEBAR PANEL */}
       <div className="canto-rack-chassis flex w-[368px] max-w-[calc(94vw-46px)] flex-col overflow-hidden rounded-xl text-[var(--canto-ink)]">
-        {/* Top Dual-Lighting Telemetry Strip */}
+        {/* Top Header Strip */}
         <div className="shrink-0 p-3 pb-2.5">
-          <div className="flex items-center justify-between rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2.5 text-[var(--canto-ink)]">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="canto-led-active h-1.5 w-1.5 rounded-full" />
-                <span className="canto-mono text-[9px] font-semibold tracking-[0.2em] text-[var(--canto-accent)]">
-                  CANTO RACK // CH-{activeCh.num}
-                </span>
-              </div>
-              <div className="canto-mono mt-1 truncate text-[11px] tracking-[0.04em] text-[var(--canto-ink)]">
-                {activeCh.oledName}
-              </div>
+          <div className="flex items-center justify-between rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-3 py-2 text-[var(--canto-ink)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="canto-led-active h-1.5 w-1.5 shrink-0 rounded-full" />
+              <span className="truncate text-xs font-semibold text-[var(--canto-ink)]">
+                {activeCh.title}
+              </span>
             </div>
-
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              <span className="canto-mono rounded bg-[var(--canto-bg-elevated)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--canto-ink-secondary)]">
+            {activeCh.readout && (
+              <span className="canto-mono shrink-0 rounded bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--canto-ink-secondary)]">
                 {activeCh.readout}
               </span>
-              {/* Live Mini EQ / Pulse Bars */}
-              <div className="flex h-2.5 items-end gap-0.5" aria-hidden="true">
-                <span className="animate-eq-1 h-full w-[2px] bg-[var(--canto-accent)]" />
-                <span className="animate-eq-2 h-full w-[2px] bg-[var(--canto-accent)]/80" />
-                <span className="animate-eq-3 h-full w-[2px] bg-[var(--canto-accent)]/60" />
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -369,8 +345,8 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                   {(
                     [
                       { id: "all", label: "全部" },
-                      { id: "chat", label: "纯弹幕" },
-                      { id: "paid", label: "礼金/SC" },
+                      { id: "chat", label: "弹幕" },
+                      { id: "paid", label: "礼物与SC" },
                     ] as const
                   ).map((f) => (
                     <button
@@ -466,7 +442,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     <button
                       type="button"
                       onClick={onOpenDanmakuRules}
-                      title="打开弹幕姬离线 TTS、屏蔽词与本场小计设置"
+                      title="弹幕与语音设置"
                       className="rounded p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
                     >
                       <SlidersHorizontal className="h-3 w-3" />
@@ -475,7 +451,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => fireflyApi.clearChatFeed().catch(() => {})}
-                    title="清空当前弹幕显示（不重置本场统计）"
+                    title="清空当前弹幕显示"
                     className="rounded p-1 text-[var(--canto-ink-muted)] hover:bg-[var(--canto-bg-elevated)] hover:text-[var(--canto-ink)]"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -483,11 +459,11 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Compact Audience Spend Telemetry Strip (Click to Expand 4-Tier Session Recap) */}
+              {/* Compact Session Stats Strip */}
               <button
                 type="button"
                 onClick={() => setRecapOpen((v) => !v)}
-                title="点击展开 / 收起本场 4 档互动小计（不落盘存观众明细）"
+                title="展开 / 收起本场统计"
                 className="flex w-full shrink-0 items-center justify-between border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/60 px-2.5 py-1 text-left font-mono text-[10px] text-[var(--canto-ink-muted)] transition-colors hover:bg-[var(--canto-bg-elevated)]"
               >
                 <span className="inline-flex items-center gap-1.5">
@@ -499,7 +475,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                   弹幕 {chatFeed.sessionStats.danmaku_count}
                   {chatFeed.roomState.bilibili_online != null &&
                   chatFeed.roomState.douyin_online != null ? (
-                    <span title="各平台在线人数简单相加，不代表跨平台去重">
+                    <span>
                       · B站 {chatFeed.roomState.bilibili_online} · 抖音{" "}
                       {chatFeed.roomState.douyin_online}
                     </span>
@@ -509,28 +485,19 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 </span>
                 <span className="flex items-center gap-2">
                   {chatFeed.sessionStats.confirmed_spend_milli_cny > 0 && (
-                    <span
-                      className="font-semibold text-[var(--canto-accent)]"
-                      title="已核验观众侧支出（非主播分成后实际收益）"
-                    >
-                      实付 {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
+                    <span className="font-semibold text-[var(--canto-accent)]">
+                      {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
                     </span>
                   )}
                   {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0 ? (
-                    <span
-                      className="text-sky-400"
-                      title="抖音钻数按公开参考折算（10 钻 ≈ ¥1.00），不等于确认现金或主播收益"
-                    >
+                    <span className="text-sky-400">
                       {(chatFeed.sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻
                       {chatFeed.sessionStats.estimated_spend_milli_cny > 0
                         ? ` · 约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
                         : ""}
                     </span>
                   ) : chatFeed.sessionStats.estimated_spend_milli_cny > 0 ? (
-                    <span
-                      className="text-sky-400"
-                      title="估算观众侧金额（与已核验实付严格分离）"
-                    >
+                    <span className="text-sky-400">
                       约 {formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}
                     </span>
                   ) : null}
@@ -540,22 +507,21 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 </span>
               </button>
 
-              {/* Expandable 4-Tier Session Recap Drawer (In-Memory Only · Zero Viewer Detail Persistence) */}
+              {/* Expandable Session Stats */}
               {recapOpen && (
                 <div className="shrink-0 space-y-2 border-b border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)]/85 px-2.5 py-2 text-[10.5px]">
+                  <div className="text-[10px] font-medium text-[var(--canto-ink-secondary)]">
+                    本场统计
+                  </div>
                   <div className="grid grid-cols-2 gap-1.5 font-mono">
                     <div className="rounded-md border border-[var(--canto-accent)]/25 bg-[var(--canto-accent-soft)]/40 px-2 py-1">
-                      <div className="text-[9px] text-[var(--canto-ink-muted)]">已核验实付（观众侧）</div>
+                      <div className="text-[9px] text-[var(--canto-ink-muted)]">付费礼物与 SC</div>
                       <div className="font-bold text-[var(--canto-accent)]">
                         {formatMilliCny(chatFeed.sessionStats.confirmed_spend_milli_cny)}
                       </div>
                     </div>
                     <div className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1">
-                      <div className="text-[9px] text-[var(--canto-ink-muted)]">
-                        {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0
-                          ? "抖音钻数 / 估算参考（独立）"
-                          : "未实付估算（独立）"}
-                      </div>
+                      <div className="text-[9px] text-[var(--canto-ink-muted)]">礼物估算</div>
                       <div className="font-bold text-sky-400">
                         {(chatFeed.sessionStats.douyin_diamonds_total ?? 0) > 0
                           ? `${(chatFeed.sessionStats.douyin_diamonds_total ?? 0).toLocaleString()} 钻 · 约 ${formatMilliCny(chatFeed.sessionStats.estimated_spend_milli_cny)}`
@@ -567,14 +533,14 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9.5px] text-[var(--canto-ink-muted)]">
                     <span>
-                      SC {chatFeed.sessionStats.super_chat_count} · 上舰{" "}
-                      {chatFeed.sessionStats.guard_count} · 付费礼{" "}
-                      {chatFeed.sessionStats.paid_gift_count} · 银瓜子{" "}
+                      SC {chatFeed.sessionStats.super_chat_count} · 舰长{" "}
+                      {chatFeed.sessionStats.guard_count} · 付费礼物{" "}
+                      {chatFeed.sessionStats.paid_gift_count} · 免费礼物{" "}
                       {chatFeed.sessionStats.free_coin_total}
                     </span>
                     {chatFeed.sessionStats.unknown_currency_gift_count > 0 && (
                       <span className="text-amber-400">
-                        未知币种 {chatFeed.sessionStats.unknown_currency_gift_count}
+                        其他礼物 {chatFeed.sessionStats.unknown_currency_gift_count}
                       </span>
                     )}
                   </div>
@@ -587,13 +553,13 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                           chatFeed.roomState.room_id ?? snapshot.room_id,
                         );
                         navigator.clipboard?.writeText(txt).catch(() => {});
-                        setCopyNotice("已复制脱敏本场小计（不含观众明细）");
+                        setCopyNotice("已复制本场统计");
                         window.setTimeout(() => setCopyNotice(null), 1800);
                       }}
                       className="inline-flex items-center gap-1 rounded border border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-2 py-0.5 text-[10px] text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
                     >
                       <Copy className="h-2.5 w-2.5" />
-                      复制脱敏小计
+                      复制统计
                     </button>
                     <button
                       type="button"
@@ -601,7 +567,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                         fireflyApi
                           .resetChatStats()
                           .then(() => {
-                            setCopyNotice("已重置本场互动小计");
+                            setCopyNotice("已重置本场统计");
                             window.setTimeout(() => setCopyNotice(null), 1800);
                           })
                           .catch(() => {});
@@ -609,7 +575,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       className="inline-flex items-center gap-1 rounded border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-400 hover:bg-rose-500/20"
                     >
                       <RotateCcw className="h-2.5 w-2.5" />
-                      重置小计
+                      重置
                     </button>
                   </div>
                 </div>
@@ -640,10 +606,10 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 animateEmots={chatFeed.config.animate_bilibili_emots}
                 fontScale={0.92}
                 variant="rack"
-                emptyHint="连接直播间后，实时弹幕、表情贴纸、礼物盲盒、SC 与上舰会在此零延迟滚动；也可切至 CH-02 一键演练"
+                emptyHint="暂无弹幕"
                 onCopyText={(txt) => {
                   navigator.clipboard?.writeText(txt).catch(() => {});
-                  setCopyNotice("已复制弹幕内容到剪贴板");
+                  setCopyNotice("已复制弹幕内容");
                   window.setTimeout(() => setCopyNotice(null), 1800);
                 }}
                 onBlockUid={(uid, name) => {
@@ -665,13 +631,13 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
             </div>
           )}
 
-          {/* CH-02: HARDWARE MATRIX SIGNAL INJECTOR (Teenage Engineering Tactile Keypad) */}
+          {/* TAB 2: TEST COMMANDS & DANMAKU SIMULATOR */}
           {channel === "injector" && (
             <div className="space-y-3">
-              {/* 3x3 Tactile Hardware Command Keypad */}
+              {/* Command Test Keypad */}
               <div>
-                <div className="canto-mono mb-1.5 text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                  QUICK SIGNAL MATRIX · 一键演练指令矩阵
+                <div className="mb-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  点歌指令测试
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {MATRIX_KEYS.map((k) => (
@@ -686,33 +652,28 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                         backgroundColor: "var(--canto-rack-key)",
                         borderColor: "var(--canto-rack-key-border)",
                       }}
-                      className="group flex flex-col items-start justify-between rounded-md border p-2 text-left transition-all hover:border-[var(--canto-accent)] active:translate-y-0.5"
+                      className="flex items-center justify-center rounded-md border px-2 py-2 text-center transition-all hover:border-[var(--canto-accent)] active:translate-y-0.5"
                     >
-                      <span className="canto-mono text-[8px] font-bold text-[var(--canto-ink-muted)] group-hover:text-[var(--canto-accent)]">
-                        {k.code}
-                      </span>
-                      <span className="mt-1 truncate text-[10px] font-medium text-[var(--canto-ink)]">
+                      <span className="truncate text-[10.5px] font-medium text-[var(--canto-ink)]">
                         {k.label}
                       </span>
                     </button>
                   ))}
 
-                  {/* Illuminated Brass SC VIP Trigger Key */}
                   <button
                     type="button"
                     onClick={() => void sendMock("点歌 晴天", scAmt)}
-                    className="flex flex-col items-start justify-between rounded-md border border-[var(--canto-accent)] bg-[var(--canto-accent)] p-2 text-left text-[var(--canto-text-on-accent)] shadow-[0_4px_14px_rgba(223,176,91,0.35)] transition-transform hover:brightness-105 active:translate-y-0.5"
+                    className="flex items-center justify-center rounded-md border border-[var(--canto-accent)] bg-[var(--canto-accent)] px-2 py-2 text-center text-[var(--canto-text-on-accent)] shadow-[0_4px_14px_rgba(223,176,91,0.35)] transition-transform hover:brightness-105 active:translate-y-0.5"
                   >
-                    <span className="canto-mono text-[8px] font-bold opacity-80">VIP</span>
-                    <span className="mt-1 text-[10px] font-bold">SC ¥{scAmt} 插队</span>
+                    <span className="text-[10.5px] font-bold">SC ¥{scAmt} 插队</span>
                   </button>
                 </div>
               </div>
 
-              {/* Identity & Custom Signal Transmitter */}
+              {/* Custom Danmaku Sender */}
               <div className="space-y-2 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-3">
-                <div className="canto-mono text-[9px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
-                  TRANSMITTER · 自定义身份与弹幕发送器
+                <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  自定义发送
                 </div>
                 <div className="flex items-center gap-1.5">
                   <input
@@ -726,7 +687,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     onChange={(e) => setMockRole(e.target.value as typeof mockRole)}
                     className="min-w-0 flex-1 rounded border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-1.5 text-[11px] text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
                   >
-                    <option value="normal">无粉丝牌</option>
+                    <option value="normal">普通观众</option>
                     <option value="medal">点亮粉丝牌</option>
                     <option value="captain">舰长</option>
                     <option value="admiral">提督</option>
@@ -753,7 +714,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     value={mockText}
                     onChange={(e) => setMockText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && void sendMock()}
-                    placeholder="输入点歌指令或 BV 号..."
+                    placeholder="输入点歌指令或弹幕内容..."
                     className="min-w-0 flex-1 rounded border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--canto-ink)] outline-none focus:border-[var(--canto-accent)]"
                   />
                   <button
@@ -761,23 +722,23 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     onClick={() => void sendMock()}
                     className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--canto-cta-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--canto-cta-ink)] hover:opacity-90"
                   >
-                    <Send className="h-3 w-3" /> 发射
+                    <Send className="h-3 w-3" /> 发送
                   </button>
                 </div>
               </div>
 
-              {/* Danmaku Assistant Rich Event Drill Matrix */}
+              {/* Danmaku Event Test Buttons */}
               <div className="space-y-1.5 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-3">
                 <div className="flex items-center justify-between">
-                  <span className="canto-mono text-[9px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
-                    DANMAKU SIMULATOR · 弹幕姬富事件演练
+                  <span className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                    弹幕事件测试
                   </span>
                   <button
                     type="button"
                     onClick={() => setChannel("teletype")}
                     className="text-[10px] font-medium text-[var(--canto-accent)] hover:underline"
                   >
-                    查看 CH-01 →
+                    查看弹幕 →
                   </button>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -790,12 +751,9 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                         backgroundColor: "var(--canto-rack-key)",
                         borderColor: "var(--canto-rack-key-border)",
                       }}
-                      className="group flex flex-col items-start justify-between rounded-md border px-2 py-1.5 text-left transition-all hover:border-[var(--canto-accent)] active:translate-y-0.5"
+                      className="flex items-center justify-center rounded-md border px-2 py-2 text-center transition-all hover:border-[var(--canto-accent)] active:translate-y-0.5"
                     >
-                      <span className="canto-mono text-[8px] font-bold text-[var(--canto-ink-muted)] group-hover:text-[var(--canto-accent)]">
-                        {k.code}
-                      </span>
-                      <span className="mt-0.5 truncate text-[10px] font-medium text-[var(--canto-ink)]">
+                      <span className="truncate text-[10.5px] font-medium text-[var(--canto-ink)]">
                         {k.label}
                       </span>
                     </button>
@@ -805,12 +763,12 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
             </div>
           )}
 
-          {/* CH-03: PLAYED TAPE REEL ARCHIVE */}
+          {/* TAB 3: PLAYBACK HISTORY */}
           {channel === "reel" && (
             <div className="space-y-1.5">
               {snapshot.history.length === 0 ? (
                 <div className="flex h-56 flex-col items-center justify-center text-center text-xs text-[var(--canto-ink-muted)]">
-                  本场磁带卷尚无已唱记录
+                  暂无播放历史
                 </div>
               ) : (
                 snapshot.history.map((item, idx) => (
@@ -856,7 +814,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                       }
                       className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--canto-hairline-strong)] px-2 py-1 text-[10px] text-[var(--canto-ink)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-accent)]"
                     >
-                      <RotateCcw className="h-2.5 w-2.5" /> 返场
+                      <RotateCcw className="h-2.5 w-2.5" /> 再播一次
                     </button>
                   </div>
                 ))
@@ -864,20 +822,20 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
             </div>
           )}
 
-          {/* CH-04: STUDIO AUDIO PATCHBAY & SIGNAL ROUTING */}
+          {/* TAB 4: AUDIO & PLAYBACK SETTINGS */}
           {channel === "patchbay" && (
             <div className="space-y-3.5 text-xs">
-              {/* 3-Position Hardware Mode Selector */}
+              {/* Auto-Play Selector */}
               <div className="space-y-1.5">
-                <div className="canto-mono text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                  AUTO-PLAY SWITCH · 播控策略闸
+                <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  自动播放
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: "auto_all" as AutoPlayMode, label: "全自动", sub: "全连播" },
-                      { id: "audio_only_auto" as AutoPlayMode, label: "仅歌自动", sub: "视频暂存" },
-                      { id: "manual_all" as AutoPlayMode, label: "手动模式", sub: "复制/网页" },
+                      { id: "auto_all" as AutoPlayMode, label: "全部自动", sub: "音频与视频" },
+                      { id: "audio_only_auto" as AutoPlayMode, label: "仅音频自动", sub: "视频手动播" },
+                      { id: "manual_all" as AutoPlayMode, label: "手动播放", sub: "仅记录点歌" },
                     ] as const
                   ).map((opt) => {
                     const active = autoPlayMode === opt.id;
@@ -916,14 +874,9 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 </div>
               </div>
 
-              {/* BV Video Output Gate */}
+              {/* Video Output Toggle */}
               <div className="flex items-center justify-between rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-2.5">
-                <div>
-                  <div className="text-[11px] font-semibold">OBS 16:9 视频银幕闸</div>
-                  <div className="text-[10px] text-[var(--canto-ink-muted)]">
-                    关闭后点播 BV 强制走纯音频分轨
-                  </div>
-                </div>
+                <div className="text-[11px] font-semibold">显示视频画面</div>
                 <button
                   type="button"
                   onClick={() =>
@@ -937,20 +890,20 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                 >
                   {snapshot.config.global_video_enabled ? (
                     <>
-                      <Eye className="h-3 w-3" /> 银幕开
+                      <Eye className="h-3 w-3" /> 开启
                     </>
                   ) : (
                     <>
-                      <EyeOff className="h-3 w-3" /> 纯音频
+                      <EyeOff className="h-3 w-3" /> 仅音频
                     </>
                   )}
                 </button>
               </div>
 
-              {/* Audio Output Device Patch */}
+              {/* Audio Output Device */}
               <div className="space-y-1.5">
-                <div className="canto-mono text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                  OUTPUT BUS · 独立音频输出总线
+                <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  音频输出设备
                 </div>
                 <div className="flex items-center gap-2 rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 py-2">
                   <Headphones className="h-3.5 w-3.5 shrink-0 text-[var(--canto-accent)]" />
@@ -962,7 +915,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     className="min-w-0 flex-1 truncate bg-transparent text-[11px] text-[var(--canto-ink)] outline-none"
                   >
                     <option value="" className="bg-[var(--canto-bg-elevated)] text-[var(--canto-ink)]">
-                      系统默认输出设备（插拔自动切换）
+                      系统默认输出设备
                     </option>
                     {audioDevices.map((d) => (
                       <option
@@ -979,55 +932,52 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                     type="button"
                     onClick={loadDevices}
                     className="text-[var(--canto-ink-muted)] hover:text-[var(--canto-accent)]"
-                    title="刷新声卡总线"
+                    title="刷新输出设备"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* External Signal LED Bus */}
-              <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-2.5">
-                <div className="canto-mono mb-2 flex items-center justify-between text-[9px] tracking-[0.16em] text-[var(--canto-ink-muted)]">
-                  <span>SIGNAL BUS · 外部采集与响度</span>
-                  {snapshot.now_playing?.measured_lufs != null && (
-                    <span className="inline-flex items-center gap-1 text-[var(--canto-accent)]">
-                      <Activity className="h-2.5 w-2.5" />
-                      {snapshot.now_playing.measured_lufs.toFixed(1)} LUFS
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2 text-[10px]">
-                  {(cap?.sources ?? []).map((src) => {
-                    const live = src.phase === "playing";
-                    return (
-                      <span
-                        key={src.id}
-                        className="canto-mono inline-flex items-center gap-1.5 rounded border border-[var(--canto-hairline)] px-2 py-0.5"
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            live
-                              ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                              : "bg-[var(--canto-hairline-strong)]"
-                          }`}
-                        />
-                        {src.label}
+              {/* External Players */}
+              {(cap?.sources ?? []).length > 0 && (
+                <div className="rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-rack-surface)] p-2.5">
+                  <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                    <span>外部播放器</span>
+                    {snapshot.now_playing?.measured_lufs != null && (
+                      <span className="canto-mono inline-flex items-center gap-1 text-[10px] text-[var(--canto-accent)]">
+                        <Activity className="h-2.5 w-2.5" />
+                        {snapshot.now_playing.measured_lufs.toFixed(1)} LUFS
                       </span>
-                    );
-                  })}
-                  {cap?.wasapi_helper_active && (
-                    <span className="canto-mono inline-flex items-center gap-1 rounded border border-[var(--canto-accent)]/60 px-2 py-0.5 text-[var(--canto-accent)]">
-                      WASAPI · {cap.wasapi_helper_pid}
-                    </span>
-                  )}
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[10px]">
+                    {(cap?.sources ?? []).map((src) => {
+                      const live = src.phase === "playing";
+                      return (
+                        <span
+                          key={src.id}
+                          className="inline-flex items-center gap-1.5 rounded border border-[var(--canto-hairline)] px-2 py-0.5"
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              live
+                                ? "bg-emerald-400 shadow-[0_0_8px_#34d399]"
+                                : "bg-[var(--canto-hairline-strong)]"
+                            }`}
+                          />
+                          {src.label}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Idle Cassette Switcher */}
+              {/* Idle Playlist Switcher */}
               <div className="space-y-1.5 border-t border-[var(--canto-hairline)] pt-3">
-                <div className="canto-mono text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-                  IDLE CASSETTES · 空闲垫场歌单槽
+                <div className="text-[11px] font-medium text-[var(--canto-ink-secondary)]">
+                  空闲播放歌单
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {snapshot.saved_playlists.map((pl) => {
@@ -1058,7 +1008,7 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
                         setNewPlName("");
                       }
                     }}
-                    placeholder="新建垫场歌单..."
+                    placeholder="新建歌单..."
                     className="min-w-0 flex-1 rounded border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2.5 py-1 text-[11px] outline-none focus:border-[var(--canto-accent)]"
                   />
                   <button
@@ -1076,12 +1026,6 @@ export const BroadcastRackDrawer: React.FC<BroadcastRackDrawerProps> = ({
               </div>
             </div>
           )}
-        </div>
-
-        {/* Bottom Precision Chassis Serial Footer */}
-        <div className="canto-mono flex shrink-0 items-center justify-between border-t border-[var(--canto-hairline)] px-3.5 py-2 text-[9px] tracking-[0.18em] text-[var(--canto-ink-muted)]">
-          <span>CANTO // BROADCAST RACK</span>
-          <span>点击仓外 / ESC 收起</span>
         </div>
       </div>
     </aside>

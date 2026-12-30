@@ -152,7 +152,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         });
         setSelectedId(created.id);
       }
-      onToast("success", "已新建黑胶盒匣", created?.name || name);
+      onToast("success", "已新建歌单", created?.name || name);
     } catch (err) {
       onToast("error", "新建失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -167,9 +167,9 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         method: "POST",
         body: JSON.stringify({ id: pl.id }),
       });
-      onToast("success", "已设为当前闲时主槽", pl.name);
+      onToast("success", "已设为空闲播放歌单", pl.name);
     } catch (err) {
-      onToast("error", "切换主槽失败", err instanceof Error ? err.message : String(err));
+      onToast("error", "设置失败", err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(null);
     }
@@ -189,7 +189,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         body: JSON.stringify({ id: activePlaylist.id, name: next }),
       });
       setRenaming(false);
-      onToast("success", "盒匣已重命名", next);
+      onToast("success", "歌单已重命名", next);
     } catch (err) {
       onToast("error", "重命名失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -206,7 +206,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         body: JSON.stringify({ id: activePlaylist.id }),
       });
       setConfirmDelete(false);
-      onToast("warning", "已删除盒匣", activePlaylist.name);
+      onToast("warning", "已删除歌单", activePlaylist.name);
     } catch (err) {
       onToast("error", "删除失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -221,9 +221,9 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         method: "POST",
         body: JSON.stringify({ id: pl.id }),
       });
-      onToast("success", `盒匣「${pl.name}」已刷新同步`, `共 ${res?.count ?? pl.items.length} 首`);
+      onToast("success", `歌单「${pl.name}」已刷新`, `共 ${res?.count ?? pl.items.length} 首`);
     } catch (err) {
-      onToast("error", "刷新同步失败", err instanceof Error ? err.message : String(err));
+      onToast("error", "刷新失败", err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(null);
     }
@@ -315,7 +315,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         method: "POST",
         body: JSON.stringify({ playlist_id: plId, item_id: item.id }),
       });
-      onToast("success", "开始播放盒匣曲目", item.media.title);
+      onToast("success", "开始播放", item.media.title);
     } catch (err) {
       onToast("error", "播放失败", err instanceof Error ? err.message : String(err));
     } finally {
@@ -361,10 +361,10 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         method: "POST",
         body: JSON.stringify({ playlist_id: plId, item_id: item.id }),
       });
-      onToast("info", "已从盒匣移出", item.media.title);
+      onToast("info", "已从歌单移除", item.media.title);
     } catch (err) {
       void refreshSnapshot(true);
-      onToast("error", "移出失败", err instanceof Error ? err.message : String(err));
+      onToast("error", "移除失败", err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -380,7 +380,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
       <section className="rounded-2xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] font-medium text-[var(--canto-ink-secondary)]">
-            无人点歌自动轮播
+            空闲时自动播放
           </span>
           <button
             type="button"
@@ -396,7 +396,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                 snapshot.config.use_idle_playlist ? "bg-[var(--canto-accent)]" : "bg-current opacity-40"
               }`}
             />
-            {snapshot.config.use_idle_playlist ? "ON" : "OFF"}
+            {snapshot.config.use_idle_playlist ? "已开启" : "已关闭"}
           </button>
         </div>
 
@@ -419,7 +419,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         </div>
       </section>
 
-      {/* 3D Perspective Vinyl Box-Set Crate Shelf */}
+      {/* Playlist Cover Shelf */}
       <RemoteCrateShelf
         playlists={orderedPlaylists}
         selectedId={activePlaylist?.id ?? ""}
@@ -433,7 +433,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         onToggleCreate={() => setCreatingOpen((v) => !v)}
       />
 
-      {/* Create Box-Set Form */}
+      {/* Create Playlist Form */}
       {creatingOpen && (
         <form
           onSubmit={(e) => void handleCreatePlaylist(e)}
@@ -443,7 +443,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="输入新黑胶盒匣名称..."
+            placeholder="输入新歌单名称..."
             maxLength={36}
             className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-3 text-[16px] text-[var(--canto-ink-primary)] outline-none focus:border-[var(--canto-accent)]"
           />
@@ -502,7 +502,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                   </h2>
                   {activePlaylist.id === snapshot.active_playlist_id && (
                     <span className="shrink-0 rounded-full bg-[var(--canto-accent)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-accent)]">
-                      当前主槽
+                      空闲播放
                     </span>
                   )}
                 </div>
@@ -520,7 +520,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                     setRenameDraft(activePlaylist.name);
                     setRenaming(true);
                   }}
-                  aria-label="重命名盒匣"
+                  aria-label="重命名歌单"
                   className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-[var(--canto-ink-secondary)]"
                 >
                   <Edit3 className="h-3.5 w-3.5" />
@@ -542,14 +542,14 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                         onClick={() => void handleDeletePlaylist()}
                         className="h-10 rounded-xl bg-rose-500 px-3 text-[11px] font-semibold text-white disabled:opacity-50"
                       >
-                        确认删
+                        确认删除
                       </button>
                     </div>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(true)}
-                      aria-label="删除盒匣"
+                      aria-label="删除歌单"
                       className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] text-rose-400"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -569,7 +569,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                 className="inline-flex items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--canto-text-on-accent)] active:scale-95 disabled:opacity-50"
               >
                 <Disc3 className="h-3.5 w-3.5" />
-                <span>设为主垫场槽</span>
+                <span>设为空闲播放</span>
               </button>
             )}
             <button
@@ -578,7 +578,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
               className="inline-flex items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--canto-ink-primary)]"
             >
               <FolderInput className="h-3.5 w-3.5 text-[var(--canto-accent)]" />
-              <span>导入链接</span>
+              <span>导入歌单</span>
             </button>
             {activePlaylist.source_uri && (
               <button
@@ -588,7 +588,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                 className="inline-flex items-center gap-1 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-2)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--canto-ink-secondary)]"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${busyAction === "refresh" ? "animate-spin" : ""}`} />
-                <span>刷新同步</span>
+                <span>刷新</span>
               </button>
             )}
             <button
@@ -630,14 +630,14 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                     onChange={(e) => setImportToNew(e.target.checked)}
                     className="accent-[var(--canto-accent)]"
                   />
-                  导入为独立新盒匣
+                  导入为新歌单
                 </label>
                 <button
                   type="submit"
                   disabled={busyAction === "import" || !importUri.trim()}
                   className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--canto-accent)] px-3 text-[11px] font-semibold text-[var(--canto-text-on-accent)] disabled:opacity-45"
                 >
-                  {busyAction === "import" ? <Loader2 className="h-3 w-3 animate-spin" /> : "开始导入"}
+                  {busyAction === "import" ? <Loader2 className="h-3 w-3 animate-spin" /> : "导入"}
                 </button>
               </div>
             </form>
@@ -645,7 +645,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         </section>
       )}
 
-      {/* Track Search Filter inside Active Box-Set */}
+      {/* Track Search Filter inside Active Playlist */}
       {activePlaylist && activePlaylist.items.length > 0 && (
         <div className="relative flex items-center">
           <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--canto-ink-muted)]" />
@@ -654,7 +654,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
             enterKeyHint="search"
             value={trackFilter}
             onChange={(e) => setTrackFilter(e.target.value)}
-            placeholder={`在「${activePlaylist.name}」内筛选曲目...`}
+            placeholder={`在「${activePlaylist.name}」中搜索歌曲...`}
             className="h-10 w-full rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] pl-9 pr-10 text-[16px] text-[var(--canto-ink-primary)] placeholder:text-[var(--canto-ink-muted)] focus:border-[var(--canto-accent)] focus:outline-none"
           />
           {trackFilter && (
@@ -675,13 +675,13 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
           <Music2 className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
           <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">
-            {trackFilter ? "盒内未匹配到相关曲目" : "当前盒匣暂无曲目"}
+            {trackFilter ? "未找到匹配的歌曲" : "歌单暂无歌曲"}
           </p>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
           <p className="px-1 text-[10.5px] text-[var(--canto-ink-muted)]">
-            右滑曲目立即播 · 左滑可安全移出盒匣
+            右滑立即播放 · 左滑移出歌单
           </p>
           {filteredTracks.slice(0, visibleLimit).map((item, idx) => {
             const cover = resolveRemoteCoverUrl(item.media.cover.url, 200);
@@ -699,7 +699,7 @@ export const RemoteArchiveTab: React.FC<RemoteArchiveTabProps> = React.memo(({
                 leftActions={[
                   {
                     id: "remove",
-                    label: "移出",
+                    label: "移除",
                     icon: <Trash2 className="h-4 w-4" />,
                     tone: "danger",
                     onClick: () => void handleRemoveItem(activePlaylist.id, item),

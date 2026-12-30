@@ -59,7 +59,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
       const list = await remoteFetch<QueueItem[]>("/api/history");
       setHistoryItems(Array.isArray(list) ? list : []);
     } catch (e) {
-      onToast("error", "拉取已唱历史失败", e instanceof Error ? e.message : String(e));
+      onToast("error", "获取播放历史失败", e instanceof Error ? e.message : String(e));
     } finally {
       setLoadingHistory(false);
     }
@@ -193,10 +193,10 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
     patchSnapshot((prev) => ({ ...prev, album_queue: [], paused_album_track: null }));
     try {
       await remoteFetch("/api/album/clear", { method: "POST" });
-      onToast("warning", "已清空背景专辑池");
+      onToast("warning", "已清空点播专辑");
     } catch (e) {
       void refreshSnapshot(true);
-      onToast("error", "清空专辑池失败", e instanceof Error ? e.message : String(e));
+      onToast("error", "清空点播专辑失败", e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -215,7 +215,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           kind,
           value,
           exact: kind === "user_uid",
-          reason: "手机遥控台快捷拉黑",
+          reason: "手机遥控快捷拉黑",
         }),
       });
       await remoteFetch("/api/queue/remove", {
@@ -268,10 +268,10 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
             { id: "queue", label: `待播 (${snapshot.queue.length})`, icon: <ListMusic className="h-3.5 w-3.5" /> },
             {
               id: "album",
-              label: `专辑池 (${albumQueue.length + (pausedAlbum ? 1 : 0)})`,
+              label: `点播专辑 (${albumQueue.length + (pausedAlbum ? 1 : 0)})`,
               icon: <Disc className="h-3.5 w-3.5" />,
             },
-            { id: "history", label: "已唱历史", icon: <History className="h-3.5 w-3.5" /> },
+            { id: "history", label: "播放历史", icon: <History className="h-3.5 w-3.5" /> },
           ] as { id: QueueSection; label: string; icon: React.ReactNode }[]
         ).map((s) => (
           <button
@@ -379,9 +379,9 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           {snapshot.queue.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
               <ListMusic className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
-              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">待播队列为空</p>
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无待播歌曲</p>
               <p className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
-                可切到「02 点播」搜歌插播，或静候直播间弹幕点播
+                可在「搜歌」中添加歌曲，或等待观众弹幕点歌
               </p>
             </div>
           ) : (
@@ -556,13 +556,13 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
         </div>
       )}
 
-      {/* 2. Background Album Pool */}
+      {/* 2. Requested Album Queue */}
       {section === "album" && (
         <div className="flex flex-col gap-2">
           {(pausedAlbum || albumQueue.length > 0) && (
             <div className="flex items-center justify-between px-1">
               <span className="text-[11px] text-[var(--canto-ink-muted)]">
-                无单曲点播时自动续播专辑背景池
+                无单曲点歌时自动播放点播专辑
               </span>
               {confirmClearAlbum ? (
                 <div className="flex items-center gap-1.5">
@@ -588,7 +588,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--canto-hairline)] bg-[var(--canto-surface-1)] px-2.5 py-1 text-[11px] text-[var(--canto-ink-secondary)]"
                 >
                   <Trash2 className="h-3 w-3" />
-                  清空专辑池
+                  清空
                 </button>
               )}
             </div>
@@ -597,7 +597,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           {pausedAlbum && (
             <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3">
               <div className="mb-1 flex items-center justify-between text-[11px] text-amber-300">
-                <span className="font-semibold">已暂存断点 · 单曲播完恢复</span>
+                <span className="font-semibold">已暂停 · 单曲播完后继续</span>
                 <span className="canto-mono">{formatTime(pausedAlbum.position_secs)}</span>
               </div>
               <p className="truncate text-[13px] font-semibold text-[var(--canto-ink-primary)]">
@@ -613,9 +613,9 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           {albumQueue.length === 0 && !pausedAlbum ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
               <Disc className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
-              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">背景专辑池为空</p>
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无点播专辑</p>
               <p className="mt-1 text-[11px] text-[var(--canto-ink-muted)]">
-                舰长/房管/SC 点播专辑后会在此排队，遇普通点歌自动让路
+                观众点播整张专辑后会在此排队
               </p>
             </div>
           ) : (
@@ -650,7 +650,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-[11px] text-[var(--canto-ink-muted)]">
-              最近已唱留声档案（{historyItems.length} 首）
+              最近播放（{historyItems.length} 首）
             </span>
             <button
               type="button"
@@ -670,7 +670,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
           ) : historyItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--canto-hairline)] bg-[var(--canto-surface-1)]/60 py-12 text-center">
               <History className="mb-2 h-7 w-7 text-[var(--canto-ink-muted)]" />
-              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无已唱记录</p>
+              <p className="text-[13px] font-medium text-[var(--canto-ink-secondary)]">暂无播放历史</p>
             </div>
           ) : (
             historyItems.map((item, idx) => {
@@ -680,7 +680,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
                   key={`${item.id}-${idx}`}
                   ecoMode={ecoMode}
                   rightAction={{
-                    label: "再唱",
+                    label: "重播",
                     icon: <Zap className="h-4 w-4 fill-current" />,
                     onTrigger: () => void handleRequeueHistory(item, true),
                   }}
@@ -719,7 +719,7 @@ export const RemoteStageQueueSubView: React.FC<RemoteStageQueueSubViewProps> = R
                         className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--canto-accent)] px-2 text-[11px] font-semibold text-[var(--canto-text-on-accent)] transition active:scale-95 disabled:opacity-50"
                       >
                         <Zap className="h-3.5 w-3.5 fill-current" />
-                        <span>再唱</span>
+                        <span>重播</span>
                       </button>
                     </div>
                   </div>

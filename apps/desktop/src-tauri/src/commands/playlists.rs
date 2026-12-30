@@ -21,7 +21,7 @@ pub async fn remove_idle_item(state: State<'_, AppState>, item_id: String) -> Re
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.remove_idle_item(&item_id))
         .await
-        .map_err(|e| format!("移除空闲歌单项任务异常: {e}"))
+        .map_err(|e| format!("移除歌曲失败: {e}"))
 }
 
 #[tauri::command]
@@ -29,7 +29,7 @@ pub async fn clear_idle_playlist(state: State<'_, AppState>) -> Result<(), Strin
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.clear_idle_playlist())
         .await
-        .map_err(|e| format!("清空空闲歌单任务异常: {e}"))
+        .map_err(|e| format!("清空歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -37,7 +37,7 @@ pub async fn rescan_local_library(state: State<'_, AppState>) -> Result<usize, S
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.rescan_local_library())
         .await
-        .map_err(|e| format!("扫描本地曲库任务异常: {e}"))
+        .map_err(|e| format!("扫描本地曲库失败: {e}"))
 }
 
 #[tauri::command]
@@ -50,7 +50,7 @@ pub async fn create_playlist(
     let sources = source_playlist_ids.unwrap_or_default();
     tokio::task::spawn_blocking(move || eng.create_playlist_with_sources(name, sources))
         .await
-        .map_err(|e| format!("创建歌单任务异常: {e}"))
+        .map_err(|e| format!("创建歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -61,7 +61,7 @@ pub async fn reorder_playlists(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.reorder_playlists(ordered_ids))
         .await
-        .map_err(|e| format!("重排盒匣顺序任务异常: {e}"))
+        .map_err(|e| format!("调整歌单顺序失败: {e}"))
 }
 
 #[tauri::command]
@@ -75,7 +75,7 @@ pub async fn duplicate_playlist_as_local(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("另存本地副本任务异常: {e}"))?
+    .map_err(|e| format!("另存本地歌单失败: {e}"))?
 }
 
 #[tauri::command]
@@ -89,7 +89,7 @@ pub async fn detach_playlist_source(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("解除外链绑定任务异常: {e}"))?
+    .map_err(|e| format!("转为本地歌单失败: {e}"))?
 }
 
 #[tauri::command]
@@ -101,7 +101,7 @@ pub async fn rename_playlist(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.rename_playlist(&playlist_id, name))
         .await
-        .map_err(|e| format!("重命名歌单任务异常: {e}"))
+        .map_err(|e| format!("重命名歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -112,7 +112,7 @@ pub async fn delete_playlist(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.delete_playlist(&playlist_id))
         .await
-        .map_err(|e| format!("删除歌单任务异常: {e}"))
+        .map_err(|e| format!("删除歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -123,7 +123,7 @@ pub async fn set_active_playlist(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.set_active_playlist(&playlist_id))
         .await
-        .map_err(|e| format!("切换活动歌单任务异常: {e}"))
+        .map_err(|e| format!("切换歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -148,7 +148,7 @@ pub async fn add_media_to_playlist(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.add_media_to_playlist(playlist_id.as_deref(), media))
         .await
-        .map_err(|e| format!("添加歌曲到歌单任务异常: {e}"))
+        .map_err(|e| format!("添加歌曲到歌单失败: {e}"))
 }
 
 #[tauri::command]
@@ -181,7 +181,7 @@ pub async fn play_playlist_item(
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("播放歌单曲目任务异常: {e}"))?
+    .map_err(|e| format!("播放歌曲失败: {e}"))?
 }
 
 #[tauri::command]
@@ -193,7 +193,7 @@ pub async fn remove_playlist_item(
     let eng = Arc::clone(&state.engine);
     tokio::task::spawn_blocking(move || eng.remove_playlist_item(&playlist_id, &item_id))
         .await
-        .map_err(|e| format!("移除歌单曲目任务异常: {e}"))
+        .map_err(|e| format!("移除歌曲失败: {e}"))
 }
 
 #[tauri::command]

@@ -45,10 +45,10 @@ export const PlaybillRenderer: React.FC<ThemeRendererProps> = ({
   const variantId = settings.variantId || "grand_playbill";
   const isFrameless = variantId === "ivory_margin";
   const showFrame = !isFrameless && settings.showStageFrame && settings.frameOpacity > 0.01;
-  const headerLabel = settings.stageTitle.trim() || "GRAND PLAYBILL";
+  const headerLabel = settings.stageTitle.trim() || "鎏金暖笺";
 
   const onlineText = settings.showOnlineCount
-    ? formatRoomOnlineLabel(roomMeta, (n) => `贵宾 ${n}`)
+    ? formatRoomOnlineLabel(roomMeta)
     : null;
 
   return (
@@ -299,11 +299,11 @@ const PlaybillEventRouter: React.FC<PlaybillEventRouterProps> = React.memo(
       case "like": {
         const msg =
           event.kind === "enter"
-            ? `${event.user.name} 步入剧场大厅`
+            ? `${event.user.name} 进入了直播间`
             : event.kind === "follow"
               ? `${event.user.name} ${event.followKind === "special" ? "特别关注了主播" : "关注了主播"}`
               : event.kind === "share"
-                ? `${event.user.name} 分享了本场节目单`
+                ? `${event.user.name} 分享了直播间`
                 : `${event.user.name} ${event.likeText}`;
         return (
           <div className={`playbill-free-whisper ${enterCls}`} data-event-kind={event.kind}>
@@ -527,7 +527,7 @@ const PlaybillProgramSlip: React.FC<{
                   marginBottom: "2px",
                 }}
               >
-                ↳ 敬复 @{event.replyTo.userName}
+                ↳ 回复 @{event.replyTo.userName}
               </div>
             )}
 
@@ -580,7 +580,7 @@ const PlaybillTicketStubSC: React.FC<{ event: SuperChatEvent; enterCls: string }
     >
       <div className="playbill-ticket-header">
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <span style={{ color: "#8f1d32", fontWeight: 900, fontFamily: "Georgia, serif" }}>NO. SC</span>
+          <span style={{ color: "#8f1d32", fontWeight: 900, fontFamily: "Georgia, serif" }}>醒目留言 SC</span>
           <span style={{ fontWeight: 800, color: "#4a2315", overflowWrap: "anywhere" }}>
             {event.user.name}
           </span>
@@ -650,11 +650,11 @@ const PlaybillLaurelMedallion: React.FC<{ event: GuardEvent; enterCls: string }>
           border: "1px solid #b58334",
         }}
       >
-        ❖ 皇家包厢贵宾 · {event.guardName} ❖
+        大航海 · {event.guardName}
       </div>
       <div className="playbill-guard-banner">
         <span>{event.user.name}</span>
-        <span style={{ opacity: 0.9 }}>荣登席位 {event.num}{event.unit}</span>
+        <span style={{ opacity: 0.9 }}>开通 {event.num}{event.unit}</span>
         <AmountLabel
           money={event.money}
           style={{
@@ -691,12 +691,12 @@ const PlaybillCurtainReveal: React.FC<{ event: BlindBoxEvent; enterCls: string }
         }}
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#8f1d32", fontWeight: 800 }}>
-          <Sparkles size={13} /> 剧场彩蛋盲盒 · {event.boxName}
+          <Sparkles size={13} /> 盲盒 · {event.boxName}
         </span>
         <AmountLabel money={event.money} className="playbill-wax-amount" />
       </div>
       <div style={{ marginTop: "5px", color: "#2b1e16", lineHeight: 1.44, fontWeight: 600 }}>
-        {event.user.name} 揭幕开出{" "}
+        {event.user.name} 开出{" "}
         <strong style={{ color: "#8f1d32" }}>
           {event.revealedGiftName} ×{event.revealedNum}
         </strong>
@@ -809,7 +809,7 @@ const PlaybillTasselVoucher: React.FC<{ event: RedPocketEvent; enterCls: string 
             {event.user.name} · {event.pocketName}
           </div>
           <div style={{ marginTop: "2px", fontSize: `max(11px, calc(0.78em * var(--canto-meta-scale, 1)))`, color: "#fde68a" }}>
-            剧场金券红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
+            红包 · {event.count} 份 · {event.phase === "start" ? "开抢中" : "预告"}
           </div>
         </div>
         <AmountLabel

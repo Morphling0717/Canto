@@ -277,7 +277,7 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
                           fontWeight: 800,
                         }}
                       >
-                        ♡ 茶会现唱
+                        正在播放
                       </span>
                       {badge && (
                         <span
@@ -300,7 +300,7 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
                           className="max-w-full"
                           style={{ fontSize: fsMeta(11.5), color: "#9d174d", fontWeight: 700, textShadow: "none" }}
                         >
-                          点曲 · {requesterName}
+                          点歌 · {requesterName}
                         </BoardScrollText>
                       )}
                     </div>
@@ -354,10 +354,10 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
             ) : (
               <div className="relative z-10 py-2">
                 <div className="font-extrabold" style={{ fontSize: fsSong(16.5), color: "#3b2434", textShadow: "none" }}>
-                  云朵茶会 · 等待开唱...
+                  等待点歌
                 </div>
                 <div style={{ fontSize: fsMeta(12), color: "#7b516e", textShadow: "none" }}>
-                  发送「点歌 歌名」为下午茶点亮第一首旋律 ♡
+                  发送「点歌 歌名」即可点歌
                 </div>
               </div>
             )}
@@ -374,7 +374,7 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
                   className="whitespace-normal break-words font-bold"
                   style={{ fontSize: fsLyric(14.5), color: "#3b2434", textShadow: "none" }}
                 >
-                  {nowPlaying.lyric_now.now.text || "✿ 甜蜜间奏中 ✿"}
+                  {nowPlaying.lyric_now.now.text || "间奏"}
                 </div>
                 {overlay.show_translation && nowPlaying.lyric_trans?.text && (
                   <div
@@ -395,15 +395,15 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
               className="canto-mono mb-1.5 flex items-center justify-between"
               style={{ fontSize: fsMeta(11), color: "#9d174d", fontWeight: 800, textShadow: "none" }}
             >
-              <span>✿ TEA PARTY MENU // 甜点歌单</span>
-              <span style={{ color: "#0284c7" }}>{queue.length} SONGS</span>
+              <span>待播歌单</span>
+              <span style={{ color: "#0284c7" }}>{queue.length} 首</span>
             </div>
             {queue.length === 0 ? (
               <div
                 className="py-2 text-center"
                 style={{ fontSize: fsQueue(12.5), color: "#7b516e", textShadow: "none" }}
               >
-                茶点歌单还空着哦 · 发送弹幕点歌 ♡
+                暂无待播歌曲
               </div>
             ) : (
               <BoardQueueScroller
@@ -433,7 +433,7 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
                 />
               ) : (
                 <BoardScrollText animOn={animOn} className="w-full text-[10px] font-bold text-pink-800">
-                  ✿ CLOUD TEA PARTY · {isPlaying ? "SWEET MELODY" : "TEA BREAK"}
+                  ✿ {boardTitle || "云朵茶会"}
                 </BoardScrollText>
               )}
             </div>
@@ -445,7 +445,7 @@ export const PastelBoardRenderer: React.FC<SongBoardProps> = ({
                 flexShrink: 0,
               }}
             >
-              {isPlaying ? "♪ LIVE" : "IDLE"}
+              {isPlaying ? "正在播放" : "未播放"}
             </span>
           </div>
         )}

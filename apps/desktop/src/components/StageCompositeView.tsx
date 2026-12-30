@@ -84,16 +84,16 @@ const DEMO_IDLE_NOW_PLAYING: NowPlaying = {
   item: {
     id: "demo-idle-composite",
     media: {
-      title: "星光舞台 · 歌匣 Canto",
-      artist: "待机演示曲目",
-      artists: ["待机演示曲目"],
-      album: "Canto Stage",
+      title: "示例歌曲",
+      artist: "示例歌手",
+      artists: ["示例歌手"],
+      album: "示例专辑",
       cover: { url: "" },
       duration_secs: 215,
       media_kind: "audio",
       meta: { provider: "netease", identifier: "demo" },
     },
-    requester: { uid: "0", name: "点歌台待机", is_admin: false, guard_level: 0 },
+    requester: { uid: "0", name: "观众昵称", is_admin: false, guard_level: 0 },
     playback_mode: "audio_only",
     priority: "normal",
     requested_at_ms: 0,
@@ -110,33 +110,29 @@ const DEMO_IDLE_NOW_PLAYING: NowPlaying = {
         {
           time: 10.0,
           end_time: 14.5,
-          text: "星光落满舞台 每一拍都为你亮起",
+          text: "示例歌词第一句",
           words: [
-            { start: 10.0, duration: 0.45, text: "星" },
-            { start: 10.45, duration: 0.45, text: "光" },
-            { start: 10.9, duration: 0.4, text: "落" },
-            { start: 11.3, duration: 0.45, text: "满" },
-            { start: 11.75, duration: 0.45, text: "舞" },
-            { start: 12.2, duration: 0.5, text: "台" },
-            { start: 12.7, duration: 0.35, text: " " },
-            { start: 13.05, duration: 0.45, text: "每" },
-            { start: 13.5, duration: 0.5, text: "一" },
-            { start: 14.0, duration: 0.5, text: "拍" },
+            { start: 10.0, duration: 0.6, text: "示" },
+            { start: 10.6, duration: 0.6, text: "例" },
+            { start: 11.2, duration: 0.6, text: "歌" },
+            { start: 11.8, duration: 0.6, text: "词" },
+            { start: 12.4, duration: 0.6, text: "第" },
+            { start: 13.0, duration: 0.6, text: "一" },
+            { start: 13.6, duration: 0.9, text: "句" },
           ],
         },
         {
           time: 14.8,
           end_time: 19.2,
-          text: "把喜欢唱给世界听 歌匣与你同频",
+          text: "示例歌词第二句",
           words: [
-            { start: 14.8, duration: 0.45, text: "把" },
-            { start: 15.25, duration: 0.45, text: "喜" },
-            { start: 15.7, duration: 0.45, text: "欢" },
-            { start: 16.15, duration: 0.5, text: "唱" },
-            { start: 16.65, duration: 0.45, text: "给" },
-            { start: 17.1, duration: 0.5, text: "世" },
-            { start: 17.6, duration: 0.5, text: "界" },
-            { start: 18.1, duration: 0.6, text: "听" },
+            { start: 14.8, duration: 0.6, text: "示" },
+            { start: 15.4, duration: 0.6, text: "例" },
+            { start: 16.0, duration: 0.6, text: "歌" },
+            { start: 16.6, duration: 0.6, text: "词" },
+            { start: 17.2, duration: 0.6, text: "第" },
+            { start: 17.8, duration: 0.6, text: "二" },
+            { start: 18.4, duration: 0.8, text: "句" },
           ],
         },
       ],
@@ -144,8 +140,8 @@ const DEMO_IDLE_NOW_PLAYING: NowPlaying = {
     {
       lang: "trans",
       lines: [
-        { time: 10.0, end_time: 14.5, text: "Starlight fills the stage on every beat" },
-        { time: 14.8, end_time: 19.2, text: "Singing every favorite melody in sync" },
+        { time: 10.0, end_time: 14.5, text: "Sample lyric line one" },
+        { time: 14.8, end_time: 19.2, text: "Sample lyric line two" },
       ],
     },
   ],
@@ -274,7 +270,7 @@ const CompositeFreeSlot: React.FC<CompositeFreeSlotProps> = ({
 /**
  * Responsive free-layout stage composite view (`overlay.html?widget=composite`).
  *
- * Shared 1:1 across Darkroom `06 全包舞台`, OBS Browser Source, and Spout2 `Canto - Stage`:
+ * Shared 1:1 across Composite Stage editor, OBS Browser Source, and Spout2 `Canto - Stage`:
  * - Independent landscape & portrait layouts with normalized center coordinates
  * - Single-authority canonical transform (`resScale * placement.scale`) with safe-bounds clamping
  * - `Video` strictly locked beneath HUD widgets (`zIndex <= 10` vs `>= 20`) for 3-way parity
@@ -483,10 +479,10 @@ export const StageCompositeView: React.FC<StageCompositeViewProps> = ({
             <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-sky-400/55 bg-slate-950/65 px-4 text-center backdrop-blur-sm">
               <Film className="h-9 w-9 text-sky-400" />
               <div className="mt-2 text-sm font-semibold text-slate-100">
-                B 站视频画面位（{layout.video_fullscreen ? "满屏自适应" : "画中画 PiP"}）
+                点播视频区域（{layout.video_fullscreen ? "铺满画布" : "画中画"}）
               </div>
               <div className="mt-0.5 text-xs text-slate-400">
-                有人点视频时自动浮现 · 平时 100% 透明隐藏 · 始终位于点歌板与字幕底层
+                播放视频时显示，平时保持透明
               </div>
             </div>
           )}

@@ -46,9 +46,9 @@ interface FramelessWindowChromeProps {
 }
 
 /**
- * Zero-chrome floating window controls (Folia-grade naked floating corner cluster):
- * - Invisible full-width top drag zone (`data-tauri-drag-region`) so users can drag anywhere at top
- * - Floating ON AIR / STANDBY pill + Cmd/Ctrl+K trigger + update dot + native _ □ × controls
+ * Frameless floating window controls:
+ * - Invisible full-width top drag zone (`data-tauri-drag-region`)
+ * - Floating connection status pill + quick actions + native window controls
  */
 export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
   roomState,
@@ -137,7 +137,7 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
 
       {/* Top-Right Naked Floating Action & Window Cluster (z-60: always reachable even when Broadcast Rack is open) */}
       <div className="fixed right-3 top-1.5 z-[60] flex items-center gap-1.5 select-none">
-        {/* Live Room ON AIR / STANDBY Floating Chip */}
+        {/* Live Room Connection Status Chip */}
         <button
           type="button"
           onClick={onNavigateRoom}
@@ -157,8 +157,8 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
           {isLive ? (
             <>
               <span className="canto-on-air-dot h-1.5 w-1.5 rounded-full bg-[var(--canto-on-air)]" />
-              <span className="canto-mono font-semibold tracking-[0.14em] text-[var(--canto-on-air)]">
-                ON AIR
+              <span className="font-semibold text-[var(--canto-on-air)]">
+                已连接
               </span>
               {connectedRooms.length > 1 ? (
                 <span className="canto-mono text-[9px] text-[var(--canto-ink-secondary)]">
@@ -173,8 +173,8 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
           ) : (
             <>
               <Radio className="h-3 w-3 text-[var(--canto-ink-muted)]" />
-              <span className="canto-mono tracking-[0.14em] text-[var(--canto-ink-muted)]">
-                STANDBY
+              <span className="text-[var(--canto-ink-muted)]">
+                未连接
               </span>
             </>
           )}
@@ -187,8 +187,8 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
             onClick={onOpenMobileRemote}
             title={
               remoteOnlineCount > 0
-                ? `手机无线遥控（${remoteOnlineCount} 台在线），点击扫码配对或管理设备`
-                : "手机无线遥控与提词器（扫码即控）"
+                ? `手机遥控（${remoteOnlineCount} 台在线）`
+                : "手机遥控"
             }
             className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
           >
@@ -203,7 +203,7 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
           </button>
         )}
 
-        {/* Hotkey Lock / Auto Game Avoidance Pill (visible whenever locked or global hotkeys are active) */}
+        {/* Hotkey Lock / Auto Pause Pill */}
         {onToggleHotkeyLock &&
           (hotkeyStatus?.effective_locked ||
             hotkeyStatus?.manual_locked ||
@@ -213,10 +213,10 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
               onClick={onToggleHotkeyLock}
               title={
                 hotkeyStatus?.manual_locked
-                  ? `快捷键已手动锁定，普通全局热键已归还给游戏（点击或按 ${hotkeyLockShortcut || "快捷键锁"} 解锁）`
+                  ? `快捷键已锁定${hotkeyLockShortcut ? `（按 ${hotkeyLockShortcut} 解锁）` : "（点击解锁）"}`
                   : hotkeyStatus?.auto_locked_app && !hotkeyStatus?.auto_lock_bypassed
-                  ? `已自动避让「${hotkeyStatus.auto_locked_app}」，点击临时放行`
-                  : `点击一键锁定快捷键防打游戏误触${hotkeyLockShortcut ? `（${hotkeyLockShortcut}）` : ""}`
+                  ? `已自动暂停快捷键（${hotkeyStatus.auto_locked_app}），点击临时恢复`
+                  : `锁定快捷键${hotkeyLockShortcut ? `（${hotkeyLockShortcut}）` : ""}`
               }
               className={`canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] font-medium transition-all hover:scale-[1.03] ${
                 hotkeyStatus?.manual_locked
@@ -229,28 +229,28 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
               {hotkeyStatus?.manual_locked ? (
                 <>
                   <Lock className="canto-ink-amber h-3 w-3" />
-                  <span>热键已锁</span>
+                  <span>已锁定</span>
                 </>
               ) : hotkeyStatus?.auto_locked_app && !hotkeyStatus?.auto_lock_bypassed ? (
                 <>
                   <Gamepad2 className="canto-ink-sky h-3 w-3" />
-                  <span>游戏避让</span>
+                  <span>已暂停</span>
                 </>
               ) : (
                 <>
                   <Unlock className="canto-ink-emerald h-3 w-3" />
-                  <span>热键</span>
+                  <span>快捷键</span>
                 </>
               )}
             </button>
           )}
 
-        {/* Beginner Tutorial Trigger (`? 教程`) */}
+        {/* Beginner Tutorial Trigger */}
         {onOpenTutorial && (
           <button
             type="button"
             onClick={onOpenTutorial}
-            title="打开歌匣新手上手指南（10 课高清动图教程）"
+            title="使用教程"
             className="canto-capsule relative inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
           >
             <BookOpen className="h-3 w-3 text-[var(--canto-accent)]" />
@@ -273,25 +273,25 @@ export const FramelessWindowChrome: React.FC<FramelessWindowChromeProps> = ({
           }}
           title={
             commandPaletteShortcut
-              ? `全局散景指挥舱 (${commandPaletteShortcut})`
-              : "全局散景指挥舱"
+              ? `快捷命令 (${commandPaletteShortcut})`
+              : "快捷命令"
           }
           className="canto-capsule inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10px] text-[var(--canto-ink-secondary)] transition-all hover:scale-[1.03] hover:text-[var(--canto-ink)]"
         >
           <Command className="h-3 w-3 text-[var(--canto-accent)]" />
           <span className="canto-mono tracking-[0.06em]">
-            {commandPaletteShortcut ? commandPaletteShortcut.replace(/\+/g, " ") : "命令"}
+            {commandPaletteShortcut ? commandPaletteShortcut.replace(/\+/g, " ") : "快捷命令"}
           </span>
         </button>
 
-        {/* Update Beacon (subtle icon when idle, vivid pill when available/ready) */}
+        {/* Update Beacon */}
         <button
           type="button"
           onClick={onCheckUpdate}
           disabled={checkingUpdate}
           title={
             updateReady
-              ? "新版本已校验就绪，点击安装"
+              ? "新版本已下载完成，点击安装"
               : updateDownloading
               ? `正在下载更新 (${lastUpdate?.percent ?? 0}%)`
               : hasUpdate

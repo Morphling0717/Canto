@@ -50,14 +50,14 @@ function buildCandidates(file: string, replayNonce: number): MediaSourceCandidat
     list.push({
       id: "dev-mp4",
       kind: "mp4",
-      label: "本地超清 1080p+",
+      label: "本地视频",
       url: `${TUTORIAL_MEDIA_ENDPOINTS.dev}/${mp4File}${qs}`,
     });
   }
   const remoteNodes: Array<{ key: string; mp4Label: string; webpLabel: string; base: string }> = [
-    { key: "hk", mp4Label: "香港高速节点 · 超清", webpLabel: "香港高速节点", base: TUTORIAL_MEDIA_ENDPOINTS.hk },
-    { key: "jsdelivr", mp4Label: "全球 CDN · 超清", webpLabel: "全球 CDN", base: TUTORIAL_MEDIA_ENDPOINTS.jsdelivr },
-    { key: "githubRaw", mp4Label: "GitHub 备用源 · 超清", webpLabel: "GitHub 备用源", base: TUTORIAL_MEDIA_ENDPOINTS.githubRaw },
+    { key: "hk", mp4Label: "线路 1", webpLabel: "线路 1", base: TUTORIAL_MEDIA_ENDPOINTS.hk },
+    { key: "jsdelivr", mp4Label: "线路 2", webpLabel: "线路 2", base: TUTORIAL_MEDIA_ENDPOINTS.jsdelivr },
+    { key: "githubRaw", mp4Label: "备用线路", webpLabel: "备用线路", base: TUTORIAL_MEDIA_ENDPOINTS.githubRaw },
   ];
   remoteNodes.sort((a, b) => {
     if (sessionPreferredNode === a.key) return -1;
@@ -73,7 +73,7 @@ function buildCandidates(file: string, replayNonce: number): MediaSourceCandidat
     list.push({
       id: "dev-webp",
       kind: "webp",
-      label: "本地动图兜底",
+      label: "本地动图",
       url: `${TUTORIAL_MEDIA_ENDPOINTS.dev}/${webpFile}${qs}`,
     });
   }
@@ -308,29 +308,24 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
                   }`}
                 >
                   <Film className="h-2.5 w-2.5" />
-                  {extraDiagramLabel || "外部软件实机演示"}
+                  {extraDiagramLabel || "软件演示"}
                 </button>
               </div>
             ) : (
               <span className="inline-flex items-center gap-1.5 font-medium text-[#f4f1ea]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#f5b95f]" />
-                超清自动缩放实机演示
+                操作演示
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-1.5">
-            {status === "ready" && current && (
-              <span className="canto-mono hidden rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[9.5px] text-white/55 sm:inline">
-                {current.label}
-              </span>
-            )}
             {status === "ready" && isMp4 && (
               <>
                 <button
                   type="button"
                   onClick={handleTogglePlay}
-                  title={paused ? "继续播放" : "暂停细看当前画面"}
+                  title={paused ? "继续播放" : "暂停"}
                   className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 text-[10.5px] text-white/85 transition-colors hover:border-[#f5b95f]/60 hover:text-white"
                 >
                   {paused ? (
@@ -346,7 +341,7 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
                 <button
                   type="button"
                   onClick={() => setPlaybackRate((r) => (r === 1 ? 0.75 : 1))}
-                  title="切换 0.75× 慢放细看每个点击位置"
+                  title="切换 0.75× 慢放"
                   className={`canto-mono inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] transition-colors ${
                     playbackRate === 0.75
                       ? "border-[#f5b95f]/70 bg-[#f5b95f]/18 text-[#f5b95f]"
@@ -361,7 +356,7 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
               <button
                 type="button"
                 onClick={handleReplay}
-                title="从头重播"
+                title="重新播放"
                 className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 text-[10.5px] text-white/85 transition-colors hover:border-[#f5b95f]/60 hover:text-white"
               >
                 <RotateCcw className="h-3 w-3" />
@@ -372,7 +367,7 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
               <button
                 type="button"
                 onClick={() => setLightboxOpen(true)}
-                title="点击全屏放大看清每一个按钮"
+                title="全屏查看"
                 className="inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/6 px-2.5 py-0.5 text-[10.5px] text-white/85 transition-colors hover:border-[#f5b95f]/60 hover:text-white"
               >
                 <Maximize2 className="h-3 w-3" />
@@ -429,21 +424,18 @@ export const TutorialMediaPlayer: React.FC<TutorialMediaPlayerProps> = ({
               {status === "loading" && (
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 text-xs text-white/70">
                   <Loader2 className="h-5 w-5 animate-spin text-[#f5b95f]" />
-                  <span>正在加载超清教程演示（{current.label}）…</span>
+                  <span>正在加载演示视频…</span>
                 </div>
               )}
             </>
           ) : (
-            /* Clean Offline Illustrated Fallback Card */
+            /* Clean Offline Fallback Card */
             <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center text-[#e2ddd2]">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#f5b95f]/35 bg-[#f5b95f]/12 text-[#f5b95f]">
                 <WifiOff className="h-5 w-5" />
               </div>
-              <div>
-                <div className="text-sm font-semibold">当前处于离线模式 · 下方图文步骤与一键跳转仍可正常使用</div>
-                <p className="mt-1 text-xs text-white/60">
-                  教程视频在线懒加载以保持安装包轻量；联网后点下方按钮即可加载超清演示。
-                </p>
+              <div className="text-sm font-semibold">
+                演示视频暂未加载，可参考下方步骤操作
               </div>
               {fallbackSteps.length > 0 && (
                 <div className="mt-1 grid w-full max-w-[560px] grid-cols-1 gap-1.5 text-left sm:grid-cols-2">

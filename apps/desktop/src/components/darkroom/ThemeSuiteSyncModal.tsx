@@ -36,9 +36,8 @@ export interface ThemeSuiteSyncModalProps {
 }
 
 /**
- * 「一键主题套装」modal allowing streamers to harmonize
- * `01 点歌板` + `03 逐字歌词` + `07 弹幕姬` atomically in one click while strictly
- * preserving each channel's independent spatial layout, dimensions, and section font sizes.
+ * Modal for applying a unified theme across Song Board, Lyrics, and Danmaku
+ * while preserving each channel's independent layout, dimensions, and font sizes.
  */
 export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
   initialTheme,
@@ -90,7 +89,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="一键主题套装同步"
+      aria-label="统一设置主题"
       className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -103,12 +102,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--canto-accent-soft)] text-[var(--canto-accent)]">
               <Palette className="h-4 w-4" />
             </span>
-            <div>
-              <div className="text-sm font-bold">一键主题套装 · 三源同频换装</div>
-              <div className="text-[11px] text-[var(--canto-ink-muted)]">
-                同步点歌板 / 逐字歌词 / 弹幕姬主题风格，各源排版、尺寸与字号保持不变
-              </div>
-            </div>
+            <div className="text-sm font-bold">统一设置主题</div>
           </div>
           <button
             type="button"
@@ -124,14 +118,14 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
           {/* Step 1: Pick Theme */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold">1. 选择主题风格</span>
+              <span className="text-xs font-semibold">选择主题</span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setWorkshopOpen(true)}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--canto-hairline-strong)] bg-[var(--canto-bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--canto-ink-secondary)] hover:border-[var(--canto-accent)] hover:text-[var(--canto-ink)]"
                 >
-                  <Boxes className="h-3 w-3 text-[var(--canto-accent)]" /> 主题工坊 (.zip)
+                  <Boxes className="h-3 w-3 text-[var(--canto-accent)]" /> 外部主题包
                 </button>
                 <span className="canto-mono text-[10px] text-[var(--canto-accent)]">
                   已选：{activeMeta.name}
@@ -206,7 +200,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
                       />
                       <span className="truncate text-xs font-bold">{p.name}</span>
                       <span className="ml-auto shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-400">
-                        工坊
+                        外部
                       </span>
                     </div>
                   </button>
@@ -219,7 +213,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
           {isSimple && (
             <div className="space-y-2 rounded-xl border border-[var(--canto-accent)]/35 bg-[var(--canto-surface)] p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold">极简配色方案</span>
+                <span className="text-xs font-semibold">配色方案</span>
                 <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--canto-ink-secondary)]">
                   <input
                     type="checkbox"
@@ -227,7 +221,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
                     onChange={(e) => setKeepSimpleCustom(e.target.checked)}
                     className="accent-[var(--canto-accent)]"
                   />
-                  保留各源已自定义的颜色
+                  保留现有自定义颜色
                 </label>
               </div>
               {!keepSimpleCustom && (
@@ -261,27 +255,24 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
             </div>
           )}
 
-          {/* Step 2/3: Target Channels & Optional Font Sync */}
+          {/* Target Channels & Optional Font Sync */}
           <div className="space-y-2 rounded-xl border border-[var(--canto-hairline)] bg-[var(--canto-surface)] p-3.5">
-            <div className="text-xs font-semibold">2. 选择要同步的直播源</div>
+            <div className="text-xs font-semibold">应用范围</div>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
                   {
-                    label: "01 点歌板",
-                    desc: "保留当前 6 选 1 构图",
+                    label: "点歌板",
                     checked: applyBoard,
                     toggle: () => setApplyBoard((v) => !v),
                   },
                   {
-                    label: "03 逐字歌词",
-                    desc: "保留当前 10 选 1 排版",
+                    label: "逐字歌词",
                     checked: applyLyrics,
                     toggle: () => setApplyLyrics((v) => !v),
                   },
                   {
-                    label: "07 弹幕姬",
-                    desc: "保留当前 7 选 1 空间排版",
+                    label: "弹幕",
                     checked: applyDanmaku,
                     toggle: () => setApplyDanmaku((v) => !v),
                   },
@@ -291,14 +282,14 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
                   key={ch.label}
                   type="button"
                   onClick={ch.toggle}
-                  className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
                     ch.checked
                       ? "border-[var(--canto-accent)] bg-[var(--canto-accent-soft)]"
                       : "border-[var(--canto-hairline)] bg-[var(--canto-bg-elevated)] opacity-65"
                   }`}
                 >
                   <span
-                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
                       ch.checked
                         ? "border-[var(--canto-accent)] bg-[var(--canto-accent)] text-black"
                         : "border-[var(--canto-hairline-strong)]"
@@ -306,10 +297,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
                   >
                     {ch.checked && <Check className="h-3 w-3" />}
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-semibold">{ch.label}</div>
-                    <div className="text-[9.5px] text-[var(--canto-ink-muted)]">{ch.desc}</div>
-                  </div>
+                  <div className="text-[11.5px] font-semibold">{ch.label}</div>
                 </button>
               ))}
             </div>
@@ -323,7 +311,7 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
                   className="accent-[var(--canto-accent)]"
                 />
                 <span>
-                  同时将当前字体「<strong>{currentFontFamily}</strong>」同步到已勾选的直播源
+                  同时应用当前字体「<strong>{currentFontFamily}</strong>」
                 </span>
               </label>
             )}
@@ -331,27 +319,22 @@ export const ThemeSuiteSyncModal: React.FC<ThemeSuiteSyncModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-5 py-3">
-          <div className="text-[11px] text-[var(--canto-ink-muted)]">
-            实时同步至 OBS 浏览器源、Spout2 画面与全包舞台
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-[var(--canto-hairline)] px-4 py-1.5 text-xs font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              disabled={!anyTarget}
-              onClick={handleConfirm}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-4 py-1.5 text-xs font-bold text-[var(--canto-cta-ink)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-40"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> 一键应用「{activeMeta.name}」
-            </button>
-          </div>
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--canto-hairline)] bg-[var(--canto-surface)] px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-[var(--canto-hairline)] px-4 py-1.5 text-xs font-medium text-[var(--canto-ink-secondary)] hover:text-[var(--canto-ink)]"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={!anyTarget}
+            onClick={handleConfirm}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--canto-cta-bg)] px-4 py-1.5 text-xs font-bold text-[var(--canto-cta-ink)] shadow-sm transition-opacity hover:opacity-95 disabled:opacity-40"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> 应用「{activeMeta.name}」
+          </button>
         </div>
       </div>
 
